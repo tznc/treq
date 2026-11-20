@@ -869,7 +869,7 @@ impl Lightbox {
 /// A click on the lightbox's content (`data-lightbox-content`), which
 /// leaves it open.
 /// Below this window width the previous/next buttons move into the actions row.
-const NAV_INLINE_BELOW: f32 = 768.;
+const NAV_INLINE_BELOW: f32 = 1200.;
 
 fn content<E: InteractiveElement>(el: E) -> E {
   el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
