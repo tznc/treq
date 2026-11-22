@@ -109,7 +109,7 @@ mod tests {
   fn returns_empty_when_ssh_dir_missing() {
     // Smoke test: the real ~/.ssh varies by machine, so this only asserts an Ok result.
     let result = list_local_ssh_identities();
-    assert!(result.is_ok());
+    result.unwrap();
   }
 
   fn with_fake_home<F: FnOnce(&std::path::Path)>(f: F) {
