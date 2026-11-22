@@ -1929,16 +1929,15 @@ impl FileBrowserView {
           .selected(usize::from(previewing))
           .on_select(move |ix, _, cx| {
             let code_view = (ix == 0).then(|| file.clone());
-            view
-              .update(cx, |view, cx| {
-                view.code_view = code_view;
-                // Find searches what shows: the code or its preview,
-                // from its first match.
-                view.search.current = 0;
-                view.index_matches(cx);
-                cx.notify();
-              })
-              .ok();
+            if let Err(e) = view.update(cx, |view, cx| {
+              view.code_view = code_view;
+              // Find searches what shows, the code or its preview, from its first match.
+              view.search.current = 0;
+              view.index_matches(cx);
+              cx.notify();
+            }) {
+              log::debug!("Ignored a code/preview toggle: the file browser closed: {e}");
+            }
           }),
       );
     }
