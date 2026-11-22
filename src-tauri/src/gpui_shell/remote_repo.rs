@@ -1195,13 +1195,24 @@ pub(crate) mod tests {
     pub most_reading: std::sync::atomic::AtomicUsize,
     /// While true, reads wait: a test holds one in flight for as long as it needs.
     held: (Mutex<bool>, Condvar),
+    /// While set, only reads of this kind wait.
+    held_kind: Mutex<Option<&'static str>>,
     reads: Reads,
   }
 
   impl FakeTransport {
     pub fn hold(&self, held: bool) {
+      if !held {
+        *self.held_kind.lock().unwrap() = None;
+      }
       *self.held.0.lock().unwrap() = held;
       self.held.1.notify_all();
+    }
+
+    /// Holds only reads of `kind`, until `hold(false)`.
+    pub fn hold_only(&self, kind: &'static str) {
+      *self.held_kind.lock().unwrap() = Some(kind);
+      self.hold(true);
     }
 
     /// Waits until at least `count` reads are in flight at once.
@@ -1227,11 +1238,12 @@ pub(crate) mod tests {
       self.sent.lock().unwrap().push(request);
       let now = self.reading.fetch_add(1, SeqCst) + 1;
       self.most_reading.fetch_max(now, SeqCst);
+      let this_kind = self.held_kind.lock().unwrap().is_none_or(|k| k == kind);
       drop(
         self
           .held
           .1
-          .wait_while(self.held.0.lock().unwrap(), |held| *held),
+          .wait_while(self.held.0.lock().unwrap(), |held| *held && this_kind),
       );
       self.reading.fetch_sub(1, SeqCst);
       self
@@ -1462,7 +1474,7 @@ pub(crate) mod tests {
       Err("unknown changes action 'diff-files'".into()),
     );
     let paths: Vec<String> = (0..12).map(|i| format!("f{i}.rs")).collect();
-    transport.hold(true);
+    transport.hold_only("DiffFile");
     let batch = std::thread::scope(|scope| {
       let batch = scope.spawn(|| remote.file_hunks_batch(Some(1), paths.clone(), None));
       let overlapped = transport.wait_for_reads(2);

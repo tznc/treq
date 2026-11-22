@@ -908,7 +908,7 @@ fn checks_label(status: Option<&str>, passed: usize, total: usize) -> String {
 
 #[cfg(test)]
 mod remote_header_tests {
-  use std::{sync::Arc, time::Duration};
+  use std::sync::Arc;
 
   use super::*;
   use crate::gpui_shell::remote_repo::tests::{repository, workspace_json, FakeTransport};
@@ -963,17 +963,12 @@ mod remote_header_tests {
   #[test]
   fn a_workspace_header_reads_everything_side_by_side() {
     let (remote, transport) = answered();
-    // One read stays in flight until another has started beside it.
-    transport.hold("GitRemoteInfo");
+    // Reads stay in flight until released, so two are in flight at once only if they run side by side.
+    transport.hold(true);
     let header = std::thread::scope(|scope| {
       let header = scope.spawn(|| read_remote_header(&remote, &route(Some(3))));
-      crate::test_repo::wait_until(Duration::from_secs(5), || {
-        transport
-          .most_reading
-          .load(std::sync::atomic::Ordering::SeqCst)
-          > 1
-      });
-      transport.release();
+      transport.wait_for_reads(2);
+      transport.hold(false);
       header.join().unwrap()
     });
     assert_eq!(header.workspace.map(|w| w.id), Some(3));
