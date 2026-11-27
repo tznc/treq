@@ -115,6 +115,7 @@ impl Pending {
       agent: self.agent.clone(),
       workspace_path: self.workspace_path.clone(),
       profile: self.profile.clone(),
+      review: false,
     }
   }
 }
@@ -4599,6 +4600,7 @@ fn agent_session(
         .or_else(|| pending.and_then(|p| p.permission_mode.clone())),
       profile,
       mode,
+      review: pending.is_some_and(|p| p.review),
     };
     let kind = Kind::Agent {
       pane_id,
