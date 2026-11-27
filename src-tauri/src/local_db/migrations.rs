@@ -23,6 +23,8 @@ mod agent_messages;
 mod baseline;
 #[path = "migrations/1797107991_child_and_file_search_indexes.rs"]
 mod child_and_file_search_indexes;
+#[path = "migrations/1796632516_comment_versions.rs"]
+mod comment_versions;
 #[path = "migrations/1796412926_home_file_browser_review.rs"]
 mod home_file_browser_review;
 #[path = "migrations/1794873600_session_link.rs"]
@@ -61,6 +63,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_796_412_926,
     transactional: true,
     apply: home_file_browser_review::apply,
+  },
+  Migration {
+    version: 1_796_632_516,
+    transactional: true,
+    apply: comment_versions::apply,
   },
   Migration {
     version: 1_797_107_991,
