@@ -104,7 +104,7 @@ struct FakeHost {
   edited: Mutex<Option<crate::jj::JjRevisionDiff>>,
   /// The working copy's own diff of files `working` lists by their branch
   /// diff (both committed and dirty); others read `working`'s hunks.
-  working_hunks: Vec<crate::jj::JjFileDiff>,
+  working_hunks: Mutex<Vec<crate::jj::JjFileDiff>>,
   /// The files kept as viewed, with their diff hashes.
   viewed: Vec<(String, String)>,
   /// The token hunk reads report instead of the diff's: the disk moved on
@@ -1011,6 +1011,8 @@ impl changes_data::ChangesHost for FakeHost {
           path: path.clone(),
           hunks: self
             .working_hunks
+            .lock()
+            .unwrap()
             .iter()
             .chain(&working.hunks_by_file)
             .find(|f| &f.path == path)
