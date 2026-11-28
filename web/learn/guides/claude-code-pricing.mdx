@@ -1,0 +1,64 @@
+---
+sidebar_position: 3
+slug: /guides/claude-code-pricing
+title: "Claude Code pricing: plans, Max limits and API costs"
+description: Claude Code pricing on Pro, Max, Team and the API, and which plan fits a team that runs several coding agents in parallel.
+---
+
+# Claude Code pricing: plans, Max limits and API costs
+
+_Claude Code has no price of its own. You pay for it through a Claude subscription or through API usage, and parallel agents decide which one fits._
+
+Claude Code draws on the usage of the account you sign in with. A subscription gives you a fixed monthly price and a usage allowance that resets. API billing charges for every token and has no allowance to run out. The prices below are as of November 28, 2026. Check the official pages before you buy, because they change.
+
+## Subscription Plans
+
+Every paid Claude plan includes Claude Code. The Free plan does not.
+
+| Plan | Price, as of Nov 28, 2026 | Usage |
+| --- | --- | --- |
+| Pro | $20 per month, or $17 per month billed annually | The base allowance |
+| Max 5x | $100 per month | 5 times the Pro allowance |
+| Max 20x | $200 per month | 20 times the Pro allowance |
+| Team, Standard seat | $25 per seat per month, or $20 billed annually | 1.25 times the Pro allowance per session, plus a weekly limit |
+| Team, Premium seat | $125 per seat per month, or $100 billed annually | 6.25 times the Pro allowance per session |
+
+Sources: [Claude pricing](https://claude.com/pricing), [What is the Max plan?](https://support.claude.com/en/articles/11049741) and [What is the Team plan?](https://support.claude.com/en/articles/9266767).
+
+A subscription allowance resets on a rolling session window and also has a weekly cap. When you hit either limit, Claude Code stops until the window resets. The multiplier is the number to compare across plans, since every plan meters the same work against it.
+
+## API Usage
+
+You can also sign Claude Code in with an API key from the Claude Console. You then pay per input and output token at the published API rates on the [pricing page](https://claude.com/pricing). There is no session window, so work never stops for a reset, but cost has no ceiling unless you set one.
+
+Anthropic's [Claude Code costs page](https://code.claude.com/docs/en/costs) gives an average of about $13 per developer per active day. That comes to $150 to $250 per developer per month, and 90% of users stay under $30 a day. The same page notes that running several instances or automation raises the cost. On the API, admins set workspace spend limits and read cost reports in the Console. Rate limits apply to the whole organization, not to each user.
+
+## Parallel Agents Change the Math
+
+A single agent spends much of its time waiting on you. [Parallel coding agents](/learn/parallel-coding-agents) remove that wait, which is the point, and it also removes the idle time that kept usage low. Three agents in three [git worktrees](/learn/concepts/git/git-worktrees) use roughly three times the tokens of one agent over the same hour. They share one allowance when they run under one account.
+
+That is why the Pro allowance runs out fast for parallel work. A developer who keeps two or three agents busy all day hits the session limit long before the window resets. The work then stalls in the middle of a [stack of pull requests](/learn/concepts/git/stacked-prs), which costs more in lost time than the plan upgrade.
+
+## Which Plan Fits
+
+Pick by how many agents each person keeps running and how steady that load is.
+
+- **One developer, one agent at a time:** Pro covers it.
+- **One developer, two to four parallel agents most days:** Max 5x. Move to Max 20x if you still hit the session limit.
+- **A team where each person runs parallel agents:** Team with Premium seats for the heavy users and Standard seats for the rest. Admins can move a person between seat types.
+- **CI jobs, bots or bursty load that must never pause:** API billing with a workspace spend limit.
+
+A flat plan wins when agents run every working day, since $200 a month sits near the API average for one developer. The API wins when usage is uneven, because idle days cost nothing.
+
+## Keeping Parallel Runs Cheap
+
+Most wasted tokens come from agents redoing work. Give each agent one task small enough to review in one sitting, and stop an agent early when its direction is wrong. Two agents that edit the same files waste a run when one of them has to start over. Isolating each agent in its own worktree prevents that, and [reviewing agent output](/learn/ai-code-review) at each pull request catches a bad run before the next agent builds on it.
+
+Treq runs each agent in its own workspace and stacks dependent work, so every agent's tokens go into a change you can review and merge.
+
+## Next Steps
+
+- [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents): split, isolate, stack, review and merge agent work
+- [Claude Code vs Codex CLI](/compare/claude-code-vs-codex-cli): how two coding agent CLIs compare
+- [Best parallel agent tools](/compare/best-parallel-agent-tools): tools that run several agents at once
+- [Git worktrees for AI agents](/learn/git-worktrees-for-ai): why each agent needs its own checkout
