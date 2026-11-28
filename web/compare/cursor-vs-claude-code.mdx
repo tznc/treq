@@ -1,7 +1,7 @@
 ---
 sidebar_position: 33
 title: Cursor vs Claude Code (2026)
-description: Cursor vs Claude Code compared, an IDE agent against a terminal agent, on pricing, models, sandboxing, MCP, skills and CI use.
+description: Cursor vs Claude Code compared on price, editor vs terminal and parallel agents, with when to pick which, alternatives to each, and Codex vs Cursor.
 ---
 
 # Cursor vs Claude Code
@@ -9,6 +9,18 @@ description: Cursor vs Claude Code compared, an IDE agent against a terminal age
 _Cursor is an editor with an agent built in and a choice of many models. Claude Code is a terminal agent for Claude models that also plugs into your existing editor._
 
 Cursor and Claude Code start from different places. Cursor is a desktop code editor whose agent works next to your open files. Claude Code is a terminal [coding agent](/learn/concepts/ai-engineering/coding-agents) that also runs inside VS Code, JetBrains, a desktop app and the browser. The gap has narrowed: Cursor now ships a terminal agent, and Claude Code ships an extension for VS Code and Cursor. Facts were checked against each tool's own docs and pricing page in November 2026.
+
+## Decision Table
+
+| | Cursor | Claude Code |
+| --- | --- | --- |
+| Entry price | Free tier. Paid plans from $8 per month | Claude Pro at $20 per month. No free tier |
+| How it works | You edit code and hand tasks to an agent beside your open files | You give a prompt in a directory and the agent edits, runs commands and reports back |
+| Editor or terminal | Editor first, with a terminal CLI | Terminal first, with editor extensions and a desktop app |
+| Parallel agents | Cloud agents run in the background on Cursor's servers | Several sessions at once, each needing its own checkout or worktree |
+| Model choice | Cursor's models, plus other vendors from Premium up | Claude models only |
+
+Prices are from each vendor's pricing page, checked November 2026.
 
 ## At a Glance
 
@@ -51,20 +63,43 @@ Claude Code asks before edits and shell commands in its default Manual mode. Its
 
 Both tools support MCP servers, Agent Skills, hooks and plugins. Cursor loads skills from `.claude/skills` and `~/.claude/skills` too, so skills you wrote for Claude Code work in Cursor. Both read `AGENTS.md`, so one instructions file can serve both.
 
-## Which One Suits You
+## When to Pick Which
 
-- **Choose Cursor** if you want an editor and an agent in one app, a choice of model vendors, or Cursor's cloud agents and Bugbot reviews.
-- **Choose Claude Code** if you live in the terminal, run agents over SSH or in CI, want to keep your current editor, or mainly use Claude models.
+- **Pick Cursor** if you want an editor and an agent in one app, a free tier to start on, a choice of model vendors, or Cursor's cloud agents and Bugbot reviews.
+- **Pick Claude Code** if you live in the terminal, run agents over SSH or in CI, want to keep your current editor, or mainly use Claude models.
+- **Pick both** if you like Cursor as an editor but want Claude Code's agent. Run Claude Code in Cursor's terminal or through its extension inside Cursor.
 
-You can also use both: run Claude Code in Cursor's terminal or through its extension inside Cursor.
+The deciding question is where you review the agent's work. If you read diffs in an editor as they land, Cursor fits. If you hand off a task and review a finished branch, Claude Code fits.
+
+## Codex vs Cursor
+
+OpenAI's Codex is closer to Claude Code than to Cursor. It is a terminal agent with an IDE extension and a cloud mode, and it runs OpenAI models. The extension works in VS Code and in Cursor, so you can use Codex inside Cursor the same way you use Claude Code.
+
+Codex comes with every ChatGPT plan, including Free and the $8 Go plan. Plus is $20 per month and Pro starts at $100, per OpenAI's Codex pricing page in November 2026. Pick Cursor over Codex if you want the editor itself. Pick Codex if you already pay for ChatGPT and want a terminal agent. [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) compares the two terminal agents.
+
+## Claude Code Alternatives
+
+If you want a terminal agent but not Claude Code, the main options are:
+
+- **Codex CLI:** OpenAI's agent, included in ChatGPT plans. See [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx).
+- **OpenCode:** an open-source agent that works with many model providers. See [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx).
+- **Gemini CLI:** Google's agent. See [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx).
+
+[Best Coding Agent CLIs](./best-coding-agent-clis.mdx) covers every current terminal agent in one table.
+
+## Cursor Alternatives
+
+If you want an agent but not Cursor's editor, you have two routes:
+
+- **Keep your editor and add a terminal agent.** Claude Code, Codex and OpenCode each run beside VS Code, JetBrains or Vim.
+- **Add an app that runs several agents.** [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx) compares the apps that give each agent its own workspace.
 
 ## Running Several Agents at Once
 
-Whether the agent lives in an editor or a terminal, two agents in one checkout overwrite each other. [Parallel Coding Agents](/learn/parallel-coding-agents) explains the isolation they need, and [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) shows the setup. Treq runs Cursor and Claude Code agents in separate workspaces and stacks the ones that depend on each other.
+Whether the agent lives in an editor or a terminal, two agents in one checkout overwrite each other. [Parallel Coding Agents](/learn/parallel-coding-agents) explains the isolation they need, and [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) shows the setup. Treq gives each agent, Cursor's CLI or Claude Code, its own git worktree. When one agent's work builds on another's, Treq stacks them as dependent PRs and rebases the stack when the base branch moves.
 
 ## Next Steps
 
-- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
-- [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx): Anthropic's and OpenAI's terminal agents
+- [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx): an open-source terminal agent against Anthropic's
 - [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents
 - [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges
