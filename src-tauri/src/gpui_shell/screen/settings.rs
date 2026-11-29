@@ -414,7 +414,10 @@ fn mode_agent(draft: &ModeDraft, profiles: &[crate::core::agent_profiles::AgentP
   if !draft.agent.is_empty() {
     return draft.agent.clone();
   }
-  profiles.first().map(|p| p.agent.clone()).unwrap_or_default()
+  profiles
+    .first()
+    .map(|p| p.agent.clone())
+    .unwrap_or_default()
 }
 
 /// What a mode sets, such as `opus · high effort · Plan`.
@@ -2767,9 +2770,13 @@ impl SettingsView {
       window,
       cx,
     );
-    let name = self
-      .controls
-      .input("app.modeName", &draft.name, "Name, or blank for default", window, cx);
+    let name = self.controls.input(
+      "app.modeName",
+      &draft.name,
+      "Name, or blank for default",
+      window,
+      cx,
+    );
     let model = self.controls.input(
       "app.modeModel",
       &draft.model,

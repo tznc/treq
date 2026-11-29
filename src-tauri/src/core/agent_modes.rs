@@ -328,10 +328,7 @@ mod tests {
     assert_eq!(resolve(&all, "claude", Some("deep")), Some(deep()));
     assert_eq!(resolve(&all, "claude", None), Some(mode("fast")));
     // A mode the provider doesn't have falls back to its default.
-    assert_eq!(
-      resolve(&all, "claude", Some("gone")),
-      Some(mode("fast"))
-    );
+    assert_eq!(resolve(&all, "claude", Some("gone")), Some(mode("fast")));
     assert_eq!(resolve(&all, "codex", Some("deep")), None);
   }
 

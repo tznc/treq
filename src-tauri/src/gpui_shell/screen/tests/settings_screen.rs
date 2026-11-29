@@ -282,7 +282,14 @@ fn settings_manages_provider_modes(cx: &mut TestAppContext) {
   let rows: Vec<_> = app
     .modes
     .iter()
-    .map(|m| (m.key.as_str(), m.label.as_str(), m.summary.as_str(), m.default))
+    .map(|m| {
+      (
+        m.key.as_str(),
+        m.label.as_str(),
+        m.summary.as_str(),
+        m.default,
+      )
+    })
     .collect();
   assert_eq!(
     rows,
@@ -346,7 +353,11 @@ fn settings_manages_provider_modes(cx: &mut TestAppContext) {
     .expect("drawn")
     .mode_draft;
   assert_eq!(
-    (draft.agent.as_str(), draft.name.as_str(), draft.model.as_str()),
+    (
+      draft.agent.as_str(),
+      draft.name.as_str(),
+      draft.model.as_str()
+    ),
     ("claude", "deep", "opus")
   );
   send(&mut h, field("app.modeModel", "sonnet".into()));
