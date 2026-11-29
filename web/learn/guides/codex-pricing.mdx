@@ -13,7 +13,7 @@ You pay for OpenAI's Codex in one of two ways. You sign in with a ChatGPT accoun
 
 ## ChatGPT Plans
 
-Every ChatGPT plan includes Codex, from Free upward. The plan sets how much work fits in each usage window, not which features you get.
+The table lists each plan’s monthly price and included Codex usage. Some plans also offer additional speed modes.
 
 | Plan | Price, as of November 28, 2026 | Codex usage |
 | --- | --- | --- |
@@ -44,11 +44,9 @@ Run `/status` inside a Codex CLI session to see your remaining limits. The [usag
 
 ## Running Several Agents in Parallel
 
-Parallel agents do not get separate allowances. Three Codex sessions on one ChatGPT account draw from one shared five-hour window, so they reach the limit about three times sooner than one session. OpenAI's pricing page does not describe a per-agent or concurrency limit, only the shared allowance.
+Sessions on the same account share its usage allowance. On a plan with a five-hour limit, starting another session does not start a new window. Check `/status` before and after a typical batch to see how much of your allowance it uses. With API billing, track the tokens each batch consumes.
 
-That changes how you budget a parallel run. Plus and Business suit one or two agents at a time on small tasks, and several long tasks at once will hit the five-hour window. Pro has no five-hour limit at present, so it fits several agents running all day. An API key has no window at all, but cost grows with the number of agents and the tokens each one uses, so watch spend per task.
-
-The agents also need somewhere to work. Two agents in one checkout overwrite each other's files, which wastes the tokens both of them spent. [Git worktrees](/learn/concepts/git/git-worktrees) give each agent its own directory on its own branch. [The Complete Guide to Running AI Coding Agents in Parallel](./parallel-ai-coding-agents.mdx) walks the full loop in Treq, which starts Codex in a separate worktree per task. Treq launches the Codex CLI you already have, so your ChatGPT plan or API key carries over and Treq adds no model cost.
+Give each agent its own working directory so one task cannot overwrite another task’s uncommitted edits. You can [create Git worktrees yourself](/learn/concepts/git/git-worktrees) or [run Codex in Treq workspaces](./parallel-ai-coding-agents.mdx). Treq launches your installed Codex CLI with the account or API key you already use.
 
 ## Codex vs Claude Code Cost
 
