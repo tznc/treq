@@ -1,8 +1,8 @@
 // The Logs tab: its empty state (the demo repo has no check runs), the
 // source and level filters, a typed query and the Logs Explorer view.
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, settle } from "./helpers.ts";
+import { focusMain, openTab, openWorkspace, popupBox, settle, xPointer } from "./helpers.ts";
 
 test("logs: empty state, filters, query and explorer", async ({ page }) => {
   await openWorkspace(page, "feat/keyvalues-cache");
@@ -13,12 +13,10 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
     expectations: [
       "Checks source picker, All Levels filter and search field aligned in one row",
       "Empty-state text tells how to populate the table",
-      "Browse / Logs Explorer toggle at the top right",
+      "Browse / Logs Explorer toggle alone in the row above the filters",
     ],
   });
-  // The source and level pickers are the first two unnamed buttons of the
-  // toolbar: their place under the tab row.
-  await page.mouse.click(340, 130);
+  await page.getByRole("combobox", { name: "Log source: Checks" }).click();
   await settle(page, 900);
   await capture(page, {
     name: "06-logs-source-menu",
@@ -29,7 +27,7 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
   });
   await page.keyboard.press("Escape");
   await settle(page, 400);
-  await page.mouse.click(360, 183);
+  await page.getByRole("button", { name: "All Levels" }).click();
   await settle(page, 900);
   await capture(page, {
     name: "06-logs-level-menu",
@@ -58,6 +56,7 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
     title: "Logs Explorer view",
     expectations: [
       "Explorer layout (query editor, results) renders without overlap",
+      "Log source picker leads the Templates row",
       "Explorer segment selected in the toggle",
     ],
   });
@@ -87,4 +86,26 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
   }
   await page.getByRole("button", { name: "Browse" }).click();
   await settle(page, 600);
+});
+
+test("logs: System source has no top bar", async ({ page }) => {
+  await openWorkspace(page, "feat/keyvalues-cache");
+  await openTab(page, "Logs");
+  await page.getByRole("combobox", { name: "Log source: Checks" }).click();
+  await settle(page, 900);
+  // A native menu: Checks, Agent, Reviews, App setup, System.
+  focusMain();
+  const menu = popupBox();
+  if (!menu) throw new Error("no source menu");
+  await xPointer(page, menu.x + menu.w / 2, menu.y + (menu.h * 4.5) / 5, 1);
+  await settle(page, 1200);
+  await expect(page.getByRole("combobox", { name: "Log source: System" })).toBeVisible();
+  await capture(page, {
+    name: "06-logs-system",
+    title: "Logs: System source",
+    expectations: [
+      "System source picker, All Levels filter, Open log folder and search in one row",
+      "No empty bar above the filter row",
+    ],
+  });
 });
