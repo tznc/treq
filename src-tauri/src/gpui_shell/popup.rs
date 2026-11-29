@@ -738,28 +738,33 @@ fn weighted_text_width(cx: &App, text: &str, weight: gpui::FontWeight) -> f32 {
 }
 
 /// A tooltip's box beside `anchor` (screen coordinates), shifted to stay
-/// inside `viewport`, as base-ui does inside the webview.
+/// inside `viewport`, as base-ui does inside the webview, with its window's
+/// `margin` clear of `anchor`.
 pub fn place_tooltip(
   anchor: Bounds<Pixels>,
   side: Side,
   size: (f32, f32),
   viewport: Bounds<Pixels>,
+  margin: f32,
 ) -> Point<Pixels> {
   let (width, height) = size;
   let anchor_left = f32::from(anchor.left());
   let anchor_top = f32::from(anchor.top());
+  // The window's transparent `margin` stays off the anchor: a window under
+  // the pointer takes the hover from it on macOS, even letting clicks through.
+  let gap = TOOLTIP_OFFSET.max(margin);
   let (x, y) = match side {
     Side::Right => (
-      f32::from(anchor.right()) + TOOLTIP_OFFSET,
+      f32::from(anchor.right()) + gap,
       anchor_top + (f32::from(anchor.size.height) - height) / 2.,
     ),
     Side::Bottom => (
       anchor_left + (f32::from(anchor.size.width) - width) / 2.,
-      f32::from(anchor.bottom()) + TOOLTIP_OFFSET,
+      f32::from(anchor.bottom()) + gap,
     ),
     Side::Top => (
       anchor_left + (f32::from(anchor.size.width) - width) / 2.,
-      anchor_top - TOOLTIP_OFFSET - height,
+      anchor_top - gap - height,
     ),
   };
   let min_x = f32::from(viewport.left()) + EDGE_PADDING;
@@ -1373,7 +1378,8 @@ fn popup_window(
 type Placed = (Bounds<Pixels>, f32);
 
 /// Shows `content` in the popup for `slot`, sized by `measure` and placed
-/// by `place` (screen coordinates, logical pixels). Main thread only.
+/// by `place` given its size and shadow margin (screen coordinates, logical
+/// pixels). Main thread only.
 fn show(
   app: &AppHandle,
   slot: Slot,
@@ -1381,7 +1387,7 @@ fn show(
   palette: Palette,
   content: Content,
   measure: impl FnOnce(&App, &Content) -> (f32, f32) + 'static,
-  place: impl FnOnce((f32, f32)) -> Option<Point<Pixels>> + 'static,
+  place: impl FnOnce((f32, f32), f32) -> Option<Point<Pixels>> + 'static,
 ) {
   let Some((window, view)) = popup_window(app, slot) else {
     return;
@@ -1394,7 +1400,7 @@ fn show(
     let zoom = super::ui::zoom_factor(cx);
     let size = measure(cx, &content);
     let size = (size.0 * zoom, size.1 * zoom);
-    let Some(origin) = place(size) else {
+    let Some(origin) = place(size, shadow_margin() * zoom) else {
       return;
     };
     let bounds = Bounds::new(origin, gpui::size(px(size.0), px(size.1)));
@@ -1565,7 +1571,7 @@ pub fn handle(app: &AppHandle, owner: &str, request: PopupRequest) {
           Content::Tooltip(content) => tooltip_size(cx, content),
           _ => (0., 0.),
         },
-        move |size| Some(place_tooltip(anchor, side, size, viewport)),
+        move |size, margin| Some(place_tooltip(anchor, side, size, viewport, margin)),
       );
     }
   }
@@ -1600,7 +1606,7 @@ fn show_menu_at(
       Content::Menu { entries, .. } => menu_size(cx, entries),
       _ => (0., 0.),
     },
-    move |size| Some(place(size, screen)),
+    move |size, _| Some(place(size, screen)),
   );
 }
 
@@ -1744,6 +1750,7 @@ mod tests {
       Side::Right,
       (120., 34.),
       bounds(0., 0., 1400., 900.),
+      0.,
     );
     assert_eq!(at, gpui::point(px(366.), px(199.)));
   }
@@ -1755,8 +1762,30 @@ mod tests {
       Side::Bottom,
       (100., 34.),
       bounds(0., 0., 1400., 900.),
+      0.,
     );
     assert_eq!(at, gpui::point(px(160.), px(36.)));
+  }
+
+  #[test]
+  fn keeps_a_tooltip_window_off_its_button() {
+    // The window's transparent shadow margin must not cover the button: on
+    // macOS a window under the pointer takes the hover from the row, which
+    // hides the row's buttons mid-click.
+    let anchor = bounds(200., 10., 20., 20.);
+    let margin = 8. * 1.25;
+    let below = place_tooltip(anchor, Side::Bottom, (100., 34.), bounds(0., 0., 1400., 900.), margin);
+    assert!(f32::from(below.y) - margin >= f32::from(anchor.bottom()));
+    let above = place_tooltip(
+      bounds(200., 200., 20., 20.),
+      Side::Top,
+      (100., 34.),
+      bounds(0., 0., 1400., 900.),
+      margin,
+    );
+    assert!(f32::from(above.y) + 34. + margin <= 200.);
+    let right = place_tooltip(anchor, Side::Right, (100., 34.), bounds(0., 0., 1400., 900.), margin);
+    assert!(f32::from(right.x) - margin >= f32::from(anchor.right()));
   }
 
   #[test]
@@ -1766,6 +1795,7 @@ mod tests {
       Side::Bottom,
       (100., 34.),
       bounds(0., 0., 1400., 900.),
+      0.,
     );
     assert_eq!(at.x, px(5.));
   }
