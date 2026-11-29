@@ -35,9 +35,7 @@ Anthropic's [Claude Code costs page](https://code.claude.com/docs/en/costs) give
 
 ## Parallel Agents Change the Math
 
-A single agent spends much of its time waiting on you. [Parallel coding agents](/learn/parallel-coding-agents) remove that wait, which is the point, and it also removes the idle time that kept usage low. Three agents in three [git worktrees](/learn/concepts/git/git-worktrees) use roughly three times the tokens of one agent over the same hour. They share one allowance when they run under one account.
-
-That is why the Pro allowance runs out fast for parallel work. A developer who keeps two or three agents busy all day hits the session limit long before the window resets. The work then stalls in the middle of a [stack of pull requests](/learn/concepts/git/stacked-prs), which costs more in lost time than the plan upgrade.
+[Parallel agents](/learn/parallel-coding-agents) on one account draw from the same allowance. How quickly they use it depends on the model, task size, and how long each agent runs. Track how often you reach a limit during a typical week before choosing a larger plan.
 
 ## Which Plan Fits
 
@@ -46,15 +44,13 @@ Pick by how many agents each person keeps running and how steady that load is.
 - **One developer, one agent at a time:** Pro covers it.
 - **One developer, two to four parallel agents most days:** Max 5x. Move to Max 20x if you still hit the session limit.
 - **A team where each person runs parallel agents:** Team with Premium seats for the heavy users and Standard seats for the rest. Admins can move a person between seat types.
-- **CI jobs, bots or bursty load that must never pause:** API billing with a workspace spend limit.
+- **CI jobs and bots:** Use API billing to track usage costs. Set a workspace spend limit and plan for requests to hit rate limits.
 
 A flat plan wins when agents run every working day, since $200 a month sits near the API average for one developer. The API wins when usage is uneven, because idle days cost nothing.
 
 ## Keeping Parallel Runs Cheap
 
-Most wasted tokens come from agents redoing work. Give each agent one task small enough to review in one sitting, and stop an agent early when its direction is wrong. Two agents that edit the same files waste a run when one of them has to start over. Isolating each agent in its own worktree prevents that, and [reviewing agent output](/learn/ai-code-review) at each pull request catches a bad run before the next agent builds on it.
-
-Treq runs each agent in its own workspace and stacks dependent work, so every agent's tokens go into a change you can review and merge.
+Give each agent a task you can review on its own. If two tasks change the same code, decide which should land first. In Treq, use a separate workspace for each task and [review the first change](/learn/ai-code-review) before another agent builds on it.
 
 ## Next Steps
 
