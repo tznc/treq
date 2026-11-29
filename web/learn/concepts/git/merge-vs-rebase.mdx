@@ -70,7 +70,7 @@ A---B---C---S  main
 | --- | --- | --- | --- |
 | Existing commits | Preserved | Replaced by new copies | Replaced by one new commit |
 | History shape | Keeps branch topology | Linear | Linear |
-| New commit | Merge commit, unless fast-forward | None from rebase itself | One commit per branch |
+| Commits created in this example | One merge commit | New copies of the two feature commits | One commit after `git commit` |
 | Safe on shared branches | Yes | Only with agreement | Yes on the target branch |
 | Conflicts | Resolved once, in the merge result | Can stop at each replayed commit | Resolved once |
 | Push afterwards | Normal push | Force push if already pushed | Normal push |
@@ -100,7 +100,7 @@ The mechanism is object identity. A colleague's branch points at your old `E`. A
 
 ## Handling Conflicts
 
-A merge stops once. You fix the conflicted files, `git add` them, and run `git merge --continue`. To back out, run `git merge --abort`.
+If a merge reports conflicts, resolve them, stage the files with `git add`, then run `git merge --continue`. To cancel the merge, run `git merge --abort`.
 
 A rebase replays commits one at a time, so it can stop at each one. Fix the files, `git add` them, then run `git rebase --continue`. Use `git rebase --skip` to drop the current commit, or `git rebase --abort` to return the branch to where it started. A conflict on the same lines in five commits can stop you five times.
 
