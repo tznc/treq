@@ -37,7 +37,7 @@ test("agent accounts: add profiles", async ({ page }) => {
   });
 });
 
-test("agent accounts: profile modes", async ({ page }) => {
+test("agent accounts: provider modes", async ({ page }) => {
   await ready(page);
   if ((await page.getByRole("button", { name: "Back", exact: true }).count()) === 0) {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -73,11 +73,11 @@ test("agent accounts: profile modes", async ({ page }) => {
 
   await capture(page, {
     name: "25-agent-accounts-02-modes",
-    title: "Settings: a profile mode",
+    title: "Settings: a provider mode",
     expectations: [
-      "Under 'Modes', a row 'Claude · work · deep' summarizes opus, high effort and Plan, with Edit and Remove",
-      "A 'Default mode for Claude · work' select sits above the modes",
-      "The mode form is empty again: profile, name, model, effort, permission and instructions, then Save mode",
+      "Under 'Modes', a row 'Claude · deep' summarizes opus, high effort and Plan, with Edit and Remove",
+      "A 'Default mode for Claude' select sits above the modes",
+      "The mode form is empty again: provider, name, model, effort, permission and instructions, then Save mode",
     ],
   });
 });
