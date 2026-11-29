@@ -164,7 +164,7 @@ fn agent_targets(profiles: Option<&str>, modes: Option<&str>) -> Vec<AgentTarget
     .filter_map(|profile| {
       let agent = Agent::parse(Some(&profile.agent))?;
       let base = format!("{} · {}", agent.label(), profile.name);
-      let mode_targets = agent_modes::modes_for(&modes, &profile.agent, &profile.name)
+      let mode_targets = agent_modes::modes_for(&modes, &profile.agent)
         .iter()
         .map(|mode| AgentTarget {
           agent,

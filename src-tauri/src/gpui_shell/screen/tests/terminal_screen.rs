@@ -106,7 +106,7 @@ fn start_in_mode(cx: &mut TestAppContext, profile: Option<&str>) -> Vec<String> 
     (
       "agent_modes".to_string(),
       Some(
-        r#"[{"agent":"claude","profile":"work","default":"fast","modes":[{"name":"fast"},{"name":"deep","effort":"high","permissionMode":"plan"}]}]"#
+        r#"[{"agent":"claude","default":"fast","modes":[{"name":"fast"},{"name":"deep","effort":"high","permissionMode":"plan"}]}]"#
           .into(),
       ),
     ),

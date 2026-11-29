@@ -261,36 +261,39 @@ fn settings_manages_agent_account_profiles(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn settings_manages_profile_modes(cx: &mut TestAppContext) {
+fn settings_manages_provider_modes(cx: &mut TestAppContext) {
   use crate::core::agent_modes::{self, Mode};
   let host = Arc::new(FakeHost::with_settings(&[
     (
       "agent_profiles",
-      r#"[{"agent":"claude","name":"work"},{"agent":"claude","name":"personal"}]"#,
+      r#"[{"agent":"claude","name":"work"},{"agent":"codex","name":"work"}]"#,
     ),
     (
       "agent_modes",
-      r#"[{"agent":"claude","profile":"work","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#,
+      r#"[{"agent":"claude","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#,
     ),
   ]));
-  let stored = |host: &FakeHost, profile: &str| -> Vec<Mode> {
+  let stored = |host: &FakeHost, agent: &str| -> Vec<Mode> {
     let all = agent_modes::parse(host.setting("agent_modes").as_deref());
-    agent_modes::modes_for(&all, "claude", profile).to_vec()
+    agent_modes::modes_for(&all, agent).to_vec()
   };
   let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
   let app = drawn_settings(&mut h).application.expect("application tab");
   let rows: Vec<_> = app
     .modes
     .iter()
-    .map(|m| (m.key.as_str(), m.summary.as_str(), m.default))
+    .map(|m| (m.key.as_str(), m.label.as_str(), m.summary.as_str(), m.default))
     .collect();
-  assert_eq!(rows, [("claude/work/deep", "opus · high effort", true)]);
-  let work = &app.default_modes[0];
   assert_eq!(
-    (work.profile.as_str(), work.value.as_str()),
-    ("claude/work", "deep")
+    rows,
+    [("claude/deep", "Claude · deep", "opus · high effort", true)]
   );
-  let values: Vec<_> = work.options.iter().map(|o| o.value.as_str()).collect();
+  let claude = &app.default_modes[0];
+  assert_eq!(
+    (claude.agent.as_str(), claude.value.as_str()),
+    ("claude", "deep")
+  );
+  let values: Vec<_> = claude.options.iter().map(|o| o.value.as_str()).collect();
   assert_eq!(values, ["", "deep"]);
 
   let view = h
@@ -302,26 +305,25 @@ fn settings_manages_profile_modes(cx: &mut TestAppContext) {
   };
   let press = |id: &str| ScreenAction::Press { id: id.into() };
 
-  // A new mode for another profile.
+  // A new mode for another provider.
   for (name, value) in [
-    ("app.modeProfile", "claude/personal"),
+    ("app.modeAgent", "codex"),
     ("app.modeName", "fast"),
-    ("app.modeModel", "haiku"),
+    ("app.modeModel", "gpt-5-mini"),
     ("app.modeEffort", "low"),
-    ("app.modePermission", "acceptEdits"),
     ("app.modeInstructions", "Be quick."),
   ] {
     send(&mut h, field(name, value.into()));
   }
   send(&mut h, press("app.saveMode"));
   assert_eq!(
-    stored(&host, "personal"),
+    stored(&host, "codex"),
     [Mode {
       name: "fast".into(),
-      model: Some("haiku".into()),
+      model: Some("gpt-5-mini".into()),
       effort: Some("low".into()),
-      permission_mode: Some("acceptEdits".into()),
       instructions: Some("Be quick.".into()),
+      ..Default::default()
     }]
   );
   let app = drawn_settings(&mut h).application.expect("drawn");
@@ -338,33 +340,29 @@ fn settings_manages_profile_modes(cx: &mut TestAppContext) {
     .is_some());
 
   // Edit loads a mode into the form; saving it again replaces it.
-  send(&mut h, press("app.editMode:claude/work/deep"));
+  send(&mut h, press("app.editMode:claude/deep"));
   let draft = drawn_settings(&mut h)
     .application
     .expect("drawn")
     .mode_draft;
   assert_eq!(
-    (
-      draft.profile.as_str(),
-      draft.name.as_str(),
-      draft.model.as_str()
-    ),
-    ("claude/work", "deep", "opus")
+    (draft.agent.as_str(), draft.name.as_str(), draft.model.as_str()),
+    ("claude", "deep", "opus")
   );
   send(&mut h, field("app.modeModel", "sonnet".into()));
   send(&mut h, press("app.saveMode"));
-  assert_eq!(stored(&host, "work")[0].model.as_deref(), Some("sonnet"));
+  assert_eq!(stored(&host, "claude")[0].model.as_deref(), Some("sonnet"));
 
-  // The profile's default mode, cleared.
-  send(&mut h, field("app.defaultMode.claude/work", "".into()));
+  // The provider's default mode, cleared.
+  send(&mut h, field("app.defaultMode.claude", "".into()));
   let all = agent_modes::parse(host.setting("agent_modes").as_deref());
-  assert_eq!(agent_modes::resolve(&all, "claude", "work", None), None);
+  assert_eq!(agent_modes::resolve(&all, "claude", None), None);
 
-  send(&mut h, press("app.removeMode:claude/work/deep"));
-  assert!(stored(&host, "work").is_empty());
-  // Removing a profile drops its modes.
-  send(&mut h, press("app.removeProfile:claude/personal"));
-  assert!(stored(&host, "personal").is_empty());
+  send(&mut h, press("app.removeMode:claude/deep"));
+  assert!(stored(&host, "claude").is_empty());
+  // Removing a profile keeps its provider's modes.
+  send(&mut h, press("app.removeProfile:codex/work"));
+  assert_eq!(stored(&host, "codex").len(), 1);
 }
 
 #[gpui::test]
