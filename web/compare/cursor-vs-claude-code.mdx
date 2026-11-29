@@ -1,7 +1,7 @@
 ---
 sidebar_position: 33
 title: Cursor vs Claude Code (2026)
-description: Cursor vs Claude Code compared on price, editor vs terminal and parallel agents, with when to pick which, alternatives to each, and Codex vs Cursor.
+description: Compare Cursor and Claude Code on price, model choice, editor support, and how they run parallel agents.
 ---
 
 # Cursor vs Claude Code
@@ -69,7 +69,7 @@ Both tools support MCP servers, Agent Skills, hooks and plugins. Cursor loads sk
 - **Pick Claude Code** if you live in the terminal, run agents over SSH or in CI, want to keep your current editor, or mainly use Claude models.
 - **Pick both** if you like Cursor as an editor but want Claude Code's agent. Run Claude Code in Cursor's terminal or through its extension inside Cursor.
 
-The deciding question is where you review the agent's work. If you read diffs in an editor as they land, Cursor fits. If you hand off a task and review a finished branch, Claude Code fits.
+If you already use Cursor for editing, try Claude Code in its terminal on a familiar task. Compare how you inspect the edits, run tests, and return to the code in each workflow.
 
 ## Codex vs Cursor
 
@@ -96,7 +96,7 @@ If you want an agent but not Cursor's editor, you have two routes:
 
 ## Running Several Agents at Once
 
-Whether the agent lives in an editor or a terminal, two agents in one checkout overwrite each other. [Parallel Coding Agents](/learn/parallel-coding-agents) explains the isolation they need, and [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) shows the setup. Treq gives each agent, Cursor's CLI or Claude Code, its own git worktree. When one agent's work builds on another's, Treq stacks them as dependent PRs and rebases the stack when the base branch moves.
+Agents that edit the same checkout can overwrite each other’s uncommitted changes. Treq gives each agent its own [workspace](/docs/concepts/workspaces). For a manual setup, see [how to run multiple Claude Code sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions).
 
 ## Next Steps
 
