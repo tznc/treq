@@ -416,6 +416,129 @@ fn changes_tab_offers_file_actions_on_unselected_rows(cx: &mut TestAppContext) {
   }
 }
 
+/// Unhiding Committed during a review reads the committed diffs it hid,
+/// though the working copy did not change.
+#[gpui::test]
+fn unhiding_committed_in_a_review_shows_the_committed_diffs(cx: &mut TestAppContext) {
+  let mut host = changes_host_with_committed();
+  if let Some(working) = host.working.as_mut() {
+    working.working_copy_token = Some("t1".into());
+  }
+  let (mut h, _) = workspace_harness(cx, host, committed_route(false));
+  comment_line(&mut h, "Why?");
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(true);
+    }
+  });
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  assert!(
+    screen
+      .query_by_element_id(gpui::SharedString::from("diff-line-c.rs-0-0"))
+      .is_some(),
+    "c.rs is still loading"
+  );
+}
+
+/// An uncommitted row's status letter lines up with a committed row's.
+#[gpui::test]
+fn changes_tab_aligns_status_letters_across_lists(cx: &mut TestAppContext) {
+  use gpui_testing_library::by;
+  let (mut h, _) = workspace_harness(cx, changes_host_with_committed(), committed_route(true));
+  let screen = h.rendered();
+  let right = |key: &str| {
+    let id = gpui::ElementId::Name(format!("status-{key}").into());
+    screen
+      .query_all_by_element_id(by::element_id(id))
+      .first()
+      .unwrap_or_else(|| panic!("{key} not drawn"))
+      .snapshot()
+      .bounds()
+      .right()
+  };
+  assert_eq!(right("Changes-a.rs"), right("committed-c.rs"));
+}
+
+/// Whether the file row named `name` is drawn selected.
+fn row_selected(h: &mut Harness, name: &str) -> bool {
+  h.rendered()
+    .query_by_role(
+      gpui_testing_library::by::role(gpui::Role::Button)
+        .name(name)
+        .selected(true),
+    )
+    .is_some()
+}
+
+/// A click outside the file list drops the row's highlight; its actions wait
+/// for hover again.
+#[gpui::test]
+fn changes_tab_hides_row_actions_after_a_click_away(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  assert!(row_selected(&mut h, "a.rs"));
+  assert!(h.shows(gpui::Role::Button, "Stage a.rs"));
+  h.click("file-card-a.rs");
+  assert!(!row_selected(&mut h, "a.rs"));
+  assert!(!h.shows(gpui::Role::Button, "Stage a.rs"));
+  assert!(shows_hidden(&mut h, "Stage a.rs"), "still offered on hover");
+}
+
+/// Whether the status letter `key` (`<list>-<path>`) shows.
+fn shows_letter(h: &mut Harness, key: &str) -> bool {
+  let id = gpui::ElementId::Name(format!("status-{key}").into());
+  h.rendered()
+    .query_all_by_element_id(gpui_testing_library::by::element_id(id))
+    .iter()
+    .any(|n| n.is_visible())
+}
+
+/// A hovered row shows its buttons in place of its status letter.
+#[gpui::test]
+fn changes_tab_hides_the_status_letter_on_a_hovered_row(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  assert!(shows_letter(&mut h, "Changes-b.rs"));
+  h.hover("file-row-b.rs");
+  assert!(!shows_letter(&mut h, "Changes-b.rs"));
+  assert!(h.shows(gpui::Role::Button, "Stage b.rs"));
+  assert!(
+    shows_letter(&mut h, "Changes-a.rs"),
+    "other rows keep theirs"
+  );
+}
+
+/// A clicked row keeps its buttons in the letter's place off hover, until a
+/// click away.
+#[gpui::test]
+fn changes_tab_hides_the_status_letter_on_a_clicked_row(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  h.hover("file-card-b.rs");
+  assert!(!shows_letter(&mut h, "Changes-a.rs"));
+  assert!(h.shows(gpui::Role::Button, "Stage a.rs"));
+  h.click("file-card-b.rs");
+  assert!(shows_letter(&mut h, "Changes-a.rs"));
+}
+
+/// The click that drops the row's highlight still reaches the diff control.
+#[gpui::test]
+fn changes_tab_click_away_reaches_the_diff_control(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  assert!(!row_selected(&mut h, "a.rs"));
+  assert!(
+    host
+      .writes()
+      .iter()
+      .any(|w| w.starts_with("mark viewed a.rs ")),
+    "{:?}",
+    host.writes()
+  );
+}
+
 #[gpui::test]
 fn changes_tab_commits_only_staged_files(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
@@ -1011,6 +1134,36 @@ fn deleting_the_last_comment_ends_the_review(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_reload_that_drops_the_last_comment_ends_the_review(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  let screen = h.rendered();
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Add file comment on b.rs")));
+  user.keyboard("Nit");
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Add comment")));
+  // b.rs leaves the working copy: the review holds the refresh back.
+  let mut without_b = host.working.clone().expect("working");
+  without_b.uncommitted_files.remove(1);
+  without_b.hunks_by_file.remove(1);
+  *host.edited.lock().unwrap() = Some(without_b.clone());
+  bump_changes_revision(&mut h);
+  assert!(shows_stale_banner(&mut h));
+  // Reload drops the comment on b.rs, the review's last.
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Reload")));
+  h.cx.run_until_parked();
+  without_b.hunks_by_file[0].hunks[0].lines = vec![" a".into(), "+b".into(), "+e".into()];
+  *host.edited.lock().unwrap() = Some(without_b);
+  bump_changes_revision(&mut h);
+  assert!(!shows_stale_banner(&mut h), "no comments, no review");
+  assert_eq!(shown_lines(&mut h, "a.rs"), [" a", "+b", "+e"]);
+}
+
+#[gpui::test]
 fn arrow_keys_move_and_extend_the_line_selection(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
   // a.rs: " a", "+b", "+c"; b.rs: "+d".
@@ -1229,6 +1382,25 @@ fn changes_tab_comments_a_line_and_keeps_the_review(cx: &mut TestAppContext) {
   assert!(host.writes().contains(&"clear review 7".to_string()));
 }
 
+/// A Reload keeps comments on committed files whose lines are still there.
+#[gpui::test]
+fn a_reload_keeps_comments_on_committed_files(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host_with_committed(), committed_route(true));
+  hover_line(&mut h, "diff-line-c.rs-0-1");
+  h.click("add-comment-c.rs-0-1");
+  h.click("comment-input");
+  h.cx.simulate_input("On committed");
+  h.click("comment-submit");
+  h.cx.run_until_parked();
+  let mut edited = host.working.clone().expect("working");
+  edited.hunks_by_file[0].hunks[0].lines = vec!["-a".into(), "+e".into()];
+  *host.edited.lock().unwrap() = Some(edited);
+  bump_changes_revision(&mut h);
+  h.click("reload-stale");
+  h.cx.run_until_parked();
+  assert!(has_comment(&mut h, "^Comments on c.rs line \\d+$"));
+}
+
 #[gpui::test]
 fn changes_tab_edits_a_comment(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
@@ -1400,8 +1572,7 @@ fn changes_tab_finds_text_in_the_diff(cx: &mut TestAppContext) {
   h.click("file-card-a.rs");
   h.cx.simulate_keystrokes("cmd-f");
   assert!(h.shows(gpui::Role::Search, "Find"));
-  // a.rs: " a", "+b", "+c"; b.rs: "+d".
-  // A short diff is searched on every key: no pause is waited for.
+  // a.rs: " a", "+b", "+c", b.rs: "+d". A short diff is searched on every key, without a pause.
   h.cx.simulate_input("b");
   h.cx.run_until_parked();
   let count = |h: &mut Harness| {
@@ -1490,9 +1661,7 @@ fn review_thread_quote_button_sits_in_the_card_bottom_row(cx: &mut TestAppContex
   let button = within(&comment).get_by_role(by::role(gpui::Role::Button).name("Quote"));
   expect(&button).to_be_visible();
   expect(&button).to_have_text_content("Quote");
-  // The library reads a button's text from its accessible name, so an
-  // icon-only button with aria_label "Quote" would pass the above; its
-  // width shows the label is drawn.
+  // Text content is the accessible name here, so only the width proves the label is drawn.
   assert!(quote.size.width > gpui::px(40.), "{quote:?} draws no label");
 }
 
@@ -1519,6 +1688,40 @@ fn changes_tab_quotes_a_review_thread(cx: &mut TestAppContext) {
   assert_eq!(saved[0]["start_line"], 2);
 }
 
+/// Clicks the first comment's Quote, then says whether the comment box sits
+/// between the first and the second comment.
+fn quote_box_follows_the_first_thread(h: &mut Harness) -> bool {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  let quotes = screen.get_all_by_role(by::role(gpui::Role::Button).name("Quote"));
+  screen.user().click(&quotes[0]);
+  let comments =
+    screen.get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex("^Comment by ")));
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Add a comment…"));
+  let (first, second, input) = (comments[0].bounds(), comments[1].bounds(), input.bounds());
+  input.top() >= first.bottom() && input.bottom() <= second.top()
+}
+
+/// Quote opens the comment box under the thread it quotes, not under the
+/// last thread on its line, where it can be off screen.
+#[gpui::test]
+fn quote_opens_the_comment_box_under_the_quoted_thread(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false), gh_thread("t2", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(quote_box_follows_the_first_thread(&mut h));
+}
+
+/// The same for threads above the file, whose line is not in the diff.
+#[gpui::test]
+fn quote_opens_the_comment_box_under_a_quoted_thread_above_the_file(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 40, false), gh_thread("t2", 50, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(h.shows(gpui::Role::Group, "Outdated threads on a.rs"));
+  assert!(quote_box_follows_the_first_thread(&mut h));
+}
+
 #[gpui::test]
 fn changes_tab_draws_a_github_suggestion_as_a_diff(cx: &mut TestAppContext) {
   let mut host = changes_host();
@@ -1528,6 +1731,35 @@ fn changes_tab_draws_a_github_suggestion_as_a_diff(cx: &mut TestAppContext) {
   host.threads = vec![thread];
   let (mut h, _host) = workspace_harness(cx, host, changes_route());
   assert!(h.shows(gpui::Role::Heading, "Suggested change"));
+}
+
+/// Text in a review comment selects like any other text, and Quote then
+/// quotes only the selection.
+#[gpui::test]
+fn changes_tab_quotes_the_selected_text_of_a_review_comment(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  // One line, longer than half the card, so its middle is a word.
+  const BODY: &str =
+    "Why two lines here, when a single line reads the same and keeps the diff smaller?";
+  let mut host = changes_host();
+  let mut thread = gh_thread("t1", 2, false);
+  thread.comments[0].body = BODY.into();
+  host.threads = vec![thread];
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.dbl_click(&screen.get_by_role(by::role(gpui::Role::Article).name(BODY)));
+  let word = user.copy().expect("a word is selected");
+  assert!(BODY.contains(&word) && word != BODY, "{word:?}");
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Quote")));
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Add a comment…"));
+  user.type_text(&input, "Agreed");
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Add comment")));
+  settle_save(&mut h);
+  let saved: serde_json::Value =
+    serde_json::from_str(&host.review.lock().unwrap().clone().unwrap_or_default())
+      .expect("saved review");
+  assert_eq!(saved[0]["line_content"], serde_json::json!([word]));
 }
 
 #[gpui::test]
@@ -1586,6 +1818,33 @@ fn changes_tab_marks_a_sent_review_comment_and_folds_it_once_resolved(cx: &mut T
   assert!(h.shows(Role::Group, "Sent comment on a.rs line 2"));
   assert!(!h.shows(Role::Button, "Resolve"));
   assert!(h.shows(Role::Button, "Hide resolved comment"));
+}
+
+/// A resolved sent comment folds like a review thread: open, its fold
+/// toggle is a separate button above the card, not inside it.
+#[gpui::test]
+fn a_resolved_sent_comment_folds_from_a_toggle_above_its_card(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let host = changes_host();
+  let mut sent = agent_comment(None);
+  sent.source = "sent-review".into();
+  sent.status = "resolved".into();
+  *host.agent.lock().unwrap() = vec![sent];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  click_named(&mut h, Role::Button, "Show resolved comment");
+  let screen = a11y_screen(&mut h);
+  let hide = screen.get_by_role(
+    by::role(Role::Button)
+      .name("Hide resolved comment")
+      .expanded(true),
+  );
+  let card = screen.get_by_role(by::role(Role::Group).name("Sent comment on a.rs line 2"));
+  assert!(hide.bounds().bottom() <= card.bounds().top());
+  screen.user().click(&hide);
+  h.cx.run_until_parked();
+  assert!(!h.shows(Role::Group, "Sent comment on a.rs line 2"));
+  assert!(h.shows(Role::Button, "Show resolved comment"));
 }
 
 #[gpui::test]

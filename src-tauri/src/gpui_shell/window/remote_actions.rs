@@ -60,8 +60,7 @@ impl Model {
         self.remote.ambiguous = None;
         Vec::new()
       }
-      // Pending idempotency keys stay: a retry after the refresh must
-      // still carry the original key.
+      // Pending idempotency keys stay: a retry after the refresh must still carry the original key.
       "remote.ambiguous.refresh" => {
         self.remote.ambiguous = None;
         self.refresh_remote()
@@ -99,9 +98,7 @@ impl Model {
         Vec::new()
       }
       id if id.starts_with("remoteRepo.") => remote(self.remote.form_press(id)),
-      // The Overview screen's machines and recent repositories.
-      // The cloud row before its workspace runs: the setup dialog, on the
-      // cloud workspace's screen.
+      // Overview rows: until its workspace runs, the cloud row opens setup on the cloud screen.
       "machines.cloud" => {
         self.remote.setup = true;
         self.remote.setup_screen = Some("managed");
@@ -147,8 +144,7 @@ impl Model {
         let label = value["label"]
           .as_str()
           .map(str::to_string)
-          // A new session is always fresh: a label already running would
-          // attach to it.
+          // A new session is always fresh: a label already running would attach to it.
           .unwrap_or_else(|| remote::session_label(None, remote::now_ms()));
         let reattach = value["reattach"].as_bool().unwrap_or(false);
         let workspace = self.selected_workspace(data).cloned();
@@ -213,7 +209,9 @@ impl Model {
       Ok(mut target) => {
         target["label"] = label.into();
         target["title"] = title.into();
-        target["launch"] = serde_json::to_value(remote::launch_for(agent)).unwrap_or_default();
+        let profile = agent.and_then(|agent| self.remote_profile(agent));
+        target["launch"] =
+          serde_json::to_value(remote::launch_for(agent, profile)).unwrap_or_default();
         target["reattach"] = reattach.into();
         self.terminal("openRemote", json!({"remote": target}));
         Vec::new()
@@ -222,6 +220,18 @@ impl Model {
         Toast::warning("Remote terminal unavailable").description(why),
       )],
     }
+  }
+
+  /// The app's default profile for `agent`; the host keeps its own sign-in for it.
+  fn remote_profile(&self, agent: RemoteAgentId) -> Option<String> {
+    let id = match agent {
+      RemoteAgentId::Claude => "claude",
+      RemoteAgentId::Codex => "codex",
+      _ => return None,
+    };
+    let settings = &self.prefs.agent_settings;
+    crate::core::agent_profiles::session_profile(|k| settings.get(k).cloned(), |_| None, id, None)
+      .map(|p| p.name)
   }
 
   /// `startRemoteAgent`: the app's default agent (a repository's setting
@@ -260,8 +270,7 @@ impl Model {
   pub fn remote_mutation(&mut self, status: &str, reason: Option<&str>) -> Vec<Effect> {
     if status == "ambiguous" {
       self.remote.ambiguous = reason.map(str::to_string);
-      // The cached view may miss a change that did land, and the user
-      // decides from it whether to retry.
+      // The cached view may miss a change that landed, and the user retries based on it.
       return self.refresh_remote();
     }
     self.remote.ambiguous = None;
@@ -295,6 +304,28 @@ mod tests {
       .as_str()
       .unwrap()
       .starts_with("codex-"));
+  }
+
+  #[test]
+  fn starts_the_default_profile_on_the_host() {
+    let mut model = remote_model();
+    model.prefs.default_agent = Some("claude".into());
+    model.prefs.agent_settings = [
+      (
+        "agent_profiles".to_string(),
+        r#"[{"agent":"claude","name":"work"}]"#.to_string(),
+      ),
+      ("default_profile_claude".to_string(), "work".to_string()),
+    ]
+    .into();
+    model.start_remote_agent(None, &Data::default());
+    assert_eq!(model.commands[0]["remote"]["launch"]["profile"], "work");
+    // An agent with no default profile uses the host's own sign-in.
+    model.prefs.default_agent = Some("codex".into());
+    model.start_remote_agent(None, &Data::default());
+    assert!(model.commands[1]["remote"]["launch"]
+      .get("profile")
+      .is_none());
   }
 
   #[test]

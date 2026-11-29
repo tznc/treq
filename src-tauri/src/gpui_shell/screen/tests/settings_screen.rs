@@ -188,9 +188,9 @@ fn settings_saves_the_application_itself(cx: &mut TestAppContext) {
     [
       "set theme=dark",
       "notify settingsChanged",
-      "set default_model= default_agent= conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= agent_modes=[]",
+      "set default_model= default_agent= conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= default_profile_gemini= agent_modes=[]",
       "notify settingsChanged",
-      "set default_model= default_agent=codex conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= agent_modes=[]",
+      "set default_model= default_agent=codex conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= default_profile_gemini= agent_modes=[]",
       "notify settingsChanged",
     ]
   );
@@ -474,8 +474,7 @@ fn settings_reviews_proposed_prompt_edits_with_the_review_cards(cx: &mut TestApp
     ..FakeHost::default()
   });
   let mut h = code_review_settings(cx, host.clone());
-  // The shared agent card: its header row, then Dismiss and Apply only,
-  // Apply as the primary on the right, at the condensed size.
+  // Shared agent card: header row, then Dismiss and a condensed primary Apply on the right.
   assert!(h.shows(gpui::Role::Article, "You dismiss style comments"));
   assert!(h.shows(gpui::Role::Heading, "Local Line 2"));
   assert!(!h.shows(gpui::Role::Button, "Resolve"));
