@@ -24,7 +24,7 @@ The managed service is a research preview for Team and Enterprise plans. To run 
 
 ## Review in a separate worktree
 
-Do not run a review in the checkout where you write code. The review may run tests, install dependencies, or check out the PR branch, and each of those disturbs your own work. A Git worktree gives the PR branch its own directory that shares the same repository:
+For a pull request, create a worktree so the review can switch branches and run tests without changing your working files. Replace `123` with the pull request number.
 
 ```bash
 git fetch origin pull/123/head:pr-123
@@ -33,11 +33,11 @@ cd ../review-pr-123
 claude
 ```
 
-Inside the session, run `/code-review`. When you finish, remove the directory with `git worktree remove ../review-pr-123`. To decide when a clone fits better, see [worktree or clone to review a PR](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr).
+In Claude Code, run `/code-review 123` with your PR number. When you finish, exit Claude Code, run `cd -` to return to your original checkout, then run `git worktree remove ../review-pr-123`. See [when to use a worktree or a clone for review](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr).
 
 ## Delegate the mechanical checks
 
-Claude Code reads every line of a large diff without getting tired. Give it the checks that need coverage more than judgment:
+Ask Claude Code to look for these issues in the diff:
 
 - Missed error paths, unchecked inputs, and off-by-one bugs
 - Tests that do not exercise the changed code
