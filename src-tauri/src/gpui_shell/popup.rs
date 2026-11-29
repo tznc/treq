@@ -1774,7 +1774,13 @@ mod tests {
     // hides the row's buttons mid-click.
     let anchor = bounds(200., 10., 20., 20.);
     let margin = 8. * 1.25;
-    let below = place_tooltip(anchor, Side::Bottom, (100., 34.), bounds(0., 0., 1400., 900.), margin);
+    let below = place_tooltip(
+      anchor,
+      Side::Bottom,
+      (100., 34.),
+      bounds(0., 0., 1400., 900.),
+      margin,
+    );
     assert!(f32::from(below.y) - margin >= f32::from(anchor.bottom()));
     let above = place_tooltip(
       bounds(200., 200., 20., 20.),
@@ -1784,7 +1790,13 @@ mod tests {
       margin,
     );
     assert!(f32::from(above.y) + 34. + margin <= 200.);
-    let right = place_tooltip(anchor, Side::Right, (100., 34.), bounds(0., 0., 1400., 900.), margin);
+    let right = place_tooltip(
+      anchor,
+      Side::Right,
+      (100., 34.),
+      bounds(0., 0., 1400., 900.),
+      margin,
+    );
     assert!(f32::from(right.x) - margin >= f32::from(anchor.right()));
   }
 
