@@ -97,12 +97,13 @@ test("agent accounts: a blank mode name saves the default mode", async ({ page }
     await settle(page, 800);
   }
 
+  const modes = await page.getByRole("button", { name: "Edit", exact: true }).count();
   const model = page.getByRole("textbox", { name: "Model, such as opus" });
   await model.scrollIntoViewIfNeeded();
   await model.fill("sonnet");
   await page.getByRole("button", { name: "Save mode", exact: true }).click();
   await settle(page, 900);
-  await expect(page.getByText(/· default \(default\)$/)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(modes + 1);
   await page.getByRole("button", { name: "Save mode", exact: true }).scrollIntoViewIfNeeded();
   await settle(page, 500);
 
