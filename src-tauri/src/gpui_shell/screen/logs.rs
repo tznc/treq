@@ -403,6 +403,17 @@ impl LogsView {
     cx.notify();
   }
 
+  #[cfg(test)]
+  pub(super) fn filter_levels(&mut self, levels: Vec<String>, cx: &mut Context<Self>) {
+    self.levels = levels;
+    self.load(cx);
+  }
+
+  #[cfg(test)]
+  pub(super) fn is_loading(&self) -> bool {
+    self.records.is_none()
+  }
+
   fn load_chats(&mut self, cx: &mut Context<Self>) {
     self.chart = Chart::default();
     if self.chats.is_none() {
