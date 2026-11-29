@@ -68,7 +68,7 @@ git worktree add -b hotfix/payment ../repo-hotfix origin/main
 git worktree add --detach ../repo-review origin/feature/payment
 ```
 
-**List.** `git worktree list` prints one line per worktree. Git marks entries as `locked` or `prunable` when they are:
+**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
 
 ```text
 /home/you/repo           30788e1 [main]
@@ -107,7 +107,7 @@ Placing worktrees inside the main checkout makes them show up as untracked files
 
 ## Git Worktrees vs Clones
 
-A second clone copies the object database and has its own refs, remotes, and config. A worktree shares all of those with the main repository. That makes a worktree cheap to create and keeps branches in sync without a fetch, but it gives no isolation of repository state.
+Each worktree has its own working files, index, and `HEAD`. Worktrees share local branches, tags, and the object database. A separate clone has its own local branches and remotes, so fetching in one clone does not update the other.
 
 | | Worktree | Clone |
 | --- | --- | --- |
