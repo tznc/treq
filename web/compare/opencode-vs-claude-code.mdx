@@ -63,7 +63,7 @@ Project instructions do not carry over the same way. OpenCode V2 reads `AGENTS.m
 
 ## When to Pick Which
 
-Pick by the constraint you cannot change. Model access and license decide most cases. Safety defaults and editor support decide the rest.
+Which model do you need to run, and where do you want to run the agent?
 
 | If you need | Pick | Why |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Many teams use both. A shared `AGENTS.md` and `SKILL.md` folders let one reposit
 
 ## OpenCode Alternatives
 
-OpenCode is one of several open source, model-agnostic agents. Aider and Goose are the closest matches: both are Apache 2.0 and free with your own provider. [Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares them with every vendor agent in one table.
+Aider and Goose also support multiple model providers. Both clients use the Apache 2.0 license. If you connect a paid model API, your provider bills you for usage. [Compare coding agent CLIs](./best-coding-agent-clis.mdx).
 
 If you want an editor instead of a terminal, [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) covers an editor with many models built in. For a vendor agent with an open source client, [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) covers Codex CLI, which is Apache 2.0. [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx) covers Google's agents.
 
@@ -87,7 +87,7 @@ If you pick OpenCode for local models, [Best Open-Weight Coding Models](./best-o
 
 ## Running Several Agents at Once
 
-Because OpenCode runs any model, you can give the same task to one agent per model and keep the best result. That only works when each agent has its own checkout. [Git Worktrees for AI](/learn/git-worktrees-for-ai) covers the manual setup, and [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs) covers checking the results. Treq runs each agent, OpenCode or Claude Code, in its own Git worktree, then stacks dependent changes for review. [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx) compares Treq with other tools that do this.
+To compare models, give each agent the same task in a separate working copy. [Set up Git worktrees manually](/learn/git-worktrees-for-ai), then [review the resulting changes](/learn/how-to/review-ai-generated-prs). In Treq, run each agent in its own [workspace](/docs/concepts/workspaces). You can stack changes when one depends on another.
 
 ## Next Steps
 
