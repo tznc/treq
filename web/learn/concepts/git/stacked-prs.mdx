@@ -95,7 +95,7 @@ git rebase auth/service
 git push --force-with-lease origin auth/service auth/api
 ```
 
-When `main` moves instead, Git 2.38 and later can restack every layer in one command. Run it from the top branch, and Git moves each branch that points into the rebased range:
+When `main` advances, run the following commands from the top branch with Git 2.38 or later. `--update-refs` moves branches that point into the rebased range, except those checked out in another worktree. Check `git worktree list` first.
 
 ```bash
 git switch auth/api
@@ -110,7 +110,7 @@ git log --oneline auth/schema..auth/service
 git diff auth/schema...auth/service
 ```
 
-**4. Merge from the bottom and retarget.** Merge the `auth/schema` pull request into `main`. When you delete its branch, GitHub retargets any open pull request based on that branch to `main`. If you keep the branch, change the next pull request's base to `main` by hand.
+**4. Merge the bottom pull request.** Merge `auth/schema` into `main`. If you delete the branch on GitHub, check that the `auth/service` pull request now targets `main`. If you keep the remote branch, change the PR base yourself. Keep your local `auth/schema` branch for step 5.
 
 **5. Rebase the rest onto `main`.** A squash or rebase merge gives the merged commits new IDs on `main`, so `auth/service` still carries the old copies. Drop them with `--onto`:
 
