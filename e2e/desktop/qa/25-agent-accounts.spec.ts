@@ -151,3 +151,48 @@ test("agent accounts: a bad mode name shows its error under the name", async ({ 
     ],
   });
 });
+
+test("agent accounts: editing a mode shows what is being edited", async ({ page }) => {
+  await ready(page);
+  if ((await page.getByRole("button", { name: "Back", exact: true }).count()) === 0) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  await page.getByRole("tab", { name: "Application" }).click();
+  await settle(page, 1200);
+  const profile = page.getByRole("textbox", { name: "work" });
+  await profile.scrollIntoViewIfNeeded();
+  if ((await page.getByRole("button", { name: "Remove", exact: true }).count()) === 0) {
+    await profile.fill("work");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await settle(page, 800);
+  }
+  if ((await page.getByRole("button", { name: "Edit", exact: true }).count()) === 0) {
+    const name = page.getByRole("textbox", { name: "Blank for default" });
+    await name.scrollIntoViewIfNeeded();
+    await name.fill("deep");
+    await page.getByRole("button", { name: "Save mode", exact: true }).click();
+    await settle(page, 900);
+  }
+
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await settle(page, 600);
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Save changes", exact: true }).scrollIntoViewIfNeeded();
+  await settle(page, 500);
+
+  await capture(page, {
+    name: "25-agent-accounts-05-editing-mode",
+    title: "Settings: editing a mode",
+    expectations: [
+      "An 'Editing <name>' label sits above the mode form, which holds that mode's values",
+      "The form ends with a ghost Cancel beside an outline 'Save changes'",
+      "No filled button is visible in the Modes section",
+    ],
+  });
+
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await settle(page, 600);
+  await expect(page.getByRole("button", { name: "Save mode", exact: true })).toHaveCount(1);
+});
+
