@@ -1462,8 +1462,7 @@ fn rows_past_the_first_stack_level_hang_straight_under_it(cx: &mut TestAppContex
   ] {
     assert!(h.bounds(elbow).is_none());
     let line = h.bounds(line).expect("straight line");
-    // A 1px line under the icons, from the row above's icon into this one's,
-    // leaving the same gap at both ends.
+    // A 1px line under the icons, from the row above's icon into this one's, with equal end gaps.
     assert_eq!(line.size.width, gpui::px(1.));
     assert!(line.left() > icon.left() && line.right() < icon.right());
     let top_gap = line.top() - above.bottom();

@@ -2986,9 +2986,7 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // Over the last button, at the committed rows' right edge, and hidden
-    // while the buttons show. Visibility, not display: a hover that changes
-    // layout can skip a child's prepaint and then panic in paint.
+    // Hidden by visibility, not display, while the buttons show: a layout change can panic in paint.
     let letter = div()
       .absolute()
       .top_0()
