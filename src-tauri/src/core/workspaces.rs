@@ -186,6 +186,19 @@ pub struct WorkspaceMetadata {
   pub tracker_item_url: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub tracker_item_title: Option<String>,
+  /// Workspaces of this stack that already landed, root first. Their rows
+  /// are deleted on merge, so the stack card reads its history from here.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub merged_stack: Option<Vec<MergedStackEntry>>,
+}
+
+/// A stacked workspace that landed, as the stack's history remembers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergedStackEntry {
+  pub branch: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub pr_number: Option<u64>,
 }
 
 /// Parse the creation metadata JSON callers send.
@@ -1897,8 +1910,8 @@ mod tests {
     resolve_workspace_diff_base_revision_from_last_rebased,
     resolve_workspace_diff_conflict_marker_style,
     resolve_workspace_diff_tip_revision_from_workspace_state,
-    resolve_workspace_diff_workspace_revision, retarget_child_prs, HunkSpec, MergeLandingPlan,
-    WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget, WorkspaceTargetMoveStep,
+    merged_stack_histories, record_merged_stack, resolve_workspace_diff_workspace_revision,
+    retarget_child_prs, HunkSpec, MergeLandingPlan, MergedStackEntry, WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget, WorkspaceTargetMoveStep,
   };
   use crate::jj;
   use crate::local_db::Workspace;
@@ -2897,6 +2910,98 @@ mod tests {
     assert_eq!(reopened.title, "Linear integration should CRUD issues");
   }
 
+  fn register(repo_path: &str, branch: &str, target: &str) -> Workspace {
+    crate::local_db::add_workspace_targeting(
+      repo_path,
+      branch.into(),
+      branch.into(),
+      branch.into(),
+      None,
+      None,
+      None,
+      false,
+      target,
+    )
+    .expect("register workspace")
+  }
+
+  fn merged_stack_of(repo_path: &str, id: i64) -> Vec<MergedStackEntry> {
+    let ws = crate::local_db::get_workspace_by_id(repo_path, id)
+      .expect("read workspace")
+      .expect("workspace exists");
+    parse_workspace_metadata(ws.metadata.as_deref())
+      .merged_stack
+      .unwrap_or_default()
+  }
+
+  fn entry(branch: &str, pr_number: Option<u64>) -> MergedStackEntry {
+    MergedStackEntry {
+      branch: branch.into(),
+      title: branch.into(),
+      pr_number,
+    }
+  }
+
+  #[test]
+  fn a_merge_records_the_landed_workspace_on_its_stacked_children() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    crate::local_db::init_local_db(repo_path).expect("initialize database");
+    let a = register(repo_path, "a", "main");
+    let b = register(repo_path, "b", "a");
+    let c = register(repo_path, "c", "b");
+    crate::local_db::set_workspace_pr_sync(
+      repo_path,
+      a.id,
+      &crate::local_db::PrSyncRecord {
+        pr_number: 7,
+        title: None,
+        description: None,
+      },
+    )
+    .expect("pr sync");
+
+    let workspaces = crate::local_db::get_workspaces(repo_path).expect("list");
+    let plan = plan_merge_landing(&workspaces, a.id, "main", false).expect("plan");
+    record_merged_stack(repo_path, &plan);
+
+    assert_eq!(merged_stack_of(repo_path, b.id), vec![entry("a", Some(7))]);
+    assert!(merged_stack_of(repo_path, c.id).is_empty());
+
+    // The next merge carries the history up the stack.
+    crate::local_db::delete_workspace(repo_path, a.id).expect("delete a");
+    crate::local_db::update_workspace_target_branch(repo_path, b.id, "main").expect("retarget b");
+    let workspaces = crate::local_db::get_workspaces(repo_path).expect("list");
+    let plan = plan_merge_landing(&workspaces, b.id, "main", false).expect("plan");
+    record_merged_stack(repo_path, &plan);
+
+    assert_eq!(
+      merged_stack_of(repo_path, c.id),
+      vec![entry("a", Some(7)), entry("b", None)]
+    );
+  }
+
+  #[test]
+  fn a_rollup_records_only_the_landed_workspaces_below_each_child() {
+    let workspaces = vec![
+      test_workspace(1, "a", Some("main")),
+      test_workspace(2, "b", Some("a")),
+      test_workspace(3, "c", Some("b")),
+      test_workspace(4, "side", Some("a")),
+    ];
+    let plan = plan_merge_landing(&workspaces, 2, "main", true).expect("plan");
+
+    let histories = merged_stack_histories(&workspaces, &plan, &HashMap::new());
+
+    assert_eq!(
+      histories,
+      vec![
+        (3, vec![entry("a", None), entry("b", None)]),
+        (4, vec![entry("a", None)]),
+      ]
+    );
+  }
+
   #[test]
   fn retarget_child_prs_skips_a_merge_without_children() {
     let plan = MergeLandingPlan {
@@ -3606,6 +3711,81 @@ pub fn get_merge_landing_plan(
   load_merge_landing_plan(repo_path, workspace_id, rollup)
 }
 
+/// Each retargeted child's stack history once `plan` lands: the history the
+/// stack already had, then the landed workspaces below the child, root first.
+pub fn merged_stack_histories(
+  workspaces: &[local_db::Workspace],
+  plan: &MergeLandingPlan,
+  pr_numbers: &HashMap<i64, u64>,
+) -> Vec<(i64, Vec<MergedStackEntry>)> {
+  let by_branch: HashMap<&str, &local_db::Workspace> = workspaces
+    .iter()
+    .map(|ws| (ws.branch_name.as_str(), ws))
+    .collect();
+  let landed: Vec<&local_db::Workspace> = plan
+    .landed_branches
+    .iter()
+    .filter_map(|branch| by_branch.get(branch.as_str()).copied())
+    .collect();
+  let inherited = landed
+    .first()
+    .and_then(|root| parse_workspace_metadata(root.metadata.as_deref()).merged_stack)
+    .unwrap_or_default();
+  plan
+    .retargeted
+    .iter()
+    .filter_map(|retarget| {
+      let parent = landed
+        .iter()
+        .position(|ws| ws.branch_name == retarget.from_branch)?;
+      let mut history = inherited.clone();
+      history.extend(landed[..=parent].iter().map(|ws| MergedStackEntry {
+        branch: ws.branch_name.clone(),
+        title: if ws.title.is_empty() {
+          ws.branch_name.clone()
+        } else {
+          ws.title.clone()
+        },
+        pr_number: pr_numbers.get(&ws.id).copied(),
+      }));
+      Some((retarget.workspace_id, history))
+    })
+    .collect()
+}
+
+/// Save each retargeted child's stack history before the landed workspaces
+/// are removed. Best-effort: a failure costs the history, not the merge.
+pub fn record_merged_stack(repo_path: &str, plan: &MergeLandingPlan) {
+  if plan.retargeted.is_empty() {
+    return;
+  }
+  let workspaces = match local_db::get_workspaces(repo_path) {
+    Ok(workspaces) => workspaces,
+    Err(error) => {
+      tracing::warn!(%error, "stack history: listing workspaces failed");
+      return;
+    }
+  };
+  let pr_numbers: HashMap<i64, u64> = local_db::list_workspace_pr_syncs(repo_path)
+    .unwrap_or_default()
+    .into_iter()
+    .map(|(id, record)| (id, record.pr_number))
+    .collect();
+  for (id, history) in merged_stack_histories(&workspaces, plan, &pr_numbers) {
+    let Some(child) = workspaces.iter().find(|ws| ws.id == id) else {
+      continue;
+    };
+    let mut metadata = parse_workspace_metadata(child.metadata.as_deref());
+    metadata.merged_stack = Some(history);
+    let saved = serde_json::to_string(&metadata)
+      .map_err(|e| e.to_string())
+      .and_then(|json| local_db::set_workspace_metadata(repo_path, id, &json));
+    if let Err(error) = saved {
+      tracing::warn!(%error, workspace_id = id, "stack history: saving failed");
+    }
+  }
+}
+
 /// Retarget children of landed workspaces, then remove the landed workspaces.
 /// Children go first: their rebase lifts only their own commits off a parent
 /// that must still be in the database.
@@ -3614,6 +3794,7 @@ fn finish_merge_landing(
   plan: &MergeLandingPlan,
   defer_removal: bool,
 ) -> Result<(), String> {
+  record_merged_stack(repo_path, plan);
   for retarget in &plan.retargeted {
     apply_workspace_target_branch(repo_path, retarget.workspace_id, &retarget.to_branch).map_err(
       |e| {

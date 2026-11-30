@@ -1927,9 +1927,22 @@ impl CodeView {
           .truncate()
           .child(self.parent.default_branch.clone()),
       );
+    // Landed workspaces are gone from the database; the stack's root keeps them.
+    let merged = stack
+      .last()
+      .and_then(|root| {
+        crate::core::parse_workspace_metadata(root.workspace.metadata.as_deref()).merged_stack
+      })
+      .unwrap_or_default();
     let rows: Vec<_> = stack
       .into_iter()
       .map(|row| self.stack_row(row, max, (plus_ch, minus_ch), p, cx))
+      .collect();
+    let merged_rows: Vec<_> = merged
+      .into_iter()
+      .enumerate()
+      .rev()
+      .map(|(i, entry)| merged_stack_row(i, entry, p))
       .collect();
     Some(
       section(p)
@@ -1952,6 +1965,7 @@ impl CodeView {
                 .bg(p.border),
             )
             .children(rows)
+            .children(merged_rows)
             .child(base),
         ),
     )
@@ -2992,6 +3006,50 @@ fn stack_dot(highlighted: bool, p: &Palette) -> impl IntoElement {
         p.muted_foreground
       }),
   )
+}
+
+/// A stack entry that already landed: muted, with its PR number.
+fn merged_stack_row(
+  index: usize,
+  entry: crate::core::MergedStackEntry,
+  p: &Palette,
+) -> impl IntoElement {
+  let status = match entry.pr_number {
+    Some(n) => format!("#{n} merged"),
+    None => "Merged".into(),
+  };
+  div()
+    .id(SharedString::from(format!("workspace-stack-merged-{index}")))
+    .role(Role::ListItem)
+    .aria_label(format!("{}, merged", entry.title))
+    .relative()
+    .flex()
+    .items_start()
+    .gap_3()
+    .py_2()
+    .px_2()
+    .mx_neg_2()
+    .text_color(p.muted_foreground)
+    .child(
+      div()
+        .flex_none()
+        .mt_0p5()
+        .size(zpx(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(p.background)
+        .child(ui::icon(theme::ICON_MERGE, 14., p.muted_foreground)),
+    )
+    .child(
+      div()
+        .flex_1()
+        .min_w_0()
+        .child(ui::text(div(), TextSize::Sm).truncate().child(entry.title))
+        // Short label (merge status). ast-grep-ignore: gpui-text-xs-short-label-only
+        .child(ui::text(div(), TextSize::Xs).mt_0p5().child(status)),
+    )
 }
 
 /// `WorkspaceLocIndicator`: `+N [bar] -M` in columns `plus_ch`/`minus_ch`
