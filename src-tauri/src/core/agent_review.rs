@@ -80,6 +80,18 @@ pub fn keep_sent_comments(
   Ok(())
 }
 
+/// Where a comment is now: lines `start..=end` of file `version`, or
+/// `outdated` once they changed (`review::carry`).
+pub fn carry_comment(
+  repo_path: &str,
+  id: &str,
+  (start, end): (i64, i64),
+  version: Option<&str>,
+  outdated: bool,
+) -> Result<(), String> {
+  local_db::carry_agent_review_comment(repo_path, id, start, end, version, outdated)
+}
+
 pub fn resolve_comment(repo_path: &str, id: &str) -> Result<(), String> {
   local_db::resolve_agent_review_comment(repo_path, id)
 }
