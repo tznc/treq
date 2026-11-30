@@ -535,9 +535,7 @@ pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
       .unwrap_or_default(),
     from_repo: repo_agent.is_some(),
     new_workspace: get(&repo, NEW_WORKSPACE_SETTING).as_deref() != Some("false"),
-    font_size: get(&app, "terminal_font_size")
-      .and_then(|v| v.parse().ok())
-      .unwrap_or(14.),
+    font_size: super::settings_data::terminal_font_size(get(&app, "terminal_font_size").as_deref()),
     environment,
     targets: agent_targets(
       get(&app, crate::core::agent_profiles::PROFILES_SETTING).as_deref(),
