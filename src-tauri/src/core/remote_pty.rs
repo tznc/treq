@@ -105,16 +105,18 @@ pub enum RemoteAgentId {
   Copilot,
   Devin,
   Gemini,
+  Antigravity,
 }
 
 impl RemoteAgentId {
-  pub const ALL: [Self; 6] = [
+  pub const ALL: [Self; 7] = [
     Self::Claude,
     Self::Codex,
     Self::CursorAgent,
     Self::Copilot,
     Self::Devin,
     Self::Gemini,
+    Self::Antigravity,
   ];
 
   pub fn binary_name(self) -> &'static str {
@@ -125,6 +127,7 @@ impl RemoteAgentId {
       Self::Copilot => "copilot",
       Self::Devin => "devin",
       Self::Gemini => "gemini",
+      Self::Antigravity => "agy",
     }
   }
 }
@@ -567,7 +570,8 @@ mod tests {
         "cursor-agent",
         "copilot",
         "devin",
-        "gemini"
+        "gemini",
+        "agy"
       ]
     );
   }

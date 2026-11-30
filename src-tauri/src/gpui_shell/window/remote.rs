@@ -229,6 +229,7 @@ pub fn remote_agent(agent: &str) -> Option<RemoteAgentId> {
     "copilot" => Some(RemoteAgentId::Copilot),
     "devin" => Some(RemoteAgentId::Devin),
     "gemini" => Some(RemoteAgentId::Gemini),
+    "antigravity" => Some(RemoteAgentId::Antigravity),
     _ => None,
   }
 }
@@ -269,6 +270,7 @@ pub fn session_label(agent: Option<RemoteAgentId>, now_ms: u64) -> String {
     Some(RemoteAgentId::Copilot) => "copilot",
     Some(RemoteAgentId::Devin) => "devin",
     Some(RemoteAgentId::Gemini) => "gemini",
+    Some(RemoteAgentId::Antigravity) => "antigravity",
     None => "shell",
   };
   format!("{kind}-{}", base36(now_ms))
@@ -802,6 +804,10 @@ mod tests {
     assert_eq!(remote_agent("copilot"), Some(RemoteAgentId::Copilot));
     assert_eq!(remote_agent("devin"), Some(RemoteAgentId::Devin));
     assert_eq!(remote_agent("gemini"), Some(RemoteAgentId::Gemini));
+    assert_eq!(
+      remote_agent("antigravity"),
+      Some(RemoteAgentId::Antigravity)
+    );
     assert_eq!(remote_agent("aider"), None);
   }
 

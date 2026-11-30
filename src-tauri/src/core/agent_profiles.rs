@@ -200,7 +200,7 @@ mod tests {
     assert!(supports_profiles("codex"));
     assert!(supports_profiles("gemini"));
     // Their sign-in can't be moved per profile.
-    for agent in ["cursor", "copilot", "devin"] {
+    for agent in ["cursor", "copilot", "devin", "antigravity"] {
       assert!(!supports_profiles(agent), "{agent}");
     }
   }

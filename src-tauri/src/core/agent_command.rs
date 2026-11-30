@@ -334,6 +334,25 @@ pub fn build_auto_command(
         shell_cat(&files.prompt_path)
       )
     }
+    // No system-prompt flag: the instructions and task ride in the prompt file.
+    "antigravity" => {
+      let mut command = "agy".to_string();
+      if let Some(model) = options.model.filter(|m| !m.is_empty()) {
+        command.push_str(&format!(" --model {}", shell_quote(model)));
+      }
+      if let Some(effort) = options.effort.filter(|e| !e.is_empty()) {
+        command.push_str(&format!(" --effort {}", shell_quote(effort)));
+      }
+      let mode = if options.permission_mode == Some("plan") {
+        "plan"
+      } else {
+        "accept-edits"
+      };
+      format!(
+        "{command} --mode={mode} -i \"{}\"",
+        shell_cat(&files.prompt_path)
+      )
+    }
     "copilot" => {
       let command = format!(
         "copilot --allow-all-tools -- \"{}\"",
@@ -412,7 +431,7 @@ pub fn prepare_auto_command(
   let system = system_prompt(paths);
   let (prompt, settings) = match options.agent {
     // No system-prompt flag: the task rides in the prompt file.
-    "cursor" | "devin" | "gemini" => (
+    "cursor" | "devin" | "gemini" | "antigravity" => (
       cursor_prompt_file_contents(&system, options.pending_prompt),
       None,
     ),
@@ -439,7 +458,7 @@ pub fn prepare_auto_command(
       write_agent_cli_files(&prompt, settings.as_deref(), None)?
     }
   };
-  let pending_prompt = if matches!(options.agent, "cursor" | "devin" | "gemini") {
+  let pending_prompt = if matches!(options.agent, "cursor" | "devin" | "gemini" | "antigravity") {
     None
   } else {
     options.pending_prompt.filter(|p| !p.is_empty())
@@ -1015,8 +1034,78 @@ mod tests {
   }
 
   #[test]
+  fn starts_antigravity_with_the_prompt_file_mode_and_model() {
+    let prompt = "\"$(cat -- '/tmp/treq-agent-1/prompt.txt')\"";
+    let plan = build_auto_command(
+      &AutoCommand {
+        permission_mode: Some("plan"),
+        ..opts("antigravity")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      plan.contains(&format!("agy --mode=plan -i {prompt}")),
+      "{plan}"
+    );
+    let edit = build_auto_command(
+      &AutoCommand {
+        model: Some("gemini-3-pro"),
+        effort: Some("high"),
+        ..opts("antigravity")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      edit.contains(&format!(
+        "agy --model 'gemini-3-pro' --effort 'high' --mode=accept-edits -i {prompt}"
+      )),
+      "{edit}"
+    );
+  }
+
+  #[test]
+  fn puts_the_task_in_antigravitys_prompt_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: None,
+        repo_path: cwd,
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+      },
+      &AutoCommand {
+        pending_prompt: Some("fix the flaky test"),
+        ..opts("antigravity")
+      },
+    )
+    .unwrap();
+    // No system-prompt flag: the task rides in the prompt file.
+    assert!(!prepared.command.contains(TASK_ARG));
+    let files = launch_files(&prepared);
+    let prompt = files.iter().find(|p| p.ends_with("prompt.txt")).unwrap();
+    assert!(std::fs::read_to_string(prompt)
+      .unwrap()
+      .contains(" fix the flaky test"));
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+  }
+
+  #[test]
   fn tells_treq_when_the_agent_exits() {
-    for agent in ["claude", "codex", "cursor", "copilot", "devin", "gemini"] {
+    for agent in [
+      "claude",
+      "codex",
+      "cursor",
+      "copilot",
+      "devin",
+      "gemini",
+      "antigravity",
+    ] {
       let command = build_auto_command(
         &AutoCommand {
           treq_bin_dir: Some("/opt/treq/bin"),

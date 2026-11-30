@@ -393,6 +393,7 @@ impl TerminalHost for Backend {
       RemoteAgentId::Copilot => "copilot",
       RemoteAgentId::Devin => "devin",
       RemoteAgentId::Gemini => "gemini",
+      RemoteAgentId::Antigravity => "antigravity",
     };
     self.connect_agent_msg();
     // The repo is on the host, but agent messages are recorded here, where the window keeps state.

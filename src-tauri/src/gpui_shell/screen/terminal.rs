@@ -4695,6 +4695,7 @@ fn agent_icon(agent: &str) -> &'static str {
     "codex" => theme::ICON_AGENT_CODEX,
     "cursor" => theme::ICON_AGENT_CURSOR,
     "copilot" => theme::ICON_AGENT_COPILOT,
+    "antigravity" => theme::ICON_SPARKLES,
     _ => theme::ICON_AGENT_CLAUDE,
   }
 }

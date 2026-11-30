@@ -38,16 +38,18 @@ pub enum Agent {
   Copilot,
   Devin,
   Gemini,
+  Antigravity,
 }
 
 impl Agent {
-  pub const ALL: [Agent; 6] = [
+  pub const ALL: [Agent; 7] = [
     Agent::Claude,
     Agent::Codex,
     Agent::Cursor,
     Agent::Copilot,
     Agent::Devin,
     Agent::Gemini,
+    Agent::Antigravity,
   ];
 
   pub fn id(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Agent {
       Agent::Copilot => "copilot",
       Agent::Devin => "devin",
       Agent::Gemini => "gemini",
+      Agent::Antigravity => "antigravity",
     }
   }
 
@@ -69,6 +72,7 @@ impl Agent {
       Agent::Copilot => "Copilot",
       Agent::Devin => "Devin",
       Agent::Gemini => "Gemini",
+      Agent::Antigravity => "Antigravity",
     }
   }
 
@@ -81,6 +85,7 @@ impl Agent {
       Agent::Copilot => "copilot",
       Agent::Devin => "devin",
       Agent::Gemini => "gemini",
+      Agent::Antigravity => "agy",
     }
   }
 
@@ -950,6 +955,13 @@ mod tests {
   use super::*;
   use crate::core::{rebase_guard::RebaseHold, SetupScriptStatus};
   use crate::gpui_shell::ui::Severity;
+
+  #[test]
+  fn antigravity_runs_agy() {
+    let agent = Agent::parse(Some("antigravity")).unwrap();
+    assert_eq!((agent.label(), agent.binary()), ("Antigravity", "agy"));
+    assert!(Agent::ALL.contains(&agent));
+  }
 
   fn setup(status: &str) -> SetupScriptStatus {
     SetupScriptStatus {

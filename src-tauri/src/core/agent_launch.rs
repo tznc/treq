@@ -17,13 +17,14 @@ use serde::{Deserialize, Serialize};
 use crate::lock_ext::LockExt;
 
 /// Every agent treq can launch.
-pub const AGENTS: [(&str, &str); 6] = [
+pub const AGENTS: [(&str, &str); 7] = [
   ("claude", "Claude"),
   ("codex", "Codex"),
   ("cursor", "Cursor"),
   ("copilot", "Copilot"),
   ("devin", "Devin"),
   ("gemini", "Gemini"),
+  ("antigravity", "Antigravity"),
 ];
 
 /// `toAgentKind`: the agent id, when treq knows it.
@@ -890,6 +891,15 @@ mod tests {
       include_sub_items: true,
       sub_item_ids: vec!["child-a".into(), "child-b".into()],
     }
+  }
+
+  #[test]
+  fn knows_antigravity() {
+    assert_eq!(
+      agent_kind(Some("antigravity")).as_deref(),
+      Some("antigravity")
+    );
+    assert_eq!(agent_label(Some("antigravity")), "Antigravity");
   }
 
   #[test]
