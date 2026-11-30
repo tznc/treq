@@ -61,7 +61,10 @@ pub fn parse(json: Option<&str>) -> Vec<AgentProfile> {
 }
 
 pub fn to_json(profiles: &[AgentProfile]) -> String {
-  serde_json::to_string(profiles).unwrap_or_else(|_| "[]".into())
+  serde_json::to_string(profiles).unwrap_or_else(|e| {
+    log::error!("Could not serialize agent profiles: {e}");
+    "[]".into()
+  })
 }
 
 /// `profiles` with a new one added.
