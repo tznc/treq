@@ -178,6 +178,10 @@ const config: Config = {
               to: '/skills',
               label: 'Skills',
             },
+            {
+              to: '/tools',
+              label: 'Tools',
+            },
           ],
         },
         {
