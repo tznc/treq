@@ -39,7 +39,7 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
     expectations: [
       "Levels listed and aligned, including a way back to All Levels",
       "Each row leads with a checkbox; All levels is checked",
-      "Each level row has an Only button with a filter icon pulled right",
+      "Each level row has a crosshair icon button (no text) pulled right",
     ],
   });
   await page.getByRole("button", { name: "Only Warning" }).click();
