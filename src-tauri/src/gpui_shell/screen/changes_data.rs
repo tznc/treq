@@ -382,15 +382,14 @@ impl ChangesHost for Backend {
     &self,
     repo_path: &str,
     id: &str,
-    (start, end): (i64, i64),
+    lines: (i64, i64),
     version: Option<&str>,
     outdated: bool,
   ) -> Result<(), String> {
-    crate::local_db::carry_agent_review_comment(
+    crate::core::agent_review::carry_comment(
       &self.state_scope(repo_path),
       id,
-      start,
-      end,
+      lines,
       version,
       outdated,
     )
