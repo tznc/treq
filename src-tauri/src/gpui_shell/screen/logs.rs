@@ -1862,20 +1862,26 @@ impl LogsView {
               checked,
               p,
             )
+            .group("log-level-row")
             .actions(
-              ui::IconButton::new(
-                format!("log-level-only-{level}"),
-                theme::ICON_CROSSHAIR,
-                format!("Only {}", capitalize(level)),
-                p,
-              )
-              .size(ui::IconButtonSize::Small)
-              .on_click(cx.listener(move |view, _, _, cx| {
-                cx.stop_propagation();
-                view.levels = vec![level.to_string()];
-                view.load(cx);
-              })),
-              24.,
+              div()
+                .opacity(0.)
+                .group_hover("log-level-row", |s| s.opacity(1.))
+                .child(
+                  Button::new(format!("log-level-only-{level}"), p)
+                    .variant(Variant::Ghost)
+                    .size(Size::Xs)
+                    .gap_1()
+                    .icon(theme::ICON_CROSSHAIR, 11.)
+                    .label("Only")
+                    .aria_label(format!("Only {}", capitalize(level)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                      cx.stop_propagation();
+                      view.levels = vec![level.to_string()];
+                      view.load(cx);
+                    })),
+                ),
+              56.,
             )
             .on_click(cx.listener(move |view, _, _, cx| {
               toggle(&mut view.levels, level);

@@ -39,7 +39,19 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
     expectations: [
       "Levels listed and aligned, including a way back to All Levels",
       "Each row leads with a checkbox; All levels is checked",
-      "Each level row has a crosshair icon button (no text) pulled right",
+      "No Only buttons show while no level row is hovered",
+    ],
+  });
+  await page.getByRole("menuitemcheckbox", { name: "Warning" }).hover();
+  await settle(page, 600);
+  await capture(page, {
+    name: "06-logs-level-hover",
+    title: "Logs: hovering a level shows its Only button",
+    screen: true,
+    rest: false,
+    expectations: [
+      "Only the hovered Warning row shows an Only button, pulled right",
+      "The button's crosshair icon is the same color as its Only text",
     ],
   });
   await page.getByRole("button", { name: "Only Warning" }).click();
