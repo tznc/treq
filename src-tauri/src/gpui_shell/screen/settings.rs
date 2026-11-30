@@ -273,7 +273,7 @@ pub struct Application {
   pub default_modes: Vec<DefaultMode>,
   pub mode_draft: ModeDraft,
   pub mode_error: Option<String>,
-  pub mode_profile_options: Vec<SelectOption>,
+  pub mode_agent_options: Vec<SelectOption>,
   pub effort_options: Vec<SelectOption>,
   pub permission_options: Vec<SelectOption>,
 }
@@ -289,11 +289,10 @@ pub struct ModeRow {
   pub default: bool,
 }
 
-/// The default mode of one profile that has modes.
+/// The default mode of one provider that has modes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefaultMode {
-  /// `agent/profile`.
-  pub profile: String,
+  pub agent: String,
   pub label: String,
   pub value: String,
   pub options: Vec<SelectOption>,
@@ -302,7 +301,7 @@ pub struct DefaultMode {
 /// The mode form's fields; `profile` is `agent/profile`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ModeDraft {
-  pub profile: String,
+  pub agent: String,
   pub name: String,
   pub model: String,
   pub effort: String,
@@ -411,16 +410,13 @@ fn agent_options(default: &str) -> Vec<SelectOption> {
 }
 
 /// The mode form's profile: the one chosen, else the first profile.
-fn mode_profile(
-  draft: &ModeDraft,
-  profiles: &[crate::core::agent_profiles::AgentProfile],
-) -> String {
-  if !draft.profile.is_empty() {
-    return draft.profile.clone();
+fn mode_agent(draft: &ModeDraft, profiles: &[crate::core::agent_profiles::AgentProfile]) -> String {
+  if !draft.agent.is_empty() {
+    return draft.agent.clone();
   }
   profiles
     .first()
-    .map(|p| format!("{}/{}", p.agent, p.name))
+    .map(|p| p.agent.clone())
     .unwrap_or_default()
 }
 
@@ -1736,7 +1732,7 @@ impl SettingsView {
           "app.notifyAgentFinished" => app.notify_agent_finished = value.as_bool().unwrap_or(true),
           "app.agentInstructions" => app.agent_instructions = text,
           "app.newProfileAgent" => self.new_profile.0 = text,
-          "app.modeProfile" => self.mode_draft.profile = text,
+          "app.modeAgent" => self.mode_draft.agent = text,
           "app.modeName" => {
             self.mode_draft.name = text;
             self.mode_error = None;
@@ -1754,12 +1750,9 @@ impl SettingsView {
               if let Some((_, name)) = app.default_profiles.iter_mut().find(|(a, _)| a == agent) {
                 *name = text;
               }
-            } else if let Some((agent, profile)) = field
-              .strip_prefix("app.defaultMode.")
-              .and_then(|key| key.split_once('/'))
-            {
+            } else if let Some(agent) = field.strip_prefix("app.defaultMode.") {
               let name = Some(text.as_str()).filter(|t| !t.is_empty());
-              if let Ok(modes) = agent_modes::set_default(&app.modes, agent, profile, name) {
+              if let Ok(modes) = agent_modes::set_default(&app.modes, agent, name) {
                 app.modes = modes;
               }
             }
@@ -1789,19 +1782,19 @@ impl SettingsView {
     }
   }
 
-  /// Saves the mode form as a mode of its profile, adding or replacing it.
+  /// Saves the mode form as a mode of its provider, adding or replacing it.
   fn save_mode(&mut self, cx: &mut Context<Self>) {
     let Some(app) = &mut self.app else {
       return;
     };
     let draft = ModeDraft {
-      profile: mode_profile(&self.mode_draft, &app.profiles),
+      agent: mode_agent(&self.mode_draft, &app.profiles),
       ..self.mode_draft.clone()
     };
-    let Some((agent, profile)) = draft.profile.split_once('/') else {
-      self.mode_error = Some("Choose a profile for the mode".into());
+    if draft.agent.is_empty() {
+      self.mode_error = Some("Choose a provider for the mode".into());
       return;
-    };
+    }
     let mode = agent_modes::Mode {
       name: draft.name.clone(),
       model: Some(draft.model.clone()),
@@ -1809,11 +1802,11 @@ impl SettingsView {
       permission_mode: Some(draft.permission.clone()),
       instructions: Some(draft.instructions.clone()),
     };
-    match agent_modes::save(&app.modes, agent, profile, mode) {
+    match agent_modes::save(&app.modes, &draft.agent, mode) {
       Ok(modes) => {
         app.modes = modes;
         self.mode_draft = ModeDraft {
-          profile: draft.profile.clone(),
+          agent: draft.agent.clone(),
           ..Default::default()
         };
         self.mode_error = None;
@@ -1823,17 +1816,12 @@ impl SettingsView {
     }
   }
 
-  /// Loads `agent/profile/mode` into the mode form.
+  /// Loads `agent/mode` into the mode form.
   fn edit_mode(&mut self, key: &str) {
-    let Some(app) = &self.app else {
+    let (Some(app), Some((agent, name))) = (&self.app, key.split_once('/')) else {
       return;
     };
-    let mut parts = key.splitn(3, '/');
-    let (Some(agent), Some(profile), Some(name)) = (parts.next(), parts.next(), parts.next())
-    else {
-      return;
-    };
-    let Some(mode) = agent_modes::modes_for(&app.modes, agent, profile)
+    let Some(mode) = agent_modes::modes_for(&app.modes, agent)
       .iter()
       .find(|m| m.name == name)
     else {
@@ -1841,7 +1829,7 @@ impl SettingsView {
     };
     let text = |v: &Option<String>| v.clone().unwrap_or_default();
     self.mode_draft = ModeDraft {
-      profile: format!("{agent}/{profile}"),
+      agent: agent.to_string(),
       name: mode.name.clone(),
       model: text(&mode.model),
       effort: text(&mode.effort),
@@ -1855,9 +1843,8 @@ impl SettingsView {
     let Some(app) = &mut self.app else {
       return;
     };
-    let mut parts = key.splitn(3, '/');
-    if let (Some(agent), Some(profile), Some(name)) = (parts.next(), parts.next(), parts.next()) {
-      app.modes = agent_modes::remove(&app.modes, agent, profile, name);
+    if let Some((agent, name)) = key.split_once('/') {
+      app.modes = agent_modes::remove(&app.modes, agent, name);
       self.save_fields(vec!["app.modes".into()], cx);
     }
   }
@@ -1868,7 +1855,6 @@ impl SettingsView {
       return;
     };
     app.profiles = crate::core::agent_profiles::remove(&app.profiles, agent, name);
-    app.modes = agent_modes::remove_profile(&app.modes, agent, name);
     for (a, default) in &mut app.default_profiles {
       if a == agent && default == name {
         default.clear();
@@ -1987,13 +1973,8 @@ impl SettingsView {
           .iter()
           .flat_map(|entry| {
             entry.modes.iter().map(move |mode| ModeRow {
-              key: format!("{}/{}/{}", entry.agent, entry.profile, mode.name),
-              label: format!(
-                "{} · {} · {}",
-                agent_label(&entry.agent),
-                entry.profile,
-                mode.name
-              ),
+              key: format!("{}/{}", entry.agent, mode.name),
+              label: format!("{} · {}", agent_label(&entry.agent), mode.name),
               summary: mode_summary(mode),
               default: entry.default.as_deref() == Some(mode.name.as_str()),
             })
@@ -2003,8 +1984,8 @@ impl SettingsView {
           .modes
           .iter()
           .map(|entry| DefaultMode {
-            profile: format!("{}/{}", entry.agent, entry.profile),
-            label: format!("{} · {}", agent_label(&entry.agent), entry.profile),
+            agent: entry.agent.clone(),
+            label: agent_label(&entry.agent).to_string(),
             value: entry.default.clone().unwrap_or_default(),
             options: std::iter::once(SelectOption {
               value: String::new(),
@@ -2018,16 +1999,14 @@ impl SettingsView {
           })
           .collect(),
         mode_draft: ModeDraft {
-          profile: mode_profile(&self.mode_draft, &app.profiles),
+          agent: mode_agent(&self.mode_draft, &app.profiles),
           ..self.mode_draft.clone()
         },
         mode_error: self.mode_error.clone(),
-        mode_profile_options: app
-          .profiles
-          .iter()
-          .map(|p| SelectOption {
-            value: format!("{}/{}", p.agent, p.name),
-            label: format!("{} · {}", agent_label(&p.agent), p.name),
+        mode_agent_options: data::profile_agents()
+          .map(|agent| SelectOption {
+            value: agent.to_string(),
+            label: agent_label(agent).to_string(),
           })
           .collect(),
         effort_options: options(&[
@@ -2702,7 +2681,7 @@ impl SettingsView {
       .children((!app.profiles.is_empty()).then(|| self.profile_modes(app, p, window, cx)))
   }
 
-  /// Modes: each profile's default mode, its modes, and the add or edit form.
+  /// Modes: each provider's default mode, its modes, and the add or edit form.
   fn profile_modes(
     &mut self,
     app: &Application,
@@ -2711,12 +2690,12 @@ impl SettingsView {
     cx: &mut Context<Self>,
   ) -> gpui::Div {
     let mut block = div().flex().flex_col().gap_3().mt_3().child(label("Modes")).child(help(
-      "Presets on a profile's account: model, effort, permission mode and instructions. Pick one in the prompt's agent list, or start a prompt with @profile/mode.",
+      "Presets for a provider, shared by all its profiles: model, effort, permission mode and instructions. Pick one in the prompt's agent list, or start a prompt with @profile/mode.",
       p,
       0.,
     ));
     for default in &app.default_modes {
-      let field = format!("app.defaultMode.{}", default.profile);
+      let field = format!("app.defaultMode.{}", default.agent);
       let select = self
         .controls
         .select(&field, &default.options, &default.value, window, cx);
@@ -2724,7 +2703,7 @@ impl SettingsView {
       block = block.child(saved_field_block(
         &name,
         form::select_field(
-          format!("settings-default-mode-{}", default.profile),
+          format!("settings-default-mode-{}", default.agent),
           &name,
           &select,
           false,
@@ -2785,9 +2764,9 @@ impl SettingsView {
     }
     let draft = &app.mode_draft;
     let profile = self.controls.select(
-      "app.modeProfile",
-      &app.mode_profile_options,
-      &draft.profile,
+      "app.modeAgent",
+      &app.mode_agent_options,
+      &draft.agent,
       window,
       cx,
     );

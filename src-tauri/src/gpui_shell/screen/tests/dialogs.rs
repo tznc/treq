@@ -348,7 +348,7 @@ fn agent_prompt_picks_a_profile_mode_from_the_agent_list(cx: &mut TestAppContext
     ("agent_profiles", r#"[{"agent":"claude","name":"work"}]"#),
     (
       "agent_modes",
-      r#"[{"agent":"claude","profile":"work","modes":[{"name":"deep"}]}]"#,
+      r#"[{"agent":"claude","modes":[{"name":"deep"}]}]"#,
     ),
   ]);
   let (mut h, host) = modal_harness(cx, host, agent_modal());

@@ -243,7 +243,7 @@ impl Model {
       return (None, Vec::new());
     };
     let modes = agent_modes::parse(get(agent_modes::MODES_SETTING).as_deref());
-    let args = agent_modes::resolve(&modes, id, &profile.name, None)
+    let args = agent_modes::resolve(&modes, id, None)
       .map(|mode| agent_modes::cli_args(id, &mode))
       .unwrap_or_default();
     (Some(profile.name), args)
@@ -355,7 +355,7 @@ mod tests {
       ("default_profile_claude".to_string(), "work".to_string()),
       (
         "agent_modes".to_string(),
-        r#"[{"agent":"claude","profile":"work","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#.to_string(),
+        r#"[{"agent":"claude","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#.to_string(),
       ),
     ]
     .into();
@@ -380,7 +380,7 @@ mod tests {
       ("default_profile_gemini".to_string(), "work".to_string()),
       (
         "agent_modes".to_string(),
-        r#"[{"agent":"gemini","profile":"work","default":"pro","modes":[{"name":"pro","model":"gemini-3-pro-preview"}]}]"#.to_string(),
+        r#"[{"agent":"gemini","default":"pro","modes":[{"name":"pro","model":"gemini-3-pro-preview"}]}]"#.to_string(),
       ),
     ]
     .into();

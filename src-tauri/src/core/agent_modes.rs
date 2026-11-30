@@ -1,19 +1,19 @@
-//! Modes of an agent account profile: named presets, such as `deep` and
-//! `fast` for Claude's `work` profile, that start the agent with its own
-//! model, effort, permission mode and extra instructions on the same
-//! account. Each profile can mark one mode as its default.
+//! Modes of an agent provider: named presets, such as `deep` and `fast` for
+//! Claude, that start the agent with its own model, effort, permission mode
+//! and extra instructions. Every profile of the provider can use them. Each
+//! provider can mark one mode as its default.
 
 use serde::{Deserialize, Serialize};
 
 use super::agent_profiles::validate_name;
 
-/// The app setting holding every profile's modes, as JSON.
+/// The app setting holding every provider's modes, as JSON.
 pub const MODES_SETTING: &str = "agent_modes";
 
 /// The permission modes a mode can start in.
 pub const PERMISSION_MODES: [&str; 2] = ["acceptEdits", "plan"];
 
-/// One preset of a profile. Unset fields keep the agent's own default.
+/// One preset of a provider. Unset fields keep the agent's own default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Mode {
@@ -28,19 +28,19 @@ pub struct Mode {
   pub instructions: Option<String>,
 }
 
-/// The modes of one profile, and which one it starts with.
+/// The modes of one provider, and which one it starts with. Unknown fields
+/// are refused so the earlier per-profile modes are dropped, not merged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ProfileModes {
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProviderModes {
   pub agent: String,
-  pub profile: String,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub default: Option<String>,
   pub modes: Vec<Mode>,
 }
 
-/// Every profile's modes, as stored in [`MODES_SETTING`].
-pub type Modes = Vec<ProfileModes>;
+/// Every provider's modes, as stored in [`MODES_SETTING`].
+pub type Modes = Vec<ProviderModes>;
 
 /// The modes stored in [`MODES_SETTING`]; nothing when unset or invalid.
 pub fn parse(json: Option<&str>) -> Modes {
@@ -56,34 +56,27 @@ pub fn to_json(modes: &Modes) -> String {
   })
 }
 
-/// `agent`'s `profile`'s modes, in the order they were added.
-pub fn modes_for<'a>(all: &'a Modes, agent: &str, profile: &str) -> &'a [Mode] {
-  find(all, agent, profile).map_or(&[], |p| p.modes.as_slice())
+/// `agent`'s modes, in the order they were added.
+pub fn modes_for<'a>(all: &'a Modes, agent: &str) -> &'a [Mode] {
+  find(all, agent).map_or(&[], |p| p.modes.as_slice())
 }
 
-fn find<'a>(all: &'a Modes, agent: &str, profile: &str) -> Option<&'a ProfileModes> {
-  all
-    .iter()
-    .find(|p| p.agent == agent && p.profile == profile)
+fn find<'a>(all: &'a Modes, agent: &str) -> Option<&'a ProviderModes> {
+  all.iter().find(|p| p.agent == agent)
 }
 
-/// `all` with the profile's entry changed by `edit`, created if missing.
-fn with_profile(
+/// `all` with the provider's entry changed by `edit`, created if missing.
+fn with_provider(
   all: &Modes,
   agent: &str,
-  profile: &str,
-  edit: impl FnOnce(&mut ProfileModes) -> Result<(), String>,
+  edit: impl FnOnce(&mut ProviderModes) -> Result<(), String>,
 ) -> Result<Modes, String> {
   let mut all = all.clone();
-  let index = match all
-    .iter()
-    .position(|p| p.agent == agent && p.profile == profile)
-  {
+  let index = match all.iter().position(|p| p.agent == agent) {
     Some(index) => index,
     None => {
-      all.push(ProfileModes {
+      all.push(ProviderModes {
         agent: agent.into(),
-        profile: profile.into(),
         ..Default::default()
       });
       all.len() - 1
@@ -104,11 +97,11 @@ fn set(value: Option<String>) -> Option<String> {
 /// The name a mode saved with a blank name gets.
 pub const DEFAULT_MODE: &str = "default";
 
-/// `all` with `mode` saved for the profile: added, or replacing the mode
+/// `all` with `mode` saved for the provider: added, or replacing the mode
 /// of the same name. Names follow profile names; empty fields are unset.
-/// A blank name saves [`DEFAULT_MODE`], which becomes the profile's default
+/// A blank name saves [`DEFAULT_MODE`], which becomes the provider's default
 /// when it has none.
-pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes, String> {
+pub fn save(all: &Modes, agent: &str, mode: Mode) -> Result<Modes, String> {
   let blank = mode.name.trim().is_empty();
   let name = if blank { DEFAULT_MODE } else { &mode.name };
   let mode = Mode {
@@ -123,7 +116,7 @@ pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes
       return Err(format!("Unknown permission mode {permission}"));
     }
   }
-  with_profile(all, agent, profile, |p| {
+  with_provider(all, agent, |p| {
     if blank && p.default.is_none() {
       p.default = Some(mode.name.clone());
     }
@@ -135,9 +128,9 @@ pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes
   })
 }
 
-/// `all` without the profile's mode `name`; it stops being the default.
-pub fn remove(all: &Modes, agent: &str, profile: &str, name: &str) -> Modes {
-  with_profile(all, agent, profile, |p| {
+/// `all` without the provider's mode `name`; it stops being the default.
+pub fn remove(all: &Modes, agent: &str, name: &str) -> Modes {
+  with_provider(all, agent, |p| {
     p.modes.retain(|m| m.name != name);
     if p.default.as_deref() == Some(name) {
       p.default = None;
@@ -145,45 +138,28 @@ pub fn remove(all: &Modes, agent: &str, profile: &str, name: &str) -> Modes {
     Ok(())
   })
   .unwrap_or_else(|e| {
-    log::warn!("Could not remove mode {name} from {agent}/{profile}: {e}");
+    log::warn!("Could not remove mode {name} from {agent}: {e}");
     all.clone()
   })
 }
 
-/// `all` with the profile's default mode set, or cleared with `None`.
-pub fn set_default(
-  all: &Modes,
-  agent: &str,
-  profile: &str,
-  name: Option<&str>,
-) -> Result<Modes, String> {
+/// `all` with the provider's default mode set, or cleared with `None`.
+pub fn set_default(all: &Modes, agent: &str, name: Option<&str>) -> Result<Modes, String> {
   if let Some(name) = name {
-    if !modes_for(all, agent, profile)
-      .iter()
-      .any(|m| m.name == name)
-    {
-      return Err(format!("{profile} has no mode named {name}"));
+    if !modes_for(all, agent).iter().any(|m| m.name == name) {
+      return Err(format!("{agent} has no mode named {name}"));
     }
   }
-  with_profile(all, agent, profile, |p| {
+  with_provider(all, agent, |p| {
     p.default = name.map(str::to_string);
     Ok(())
   })
 }
 
-/// `all` without any of a removed profile's modes.
-pub fn remove_profile(all: &Modes, agent: &str, profile: &str) -> Modes {
-  all
-    .iter()
-    .filter(|p| !(p.agent == agent && p.profile == profile))
-    .cloned()
-    .collect()
-}
-
-/// The mode a session on the profile starts with: the chosen one, else the
-/// profile's default. `None` keeps the agent's own settings.
-pub fn resolve(all: &Modes, agent: &str, profile: &str, chosen: Option<&str>) -> Option<Mode> {
-  let entry = find(all, agent, profile)?;
+/// The mode a session of `agent` starts with: the chosen one, else the
+/// provider's default. `None` keeps the agent's own settings.
+pub fn resolve(all: &Modes, agent: &str, chosen: Option<&str>) -> Option<Mode> {
+  let entry = find(all, agent)?;
   [chosen, entry.default.as_deref()]
     .into_iter()
     .flatten()
@@ -262,55 +238,55 @@ mod tests {
 
   #[test]
   fn round_trips_through_json_and_drops_bad_json() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
     assert_eq!(parse(Some(&to_json(&all))), all);
     assert!(parse(None).is_empty());
     assert!(parse(Some("{not json")).is_empty());
     // Unset fields stay out of the stored JSON.
-    let plain = save(&Vec::new(), "claude", "work", mode("fast")).unwrap();
+    let plain = save(&Vec::new(), "claude", mode("fast")).unwrap();
     assert_eq!(
       to_json(&plain),
-      r#"[{"agent":"claude","profile":"work","modes":[{"name":"fast"}]}]"#
+      r#"[{"agent":"claude","modes":[{"name":"fast"}]}]"#
     );
   }
 
   #[test]
-  fn saves_modes_per_profile() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    let all = save(&all, "claude", "work", mode("fast")).unwrap();
-    let all = save(&all, "claude", "personal", mode("fast")).unwrap();
-    let names = |p: &str| -> Vec<String> {
-      modes_for(&all, "claude", p)
+  fn saves_modes_per_provider() {
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    let all = save(&all, "claude", mode("fast")).unwrap();
+    let all = save(&all, "codex", mode("fast")).unwrap();
+    let names = |agent: &str| -> Vec<String> {
+      modes_for(&all, agent)
         .iter()
         .map(|m| m.name.clone())
         .collect()
     };
-    assert_eq!(names("work"), ["deep", "fast"]);
-    assert_eq!(names("personal"), ["fast"]);
-    assert!(modes_for(&all, "codex", "work").is_empty());
+    assert_eq!(names("claude"), ["deep", "fast"]);
+    assert_eq!(names("codex"), ["fast"]);
+    assert!(modes_for(&all, "gemini").is_empty());
   }
 
   #[test]
   fn a_blank_name_saves_the_default_mode() {
-    let all = save(&Vec::new(), "claude", "work", mode("  ")).unwrap();
-    assert_eq!(modes_for(&all, "claude", "work"), [mode("default")]);
-    assert_eq!(resolve(&all, "claude", "work", None), Some(mode("default")));
+    let all = save(&Vec::new(), "claude", mode("  ")).unwrap();
+    assert_eq!(modes_for(&all, "claude"), [mode("default")]);
+    assert_eq!(resolve(&all, "claude", None), Some(mode("default")));
     // An existing default is kept.
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
-    let all = save(&all, "claude", "work", mode("")).unwrap();
-    assert_eq!(resolve(&all, "claude", "work", None), Some(deep()));
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    let all = set_default(&all, "claude", Some("deep")).unwrap();
+    let all = save(&all, "claude", mode("")).unwrap();
+    assert_eq!(resolve(&all, "claude", None), Some(deep()));
   }
 
   #[test]
   fn saving_a_mode_of_the_same_name_replaces_it() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
     let edited = Mode {
       model: Some("sonnet".into()),
       ..deep()
     };
-    let all = save(&all, "claude", "work", edited.clone()).unwrap();
-    assert_eq!(modes_for(&all, "claude", "work"), [edited]);
+    let all = save(&all, "claude", edited.clone()).unwrap();
+    assert_eq!(modes_for(&all, "claude"), [edited]);
   }
 
   #[test]
@@ -321,57 +297,51 @@ mod tests {
       instructions: Some("".into()),
       ..Default::default()
     };
-    let all = save(&Vec::new(), "claude", "work", blank).unwrap();
-    assert_eq!(modes_for(&all, "claude", "work"), [mode("fast")]);
-    save(&all, "claude", "work", mode("Deep Work")).unwrap_err();
+    let all = save(&Vec::new(), "claude", blank).unwrap();
+    assert_eq!(modes_for(&all, "claude"), [mode("fast")]);
+    save(&all, "claude", mode("Deep Work")).unwrap_err();
     let bad_permission = Mode {
       permission_mode: Some("yolo".into()),
       ..mode("x")
     };
-    save(&all, "claude", "work", bad_permission).unwrap_err();
+    save(&all, "claude", bad_permission).unwrap_err();
   }
 
   #[test]
   fn removing_the_default_mode_clears_the_default() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    let all = save(&all, "claude", "work", mode("fast")).unwrap();
-    let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
-    let all = remove(&all, "claude", "work", "deep");
-    assert_eq!(modes_for(&all, "claude", "work"), [mode("fast")]);
-    assert_eq!(resolve(&all, "claude", "work", None), None);
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    let all = save(&all, "claude", mode("fast")).unwrap();
+    let all = set_default(&all, "claude", Some("deep")).unwrap();
+    let all = remove(&all, "claude", "deep");
+    assert_eq!(modes_for(&all, "claude"), [mode("fast")]);
+    assert_eq!(resolve(&all, "claude", None), None);
   }
 
   #[test]
-  fn the_default_must_be_one_of_the_profiles_modes() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    set_default(&all, "claude", "work", Some("fast")).unwrap_err();
-    let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
-    let cleared = set_default(&all, "claude", "work", None).unwrap();
-    assert_eq!(resolve(&cleared, "claude", "work", None), None);
+  fn the_default_must_be_one_of_the_providers_modes() {
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    set_default(&all, "claude", Some("fast")).unwrap_err();
+    let all = set_default(&all, "claude", Some("deep")).unwrap();
+    let cleared = set_default(&all, "claude", None).unwrap();
+    assert_eq!(resolve(&cleared, "claude", None), None);
   }
 
   #[test]
   fn resolves_the_chosen_mode_then_the_default() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    let all = save(&all, "claude", "work", mode("fast")).unwrap();
-    let all = set_default(&all, "claude", "work", Some("fast")).unwrap();
-    assert_eq!(resolve(&all, "claude", "work", Some("deep")), Some(deep()));
-    assert_eq!(resolve(&all, "claude", "work", None), Some(mode("fast")));
-    // A mode the profile doesn't have falls back to its default.
-    assert_eq!(
-      resolve(&all, "claude", "work", Some("gone")),
-      Some(mode("fast"))
-    );
-    assert_eq!(resolve(&all, "claude", "personal", Some("deep")), None);
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    let all = save(&all, "claude", mode("fast")).unwrap();
+    let all = set_default(&all, "claude", Some("fast")).unwrap();
+    assert_eq!(resolve(&all, "claude", Some("deep")), Some(deep()));
+    assert_eq!(resolve(&all, "claude", None), Some(mode("fast")));
+    // A mode the provider doesn't have falls back to its default.
+    assert_eq!(resolve(&all, "claude", Some("gone")), Some(mode("fast")));
+    assert_eq!(resolve(&all, "codex", Some("deep")), None);
   }
 
   #[test]
-  fn removing_a_profile_drops_its_modes() {
-    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    let all = save(&all, "claude", "personal", mode("fast")).unwrap();
-    let all = remove_profile(&all, "claude", "work");
-    assert!(modes_for(&all, "claude", "work").is_empty());
-    assert_eq!(modes_for(&all, "claude", "personal"), [mode("fast")]);
+  fn drops_the_earlier_per_profile_modes() {
+    let old = r#"[{"agent":"claude","profile":"work","modes":[{"name":"deep"}]}]"#;
+    assert!(parse(Some(old)).is_empty());
   }
 
   #[test]

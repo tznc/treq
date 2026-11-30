@@ -4675,7 +4675,7 @@ fn agent_profile_mode(
   let mode = profile.as_ref().and_then(|p| {
     let modes = agent_modes::parse(app(agent_modes::MODES_SETTING).as_deref());
     let chosen = chosen_mode.filter(|_| chosen_profile == Some(p.name.as_str()));
-    agent_modes::resolve(&modes, agent, &p.name, chosen)
+    agent_modes::resolve(&modes, agent, chosen)
   });
   (profile, mode)
 }
