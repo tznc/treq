@@ -3019,9 +3019,12 @@ fn merged_stack_row(
     None => "Merged".into(),
   };
   div()
-    .id(SharedString::from(format!("workspace-stack-merged-{index}")))
+    .id(SharedString::from(format!(
+      "workspace-stack-merged-{index}"
+    )))
     .role(Role::ListItem)
     .aria_label(format!("{}, merged", entry.title))
+    .test_support()
     .relative()
     .flex()
     .items_start()

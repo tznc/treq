@@ -1906,16 +1906,19 @@ pub fn workspace_status(
 mod tests {
   use super::{
     diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
-    parse_hunk_spec, parse_workspace_metadata, plan_merge_landing, plan_workspace_target_move,
+    merged_stack_histories, parse_hunk_spec, parse_workspace_metadata, plan_merge_landing,
+    plan_workspace_target_move, record_merged_stack,
     resolve_workspace_diff_base_revision_from_last_rebased,
     resolve_workspace_diff_conflict_marker_style,
     resolve_workspace_diff_tip_revision_from_workspace_state,
-    merged_stack_histories, record_merged_stack, resolve_workspace_diff_workspace_revision,
-    retarget_child_prs, HunkSpec, MergeLandingPlan, MergedStackEntry, WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget, WorkspaceTargetMoveStep,
+    resolve_workspace_diff_workspace_revision, retarget_child_prs, HunkSpec, MergeLandingPlan,
+    MergedStackEntry, WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget,
+    WorkspaceTargetMoveStep,
   };
   use crate::jj;
   use crate::local_db::Workspace;
   use rusqlite::Connection;
+  use std::collections::HashMap;
   use std::fs;
   use std::process::Command;
   use tempfile::TempDir;

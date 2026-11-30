@@ -172,8 +172,10 @@ fn the_stack_panel_keeps_the_workspaces_that_already_merged(cx: &mut TestAppCont
 #[gpui::test]
 fn the_stack_panel_shows_merged_workspaces_from_the_stack_s_root(cx: &mut TestAppContext) {
   let mut host = stack_host(&[(6, "feat/gamma", "main"), (7, "feat/delta", "feat/gamma")]);
-  host.workspaces[0].metadata =
-    Some(serde_json::json!({ "merged_stack": [{ "branch": "feat/alpha", "title": "Alpha" }]}).to_string());
+  host.workspaces[0].metadata = Some(
+    serde_json::json!({ "merged_stack": [{ "branch": "feat/alpha", "title": "Alpha" }]})
+      .to_string(),
+  );
   let (mut h, _) = workspace_harness(cx, host, code_route());
   assert!(lists(&h.rendered(), "Alpha, merged"));
 }
