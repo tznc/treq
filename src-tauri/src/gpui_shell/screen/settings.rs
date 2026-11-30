@@ -2010,7 +2010,7 @@ impl SettingsView {
           })
           .collect(),
         effort_options: options(&[
-          ("", "Default effort"),
+          ("", "Default"),
           ("low", "Low"),
           ("medium", "Medium"),
           ("high", "High"),
@@ -2018,7 +2018,7 @@ impl SettingsView {
           ("max", "Max"),
         ]),
         permission_options: options(&[
-          ("", "Default permissions"),
+          ("", "Default"),
           ("acceptEdits", "Accept edits"),
           ("plan", "Plan"),
         ]),
@@ -2770,20 +2770,12 @@ impl SettingsView {
       window,
       cx,
     );
-    let name = self.controls.input(
-      "app.modeName",
-      &draft.name,
-      "Name, or blank for default",
-      window,
-      cx,
-    );
-    let model = self.controls.input(
-      "app.modeModel",
-      &draft.model,
-      "Model, such as opus",
-      window,
-      cx,
-    );
+    let name = self
+      .controls
+      .input("app.modeName", &draft.name, "Blank for default", window, cx);
+    let model = self
+      .controls
+      .input("app.modeModel", &draft.model, "Such as opus", window, cx);
     let effort = self.controls.select(
       "app.modeEffort",
       &app.effort_options,
@@ -2806,45 +2798,68 @@ impl SettingsView {
       window,
       cx,
     );
-    let row = || div().flex().items_center().gap_2();
+    let row = || div().flex().items_start().gap_2();
+    let field = |id: &str, name: &str| {
+      ui::Field::new(SharedString::from(id.to_string()), p).label(name.to_string())
+    };
     block
       .child(
         row()
-          .child(div().w(zpx(200.)).flex_none().child(form::select_field(
-            "settings-mode-profile",
-            "Mode profile",
-            &profile,
-            false,
-          )))
-          .child(div().flex_1().min_w_0().child(form::input_field(
-            "settings-mode-name",
-            &name,
-            false,
-            false,
-          ))),
+          .child(div().w(zpx(200.)).flex_none().child(
+            field("settings-mode-provider-field", "Provider").child(form::select_field(
+              "settings-mode-profile",
+              "Provider",
+              &profile,
+              false,
+            )),
+          ))
+          .child(
+            div().flex_1().min_w_0().child(
+              field("settings-mode-name-field", "Name")
+                .error(app.mode_error.clone())
+                .child(form::input_field("settings-mode-name", &name, false, false)),
+            ),
+          ),
       )
       .child(
         row()
-          .child(div().flex_1().min_w_0().child(form::input_field(
-            "settings-mode-model",
-            &model,
-            false,
-            false,
-          )))
-          .child(div().w(zpx(150.)).flex_none().child(form::select_field(
-            "settings-mode-effort",
-            "Effort",
-            &effort,
-            false,
-          )))
-          .child(div().w(zpx(150.)).flex_none().child(form::select_field(
-            "settings-mode-permission",
-            "Permission mode",
-            &permission,
-            false,
-          ))),
+          .child(
+            div()
+              .flex_1()
+              .min_w_0()
+              .child(
+                field("settings-mode-model-field", "Model").child(form::input_field(
+                  "settings-mode-model",
+                  &model,
+                  false,
+                  false,
+                )),
+              ),
+          )
+          .child(div().w(zpx(150.)).flex_none().child(
+            field("settings-mode-effort-field", "Effort").child(form::select_field(
+              "settings-mode-effort",
+              "Effort",
+              &effort,
+              false,
+            )),
+          ))
+          .child(div().w(zpx(150.)).flex_none().child(
+            field("settings-mode-permission-field", "Permissions").child(form::select_field(
+              "settings-mode-permission",
+              "Permission mode",
+              &permission,
+              false,
+            )),
+          )),
       )
-      .child(form::textarea_field(&instructions, false, false))
+      .child(
+        field("settings-mode-instructions-field", "Instructions").child(form::textarea_field(
+          &instructions,
+          false,
+          false,
+        )),
+      )
       .child(
         row().justify_end().child(
           Button::new("settings-mode-save", p)
@@ -2854,11 +2869,6 @@ impl SettingsView {
             .on_click(self.press("app.saveMode")),
         ),
       )
-      .children(app.mode_error.as_ref().map(|err| {
-        ui::text(div(), TextSize::Sm)
-          .text_color(p.destructive)
-          .child(err.clone())
-      }))
   }
 
   fn application(

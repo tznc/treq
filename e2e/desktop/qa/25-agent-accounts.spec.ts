@@ -52,10 +52,10 @@ test("agent accounts: provider modes", async ({ page }) => {
     await settle(page, 800);
   }
 
-  const name = page.getByRole("textbox", { name: "Name, or blank for default" });
+  const name = page.getByRole("textbox", { name: "Blank for default" });
   await name.scrollIntoViewIfNeeded();
   await name.fill("deep");
-  await page.getByRole("textbox", { name: "Model, such as opus" }).fill("opus");
+  await page.getByRole("textbox", { name: "Such as opus" }).fill("opus");
   for (const [combobox, downs] of [["Effort", 3], ["Permission mode", 2]] as const) {
     await page.getByRole("combobox", { name: combobox, exact: true }).click();
     for (let i = 0; i < downs; i++) await page.keyboard.press("ArrowDown");
@@ -77,7 +77,7 @@ test("agent accounts: provider modes", async ({ page }) => {
     expectations: [
       "Under 'Modes', a row 'Claude · deep' summarizes opus, high effort and Plan, with Edit and Remove",
       "A 'Default mode for Claude' select sits above the modes",
-      "The mode form is empty again: provider, name, model, effort, permission and instructions, then Save mode",
+      "The mode form is empty again, each field labelled: Provider, Name, Model, Effort, Permissions, Instructions",
     ],
   });
 });
@@ -98,7 +98,7 @@ test("agent accounts: a blank mode name saves the default mode", async ({ page }
   }
 
   const modes = await page.getByRole("button", { name: "Edit", exact: true }).count();
-  const model = page.getByRole("textbox", { name: "Model, such as opus" });
+  const model = page.getByRole("textbox", { name: "Such as opus" });
   await model.scrollIntoViewIfNeeded();
   await model.fill("sonnet");
   await page.getByRole("button", { name: "Save mode", exact: true }).click();
@@ -112,8 +112,42 @@ test("agent accounts: a blank mode name saves the default mode", async ({ page }
     title: "Settings: a blank mode name",
     expectations: [
       "A mode row ending in '· default (default)' summarizes sonnet",
-      "The mode name field shows the placeholder 'Name, or blank for default'",
-      "No red validation error shows under Save mode",
+      "The mode name field is labelled Name, with the placeholder 'Blank for default'",
+      "No select text is cut off: Effort and Permissions both read 'Default'",
+    ],
+  });
+});
+
+test("agent accounts: a bad mode name shows its error under the name", async ({ page }) => {
+  await ready(page);
+  if ((await page.getByRole("button", { name: "Back", exact: true }).count()) === 0) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  await page.getByRole("tab", { name: "Application" }).click();
+  await settle(page, 1200);
+  const profile = page.getByRole("textbox", { name: "work" });
+  await profile.scrollIntoViewIfNeeded();
+  if ((await page.getByRole("button", { name: "Remove", exact: true }).count()) === 0) {
+    await profile.fill("work");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await settle(page, 800);
+  }
+
+  const name = page.getByRole("textbox", { name: "Blank for default" });
+  await name.scrollIntoViewIfNeeded();
+  await name.fill("Deep Work");
+  await page.getByRole("button", { name: "Save mode", exact: true }).click();
+  await settle(page, 900);
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await settle(page, 300);
+
+  await capture(page, {
+    name: "25-agent-accounts-04-mode-name-error",
+    title: "Settings: a bad mode name",
+    expectations: [
+      "A red error explaining the allowed name characters sits directly under the Name field",
+      "Nothing red shows under Save mode",
+      "The Name field still holds 'Deep Work'",
     ],
   });
 });
