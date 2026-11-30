@@ -168,8 +168,7 @@ pub fn mention<'a>(
   let rest = prompt.trim_start().strip_prefix('@')?;
   let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
   let (token, rest) = rest.split_at(end);
-  // `@profile/mode`; a part after `/` that is no valid name (a path) is
-  // no mention.
+  // `@profile/mode`: a part after `/` that isn't a valid name (a path) is no mention.
   let (name, mode) = super::agent_modes::split_target(token);
   if mode.is_some_and(|m| validate_name(m).as_deref() != Ok(m)) {
     return None;
