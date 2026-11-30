@@ -40,10 +40,10 @@ const DROPDOWN_OFFSET: f32 = 4.;
 const SHADOW_MARGIN: f32 = 8.;
 /// Gap between a tooltip and its element: base-ui's `sideOffset` in
 /// `ui/tooltip.tsx`.
-const TOOLTIP_OFFSET: f32 = 6.;
+pub(crate) const TOOLTIP_OFFSET: f32 = 6.;
 /// How close a tooltip may come to the window's edge, as base-ui's
 /// collision padding.
-const EDGE_PADDING: f32 = 5.;
+pub(crate) const EDGE_PADDING: f32 = 5.;
 /// `TextSize::Sm`: 13px on a 20px line.
 const TEXT_SIZE: f32 = 13.;
 const LINE_HEIGHT: f32 = 20.;
@@ -102,6 +102,40 @@ pub enum TooltipContent {
     text: SharedString,
     keys: SharedString,
   },
+}
+
+impl TooltipContent {
+  /// What the tooltip says, as one line: its accessible name.
+  pub fn label(&self) -> String {
+    match self {
+      Self::Text(text) => text.to_string(),
+      Self::Shortcut { text, keys } => format!("{text} ({keys})"),
+      Self::Branch {
+        name,
+        title,
+        target,
+        conflicted,
+        pr,
+      } => {
+        let branch = match target {
+          Some(target) => format!("{title} → {target}"),
+          None => title.to_string(),
+        };
+        let lines = [
+          name.as_ref().map(|n| n.to_string()),
+          Some(branch),
+          conflicted.then(|| "Conflicts detected".to_string()),
+          pr.map(|pr| pr.pill().0.to_string()),
+        ];
+        lines.into_iter().flatten().collect::<Vec<_>>().join(", ")
+      }
+      Self::List { title, items } => std::iter::once(title)
+        .chain(items)
+        .map(|s| s.as_ref())
+        .collect::<Vec<_>>()
+        .join(", "),
+    }
+  }
 }
 
 /// `ui/kbd.tsx`'s `Kbd`: `h-5 min-w-5 px-1 rounded-sm text-xs font-medium`.
@@ -806,118 +840,135 @@ fn place_submenu(
   gpui::point(px(x), px(y))
 }
 
-impl PopupView {
-  fn render_tooltip(&self, content: &TooltipContent, cx: &App) -> gpui::AnyElement {
-    let palette = &self.palette;
-    match content {
-      // Text `tooltip_size` fits on one line stays there, even if its shaped width is a hair over.
-      TooltipContent::Text(text) => div()
-        .when(
-          wrapped_text(cx, text, TOOLTIP_MAX_WIDTH - 24. - 2.).1 == 1,
-          |this| this.whitespace_nowrap(),
-        )
-        .child(text.clone())
-        .into_any_element(),
-      TooltipContent::Shortcut { text, keys } => div()
-        .flex()
-        .items_center()
-        .gap(zpx(KBD_GAP))
-        .child(text.clone())
-        .child(
-          // Short label (kbd hint). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .selector("tooltip-kbd")
-            .h(zpx(KBD_HEIGHT))
-            .min_w(zpx(KBD_HEIGHT))
-            .px(zpx(KBD_PADDING_X))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(radius::MD)
-            .bg(palette.muted)
-            .text_color(palette.muted_foreground)
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(keys.clone()),
-        )
-        .into_any_element(),
-      TooltipContent::Branch {
-        name,
-        title,
-        target,
-        conflicted,
-        pr,
-      } => div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .when_some(name.as_ref(), |this, name| {
-          let one_line = wrapped_text(cx, name, BRANCH_NAME_MAX_WIDTH).1 == 1;
-          this.child(
-            div()
-              .max_w(zpx(BRANCH_NAME_MAX_WIDTH))
-              .when(one_line, |this| this.whitespace_nowrap())
-              .child(name.clone()),
-          )
-        })
-        .child(
+/// What a tooltip shows, as the React app's `TooltipContent` draws it.
+fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpui::AnyElement {
+  match content {
+    // Text `tooltip_size` fits on one line stays there, even if its shaped width is a hair over.
+    TooltipContent::Text(text) => div()
+      .when(
+        wrapped_text(cx, text, TOOLTIP_MAX_WIDTH - 24. - 2.).1 == 1,
+        |this| this.whitespace_nowrap(),
+      )
+      .child(text.clone())
+      .into_any_element(),
+    TooltipContent::Shortcut { text, keys } => div()
+      .flex()
+      .items_center()
+      .gap(zpx(KBD_GAP))
+      .child(text.clone())
+      .child(
+        // Short label (kbd hint). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
+          .selector("tooltip-kbd")
+          .h(zpx(KBD_HEIGHT))
+          .min_w(zpx(KBD_HEIGHT))
+          .px(zpx(KBD_PADDING_X))
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded(radius::MD)
+          .bg(palette.muted)
+          .text_color(palette.muted_foreground)
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .child(keys.clone()),
+      )
+      .into_any_element(),
+    TooltipContent::Branch {
+      name,
+      title,
+      target,
+      conflicted,
+      pr,
+    } => div()
+      .flex()
+      .flex_col()
+      .gap_1()
+      .when_some(name.as_ref(), |this, name| {
+        let one_line = wrapped_text(cx, name, BRANCH_NAME_MAX_WIDTH).1 == 1;
+        this.child(
           div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .font_family(theme::MONO_FONT)
-            .child(
-              svg()
-                .path(theme::ICON_BRANCH)
-                .size(zpx(12.))
-                .flex_none()
-                .text_color(palette.popover_foreground),
+            .max_w(zpx(BRANCH_NAME_MAX_WIDTH))
+            .when(one_line, |this| this.whitespace_nowrap())
+            .child(name.clone()),
+        )
+      })
+      .child(
+        div()
+          .flex()
+          .items_center()
+          .gap_1p5()
+          .font_family(theme::MONO_FONT)
+          .child(
+            svg()
+              .path(theme::ICON_BRANCH)
+              .size(zpx(12.))
+              .flex_none()
+              .text_color(palette.popover_foreground),
+          )
+          .child(title.clone())
+          .when_some(target.as_ref(), |this, target| {
+            this.child(
+              div()
+                .text_color(palette.muted_foreground)
+                .child(format!("→ {target}")),
             )
-            .child(title.clone())
-            .when_some(target.as_ref(), |this, target| {
-              this.child(
-                div()
-                  .text_color(palette.muted_foreground)
-                  .child(format!("→ {target}")),
-              )
-            }),
-        )
-        .when(*conflicted, |this| {
-          this.child(
-            div()
-              .text_color(palette.destructive)
-              .child("Conflicts detected"),
-          )
-        })
-        .when_some(*pr, |this, pr| {
-          let (label, icon, tone) = pr.pill();
-          this.child(
-            div()
-              .flex()
-              .child(ui::Badge::new(label, palette).tone(tone).icon(icon)),
-          )
-        })
-        .into_any_element(),
-      TooltipContent::List { title, items } => div()
-        .flex()
-        .flex_col()
-        .child(
+          }),
+      )
+      .when(*conflicted, |this| {
+        this.child(
           div()
-            .mb_1()
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(title.clone()),
+            .text_color(palette.destructive)
+            .child("Conflicts detected"),
         )
-        .child(
-          ui::text(div(), TextSize::Sm)
+      })
+      .when_some(*pr, |this, pr| {
+        let (label, icon, tone) = pr.pill();
+        this.child(
+          div()
             .flex()
-            .flex_col()
-            .gap_0p5()
-            .font_family(theme::MONO_FONT)
-            .children(items.iter().cloned()),
+            .child(ui::Badge::new(label, palette).tone(tone).icon(icon)),
         )
-        .into_any_element(),
-    }
+      })
+      .into_any_element(),
+    TooltipContent::List { title, items } => div()
+      .flex()
+      .flex_col()
+      .child(
+        div()
+          .mb_1()
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .child(title.clone()),
+      )
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .flex()
+          .flex_col()
+          .gap_0p5()
+          .font_family(theme::MONO_FONT)
+          .children(items.iter().cloned()),
+      )
+      .into_any_element(),
   }
+}
 
+/// A tooltip's box, drawn in the window it belongs to: `rounded-md border
+/// bg-popover px-3 py-1.5 shadow-md`, as in its popup window.
+pub(crate) fn tooltip_box(content: &TooltipContent, palette: &Palette, cx: &App) -> gpui::Div {
+  ui::text(div(), TextSize::Sm)
+    .max_w(zpx(TOOLTIP_MAX_WIDTH))
+    .px_3()
+    .py_1p5()
+    .shadow_md()
+    .rounded_md()
+    .border_1()
+    .border_color(palette.border)
+    .bg(palette.popover)
+    .text_color(palette.popover_foreground)
+    .font_family(theme::SANS_FONT)
+    .child(tooltip_content(content, palette, cx))
+}
+
+impl PopupView {
   fn render_menu(
     &self,
     entries: &[MenuEntry],
@@ -1173,13 +1224,7 @@ impl Render for PopupView {
     let body = match self.content.clone() {
       Content::Empty => None,
       // `px-3 py-1.5 shadow-md`
-      Content::Tooltip(content) => Some(
-        div()
-          .px_3()
-          .py_1p5()
-          .shadow_md()
-          .child(self.render_tooltip(&content, cx)),
-      ),
+      Content::Tooltip(content) => Some(tooltip_box(&content, &palette, cx)),
       // `p-1 shadow-md`, `shadow-lg` for a submenu
       Content::Menu {
         entries,
@@ -1203,7 +1248,14 @@ impl Render for PopupView {
         this.child(
           body
             .size_full()
-            .when(composited, |this| this.rounded_md())
+            // A tooltip's box comes rounded: square it too.
+            .map(|this| {
+              if composited {
+                this.rounded_md()
+              } else {
+                this.rounded_none()
+              }
+            })
             .border_1()
             .border_color(palette.border)
             .bg(palette.popover)
@@ -1768,6 +1820,26 @@ mod tests {
       bounds(0., 0., 1400., 900.),
     );
     assert_eq!(at.x, px(5.));
+  }
+
+  #[test]
+  fn labels_a_tooltip_with_its_lines() {
+    let branch = TooltipContent::Branch {
+      name: Some("Fix login".into()),
+      title: "fix/login".into(),
+      target: Some("main".into()),
+      conflicted: true,
+      pr: Some(PrState::Open),
+    };
+    assert_eq!(
+      branch.label(),
+      "Fix login, fix/login → main, Conflicts detected, Open"
+    );
+    let shortcut = TooltipContent::Shortcut {
+      text: "Split".into(),
+      keys: "⌘D".into(),
+    };
+    assert_eq!(shortcut.label(), "Split (⌘D)");
   }
 
   #[test]

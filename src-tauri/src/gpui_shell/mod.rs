@@ -511,10 +511,8 @@ impl Shell {
     match &self.sidebar {
       Some(sidebar) => sidebar.update(cx, |sidebar, cx| sidebar.set_snapshot(snapshot, cx)),
       None => {
-        let label = self.label.to_string();
-        let sink = action_sink(self.app.clone(), label.clone());
-        let popups = popup_sink(self.app.clone(), label);
-        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink, popups).watch_terminals(cx)));
+        let sink = action_sink(self.app.clone(), self.label.to_string());
+        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink).watch_terminals(cx)));
       }
     }
   }
