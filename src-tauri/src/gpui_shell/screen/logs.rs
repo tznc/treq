@@ -48,6 +48,8 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 /// A `py-0.5` row of `leading-relaxed` text-xs, as React draws it.
 const ROW_HEIGHT: f32 = 21.;
 const CHART_HEIGHT: f32 = 170.;
+/// The inspect panel beside the feed.
+const INSPECT_WIDTH: f32 = 360.;
 
 /// The feed's columns: the timestamp, any per-source ones, then level.
 const TIMESTAMP_WIDTH: f32 = 110.;
@@ -689,6 +691,16 @@ impl LogsView {
           view.find.open = true;
           view.find.focus = true;
           cx.notify();
+        } else if window.window_handle().window_id() == id
+          && crate::gpui_shell::ui::is_escape(k)
+          && !view.hidden
+          && !view.find.open
+          && view.open.is_none()
+          && !view.selection.selected.is_empty()
+        {
+          // Esc closes the inspect panel wherever focus is.
+          view.selection.clear();
+          cx.notify();
         }
       }));
   }
@@ -1196,24 +1208,30 @@ impl LogsView {
       .child(toolbar)
       .child(
         div()
-          .relative()
+          .flex()
           .flex_1()
           .min_h_0()
           .child(
-            ui::text(div(), TextSize::Sm)
-              .selector(spec.output)
-              .role(gpui::Role::List)
-              .aria_label(spec.name)
-              .size_full()
-              .flex()
-              .flex_col()
-              .font_family(theme::MONO_FONT)
-              .child(header)
-              .child(list),
+            div()
+              .relative()
+              .flex_1()
+              .min_w_0()
+              .child(
+                ui::text(div(), TextSize::Sm)
+                  .selector(spec.output)
+                  .role(gpui::Role::List)
+                  .aria_label(spec.name)
+                  .size_full()
+                  .flex()
+                  .flex_col()
+                  .font_family(theme::MONO_FONT)
+                  .child(header)
+                  .child(list),
+              )
+              .children(self.find_bar(p, cx)),
           )
-          .children(self.find_bar(p, cx)),
+          .children(inspected.map(|record| self.inspect_panel(&record, p, cx))),
       )
-      .children(inspected.map(|record| self.inspect_panel(&record, p, cx)))
       .into_any_element()
   }
 
@@ -1304,7 +1322,10 @@ impl LogsView {
     ui::text(div(), TextSize::Sm)
       .selector("log-inspect-panel")
       .flex_none()
-      .border_t_1()
+      .flex()
+      .flex_col()
+      .w(zpx(INSPECT_WIDTH))
+      .border_l_1()
       .border_color(p.border)
       .bg(p.muted.opacity(0.2))
       .p_3()
@@ -1341,7 +1362,8 @@ impl LogsView {
         div()
           .id("log-inspect-body")
           .mt_2()
-          .max_h(zpx(128.))
+          .flex_1()
+          .min_h_0()
           .overflow_y_scroll()
           .font_family(theme::MONO_FONT)
           .whitespace_normal()
