@@ -177,3 +177,23 @@ fn the_log_source_picker_is_a_named_combo_box(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::ComboBox).name("Log source: Checks")))
     .to_be_visible();
 }
+
+#[gpui::test]
+fn the_inspect_panel_sits_right_of_the_log_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, logs_host(), logs_route(None));
+  h.click("repo-log-line");
+  assert!(h.drawn("log-inspect-panel"));
+  let feed = h.cx.debug_bounds("repo-logs-output").expect("the feed");
+  let panel = h.cx.debug_bounds("log-inspect-panel").expect("the panel");
+  assert!(panel.left() >= feed.right(), "{panel:?} {feed:?}");
+  assert!(panel.top() <= feed.top(), "{panel:?} {feed:?}");
+}
+
+#[gpui::test]
+fn escape_closes_the_inspect_panel(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, logs_host(), logs_route(None));
+  h.click("repo-log-line");
+  assert!(h.drawn("log-inspect-panel"));
+  h.cx.simulate_keystrokes("escape");
+  assert!(!h.drawn("log-inspect-panel"));
+}
