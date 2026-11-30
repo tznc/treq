@@ -50,7 +50,10 @@ pub fn parse(json: Option<&str>) -> Modes {
 }
 
 pub fn to_json(modes: &Modes) -> String {
-  serde_json::to_string(modes).unwrap_or_else(|_| "[]".into())
+  serde_json::to_string(modes).unwrap_or_else(|e| {
+    log::error!("Could not serialize agent modes: {e}");
+    "[]".into()
+  })
 }
 
 /// `agent`'s `profile`'s modes, in the order they were added.
@@ -131,7 +134,10 @@ pub fn remove(all: &Modes, agent: &str, profile: &str, name: &str) -> Modes {
     }
     Ok(())
   })
-  .unwrap_or_else(|_| all.clone())
+  .unwrap_or_else(|e| {
+    log::warn!("Could not remove mode {name} from {agent}/{profile}: {e}");
+    all.clone()
+  })
 }
 
 /// `all` with the profile's default mode set, or cleared with `None`.
