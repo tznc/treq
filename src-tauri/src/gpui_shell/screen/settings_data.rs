@@ -382,13 +382,24 @@ pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 4] = [
 pub const ZOOM: (f32, f32, f32) = (50., 200., 5.);
 
 /// `FONT_SIZE_PRESETS`: size and label.
+/// Medium matches the UI's body text (`Density::Desktop`).
 pub const FONT_SIZES: [(u32, &str); 5] = [
   (10, "Extra small"),
   (12, "Small"),
-  (14, "Medium (default)"),
+  (DEFAULT_FONT_SIZE, "Medium (default)"),
   (16, "Large"),
   (18, "Extra large"),
 ];
+
+pub const DEFAULT_FONT_SIZE: u32 = 13;
+
+/// The terminal's unzoomed size: the stored size snapped to a preset, so the
+/// old 14px default reads as Medium.
+pub fn terminal_font_size(stored: Option<&str>) -> f32 {
+  stored
+    .and_then(|v| v.parse::<f32>().ok())
+    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32)) as f32
+}
 
 /// `nearestFontSizePreset`: older builds allowed any size from 8 to 32.
 pub fn nearest_font_size(size: u32) -> u32 {
@@ -472,7 +483,7 @@ impl AppFields {
     Self {
       theme,
       zoom: int_in(values, "ui_zoom", ZOOM.0 as u32, ZOOM.1 as u32).unwrap_or(100) as f32,
-      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(14),
+      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(DEFAULT_FONT_SIZE),
       default_model: string(values, "default_model").unwrap_or_default(),
       default_agent: string(values, "default_agent").unwrap_or_default(),
       conflict_marker_style: string(values, "conflict_marker_style")
@@ -753,6 +764,16 @@ pub fn save_repo_settings(
 #[cfg(test)]
 mod save_timing_tests {
   use super::*;
+
+  #[test]
+  fn terminal_text_defaults_to_the_ui_body_size() {
+    let (body, _) = treq_ui::theme::Density::Desktop.font_sizes();
+    assert_eq!(terminal_font_size(None), body);
+    assert_eq!(terminal_font_size(Some("junk")), body);
+    // The old 14px default reads as the body size.
+    assert_eq!(terminal_font_size(Some("14")), body);
+    assert_eq!(terminal_font_size(Some("16")), 16.);
+  }
 
   #[test]
   fn preview_features_omit_logs() {
