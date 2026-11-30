@@ -309,7 +309,7 @@
 
 /* Ranked source-repos aside */
 .aside {
-  width: 260px;
+  width: 300px;
   flex-shrink: 0;
   position: sticky;
   top: 1.5rem;
@@ -337,7 +337,6 @@
 
 .repoList {
   list-style: none;
-  counter-reset: repo;
   margin: 0;
   padding: 0;
   display: flex;
@@ -346,10 +345,9 @@
 }
 
 .repoItem {
-  counter-increment: repo;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.1rem;
 }
 
 .repoToggle,
@@ -368,14 +366,11 @@
   color: var(--ifm-font-color-base);
 }
 
-.repoToggle::before,
-.repoToggleActive::before {
-  content: counter(repo);
+.repoCheckbox {
   flex-shrink: 0;
-  width: 1.4em;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--ifm-color-emphasis-500);
+  margin: 0;
+  accent-color: var(--ifm-color-primary);
+  cursor: pointer;
 }
 
 .repoToggle:hover {
@@ -404,15 +399,24 @@
   white-space: nowrap;
 }
 
-.repoLink {
+.repoAction {
   flex-shrink: 0;
-  padding: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
   color: var(--ifm-color-emphasis-500) !important;
   text-decoration: none !important;
-  font-size: 0.85rem;
 }
 
-.repoLink:hover {
+.repoAction:hover {
+  background: var(--ifm-color-emphasis-100);
   color: var(--treq-link) !important;
 }
 
