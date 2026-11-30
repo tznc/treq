@@ -1819,7 +1819,7 @@ impl SettingsView {
       Ok(modes) => {
         app.modes = modes;
         self.mode_draft = ModeDraft {
-          agent: draft.agent.clone(),
+          agent: draft.agent,
           ..Default::default()
         };
         self.mode_error = None;
