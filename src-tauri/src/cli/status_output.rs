@@ -351,8 +351,7 @@ pub(crate) fn format_workspace_patch(diff: &crate::jj::JjRevisionDiff) -> String
   let mut out = String::new();
   for (file, status, old) in files_with_status(diff) {
     out.push_str(&format!("diff --git a/{old} b/{}\n", file.path));
-    // `git apply` needs the mode line to create or delete a file; the
-    // diff does not carry modes, so this assumes a regular file.
+    // `git apply` needs a mode line to create or delete a file; the diff has none, so assume a regular file.
     match status {
       "A" => out.push_str("new file mode 100644\n"),
       "D" => out.push_str("deleted file mode 100644\n"),

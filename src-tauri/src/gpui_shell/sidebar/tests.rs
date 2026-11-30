@@ -1221,8 +1221,7 @@ fn project_button_chevron_ends_the_button(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
   let button = h.bounds("project-button").expect("button");
   let chevron = h.bounds("project-chevron").expect("chevron");
-  // A short name leaves room; the chevron still trails at the button's
-  // right edge (inside its border and padding), not after the name.
+  // A short name leaves room; the chevron still trails at the button's right edge, not after the name.
   assert!(
     button.right() - chevron.right() <= gpui::px(10.),
     "chevron ends at {:?}, button at {:?}",
@@ -1471,8 +1470,7 @@ fn rows_past_the_first_stack_level_hang_straight_under_it(cx: &mut TestAppContex
   ] {
     assert!(h.bounds(elbow).is_none());
     let line = h.bounds(line).expect("straight line");
-    // A 1px line under the icons, from the row above's icon into this one's,
-    // leaving the same gap at both ends.
+    // A 1px line under the icons, from the row above's icon into this one's, with equal end gaps.
     assert_eq!(line.size.width, gpui::px(1.));
     assert!(line.left() > icon.left() && line.right() < icon.right());
     let top_gap = line.top() - above.bottom();
