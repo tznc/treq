@@ -104,6 +104,40 @@ pub enum TooltipContent {
   },
 }
 
+impl TooltipContent {
+  /// What the tooltip says, as one line: its accessible name.
+  pub fn label(&self) -> String {
+    match self {
+      Self::Text(text) => text.to_string(),
+      Self::Shortcut { text, keys } => format!("{text} ({keys})"),
+      Self::Branch {
+        name,
+        title,
+        target,
+        conflicted,
+        pr,
+      } => {
+        let branch = match target {
+          Some(target) => format!("{title} → {target}"),
+          None => title.to_string(),
+        };
+        let lines = [
+          name.as_ref().map(|n| n.to_string()),
+          Some(branch),
+          conflicted.then(|| "Conflicts detected".to_string()),
+          pr.map(|pr| pr.pill().0.to_string()),
+        ];
+        lines.into_iter().flatten().collect::<Vec<_>>().join(", ")
+      }
+      Self::List { title, items } => std::iter::once(title)
+        .chain(items)
+        .map(|s| s.as_ref())
+        .collect::<Vec<_>>()
+        .join(", "),
+    }
+  }
+}
+
 /// `ui/kbd.tsx`'s `Kbd`: `h-5 min-w-5 px-1 rounded-sm text-xs font-medium`.
 const KBD_HEIGHT: f32 = 20.;
 const KBD_PADDING_X: f32 = 4.;
@@ -1786,6 +1820,26 @@ mod tests {
       bounds(0., 0., 1400., 900.),
     );
     assert_eq!(at.x, px(5.));
+  }
+
+  #[test]
+  fn labels_a_tooltip_with_its_lines() {
+    let branch = TooltipContent::Branch {
+      name: Some("Fix login".into()),
+      title: "fix/login".into(),
+      target: Some("main".into()),
+      conflicted: true,
+      pr: Some(PrState::Open),
+    };
+    assert_eq!(
+      branch.label(),
+      "Fix login, fix/login → main, Conflicts detected, Open"
+    );
+    let shortcut = TooltipContent::Shortcut {
+      text: "Split".into(),
+      keys: "⌘D".into(),
+    };
+    assert_eq!(shortcut.label(), "Split (⌘D)");
   }
 
   #[test]
