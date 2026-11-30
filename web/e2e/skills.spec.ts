@@ -110,25 +110,6 @@ test.describe("Source repos aside", () => {
     await expect(page.getByRole("link", { name: /^pdf/ })).toHaveCount(0);
   });
 
-  test("the crosshair button filters to only that repo", async ({ page }) => {
-    const aside = page.getByRole("complementary", {
-      name: /Source repositories by stars/,
-    });
-    await aside.getByRole("checkbox", { name: /Anthropic/ }).check();
-    await aside
-      .getByRole("button", { name: "Show only Microsoft skills" })
-      .click();
-    await expect(
-      aside.getByRole("checkbox", { name: /Microsoft/ }),
-    ).toBeChecked();
-    await expect(
-      aside.getByRole("checkbox", { name: /Anthropic/ }),
-    ).not.toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "1 provider" }),
-    ).toBeVisible();
-  });
-
   test("each repo links to its author page and GitHub", async ({ page }) => {
     const topRepo = page
       .getByRole("complementary", { name: /Source repositories by stars/ })

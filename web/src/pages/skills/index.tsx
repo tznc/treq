@@ -61,15 +61,6 @@ function formatStars(n: number | null): string {
 
 const iconProps = { width: 14, height: 14, 'aria-hidden': true } as const;
 
-function CrosshairIcon() {
-  return (
-    <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-    </svg>
-  );
-}
-
 function ProfileIcon() {
   return (
     <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -245,15 +236,6 @@ export default function SkillsPage() {
                       <span className={styles.repoName}>{s.name}</span>
                       <span className={styles.repoStars}>★ {formatStars(s.stars)}</span>
                     </label>
-                    <button
-                      type="button"
-                      className={styles.repoAction}
-                      title={`Show only ${s.name} skills`}
-                      aria-label={`Show only ${s.name} skills`}
-                      onClick={() => setSelectedProviders(new Set([s.id]))}
-                    >
-                      <CrosshairIcon />
-                    </button>
                     {s.skillCount > 0 && (
                       <Link
                         className={styles.repoAction ?? ''}
