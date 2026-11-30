@@ -231,7 +231,7 @@ mod tests {
       "-p",
       "_work",
     ] {
-      assert!(validate_name(bad).is_err(), "{bad:?} should be refused");
+      validate_name(bad).expect_err(&format!("{bad:?} should be refused"));
     }
   }
 
@@ -254,9 +254,9 @@ mod tests {
   #[test]
   fn refuses_duplicates_unsupported_agents_and_bad_names() {
     let existing = vec![profile("claude", "work")];
-    assert!(add(&existing, "claude", "work").is_err());
-    assert!(add(&existing, "cursor", "work").is_err());
-    assert!(add(&existing, "claude", "Bad Name").is_err());
+    add(&existing, "claude", "work").unwrap_err();
+    add(&existing, "cursor", "work").unwrap_err();
+    add(&existing, "claude", "Bad Name").unwrap_err();
   }
 
   #[test]
