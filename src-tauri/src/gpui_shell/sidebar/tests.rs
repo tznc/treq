@@ -124,7 +124,6 @@ struct Harness {
   cx: VisualTestContext,
   sidebar: Entity<Sidebar>,
   sent: Rc<RefCell<Vec<SidebarAction>>>,
-  popups: Rc<RefCell<Vec<PopupRequest>>>,
 }
 
 impl WindowHarness for Harness {
@@ -141,20 +140,10 @@ impl Harness {
       let sent = sent.clone();
       Rc::new(move |action, _| sent.borrow_mut().push(action))
     };
-    let popups = Rc::new(RefCell::new(Vec::new()));
-    let popup_sink: PopupSink = {
-      let popups = popups.clone();
-      Rc::new(move |request, _| popups.borrow_mut().push(request))
-    };
     let (sidebar, cx) =
-      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink, popup_sink).watch_terminals(cx));
+      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink).watch_terminals(cx));
     let cx = cx.clone();
-    Self {
-      cx,
-      sidebar,
-      sent,
-      popups,
-    }
+    Self { cx, sidebar, sent }
   }
 
   fn bounds(&mut self, selector: &'static str) -> Option<gpui::Bounds<gpui::Pixels>> {
@@ -612,8 +601,8 @@ fn tooltip_shows_after_a_short_rest(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("settings")));
 }
 
-/// A repeat hover-enter, as a popup window opening can send, keeps a shown
-/// tooltip instead of hiding and reopening it in a loop.
+/// A repeat hover-enter keeps a shown tooltip instead of hiding and
+/// reopening it in a loop.
 #[gpui::test]
 fn repeat_hover_keeps_a_shown_tooltip(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
@@ -626,7 +615,7 @@ fn repeat_hover_keeps_a_shown_tooltip(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   h.sidebar
     .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("settings")));
-  assert!(!h.popups.borrow().contains(&PopupRequest::HideTooltip));
+  assert!(h.bounds("tooltip").is_some());
 }
 
 #[gpui::test]
@@ -655,27 +644,17 @@ fn row_button_tooltip_wins_over_its_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn workspace_tooltip_opens_a_popup_beside_the_row(cx: &mut TestAppContext) {
+fn workspace_tooltip_draws_beside_the_row(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let row = h.bounds("workspace-7").unwrap();
-  assert_eq!(
-    h.popups.borrow().as_slice(),
-    &[PopupRequest::ShowTooltip {
-      anchor: row,
-      side: Side::Right,
-      content: TooltipContent::Branch {
-        name: None,
-        title: "feat-a".into(),
-        target: None,
-        conflicted: false,
-        pr: None,
-      },
-      dark: false,
-    }]
-  );
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.left() > row.right());
+  assert!((tooltip.center().y - row.center().y).abs() < gpui::px(1.));
 }
 
 #[gpui::test]
@@ -686,13 +665,12 @@ fn workspace_tooltip_names_the_target_branch(cx: &mut TestAppContext) {
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { target: Some(target), .. },
-      ..
-    }] if target.as_ref() == "main"
-  ));
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  use gpui_testing_library::prelude::*;
+  let tooltip = by::role(gpui::Role::Tooltip).name("fix/transform-non-map-dest → main");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -715,13 +693,10 @@ fn titled_row_shows_its_title_and_keeps_the_branch_in_the_tooltip(cx: &mut TestA
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { name: Some(name), title, .. },
-      ..
-    }] if name.as_ref() == "feat(spool): fail readiness" && title.as_ref() == "zn/blissful-shannon"
-  ));
+  screen.redraw();
+  let tooltip =
+    by::role(gpui::Role::Tooltip).name("feat(spool): fail readiness, zn/blissful-shannon");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -731,34 +706,34 @@ fn button_tooltip_opens_below_and_closes_on_leave(cx: &mut TestAppContext) {
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let settings = h.bounds("settings").unwrap();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip { anchor, side: Side::Bottom, content: TooltipContent::Text(_), .. }]
-      if *anchor == settings
-  ));
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > settings.bottom());
   h.hover("command-palette");
   h.cx.run_until_parked();
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert!(h.bounds("tooltip").is_none());
 }
 
-/// Clicking a button closes its tooltip: the dialog or menu it opens would
-/// otherwise sit under a tooltip that no pointer move takes away.
+/// A row button's tooltip draws in the window, below the button, and opens
+/// no popup window: a window under the pointer took the row's hover on
+/// macOS, hiding the row's buttons mid-click.
 #[gpui::test]
-fn clicking_a_row_button_closes_its_tooltip(cx: &mut TestAppContext) {
+fn row_button_tooltip_draws_in_the_window_and_the_click_still_lands(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
   h.hover("home");
   h.hover("home-stack");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().last(),
-    Some(PopupRequest::ShowTooltip { .. })
-  ));
+  let button = h.bounds("home-stack").unwrap();
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > button.bottom());
+  assert!((tooltip.center().x - button.center().x).abs() < gpui::px(1.));
   h.click("home-stack");
-  h.cx.run_until_parked();
-  h.sidebar
-    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("home-stack")));
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert_eq!(h.sent(), vec![SidebarAction::Stack { id: None }]);
+  assert!(h.bounds("tooltip").is_none());
 }
 
 fn right_click(h: &mut Harness, selector: &'static str) {

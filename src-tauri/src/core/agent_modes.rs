@@ -50,7 +50,10 @@ pub fn parse(json: Option<&str>) -> Modes {
 }
 
 pub fn to_json(modes: &Modes) -> String {
-  serde_json::to_string(modes).unwrap_or_else(|_| "[]".into())
+  serde_json::to_string(modes).unwrap_or_else(|e| {
+    log::error!("Could not serialize agent modes: {e}");
+    "[]".into()
+  })
 }
 
 /// `agent`'s `profile`'s modes, in the order they were added.
@@ -141,7 +144,10 @@ pub fn remove(all: &Modes, agent: &str, profile: &str, name: &str) -> Modes {
     }
     Ok(())
   })
-  .unwrap_or_else(|_| all.clone())
+  .unwrap_or_else(|e| {
+    log::warn!("Could not remove mode {name} from {agent}/{profile}: {e}");
+    all.clone()
+  })
 }
 
 /// `all` with the profile's default mode set, or cleared with `None`.
@@ -317,12 +323,12 @@ mod tests {
     };
     let all = save(&Vec::new(), "claude", "work", blank).unwrap();
     assert_eq!(modes_for(&all, "claude", "work"), [mode("fast")]);
-    assert!(save(&all, "claude", "work", mode("Deep Work")).is_err());
+    save(&all, "claude", "work", mode("Deep Work")).unwrap_err();
     let bad_permission = Mode {
       permission_mode: Some("yolo".into()),
       ..mode("x")
     };
-    assert!(save(&all, "claude", "work", bad_permission).is_err());
+    save(&all, "claude", "work", bad_permission).unwrap_err();
   }
 
   #[test]
@@ -338,7 +344,7 @@ mod tests {
   #[test]
   fn the_default_must_be_one_of_the_profiles_modes() {
     let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    assert!(set_default(&all, "claude", "work", Some("fast")).is_err());
+    set_default(&all, "claude", "work", Some("fast")).unwrap_err();
     let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
     let cleared = set_default(&all, "claude", "work", None).unwrap();
     assert_eq!(resolve(&cleared, "claude", "work", None), None);
