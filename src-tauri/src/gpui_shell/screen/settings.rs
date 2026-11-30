@@ -301,6 +301,8 @@ pub struct DefaultMode {
 /// The mode form's fields; `profile` is `agent/profile`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ModeDraft {
+  /// The name of the mode being edited; `None` adds a new one.
+  pub editing: Option<String>,
   pub agent: String,
   pub name: String,
   pub model: String,
@@ -1631,6 +1633,13 @@ impl SettingsView {
           "app.setupScript.run" => self.run_setup(cx),
           "app.addProfile" => self.add_profile(cx),
           "app.saveMode" => self.save_mode(cx),
+          "app.cancelModeEdit" => {
+            self.mode_draft = ModeDraft {
+              agent: self.mode_draft.agent.clone(),
+              ..Default::default()
+            };
+            self.mode_error = None;
+          }
           "repo.reviewPrompt.tune" => self.tune_review_prompt(cx),
           "repo.promptEdits.dismissAll" => self.dismiss_all_prompt_edits(cx),
           "repo.yaml.reload" => self.load_repo(cx),
@@ -1802,11 +1811,15 @@ impl SettingsView {
       permission_mode: Some(draft.permission.clone()),
       instructions: Some(draft.instructions.clone()),
     };
-    match agent_modes::save(&app.modes, &draft.agent, mode) {
+    let saved = match &draft.editing {
+      Some(old) => agent_modes::rename(&app.modes, &draft.agent, old, mode),
+      None => agent_modes::save(&app.modes, &draft.agent, mode),
+    };
+    match saved {
       Ok(modes) => {
         app.modes = modes;
         self.mode_draft = ModeDraft {
-          agent: draft.agent.clone(),
+          agent: draft.agent,
           ..Default::default()
         };
         self.mode_error = None;
@@ -1829,6 +1842,7 @@ impl SettingsView {
     };
     let text = |v: &Option<String>| v.clone().unwrap_or_default();
     self.mode_draft = ModeDraft {
+      editing: Some(mode.name.clone()),
       agent: agent.to_string(),
       name: mode.name.clone(),
       model: text(&mode.model),
@@ -2798,6 +2812,12 @@ impl SettingsView {
       window,
       cx,
     );
+    let block = block.children(
+      draft
+        .editing
+        .as_ref()
+        .map(|name| label(format!("Editing {name}"))),
+    );
     let row = || div().flex().items_start().gap_2();
     let field = |id: &str, name: &str| {
       ui::Field::new(SharedString::from(id.to_string()), p).label(name.to_string())
@@ -2861,13 +2881,26 @@ impl SettingsView {
         )),
       )
       .child(
-        row().justify_end().child(
-          Button::new("settings-mode-save", p)
-            .variant(Variant::Outline)
-            .size(Size::Sm)
-            .label("Save mode")
-            .on_click(self.press("app.saveMode")),
-        ),
+        row()
+          .justify_end()
+          .children(draft.editing.is_some().then(|| {
+            Button::new("settings-mode-cancel", p)
+              .variant(Variant::Ghost)
+              .size(Size::Sm)
+              .label("Cancel")
+              .on_click(self.press("app.cancelModeEdit"))
+          }))
+          .child(
+            Button::new("settings-mode-save", p)
+              .variant(Variant::Outline)
+              .size(Size::Sm)
+              .label(if draft.editing.is_some() {
+                "Save changes"
+              } else {
+                "Save mode"
+              })
+              .on_click(self.press("app.saveMode")),
+          ),
       )
   }
 

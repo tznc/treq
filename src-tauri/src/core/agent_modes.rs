@@ -128,6 +128,25 @@ pub fn save(all: &Modes, agent: &str, mode: Mode) -> Result<Modes, String> {
   })
 }
 
+/// `all` with the provider's mode `old` replaced by `mode`, which may have
+/// a new name. A renamed default stays the default.
+pub fn rename(all: &Modes, agent: &str, old: &str, mode: Mode) -> Result<Modes, String> {
+  let new = match mode.name.trim() {
+    "" => DEFAULT_MODE.to_string(),
+    name => validate_name(name)?,
+  };
+  let saved = save(all, agent, mode)?;
+  if new == old {
+    return Ok(saved);
+  }
+  let was_default = find(all, agent).and_then(|p| p.default.as_deref()) == Some(old);
+  let removed = remove(&saved, agent, old);
+  if was_default {
+    return set_default(&removed, agent, Some(&new));
+  }
+  Ok(removed)
+}
+
 /// `all` without the provider's mode `name`; it stops being the default.
 pub fn remove(all: &Modes, agent: &str, name: &str) -> Modes {
   with_provider(all, agent, |p| {
@@ -276,6 +295,22 @@ mod tests {
     let all = set_default(&all, "claude", Some("deep")).unwrap();
     let all = save(&all, "claude", mode("")).unwrap();
     assert_eq!(resolve(&all, "claude", None), Some(deep()));
+  }
+
+  #[test]
+  fn renaming_a_mode_replaces_it_and_keeps_it_the_default() {
+    let all = save(&Vec::new(), "claude", deep()).unwrap();
+    let all = save(&all, "claude", mode("fast")).unwrap();
+    let all = set_default(&all, "claude", Some("deep")).unwrap();
+    let renamed = Mode {
+      name: "thorough".into(),
+      ..deep()
+    };
+    let all = rename(&all, "claude", "deep", renamed.clone()).unwrap();
+    assert_eq!(modes_for(&all, "claude"), [mode("fast"), renamed.clone()]);
+    assert_eq!(resolve(&all, "claude", None), Some(renamed));
+    // A bad new name changes nothing.
+    rename(&all, "claude", "thorough", mode("Bad Name")).unwrap_err();
   }
 
   #[test]

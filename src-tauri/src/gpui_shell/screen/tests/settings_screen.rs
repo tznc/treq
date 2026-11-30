@@ -360,9 +360,39 @@ fn settings_manages_provider_modes(cx: &mut TestAppContext) {
     ),
     ("claude", "deep", "opus")
   );
+  assert_eq!(draft.editing.as_deref(), Some("deep"));
   send(&mut h, field("app.modeModel", "sonnet".into()));
   send(&mut h, press("app.saveMode"));
   assert_eq!(stored(&host, "claude")[0].model.as_deref(), Some("sonnet"));
+  let draft = drawn_settings(&mut h)
+    .application
+    .expect("drawn")
+    .mode_draft;
+  assert_eq!(draft.editing, None);
+
+  // Renaming while editing replaces the mode instead of copying it.
+  send(&mut h, press("app.editMode:claude/deep"));
+  send(&mut h, field("app.modeName", "thorough".into()));
+  send(&mut h, press("app.saveMode"));
+  let names: Vec<_> = stored(&host, "claude")
+    .into_iter()
+    .map(|m| m.name)
+    .collect();
+  assert_eq!(names, ["thorough"]);
+
+  // Cancel leaves the mode alone and empties the form.
+  send(&mut h, press("app.editMode:claude/thorough"));
+  send(&mut h, field("app.modeModel", "haiku".into()));
+  send(&mut h, press("app.cancelModeEdit"));
+  let draft = drawn_settings(&mut h)
+    .application
+    .expect("drawn")
+    .mode_draft;
+  assert_eq!((draft.editing, draft.name.as_str()), (None, ""));
+  assert_eq!(stored(&host, "claude")[0].model.as_deref(), Some("sonnet"));
+  send(&mut h, press("app.editMode:claude/thorough"));
+  send(&mut h, field("app.modeName", "deep".into()));
+  send(&mut h, press("app.saveMode"));
 
   // The provider's default mode, cleared.
   send(&mut h, field("app.defaultMode.claude", "".into()));
