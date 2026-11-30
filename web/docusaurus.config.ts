@@ -58,6 +58,14 @@ const config: Config = {
                     priority: 40,
                     enforce: true,
                   },
+                  // Rough.js — shared between branch-visualizer and vcs-simulator
+                  roughjs: {
+                    test: /[\\/]node_modules[\\/]roughjs[\\/]/,
+                    name: 'chunk-roughjs',
+                    chunks: 'all' as const,
+                    priority: 40,
+                    enforce: true,
+                  },
                   // Supabase — only loaded on sign-in/dashboard/auth pages
                   supabase: {
                     test: /[\\/]node_modules[\\/]@supabase[\\/]/,
