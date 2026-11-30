@@ -301,12 +301,12 @@ mod tests {
     };
     let all = save(&Vec::new(), "claude", "work", blank).unwrap();
     assert_eq!(modes_for(&all, "claude", "work"), [mode("fast")]);
-    assert!(save(&all, "claude", "work", mode("Deep Work")).is_err());
+    save(&all, "claude", "work", mode("Deep Work")).unwrap_err();
     let bad_permission = Mode {
       permission_mode: Some("yolo".into()),
       ..mode("x")
     };
-    assert!(save(&all, "claude", "work", bad_permission).is_err());
+    save(&all, "claude", "work", bad_permission).unwrap_err();
   }
 
   #[test]
@@ -322,7 +322,7 @@ mod tests {
   #[test]
   fn the_default_must_be_one_of_the_profiles_modes() {
     let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    assert!(set_default(&all, "claude", "work", Some("fast")).is_err());
+    set_default(&all, "claude", "work", Some("fast")).unwrap_err();
     let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
     let cleared = set_default(&all, "claude", "work", None).unwrap();
     assert_eq!(resolve(&cleared, "claude", "work", None), None);
