@@ -237,9 +237,7 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
   // Home has commits of its own only off the default branch.
   let committed_toggle = match workspace {
     Some(w) => crate::gpui_shell::screen::workspace_data::has_committed_changes(w),
-    None => data
-      .home_ref(repo)
-      .is_some_and(|r| !r.is_empty() && r != home_branch),
+    None => data.home_off_default_branch(repo),
   };
   let source = workspace.map_or(HOME_MOVE_ENDPOINT, |w| w.branch_name.as_str());
   let move_targets: Vec<Value> = std::iter::once(json!({
@@ -613,6 +611,7 @@ mod tests {
           display_ref: "feat/outside".into(),
           is_detached: false,
         })),
+        default_branch: Some(Some("main".into())),
         ..RepoRead::default()
       },
     );

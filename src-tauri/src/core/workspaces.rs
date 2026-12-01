@@ -5091,8 +5091,10 @@ fn workspace_diff_with_conflict_style(
 
 /// The home checkout's Changes: its working copy and, on a branch other
 /// than the default, that branch's commits since it forked from the default.
-pub fn home_diff(repo_path: &str) -> Result<jj::JjRevisionDiff, String> {
-  let conflict_marker_style = resolve_workspace_diff_conflict_marker_style(repo_path)?;
+pub fn home_diff(
+  repo_path: &str,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
   let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(repo_path)
     .map_err(|e| format!("Failed to load repo: {}", e))?;
   let branch = jj::resolve_home_repo_branch(repo_path).unwrap_or_default();
@@ -5118,7 +5120,7 @@ pub fn home_diff(repo_path: &str) -> Result<jj::JjRevisionDiff, String> {
       base_revision,
       tip_revision,
     },
-    &conflict_marker_style,
+    conflict_marker_style,
   )
 }
 

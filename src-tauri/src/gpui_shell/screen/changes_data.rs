@@ -206,10 +206,12 @@ impl ChangesHost for Backend {
 
   fn home_diff(&self, repo_path: &str) -> Option<Result<JjRevisionDiff, String>> {
     // A remote host has no home diff to ask for.
-    self
-      .remote_containing(repo_path)
-      .is_none()
-      .then(|| core::home_diff(repo_path))
+    if self.remote_containing(repo_path).is_some() {
+      return None;
+    }
+    let state = tauri::Manager::state::<crate::AppState>(self.app());
+    let style = core::resolve_conflict_marker_style(&state.db);
+    Some(core::home_diff(repo_path, &style))
   }
 
   fn file_hunks(

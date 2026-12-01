@@ -1170,12 +1170,26 @@ fn home_diff_lists_commits_of_a_switched_branch() {
   TestRepo::run_git(&repo.repo_path, &["checkout", &main]).expect("back to main");
 
   treq_lib::core::switch_repo_branch(&repo.repo_path, "feat/outside").expect("switch");
-  repo.create_file("dirty.txt", "dirty\n").expect("dirty file");
+  repo
+    .create_file("dirty.txt", "dirty\n")
+    .expect("dirty file");
 
-  let diff = treq_lib::core::home_diff(&repo.repo_path).expect("home diff");
+  let diff = treq_lib::core::home_diff(
+    &repo.repo_path,
+    treq_lib::core::DEFAULT_CONFLICT_MARKER_STYLE,
+  )
+  .expect("home diff");
 
-  let committed: Vec<&str> = diff.committed_files.iter().map(|f| f.path.as_str()).collect();
-  let uncommitted: Vec<&str> = diff.uncommitted_files.iter().map(|f| f.path.as_str()).collect();
+  let committed: Vec<&str> = diff
+    .committed_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
+  let uncommitted: Vec<&str> = diff
+    .uncommitted_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
   assert_eq!(committed, ["outside.txt"]);
   assert_eq!(uncommitted, ["dirty.txt"]);
 }
@@ -1186,11 +1200,21 @@ fn home_diff_lists_no_commits_on_the_default_branch() {
   repo
     .commit_file("landed.txt", "landed\n", "landed commit")
     .expect("commit");
-  repo.create_file("dirty.txt", "dirty\n").expect("dirty file");
+  repo
+    .create_file("dirty.txt", "dirty\n")
+    .expect("dirty file");
 
-  let diff = treq_lib::core::home_diff(&repo.repo_path).expect("home diff");
+  let diff = treq_lib::core::home_diff(
+    &repo.repo_path,
+    treq_lib::core::DEFAULT_CONFLICT_MARKER_STYLE,
+  )
+  .expect("home diff");
 
   assert!(diff.committed_files.is_empty());
-  let uncommitted: Vec<&str> = diff.uncommitted_files.iter().map(|f| f.path.as_str()).collect();
+  let uncommitted: Vec<&str> = diff
+    .uncommitted_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
   assert_eq!(uncommitted, ["dirty.txt"]);
 }
