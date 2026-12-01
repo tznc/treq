@@ -215,6 +215,7 @@ test("dialogs: rename workspace from the context menu", async ({ page }) => {
     expectations: [
       "Submenu opens beside its row, top aligned with it",
       "Editors listed with icons; nothing clipped at the screen edge",
+      "Third row reads 'Rename branch'",
     ],
   });
   // "Rename branch" is the third row.
