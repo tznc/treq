@@ -234,8 +234,13 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
   let workspace = model.selected_workspace(data);
   let home_branch = model.default_branch(data);
   let view = &model.view;
-  let committed_toggle =
-    workspace.is_some_and(crate::gpui_shell::screen::workspace_data::has_committed_changes);
+  // Home has commits of its own only off the default branch.
+  let committed_toggle = match workspace {
+    Some(w) => crate::gpui_shell::screen::workspace_data::has_committed_changes(w),
+    None => data
+      .home_ref(repo)
+      .is_some_and(|r| !r.is_empty() && r != home_branch),
+  };
   let source = workspace.map_or(HOME_MOVE_ENDPOINT, |w| w.branch_name.as_str());
   let move_targets: Vec<Value> = std::iter::once(json!({
     "branch": HOME_MOVE_ENDPOINT,
@@ -595,6 +600,27 @@ mod tests {
     };
     assert_eq!(route.workspace_id, None);
     assert_eq!(route.show_committed, None);
+  }
+
+  #[test]
+  fn the_home_repository_offers_the_committed_toggle_off_the_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        branch: Some(Some(RepoBranch {
+          current_branch: Some("feat/outside".into()),
+          display_ref: "feat/outside".into(),
+          is_detached: false,
+        })),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let View::Workspace(route) = screen(&model, &data).unwrap().view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.show_committed, Some(true));
   }
 
   #[test]

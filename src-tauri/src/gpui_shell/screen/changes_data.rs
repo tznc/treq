@@ -60,6 +60,9 @@ pub trait ChangesHost: CommitsHost {
   ) -> Result<Vec<JjFileChange>, String>;
   /// `get_workspace_diff`: working copy, committed files and conflicts.
   fn workspace_diff(&self, repo_path: &str, workspace_id: i64) -> Result<JjRevisionDiff, String>;
+  /// `core::home_diff`: the home checkout's working copy and its branch's
+  /// commits. `None` where the host lists only the working copy.
+  fn home_diff(&self, repo_path: &str) -> Option<Result<JjRevisionDiff, String>>;
   /// The hunks of `paths`, from the diff `token` names (`working_copy_token`)
   /// when given and still readable, else from a snapshot.
   fn file_hunks(
@@ -199,6 +202,14 @@ impl ChangesHost for Backend {
       Some(remote) => remote.workspace_diff(workspace_id),
       None => core::workspace_diff(repo_path, workspace_id),
     }
+  }
+
+  fn home_diff(&self, repo_path: &str) -> Option<Result<JjRevisionDiff, String>> {
+    // A remote host has no home diff to ask for.
+    self
+      .remote_containing(repo_path)
+      .is_none()
+      .then(|| core::home_diff(repo_path))
   }
 
   fn file_hunks(
