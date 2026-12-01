@@ -352,24 +352,30 @@ pub struct LaunchRequest {
   pub profile: Option<String>,
 }
 
+/// `<Agent> <n>`: one past the highest `n` among `names` for that agent.
+pub fn default_session_name(agent: Option<&str>, names: &[String]) -> String {
+  let label = agent_label(agent);
+  let prefix = format!("{label} ");
+  let index = names
+    .iter()
+    .filter_map(|n| n.strip_prefix(&prefix)?.parse::<usize>().ok())
+    .max()
+    .unwrap_or(0)
+    + 1;
+  format!("{label} {index}")
+}
+
 /// Creates the session `request` asks for.
 pub fn launch_session(
   store: &dyn LaunchStore,
   request: &LaunchRequest,
 ) -> Result<SessionStart, String> {
   let repo = &request.repo_path;
-  let name = request.session_name.clone().unwrap_or_else(|| {
-    let label = agent_label(request.agent.as_deref());
-    let prefix = format!("{label} ");
-    let index = store
-      .session_names(repo)
-      .iter()
-      .filter_map(|n| n.strip_prefix(&prefix)?.parse::<usize>().ok())
-      .max()
-      .unwrap_or(0)
-      + 1;
-    format!("{label} {index}")
-  });
+  let name = request
+    .session_name
+    .clone()
+    .filter(|n| !n.trim().is_empty())
+    .unwrap_or_else(|| default_session_name(request.agent.as_deref(), &store.session_names(repo)));
   let session_id = store.create_session(repo, request.workspace_id, &name)?;
   if let Some(link) = &request.link {
     store.set_session_link(repo, session_id, link)?;
@@ -1213,6 +1219,22 @@ mod tests {
     record_prompt(&store, &start).unwrap();
     // No prompt: nothing recorded.
     assert_eq!(store.calls.borrow().len(), 1);
+  }
+  #[test]
+  fn launch_names_blank_named_sessions_after_the_agent() {
+    let store = FakeStore {
+      sessions: vec!["Claude 1".into()],
+      ..Default::default()
+    };
+    let request = LaunchRequest {
+      repo_path: "/repo".into(),
+      session_name: Some("  ".into()),
+      ..Default::default()
+    };
+    assert_eq!(
+      launch_session(&store, &request).unwrap().session_name,
+      "Claude 2"
+    );
   }
 
   #[test]
