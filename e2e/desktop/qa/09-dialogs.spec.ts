@@ -217,7 +217,7 @@ test("dialogs: rename workspace from the context menu", async ({ page }) => {
       "Editors listed with icons; nothing clipped at the screen edge",
     ],
   });
-  // "Rename workspace" is the third row.
+  // "Rename branch" is the third row.
   await xPointer(page, menu.x + 100, menu.y + 85, 1);
   const name = (p: Page) => p.getByRole("textbox", { name: "e.g., feat/new-name" });
   await expect(name(page)).toBeVisible();
