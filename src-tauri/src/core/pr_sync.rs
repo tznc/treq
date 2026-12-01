@@ -56,7 +56,16 @@ fn baseline(
       title: (workspace.title == pr.title).then(|| pr.title.clone()),
       description: Some(legacy_placeholder(pr.number)),
     }),
-    None => None,
+    // A workspace created on the PR's branch follows each field it left unset.
+    None => {
+      let title = (workspace.title == workspace.branch_name).then(|| workspace.title.clone());
+      let description = current_description(workspace).is_empty().then(String::new);
+      (title.is_some() || description.is_some()).then_some(PrSyncRecord {
+        pr_number: pr.number,
+        title,
+        description,
+      })
+    }
   }
 }
 
@@ -508,7 +517,10 @@ mod tests {
     let prs = HashMap::from([("feat/x".to_string(), Some(pr(7, "T", "body")))]);
     assert_eq!(sync_repo(&repo, &prs).unwrap(), vec![id]);
     let ws = load(&repo, id);
-    assert_eq!((ws.title.as_str(), ws.description.as_deref()), ("T", Some("body")));
+    assert_eq!(
+      (ws.title.as_str(), ws.description.as_deref()),
+      ("T", Some("body"))
+    );
     assert_eq!(super::record(&repo, id).map(|r| r.pr_number), Some(7));
   }
 
