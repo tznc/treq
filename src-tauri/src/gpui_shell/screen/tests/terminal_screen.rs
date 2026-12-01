@@ -1270,6 +1270,46 @@ fn an_attachment_dragged_over_a_terminal_highlights_it_as_the_drop_target(cx: &m
   assert!(drop_target(&mut h, "agent-"));
 }
 
+/// The highlight follows an attachment from one terminal to the next.
+#[gpui::test]
+fn an_attachment_dragged_across_terminals_highlights_the_one_under_it(cx: &mut TestAppContext) {
+  let (mut h, _) = send_harness(cx);
+  set_terminal(
+    &mut h,
+    serde_json::json!({
+      "activeSessionId": 3,
+      "commands": [{ "nonce": 1, "kind": "newShell", "dir": "/repo" }],
+    }),
+  );
+  h.cx.run_until_parked();
+  let from = h
+    .cx
+    .debug_bounds("terminal-send-preview-t1")
+    .expect("card")
+    .center();
+  let agent = by_id_prefix(&mut h, "terminal-column-agent-")
+    .bounds()
+    .center();
+  let shell = by_id_prefix(&mut h, "terminal-column-shell-")
+    .bounds()
+    .center();
+  h.cx
+    .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+  for to in [agent, agent] {
+    h.cx
+      .simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+  }
+  h.cx.run_until_parked();
+  assert!(drop_target(&mut h, "agent-"));
+  assert!(!drop_target(&mut h, "shell-"));
+
+  h.cx
+    .simulate_mouse_move(shell, Some(MouseButton::Left), Modifiers::none());
+  h.cx.run_until_parked();
+  assert!(!drop_target(&mut h, "agent-"));
+  assert!(drop_target(&mut h, "shell-"));
+}
+
 /// A remote session takes no drops, so it never shows as a drop target.
 #[gpui::test]
 fn a_remote_session_is_not_a_drop_target(cx: &mut TestAppContext) {
