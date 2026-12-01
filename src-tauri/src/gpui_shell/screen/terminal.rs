@@ -4554,7 +4554,8 @@ fn agent_session(
   repos.extend(host.supporting_repos(main));
   for repo in repos {
     let sessions = host.sessions(&repo).unwrap_or_default();
-    let Some(session) = sessions
+    let names: Vec<String> = sessions.iter().map(|s| s.name.clone()).collect();
+    let Some(mut session) = sessions
       .into_iter()
       .find(|s| terminal_data::pane_session_id(&repo, main, s.id) == pane_id)
     else {
@@ -4581,6 +4582,13 @@ fn agent_session(
     let agent = pending
       .and_then(|p| p.agent.clone())
       .unwrap_or_else(|| default_agent(host, &repo));
+    // A session saved without a name gets `<Agent> <n>`, so its header is never blank.
+    if session.name.trim().is_empty() {
+      session.name = crate::core::agent_launch::default_session_name(Some(&agent), &names);
+      host
+        .rename_session(&repo, session.id, &session.name)
+        .warn_on_err("naming an unnamed agent session");
+    }
     let pty = terminal_data::agent_pty_id(&repo, session.id);
     let (profile, mode) = agent_profile_mode(
       host,
