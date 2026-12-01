@@ -420,3 +420,62 @@ fn added_file_dot_uses_the_diff_tone() {
     Some(crate::gpui_shell::ui::Tone::DiffRemoved)
   );
 }
+
+/// The open file's selected lines.
+fn line_selection(h: &mut Harness) -> Option<(u32, u32)> {
+  let browser = browser(h);
+  browser.read_with(&h.cx, |b, _| b.selection)
+}
+
+fn bounds_of(h: &mut Harness, id: &str) -> gpui::Bounds<gpui::Pixels> {
+  h.cx.run_until_parked();
+  h.cx
+    .debug_bounds(Box::leak(id.to_owned().into_boxed_str()))
+    .expect(id)
+}
+
+/// Drags with the left button from `from` to `to`, through `via`.
+fn drag(
+  h: &mut Harness,
+  from: gpui::Point<gpui::Pixels>,
+  via: &[gpui::Point<gpui::Pixels>],
+  to: gpui::Point<gpui::Pixels>,
+) {
+  h.cx
+    .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+  for &at in via.iter().chain([&to]) {
+    h.cx
+      .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+    h.cx.run_until_parked();
+  }
+  h.cx
+    .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+  h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn file_browser_drag_down_the_line_numbers_selects_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let at = |h: &mut Harness, n: u32| bounds_of(h, &format!("code-gutter-{n}")).center();
+  let (from, via, to) = (at(&mut h, 1), at(&mut h, 2), at(&mut h, 3));
+  drag(&mut h, from, &[via], to);
+  assert_eq!(line_selection(&mut h), Some((1, 3)));
+}
+
+#[gpui::test]
+fn file_browser_selects_and_copies_code_across_lines(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let gutter = bounds_of(&mut h, "code-gutter-1");
+  let first = bounds_of(&mut h, "code-line-1");
+  let second = bounds_of(&mut h, "code-line-2");
+  let from = gpui::point(gutter.right() + gpui::px(1.), first.center().y);
+  let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
+  drag(&mut h, from, &[], to);
+  let screen = h.rendered();
+  assert_eq!(screen.user().copy().as_deref(), Some("a\nb"));
+  // A text drag picks no lines for a comment.
+  assert_eq!(line_selection(&mut h), None);
+}
