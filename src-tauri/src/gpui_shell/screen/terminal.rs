@@ -4806,6 +4806,23 @@ impl Render for TerminalPane {
         )),
         None => d.h(relative(self.height / 100.)),
       })
+      // GPUI leaves keyboard modality on through an OS file drag, which hides every hover,
+      // so after typing the drop target never lights up. A real mouse move ends it.
+      .on_drag_move::<ExternalPaths>(|e, window, cx| {
+        if window.last_input_was_keyboard() {
+          let position = e.event.position;
+          window.defer(cx, move |window, cx| {
+            window.dispatch_event(
+              gpui::PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: gpui::Modifiers::default(),
+              }),
+              cx,
+            );
+          });
+        }
+      })
       // `activePtySessionId` clears on a click outside the pane.
       .on_mouse_down_out(cx.listener(|pane, e: &MouseDownEvent, _, cx| {
         // The controls sit above the pane's edge, but are part of it.
