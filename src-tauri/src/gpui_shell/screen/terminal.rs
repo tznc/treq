@@ -244,6 +244,17 @@ pub fn resize_pair(left: f32, right: f32, delta: f32, min: f32) -> (f32, f32) {
   (next_left, next_right)
 }
 
+/// The last divider: dragged left, it widens the rightmost column and
+/// keeps the one left of it, overflowing the row; dragged right, it gives
+/// back the row's `overflow` first, then resizes the pair.
+pub fn resize_last_pair(left: f32, right: f32, delta: f32, min: f32, overflow: f32) -> (f32, f32) {
+  if delta < 0. {
+    return (left, right - delta);
+  }
+  let shrink = delta.min(overflow.max(0.)).min((right - min).max(0.));
+  resize_pair(left, right - shrink, delta - shrink, min)
+}
+
 /// Lines a selection drag at `y` scrolls a view spanning `top..bottom`:
 /// up (positive) past the top, down past the bottom, as xterm does.
 pub fn edge_scroll(y: f32, top: f32, bottom: f32) -> i32 {
@@ -3570,9 +3581,23 @@ impl TerminalPane {
         ) else {
           return;
         };
-        let (l, r) = resize_pair(l, r, x - from, min);
-        self.columns[left].width = Some(l);
-        self.columns[left + 1].width = Some(r);
+        let (nl, nr) = if left + 2 == self.columns.len() {
+          let overflow = self.row_overflow().map_or(0., |(_, max)| max);
+          resize_last_pair(l, r, x - from, min, overflow)
+        } else {
+          resize_pair(l, r, x - from, min)
+        };
+        self.columns[left].width = Some(nl);
+        self.columns[left + 1].width = Some(nr);
+        // The row grows or shrinks at its end: scrolling by as much keeps
+        // the divider under the pointer.
+        let grown = nl + nr - l - r;
+        if grown != 0. {
+          let offset = self.row_scroll.offset();
+          self
+            .row_scroll
+            .set_offset(point(offset.x - px(grown), offset.y));
+        }
         self.drag = Some(Drag::Divider { left, x });
       }
       Drag::Scrollbar { x: grabbed, from } => {
@@ -5080,6 +5105,16 @@ mod tests {
     assert_eq!(resize_pair(400., 400., 50., 300.), (450., 350.));
     assert_eq!(resize_pair(400., 400., 150., 300.), (550., 300.));
     assert_eq!(resize_pair(400., 400., -200., 300.), (300., 500.));
+  }
+
+  #[test]
+  fn resizes_the_last_pair_by_growing_the_right_column() {
+    // Left: the right column grows, the left keeps its width.
+    assert_eq!(resize_last_pair(400., 400., -100., 300., 0.), (400., 500.));
+    // Right: the overflow goes first, then the pair resizes.
+    assert_eq!(resize_last_pair(400., 500., 60., 300., 100.), (400., 440.));
+    assert_eq!(resize_last_pair(400., 500., 150., 300., 100.), (450., 350.));
+    assert_eq!(resize_last_pair(400., 400., 50., 300., 0.), (450., 350.));
   }
 
   #[test]
