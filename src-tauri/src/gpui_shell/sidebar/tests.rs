@@ -772,6 +772,22 @@ fn right_click_hides_the_tooltip(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("workspace:7")));
 }
 
+/// A tooltip would draw behind an open menu's popup window, so none starts
+/// while one is open.
+#[gpui::test]
+fn no_tooltip_while_a_menu_is_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  crate::gpui_shell::popup::menu_opened();
+  h.hover("workspace-7");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  let shown = h
+    .sidebar
+    .read_with(&h.cx, |s, _| s.tooltip_shown("workspace:7"));
+  crate::gpui_shell::popup::hide_menus();
+  assert!(!shown);
+}
+
 #[gpui::test]
 fn modal_backdrop_covers_the_sidebar_and_dismisses(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
