@@ -1822,7 +1822,6 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          // Room for the add-comment button's overhang past the number.
           .pr_1()
           .cursor_pointer()
           .on_mouse_down(
@@ -1841,10 +1840,8 @@ impl FileBrowserView {
           )
           .child(
             div()
-              // Over the number's padding: a negative margin collapses the gutter.
-              .absolute()
-              .top_0()
-              .right_0()
+              // Its own column, so it never covers the line number.
+              .flex_none()
               .size_5()
               .flex()
               .items_center()
