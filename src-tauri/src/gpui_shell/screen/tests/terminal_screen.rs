@@ -786,6 +786,40 @@ fn terminal_pane_undims_a_hovered_column(cx: &mut TestAppContext) {
   );
 }
 
+/// Dragging the last divider left widens the rightmost terminal and keeps
+/// the one left of it as wide as it was.
+#[gpui::test]
+fn dragging_the_last_divider_left_widens_only_the_right_terminal(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  h.cx.run_until_parked();
+  let ptys = host.ptys.lock().unwrap().clone();
+  let left = super::changes_large::leak(format!("terminal-{}", ptys[0]));
+  let right = super::changes_large::leak(format!("terminal-{}", ptys[1]));
+  let (l, r) = (
+    h.cx.debug_bounds(left).expect("left"),
+    h.cx.debug_bounds(right).expect("right"),
+  );
+  let from = gpui::point(l.right() + gpui::px(2.), l.center().y);
+  let to = gpui::point(from.x - gpui::px(100.), from.y);
+  h.cx
+    .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+  h.cx
+    .simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+  h.cx
+    .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+  h.cx.run_until_parked();
+  let (l2, r2) = (
+    h.cx.debug_bounds(left).expect("left"),
+    h.cx.debug_bounds(right).expect("right"),
+  );
+  assert_eq!(l2.size.width, l.size.width);
+  assert_eq!(r2.size.width, r.size.width + gpui::px(100.));
+  assert_eq!(r2.right(), r.right());
+}
+
 /// Presses the height divider at `from`, moves to `to` and lets go.
 fn drag_height_divider(
   h: &mut Harness,
@@ -2235,7 +2269,8 @@ fn grid(host: &Arc<FakeHost>, pty: &str) -> terminal_emu::Size {
 }
 
 /// A divider drag draws a frame per step: each grid fits its new column in
-/// the frame the divider moves, not in a second frame after it.
+/// the frame the divider moves, not in a second frame after it, and the
+/// divider stays under the hand.
 #[gpui::test]
 fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   let (mut h, host, frames) =
@@ -2248,6 +2283,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   assert_eq!(ptys.len(), 2);
   let selector = super::changes_large::leak(format!("terminal-{}", ptys[0]));
   let left = h.cx.debug_bounds(selector).expect("left terminal");
+  let right = super::changes_large::leak(format!("terminal-{}", ptys[1]));
+  let before = h.cx.debug_bounds(right).expect("right terminal");
   let mut at = gpui::point(left.right() + gpui::px(2.), left.center().y);
   h.cx
     .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
@@ -2258,8 +2295,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
     h.cx
       .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
   }
-  let narrowed = h.cx.debug_bounds(selector).expect("left terminal");
-  assert_eq!(narrowed.size.width, left.size.width - gpui::px(60.));
+  let widened = h.cx.debug_bounds(right).expect("right terminal");
+  assert_eq!(widened.left(), before.left() - gpui::px(60.));
   assert_eq!(frames.get() - drawn, 20);
 }
 
