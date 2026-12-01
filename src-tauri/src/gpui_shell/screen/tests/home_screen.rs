@@ -355,7 +355,7 @@ fn home_workspace_opens_the_branch_switcher(cx: &mut TestAppContext) {
 #[gpui::test]
 fn home_header_has_no_new_workspace_button(cx: &mut TestAppContext) {
   let route = serde_json::from_value(route_json(None, "main")).expect("route");
-  let (h, _) = workspace_harness(cx, FakeHost::default(), route);
+  let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
   h.cx.run_until_parked();
   assert!(h.cx.debug_bounds("workspace-stack").is_none());
 }
