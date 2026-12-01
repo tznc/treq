@@ -465,7 +465,6 @@ fn file_browser_drag_down_the_line_numbers_selects_lines(cx: &mut TestAppContext
 
 #[gpui::test]
 fn file_browser_selects_and_copies_code_across_lines(cx: &mut TestAppContext) {
-  use gpui_testing_library::prelude::*;
   let (mut h, _) = harness(cx, serde_json::json!({}));
   h.click("file-tree-a.rs");
   let gutter = bounds_of(&mut h, "code-gutter-1");

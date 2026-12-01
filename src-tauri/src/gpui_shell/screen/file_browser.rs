@@ -30,11 +30,14 @@ use serde::Deserialize;
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, list, point, prelude::*, px, uniform_list, App, Bounds,
-  ClipboardItem, Context, Div, Entity, FontWeight, Hsla, KeyDownEvent, ListAlignment, ListOffset,
-  ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription, Task,
-  UniformListScrollHandle, Window,
+  ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyDownEvent, ListAlignment,
+  ListOffset, ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription,
+  Task, UniformListScrollHandle, Window,
 };
 
+use gpui_kit::base::TextSelection;
+
+use super::selectable_code::SelectableCode;
 use super::{
   changes_data::{ChangedFile, EditorApps},
   changes_review::{count_label, review_markdown, LineComment},
@@ -199,6 +202,8 @@ pub struct FileBrowserView {
   /// by path, until the workspace's files change.
   hovered: prefetch::Intent<String>,
   prefetched: prefetch::Lru<String, Read>,
+  /// Taken by a press on code text, so Cmd+C copies what it selected.
+  focus: FocusHandle,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -270,6 +275,7 @@ impl FileBrowserView {
       hidden_at: None,
       hovered: prefetch::Intent::default(),
       prefetched: prefetch::Lru::new(8),
+      focus: cx.focus_handle(),
     };
     this.start(route, cx);
     this
@@ -1255,6 +1261,17 @@ impl Render for FileBrowserView {
       .overflow_hidden()
       .bg(p.background)
       .text_color(p.foreground)
+      .track_focus(&self.focus)
+      .on_key_down(|e: &KeyDownEvent, window, cx| {
+        let held = crate::gpui_shell::keys::held(e.keystroke.modifiers);
+        if e.keystroke.key == "c" && (held.platform || held.control) && !held.shift {
+          let text = TextSelection::selected_text(window, cx);
+          if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.stop_propagation();
+          }
+        }
+      })
       .on_mouse_up(
         MouseButton::Left,
         cx.listener(|view, _, _, cx| view.end_drag(cx)),
@@ -1822,7 +1839,6 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          // Room for the add-comment button's overhang past the number.
           .pr_1()
           .cursor_pointer()
           .on_mouse_down(
@@ -1840,11 +1856,9 @@ impl FileBrowserView {
               .child(n.to_string()),
           )
           .child(
+            // Its own column, so pressing the number starts a drag.
             div()
-              // Over the number's padding: a negative margin collapses the gutter.
-              .absolute()
-              .top_0()
-              .right_0()
+              .flex_none()
               .size_5()
               .flex()
               .items_center()
@@ -1882,7 +1896,16 @@ impl FileBrowserView {
           )
           .test_support(),
       )
-      .child(div().flex_1().min_w_0().child(self.marked_line(ix, text)));
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
+          )
+          .child(self.marked_line(ix, text)),
+      );
     let under: Vec<&LineComment> = comments.iter().filter(|c| c.end_line == n).collect();
     let input_here = self.draft_open && self.draft.as_ref().is_some_and(|d| d.end == n);
     if under.is_empty() && !input_here {
@@ -1895,17 +1918,21 @@ impl FileBrowserView {
   }
 
   /// A line's text, highlighted, with its search matches marked.
+  /// Selectable, so its text copies like any other.
   fn marked_line(&self, ix: usize, text: &str) -> gpui::AnyElement {
     // The matches run in line order: this line's are one run of them.
     let matches = &self.matches;
     let first = matches.partition_point(|(l, _)| *l < ix);
     let count = matches[first..].partition_point(|(l, _)| *l == ix);
-    if self.search.applied.is_empty() || count == 0 {
-      return highlight::styled(text, self.language, self.dark).into_any_element();
-    }
-    let primary = theme::palette(self.dark).primary;
-    let marks = self.search.marks(text, first, primary);
-    highlight::styled_marked(text, self.language, self.dark, &marks).into_any_element()
+    let styled = if self.search.applied.is_empty() || count == 0 {
+      highlight::styled(text, self.language, self.dark)
+    } else {
+      let primary = theme::palette(self.dark).primary;
+      let marks = self.search.marks(text, first, primary);
+      highlight::styled_marked(text, self.language, self.dark, &marks)
+    };
+    let id = SharedString::from(format!("code-text-{ix}"));
+    SelectableCode::new(id, text.to_string().into(), styled, ix as u64).into_any_element()
   }
 }
 
