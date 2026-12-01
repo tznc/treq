@@ -980,8 +980,8 @@ fn group_labels_fold_their_repository(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
   let fold = h.bounds("group-lib").expect("fold chevron");
   let home = h.bounds("home-lib").expect("home row");
-  // The chevron trails the name, inside the header row.
-  assert!(fold.left() > home.left() && fold.right() <= home.right());
+  // The chevron leads the name, in the gutter left of the header's text.
+  assert!(fold.right() <= home.left() + gpui::px(16.));
   h.click("group-lib");
   assert_eq!(
     h.sent(),
@@ -1422,29 +1422,16 @@ fn a_long_group_name_truncates_before_its_fold_chevron(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_truncated_group_chevron_lines_up_with_its_rows_status_dots(cx: &mut TestAppContext) {
-  const NAME: &str = "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name";
+fn a_group_chevron_sits_in_its_headers_top_left_corner(cx: &mut TestAppContext) {
   let mut snapshot = two_repos();
-  snapshot.repos[0].label = Some(NAME.into());
-  snapshot.repos[0].workspaces[0].status = Some(RowStatus {
-    color: StatusColor::Yellow,
-    spin: false,
-  });
+  snapshot.repos[1].home_ref = Some("main".into());
   let mut h = Harness::new(cx, snapshot);
-  let fold = h
-    .bounds(concat!(
-      "group-",
-      "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name"
-    ))
-    .expect("fold chevron");
-  let dot = h.bounds("status-7").expect("status dot");
-  // One right edge for the group: the chevron ends where the dots end.
-  assert!(
-    (fold.right() - dot.right()).abs() <= gpui::px(1.),
-    "chevron ends at {:?}, dot at {:?}",
-    fold.right(),
-    dot.right()
-  );
+  let fold = h.bounds("group-lib").expect("fold chevron");
+  let home = h.bounds("home-lib").expect("home row");
+  // Left of the name, inside the sidebar's edge, on the name's line.
+  assert!(fold.left() >= home.left() - gpui::px(8.), "fold {fold:?}, home {home:?}");
+  assert!(fold.right() <= home.left() + gpui::px(16.), "fold {fold:?}, home {home:?}");
+  assert!(fold.center().y < home.center().y, "fold {fold:?}, home {home:?}");
 }
 
 #[gpui::test]
