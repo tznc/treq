@@ -392,3 +392,27 @@ fn a_closed_pull_request_can_be_replaced(cx: &mut TestAppContext) {
   )
   .to_be_visible();
 }
+
+/// The Changes tab's "Commit and create PR" commits, then the header
+/// creates the PR, pushing the new commit first.
+#[gpui::test]
+fn commit_and_create_pr_creates_the_pull_request(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    working: changes_host().working,
+    ..no_pr_host()
+  };
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  h.click("commit-message");
+  h.cx.simulate_input("Fix");
+  h.click("commit-options");
+  h.pick("Commit and create PR");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty(), "{:?}", h.sent());
+  assert_eq!(
+    calls_starting(&host, &["push ", "create pr"]),
+    [
+      "push 7",
+      "create pr tznc/treq \"feat: Add login\" \"\" feature/login->main draft=false",
+    ]
+  );
+}
