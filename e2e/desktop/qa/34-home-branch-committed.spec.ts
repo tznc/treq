@@ -1,5 +1,5 @@
 // Home Changes on a checked-out branch: a branch committed and pushed
-// outside treq, then switched to from the branch switcher's remote group,
+// outside treq, then switched to from the branch switcher,
 // lists its commit's files under Committed, next to the working copy's.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,8 +23,6 @@ test("home changes list the checked-out branch's commits", async ({ page }) => {
   git("-C", elsewhere, "push", "-q", "origin", BRANCH);
   git("worktree", "remove", "--force", elsewhere);
   rmSync(elsewhere, { recursive: true, force: true });
-  git("branch", "-D", BRANCH);
-  git("fetch", "-q", "origin");
 
   await home(page);
   await page.keyboard.press(`${mod}+k`);
