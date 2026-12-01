@@ -67,6 +67,29 @@ fn terminal_pane_opens_the_active_agent_session(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_unnamed_agent_session_is_named_after_its_agent(cx: &mut TestAppContext) {
+  let mut host = terminal_host();
+  let mut other = host.sessions[0].clone();
+  other.id = 2;
+  other.name = "Codex 2".into();
+  host.sessions[0].name = " ".into();
+  host.sessions.insert(0, other);
+  let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("codex".into()),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  assert!(h.shows(gpui::Role::Group, "Codex 3 terminal"));
+  assert!(host
+    .calls()
+    .contains(&"rename session 3 in /repo to Codex 3".to_string()));
+}
+
+#[gpui::test]
 fn terminal_pane_starts_the_agent_with_its_profile(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   host.settings.lock().unwrap().extend([
