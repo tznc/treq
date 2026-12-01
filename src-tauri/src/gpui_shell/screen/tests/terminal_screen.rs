@@ -1699,7 +1699,7 @@ fn lightbox_nav_sits_in_the_actions_row_when_narrow(cx: &mut TestAppContext) {
     );
   }
   h.click("treq-send-next");
-  assert!(h.drawn("treq-send-highlight-surface"));
+  assert!(h.shows(gpui::Role::Image, "Drag to highlight a region"));
 }
 
 #[gpui::test]

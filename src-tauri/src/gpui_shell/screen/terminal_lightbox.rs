@@ -1521,7 +1521,12 @@ impl Lightbox {
     div().w_full().flex().justify_center().child(content(panel))
   }
 
-  fn nav(&self, next: bool, compact: bool, cx: &mut Context<Self>) -> ObservedElement<Stateful<Div>> {
+  fn nav(
+    &self,
+    next: bool,
+    compact: bool,
+    cx: &mut Context<Self>,
+  ) -> ObservedElement<Stateful<Div>> {
     let disabled = if next {
       self.index + 1 >= self.assets.len()
     } else {
