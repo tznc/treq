@@ -45,15 +45,6 @@ fn workspace_header_is_what_react_drew() {
 }
 
 #[test]
-fn labels_header_create_button_new_at_home_and_stack_in_a_workspace() {
-  assert_eq!(super::super::workspace::stack_label(true), "New workspace…");
-  assert_eq!(
-    super::super::workspace::stack_label(false),
-    "Stack on this…"
-  );
-}
-
-#[test]
 fn workspace_header_shows_the_home_ref_the_sidebar_shows() {
   let mut json = route_json(None, "main");
   json["homeRef"] = "65a12f90fd6d".into();
@@ -356,12 +347,17 @@ fn home_workspace_opens_the_branch_switcher(cx: &mut TestAppContext) {
   let route = serde_json::from_value(route_json(None, "main")).expect("route");
   let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
   h.click("workspace-branch");
-  h.click("workspace-stack");
   h.cx.run_until_parked();
-  assert_eq!(
-    h.sent(),
-    vec![press("workspace.branchSwitcher"), press("workspace.stack")]
-  );
+  assert_eq!(h.sent(), vec![press("workspace.branchSwitcher")]);
+}
+
+/// Home's header has no New workspace… button.
+#[gpui::test]
+fn home_header_has_no_new_workspace_button(cx: &mut TestAppContext) {
+  let route = serde_json::from_value(route_json(None, "main")).expect("route");
+  let (h, _) = workspace_harness(cx, FakeHost::default(), route);
+  h.cx.run_until_parked();
+  assert!(h.cx.debug_bounds("workspace-stack").is_none());
 }
 
 /// A repeat hover-enter, as a popup window opening can send, keeps a shown
