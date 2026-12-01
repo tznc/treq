@@ -53,7 +53,6 @@ test("file browser: drag the line numbers to select lines", async ({ page }) => 
       "Each line number is visible, beside its own add-comment column, not under the + button",
     ],
   });
-  await page.keyboard.press("Escape");
 });
 
 test("file browser: drag across code selects and copies its text", async ({ page }) => {

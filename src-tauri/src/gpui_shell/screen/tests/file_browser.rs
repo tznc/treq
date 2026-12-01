@@ -461,6 +461,9 @@ fn file_browser_drag_down_the_line_numbers_selects_lines(cx: &mut TestAppContext
   let (from, via, to) = (at(&mut h, 1), at(&mut h, 2), at(&mut h, 3));
   drag(&mut h, from, &[via], to);
   assert_eq!(line_selection(&mut h), Some((1, 3)));
+  // Picking lines selects no text.
+  let text = h.cx.update(|w, cx| gpui_kit::base::TextSelection::selected_text(w, cx));
+  assert_eq!(text, "");
 }
 
 #[gpui::test]
@@ -477,4 +480,23 @@ fn file_browser_selects_and_copies_code_across_lines(cx: &mut TestAppContext) {
   assert_eq!(screen.user().copy().as_deref(), Some("a\nb"));
   // A text drag picks no lines for a comment.
   assert_eq!(line_selection(&mut h), None);
+}
+
+#[gpui::test]
+fn file_browser_selects_code_across_lines_after_picking_lines(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let at = |h: &mut Harness, n: u32| bounds_of(h, &format!("code-gutter-{n}")).center();
+  let (one, two) = (at(&mut h, 1), at(&mut h, 2));
+  drag(&mut h, one, &[], two);
+  assert_eq!(line_selection(&mut h), Some((1, 2)));
+  let gutter = bounds_of(&mut h, "code-gutter-1");
+  let first = bounds_of(&mut h, "code-line-1");
+  let second = bounds_of(&mut h, "code-line-2");
+  let from = gpui::point(gutter.right() + gpui::px(1.), first.center().y);
+  let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
+  drag(&mut h, from, &[], to);
+  let screen = h.rendered();
+  assert_eq!(screen.user().copy().as_deref(), Some("a\nb"));
 }
