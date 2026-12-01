@@ -1429,9 +1429,18 @@ fn a_group_chevron_sits_in_its_headers_top_left_corner(cx: &mut TestAppContext) 
   let fold = h.bounds("group-lib").expect("fold chevron");
   let home = h.bounds("home-lib").expect("home row");
   // Left of the name, inside the sidebar's edge, on the name's line.
-  assert!(fold.left() >= home.left() - gpui::px(8.), "fold {fold:?}, home {home:?}");
-  assert!(fold.right() <= home.left() + gpui::px(16.), "fold {fold:?}, home {home:?}");
-  assert!(fold.center().y < home.center().y, "fold {fold:?}, home {home:?}");
+  assert!(
+    fold.left() >= home.left() - gpui::px(8.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.right() <= home.left() + gpui::px(16.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.center().y < home.center().y,
+    "fold {fold:?}, home {home:?}"
+  );
 }
 
 #[gpui::test]
