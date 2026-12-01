@@ -92,9 +92,6 @@ fn file_browser_replaces_the_code_tab_and_opens_the_readme(cx: &mut TestAppConte
   assert_eq!(selected(&mut h), Some(format!("{BASE}/README.md")));
   assert!(h.shows(gpui::Role::Button, "Copy file contents"));
   assert!(h.shows(gpui::Role::Heading, "README.md"));
-  assert!(h.shows(gpui::Role::Button, "Line 1"));
-  assert!(h.shows(gpui::Role::Button, "Line 2"));
-  assert!(!h.shows(gpui::Role::Button, "Line 3"));
   assert!(h
     .rendered()
     .query_by_role(
@@ -102,13 +99,25 @@ fn file_browser_replaces_the_code_tab_and_opens_the_readme(cx: &mut TestAppConte
         .name(gpui_testing_library::TextMatch::regex("^Modified "))
     )
     .is_some());
-  // Markdown offers its preview; hidden directories are left out.
-  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  // Hidden directories are left out.
   assert!(h.shows(gpui::Role::Button, "src"));
   assert!(h.shows(gpui::Role::Button, ".github"));
   assert!(host
     .calls()
     .contains(&format!("read file {BASE}/README.md")));
+}
+
+#[gpui::test]
+fn file_browser_opens_markdown_in_its_preview(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(!h.shows(gpui::Role::Button, "Line 1"));
+  h.click("markdown-code");
+  assert!(h.shows(gpui::Role::Button, "Line 1"));
+  assert!(h.shows(gpui::Role::Button, "Line 2"));
+  assert!(!h.shows(gpui::Role::Button, "Line 3"));
+  h.click("markdown-preview-tab");
+  assert!(!h.shows(gpui::Role::Button, "Line 1"));
 }
 
 #[gpui::test]
