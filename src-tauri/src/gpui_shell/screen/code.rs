@@ -1123,8 +1123,8 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
   }
 }
 
-/// `MarkdownContent`'s prose, at the type scale step nearest `size` (`Lg`
-/// for `prose`, `Sm` for `prose-sm`); the step sets the line height.
+/// `MarkdownContent`'s prose at `Lg`, or `Xl` for a `size` above 17; the
+/// step sets the line height.
 pub(super) fn markdown(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
   markdown_view(id, text, size, dark, false)
 }
@@ -1140,15 +1140,14 @@ pub(super) fn scrolling_markdown(
   markdown_view(id, text, size, dark, true).size_full()
 }
 
+/// Never below `Lg`: gpui-kit draws inline code at 0.875x and tables at
+/// 14/15x the body, so a smaller body drops them under the 12px mono and
+/// 13px sans floors.
 fn markdown_text_size(size: f32) -> TextSize {
-  match size {
-    // Maps the user's font size onto the scale. ast-grep-ignore: gpui-text-xs-short-label-only
-    s if s <= 11. => TextSize::Xs,
-    // Maps the user's font size onto the scale. ast-grep-ignore: gpui-sans-text-min-size
-    s if s <= 12. => TextSize::Code,
-    s if s <= 14. => TextSize::Sm,
-    s if s <= 17. => TextSize::Lg,
-    _ => TextSize::Xl,
+  if size <= 17. {
+    TextSize::Lg
+  } else {
+    TextSize::Xl
   }
 }
 
@@ -1167,6 +1166,8 @@ fn markdown_view(
     ..TextViewStyle::default()
   }
   .paragraph_gap(rems(1.25 * size / 16.))
+  // Matches gpui-kit's inline code (0.875x body), not its fixed 13px mono.
+  .code_block(gpui::StyleRefinement::default().text_size(zpx(size * 0.875)))
   .heading_font_size(|level, base| match level {
     1 => px(30.),
     2 => px(20.),

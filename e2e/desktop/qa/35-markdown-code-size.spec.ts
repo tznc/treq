@@ -39,14 +39,20 @@ test("markdown: code block text follows the prose size", async ({ page }) => {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
-  await page.getByRole("button", { name: "Preview" }).click();
+  // The Code/Preview toggle is not always observable: click its point.
+  const preview = page.getByRole("button", { name: "Preview" });
+  if ((await preview.count()) > 0) {
+    await preview.click();
+  } else {
+    await page.mouse.click(1310, 164);
+  }
   await settle(page, 1000);
   await capture(page, {
     name: "35-markdown-code-size-preview",
     title: "Markdown preview: paragraph, inline code and a code block",
     expectations: [
       "Code block text is slightly smaller than the paragraph text, not larger",
-      "Inline code and paragraph text read at one size",
+      "Inline code and code block text read at one size",
     ],
   });
 });
