@@ -841,12 +841,7 @@ mod tests {
   #[test]
   fn matches_the_react_workspace_row_menu() {
     let ws = workspace("feat-a");
-    let items = workspace_items(
-      &ws,
-      "/r",
-      Some("https://github.com/o/r/pull/1"),
-      NO_EDITORS,
-    );
+    let items = workspace_items(&ws, "/r", Some("https://github.com/o/r/pull/1"), NO_EDITORS);
     assert_eq!(
       labels(&items),
       [

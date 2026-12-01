@@ -267,12 +267,8 @@ fn workspace_menu(
   if !remote {
     if let Some(workspace) = super::window::workspace(label, repo_path, id, cx) {
       let pr_url = pr_url(repo_path, &workspace);
-      let items = context_menu::workspace_items(
-        &workspace,
-        repo_path,
-        pr_url.as_deref(),
-        editors(&*backend),
-      );
+      let items =
+        context_menu::workspace_items(&workspace, repo_path, pr_url.as_deref(), editors(&*backend));
       show(app, label, backend, items);
       return true;
     }
