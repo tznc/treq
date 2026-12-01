@@ -416,6 +416,7 @@ pub type PopupSink = Rc<dyn Fn(PopupRequest, &mut App)>;
 pub enum MenuIcon {
   Archive,
   ArrowRightLeft,
+  Check,
   Copy,
   FileDiff,
   Globe,
@@ -437,6 +438,7 @@ impl MenuIcon {
     match self {
       MenuIcon::Archive => theme::ICON_ARCHIVE,
       MenuIcon::Copy => theme::ICON_COPY,
+      MenuIcon::Check => theme::ICON_CHECK,
       MenuIcon::FolderOpen => theme::ICON_FOLDER_OPEN,
       MenuIcon::FolderPlus => theme::ICON_FOLDER_PLUS,
       MenuIcon::FolderSearch => theme::ICON_FOLDER_SEARCH,
