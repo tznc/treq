@@ -945,7 +945,7 @@ impl CodeView {
     Some(pr_sync::state(workspace, self.pr_sync.1.as_ref()?))
   }
 
-  /// The card's footer on a workspace opened from a pull request: a check
+  /// The card's footer on a workspace with a pull request: a check
   /// while title and description match the PR, else that a local draft
   /// waits for the next push.
   fn pr_footer(&self, p: &Palette) -> Option<AnyElement> {

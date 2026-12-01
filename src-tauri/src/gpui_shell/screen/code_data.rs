@@ -242,8 +242,8 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
     description: &str,
   ) -> Result<(), String>;
   fn set_title(&self, repo_path: &str, workspace_id: i64, title: &str) -> Result<(), String>;
-  /// The pull request text last copied into the workspace, or `None` when
-  /// it wasn't opened from one (`core::pr_sync`).
+  /// The pull request text the workspace is checked against: last copied
+  /// in, else its branch's PR; `None` with neither (`core::pr_sync`).
   fn pr_sync(&self, repo_path: &str, workspace_id: i64) -> Option<crate::local_db::PrSyncRecord>;
   /// Why the workspace's last rebase was held back, or ran onto a stale
   /// target (`core::rebase_guard`).
@@ -454,7 +454,7 @@ impl CodeHost for Backend {
     if self.remote_containing(repo_path).is_some() {
       return None;
     }
-    core::pr_sync::record(repo_path, workspace_id)
+    core::pr_sync::effective_record_cached(repo_path, workspace_id)
   }
 
   fn resync_from_pr(&self, repo_path: &str, workspace_id: i64) -> Result<(), String> {

@@ -169,6 +169,38 @@ pub fn record(repo_path: &str, workspace_id: i64) -> Option<PrSyncRecord> {
     .ok()?
 }
 
+/// The record a workspace's text is checked and pushed against: its own, else
+/// one holding `branch_pr`'s text, for a workspace whose branch got a PR
+/// after it was made. `None` with neither.
+pub fn effective_record(
+  repo_path: &str,
+  workspace_id: i64,
+  branch_pr: Option<&PrInfo>,
+) -> Option<PrSyncRecord> {
+  record(repo_path, workspace_id).or_else(|| {
+    branch_pr.map(|pr| PrSyncRecord {
+      pr_number: pr.number,
+      title: Some(pr.title.clone()),
+      description: Some(pr_description(pr)),
+    })
+  })
+}
+
+/// [`effective_record`] with the PR the poller last read for the workspace's
+/// branch.
+#[cfg(feature = "gui")]
+pub fn effective_record_cached(repo_path: &str, workspace_id: i64) -> Option<PrSyncRecord> {
+  let branch_pr = local_db::get_workspace_by_id(repo_path, workspace_id)
+    .ok()
+    .flatten()
+    .and_then(|ws| {
+      crate::pr_status::global()
+        .get_cached(repo_path, &ws.branch_name)
+        .flatten()
+    });
+  effective_record(repo_path, workspace_id, branch_pr.as_ref())
+}
+
 /// The sync state of a workspace, or `None` when it was not opened from a PR.
 pub fn sync_state(repo_path: &str, workspace: &Workspace) -> Option<SyncState> {
   Some(state(workspace, &record(repo_path, workspace.id)?))
@@ -252,13 +284,7 @@ pub fn push_edits(
   branch_pr: Option<&PrInfo>,
   edit: impl FnOnce(u64, Option<&str>, Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
-  let Some(record) = record(repo_path, workspace_id).or_else(|| {
-    branch_pr.map(|pr| PrSyncRecord {
-      pr_number: pr.number,
-      title: Some(pr.title.clone()),
-      description: Some(pr_description(pr)),
-    })
-  }) else {
+  let Some(record) = effective_record(repo_path, workspace_id, branch_pr) else {
     return Ok(());
   };
   let Some(workspace) = local_db::get_workspace_by_id(repo_path, workspace_id)? else {
