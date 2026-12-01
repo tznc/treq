@@ -622,6 +622,35 @@ mod tests {
   }
 
   #[test]
+  fn effective_record_falls_back_to_the_branch_pr() {
+    let (_dir, repo, id) = repo_with_workspace(Some("mine"));
+    let ws = load(&repo, id);
+    let branch_pr = pr(9, &ws.title, "PR body");
+
+    let record = effective_record(&repo, id, Some(&branch_pr)).unwrap();
+
+    let st = state(&ws, &record);
+    assert_eq!(st.pr_number, 9);
+    assert!(st.title && !st.description);
+  }
+
+  #[test]
+  fn effective_record_prefers_the_workspace_record() {
+    let (_dir, repo, id) = repo_with_workspace(Some("body"));
+    record_created(&repo, &load(&repo, id), 7).unwrap();
+
+    let record = effective_record(&repo, id, Some(&pr(9, "t", "other"))).unwrap();
+
+    assert_eq!(record.pr_number, 7);
+  }
+
+  #[test]
+  fn effective_record_is_none_without_a_pr() {
+    let (_dir, repo, id) = repo_with_workspace(Some("notes"));
+    assert!(effective_record(&repo, id, None).is_none());
+  }
+
+  #[test]
   fn resync_overwrites_local_edits_and_resumes_sync() {
     let (_dir, repo, id) = repo_with_workspace(Some("body"));
     record_created(&repo, &load(&repo, id), 7).unwrap();
