@@ -1320,6 +1320,28 @@ fn adds_and_removes_supporting_repositories(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_file_picker_searches_the_projects_other_repos(cx: &mut TestAppContext) {
+  let host = repo_host();
+  host.supporting.lock().unwrap().extend([
+    SupportingRepo {
+      path: "/other".into(),
+      exists: true,
+    },
+    SupportingRepo {
+      path: "/gone".into(),
+      exists: false,
+    },
+  ]);
+  let window = Window::open(cx, host, Some("/repo"));
+  window
+    .controller
+    .update(cx, |c, cx| c.shortcut(Shortcut::FilePicker, cx));
+  let picker = window.last().file_picker.expect("no file picker");
+  assert_eq!(picker.repo_path, "/repo");
+  assert_eq!(picker.linked, ["/other"]);
+}
+
+#[gpui::test]
 fn removing_the_main_repository_shows_the_next_one(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::on("/repo", vec![workspace(1, "a", Some("main"))]));
   host.supporting.lock().unwrap().push(SupportingRepo {

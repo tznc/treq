@@ -68,6 +68,7 @@ fn the_file_picker_opens_on_its_query(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: None,
     workspace_path: "/repo".into(),
+    linked: Vec::new(),
     query: "zzzz".into(),
   };
   h.screen
@@ -79,6 +80,38 @@ fn the_file_picker_opens_on_its_query(cx: &mut TestAppContext) {
       .map(|(_, picker)| picker.read(cx).query.clone())
   });
   assert_eq!(query.as_deref(), Some("zzzz"));
+}
+
+#[gpui::test]
+fn the_file_picker_searches_every_repo_of_the_project(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    files: vec!["src/login.rs".into()],
+    ..FakeHost::default()
+  };
+  let (mut h, _) = workspace_harness(cx, host, workspace_route());
+  let scope = file_picker::Scope {
+    repo_path: "/repo".into(),
+    workspace_id: None,
+    workspace_path: "/repo".into(),
+    linked: vec!["/other".into()],
+    query: "log".into(),
+  };
+  h.screen
+    .update(&mut h.cx, |s, cx| s.set_file_picker(Some(scope), cx));
+  h.cx.run_until_parked();
+  let results = h.screen.read_with(&h.cx, |s, cx| {
+    s.file_picker
+      .as_ref()
+      .map(|(_, picker)| picker.read(cx).results.clone())
+      .unwrap_or_default()
+  });
+  let repos: Vec<_> = results.iter().map(|hit| hit.repo_path.as_str()).collect();
+  assert_eq!(repos, ["/repo", "/other"]);
+  h.click("file-picker-item-1");
+  assert_eq!(
+    fields(&h, "filePicker.select"),
+    [serde_json::json!({"repoPath": "/other", "path": "src/login.rs"})]
+  );
 }
 
 /// An overlay host that reads nothing.
@@ -157,6 +190,7 @@ fn the_window_models_file_picker_reports_a_dismissal(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: None,
     workspace_path: "/repo".into(),
+    linked: Vec::new(),
     query: String::new(),
   };
   h.screen
