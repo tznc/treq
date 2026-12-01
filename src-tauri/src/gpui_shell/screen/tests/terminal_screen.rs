@@ -2283,6 +2283,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   assert_eq!(ptys.len(), 2);
   let selector = super::changes_large::leak(format!("terminal-{}", ptys[0]));
   let left = h.cx.debug_bounds(selector).expect("left terminal");
+  let right = super::changes_large::leak(format!("terminal-{}", ptys[1]));
+  let before = h.cx.debug_bounds(right).expect("right terminal");
   let mut at = gpui::point(left.right() + gpui::px(2.), left.center().y);
   h.cx
     .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
@@ -2293,9 +2295,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
     h.cx
       .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
   }
-  let right = super::changes_large::leak(format!("terminal-{}", ptys[1]));
   let widened = h.cx.debug_bounds(right).expect("right terminal");
-  assert_eq!(widened.left(), at.x + gpui::px(2.));
+  assert_eq!(widened.left(), before.left() - gpui::px(60.));
   assert_eq!(frames.get() - drawn, 20);
 }
 
