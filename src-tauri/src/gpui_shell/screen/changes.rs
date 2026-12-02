@@ -3519,7 +3519,14 @@ impl ChangesView {
       ),
     );
     if moved {
-      right = right.child(badge("Moved", Tone::Primary));
+      right = right.child(
+        div()
+          .id(SharedString::from(format!("moved-badge-{path}")))
+          .role(gpui::Role::Label)
+          .aria_label("Moved")
+          .test_support()
+          .child(badge("Moved", Tone::Primary)),
+      );
     } else if renamed {
       right = right.child(badge("Renamed", Tone::Primary));
     }

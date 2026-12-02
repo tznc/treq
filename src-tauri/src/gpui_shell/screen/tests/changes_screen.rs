@@ -2342,7 +2342,7 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
 }
 
 /// A file moved without edits reads `old -> new` with a Moved label; an
-/// edited rename keeps its Renamed label.
+/// edited rename keeps `old => new`.
 #[gpui::test]
 fn an_unedited_move_shows_as_moved(cx: &mut TestAppContext) {
   use gpui_testing_library::prelude::*;
@@ -2366,8 +2366,7 @@ fn an_unedited_move_shows_as_moved(cx: &mut TestAppContext) {
     .to_be_visible();
   let moved = screen.get_by_role(by::role(gpui::Role::Group).name("new/x.ts"));
   expect(within(&moved).get_by_role(by::role(gpui::Role::Label).name("Moved"))).to_be_visible();
-  let renamed = screen.get_by_role(by::role(gpui::Role::Group).name("c.rs"));
-  expect(within(&renamed).get_by_role(by::role(gpui::Role::Label).name("Renamed"))).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Heading).name("old.rs => c.rs"))).to_be_visible();
   assert!(
     !host
       .calls()
