@@ -1,0 +1,42 @@
+// A GitHub review comment quoted into the local review says so: after the
+// quote is saved, the comment shows a "Quoted in your review" pill.
+import { expect, test } from "@playwright/test";
+import { capture } from "./capture.ts";
+import { openTab, openWorkspace, settle } from "./helpers.ts";
+
+test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) => {
+  await openWorkspace(page, "feat/empty-event-message");
+  await openTab(page, "Changes");
+  await settle(page, 1500);
+  await page.getByRole("button", { name: "packages/web/src/lib/client.ts", exact: true }).click();
+  await settle(page, 1500);
+  await page.getByRole("button", { name: "Show review thread" }).first().click();
+  await settle(page, 800);
+  const pill = page.getByRole("label", { name: "Quoted in your review" });
+  await expect(pill).toHaveCount(0);
+  await page.getByRole("button", { name: "Quote" }).first().click();
+  const input = page.getByRole("textbox", { name: "Add a comment…" });
+  await expect(input).toBeVisible();
+  await input.fill("Agreed, will fix");
+  await settle(page, 400);
+  await capture(page, {
+    name: "35-quoted-01-draft",
+    title: "Before save: the quote box is open, no pill yet",
+    expectations: [
+      "The comment box sits under the quoted review thread, headed 'Quoting @<author>'",
+      "No 'Quoted in your review' pill on any GitHub comment",
+    ],
+  });
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await expect(pill.first()).toBeVisible();
+  await settle(page, 600);
+  await capture(page, {
+    name: "35-quoted-02-saved",
+    title: "After save: the quoted GitHub comment shows the pill",
+    expectations: [
+      "The quoted GitHub comment's header shows a violet 'Quoted in your review' pill after the GitHub icon",
+      "The saved local comment 'Agreed, will fix' shows on the line",
+      "Other GitHub comments show no pill",
+    ],
+  });
+});
