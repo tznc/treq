@@ -1,5 +1,6 @@
 // A GitHub review comment quoted into the local review says so: after the
-// quote is saved, the comment shows a "Quoted in your review" pill.
+// quote is saved, the comment shows a "Quoted in your review" pill and the
+// saved comment sits under its thread.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { openTab, openWorkspace, settle } from "./helpers.ts";
@@ -29,13 +30,17 @@ test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) 
   });
   await page.getByRole("button", { name: "Add comment", exact: true }).click();
   await expect(pill.first()).toBeVisible();
+  // The saved quote sits under the thread it quotes, like a reply.
+  const quoted = await page.getByRole("group", { name: "Comment by zoe" }).boundingBox();
+  const saved = await page.getByRole("button", { name: "Edit comment" }).boundingBox();
+  expect(saved!.y).toBeGreaterThanOrEqual(quoted!.y + quoted!.height);
   await settle(page, 600);
   await capture(page, {
     name: "35-quoted-02-saved",
     title: "After save: the quoted GitHub comment shows the pill",
     expectations: [
       "The quoted GitHub comment's header shows a violet 'Quoted in your review' pill after the GitHub icon",
-      "The saved local comment 'Agreed, will fix' shows on the line",
+      "The saved local comment 'Agreed, will fix' sits directly under @zoe's thread, not above it",
       "Other GitHub comments show no pill",
     ],
   });

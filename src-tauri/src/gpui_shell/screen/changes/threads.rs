@@ -324,7 +324,13 @@ impl ChangesView {
     comments
       .iter()
       .filter(|c| quotes(c, thread))
-      .map(|c| self.comment_card(&c.id, &c.text, "inline-comment-card", p, cx))
+      .map(|c| {
+        // Sans like the line's own comment list; the thread list sits in the mono diff.
+        div()
+          .font_family(theme::SANS_FONT)
+          .child(self.comment_card(&c.id, &c.text, "inline-comment-card", p, cx))
+          .into_any_element()
+      })
       .collect()
   }
 
