@@ -1049,7 +1049,9 @@ impl ChangesView {
         if let Some(id) = hash.strip_prefix(CONTENT_ID_MARK) {
           return self.content_id(path).is_some_and(|now| now != id);
         }
-        !hash.is_empty() && read.is_none_or(|read| read.contains(*path)) && self.modified(path, hash)
+        !hash.is_empty()
+          && read.is_none_or(|read| read.contains(*path))
+          && self.modified(path, hash)
       })
       .map(|(p, _)| p.clone())
       .collect();
@@ -1078,7 +1080,10 @@ impl ChangesView {
     if uncommitted && working.is_none() {
       return false;
     }
-    let branch = self.snapshot.as_ref().and_then(|s| s.committed_hunks.get(path));
+    let branch = self
+      .snapshot
+      .as_ref()
+      .and_then(|s| s.committed_hunks.get(path));
     let diffs: Vec<&FileHunks> = working.into_iter().chain(branch).filter(loaded).collect();
     !diffs.is_empty() && diffs.iter().all(|d| hunks_hash(&d.hunks) != hash)
   }

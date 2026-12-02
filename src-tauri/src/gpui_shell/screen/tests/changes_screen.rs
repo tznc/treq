@@ -617,18 +617,18 @@ fn reopening_the_tab_restores_viewed_files(cx: &mut TestAppContext) {
   );
 }
 
-/// Reopening a workspace restores a viewed file that is also committed:
-/// its branch diff, listed before the working copy's hunks are read, is
-/// not the diff it was marked viewed at.
+/// A file both committed and dirty is marked viewed at its working-copy
+/// diff, and stays viewed when Committed shows its branch diff instead.
 #[gpui::test]
-fn reopening_keeps_a_viewed_file_also_committed(cx: &mut TestAppContext) {
-  let mut host = changes_host_partly_committed();
-  let hunks = host.working_hunks[0].hunks.clone();
-  host.viewed = vec![(
-    "a.rs".into(),
-    crate::gpui_shell::screen::changes_data::hunks_hash(&hunks),
-  )];
-  let (h, host) = workspace_harness(cx, host, changes_route());
+fn a_viewed_file_stays_viewed_when_committed_is_shown(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host_partly_committed(), changes_route());
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(true);
+    }
+  });
   h.cx.run_until_parked();
   let viewed = h.screen.read_with(&h.cx, |screen, cx| {
     let workspace = screen.workspace.as_ref().expect("workspace").read(cx);
