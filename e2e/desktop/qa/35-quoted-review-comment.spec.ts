@@ -12,7 +12,7 @@ test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) 
   await settle(page, 1500);
   await page.getByRole("button", { name: "Show review thread" }).first().click();
   await settle(page, 800);
-  const pill = page.getByRole("label", { name: "Quoted in your review" });
+  const pill = page.getByText("Quoted in your review", { exact: true });
   await expect(pill).toHaveCount(0);
   await page.getByRole("button", { name: "Quote" }).first().click();
   const input = page.getByRole("textbox", { name: "Add a comment…" });
@@ -27,7 +27,7 @@ test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) 
       "No 'Quoted in your review' pill on any GitHub comment",
     ],
   });
-  await page.getByRole("button", { name: "Add comment" }).click();
+  await page.getByRole("button", { name: "Add comment", exact: true }).click();
   await expect(pill.first()).toBeVisible();
   await settle(page, 600);
   await capture(page, {
