@@ -1363,7 +1363,7 @@ impl Sidebar {
               .when(!saved, |this| this.text_color(palette.muted_foreground))
               .child(name),
           )
-          .child(div().selector("project-chevron").flex().flex_none().child(
+          .child(
             icon(theme::ICON_CHEVRON_DOWN, 14., palette.muted_foreground).with_animation(
               // A new id each time the menu opens or closes starts the turn.
               ("project-chevron", generation * 2 + u64::from(open)),
@@ -1374,7 +1374,7 @@ impl Sidebar {
                 )))
               },
             ),
-          ))
+          )
           .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             this.hover_tooltip(key.clone(), *hovered, cx)
           }))
