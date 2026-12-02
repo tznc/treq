@@ -18,7 +18,7 @@ test("file-picker-all-repos: results from every repo, with the repo as subtext",
     name: "27-01-results-from-every-repo",
     title: "Go to file: README matches in event-bus and docs-site",
     expectations: [
-      "Each result is two lines: the path in mono, then its repository's name in muted text",
+      "Each result is one line: the path in mono on the left, its repository's name in muted text on the right",
       "README.md is listed twice, once under event-bus and once under docs-site",
     ],
   });

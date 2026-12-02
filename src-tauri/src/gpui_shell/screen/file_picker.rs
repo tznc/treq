@@ -236,7 +236,7 @@ impl Render for FilePicker {
             .role(gpui::Role::ListBoxOption)
             .label(hit.path.clone())
             .selected(i == selected)
-            .density(ui::RowDensity::TwoLine)
+            .density(ui::RowDensity::Default)
             .px_3()
             .mx_2()
             .rounded(radius::MD)
@@ -244,7 +244,12 @@ impl Render for FilePicker {
             .font_family(theme::MONO_FONT)
             .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
             .title(hit.path.clone())
-            .meta(hit.repo_name().to_string())
+            .trailing(
+              ui::text(div(), TextSize::Sm)
+                .flex_shrink_0()
+                .text_color(p.muted_foreground)
+                .child(hit.repo_name().to_string()),
+            )
             .on_click(cx.listener(move |picker, _, _, cx| picker.choose(i, cx)))
         }))
         .into_any_element()
