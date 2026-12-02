@@ -152,3 +152,30 @@ fn the_stack_panel_leaves_out_sibling_workspaces(cx: &mut TestAppContext) {
   assert!(lists(&screen, "feat/alpha") && lists(&screen, "feat/beta"));
   assert!(!lists(&screen, "feat/gamma"), "a sibling");
 }
+
+#[gpui::test]
+fn the_stack_panel_keeps_the_workspaces_that_already_merged(cx: &mut TestAppContext) {
+  let mut host = stack_host(&[(7, "feat/gamma", "main"), (8, "feat/delta", "feat/gamma")]);
+  host.workspaces[0].metadata = Some(
+    serde_json::json!({ "merged_stack": [
+      { "branch": "feat/alpha", "title": "Alpha", "pr_number": 5 },
+      { "branch": "feat/beta", "title": "Beta" },
+    ]})
+    .to_string(),
+  );
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  let screen = h.rendered();
+  assert!(lists(&screen, "feat/gamma") && lists(&screen, "feat/delta"));
+  assert!(lists(&screen, "Alpha, merged") && lists(&screen, "Beta, merged"));
+}
+
+#[gpui::test]
+fn the_stack_panel_shows_merged_workspaces_from_the_stack_s_root(cx: &mut TestAppContext) {
+  let mut host = stack_host(&[(6, "feat/gamma", "main"), (7, "feat/delta", "feat/gamma")]);
+  host.workspaces[0].metadata = Some(
+    serde_json::json!({ "merged_stack": [{ "branch": "feat/alpha", "title": "Alpha" }]})
+      .to_string(),
+  );
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  assert!(lists(&h.rendered(), "Alpha, merged"));
+}
