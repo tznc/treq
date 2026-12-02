@@ -979,6 +979,11 @@ impl changes_data::ChangesHost for FakeHost {
     self.working().ok_or_else(|| "no changes".into())
   }
 
+  fn home_diff(&self, _: &str) -> Option<Result<crate::jj::JjRevisionDiff, String>> {
+    self.record("read home diff".to_string());
+    Some(self.working().ok_or_else(|| "no changes".into()))
+  }
+
   fn file_hunks(
     &self,
     _: &str,
