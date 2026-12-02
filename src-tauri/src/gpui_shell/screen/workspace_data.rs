@@ -168,6 +168,8 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn rebase_home(&self, repo_path: &str, branch: &str) -> Outcome;
   /// Fetches, then resets the workspace's branch to `origin`.
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
+  /// Closes the PR at `url` on GitHub without merging it.
+  fn close_pr(&self, url: &str) -> Outcome;
   fn notify(&self, event: NativeEvent);
 }
 
@@ -371,6 +373,16 @@ impl WorkspaceHost for Backend {
     }
   }
 
+  fn close_pr(&self, url: &str) -> Outcome {
+    let closed = crate::core::github_cli::gh_path().and_then(|gh| {
+      crate::github::gh_close_pr_impl(&gh, url, &crate::binary_paths::get_extended_path())
+    });
+    match closed {
+      Ok(()) => Outcome::ok("Pull request closed", url.to_string()),
+      Err(err) => Outcome::failed("Close failed", err),
+    }
+  }
+
   fn notify(&self, event: NativeEvent) {
     Backend::notify(self, event);
   }
@@ -546,6 +558,7 @@ pub enum Pending {
   Sync,
   HomeRebase,
   Reset,
+  ClosePr,
 }
 
 /// The workspace row's `metadata` JSON.

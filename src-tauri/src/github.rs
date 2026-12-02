@@ -1534,6 +1534,12 @@ pub fn gh_merge_pr_impl(
   }
 }
 
+/// Close the PR at `pr_url` on GitHub without merging it.
+pub fn gh_close_pr_impl(gh_path: &str, pr_url: &str, extended_path: &str) -> Result<(), String> {
+  let out = run_gh(gh_path, &["pr", "close", pr_url], extended_path)?;
+  check_gh_output(out).map(|_| ())
+}
+
 pub fn gh_set_pr_base_impl(
   gh_path: &str,
   repo_full_name: &str,
@@ -4578,6 +4584,18 @@ echo '{"viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":false,"squashMer
     );
 
     gh_set_pr_base_impl(&gh_path, "o/r", 5, "main", "/usr/bin:/bin").unwrap();
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn close_pr_closes_it_by_url() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"test "$*" = "pr close https://github.com/o/r/pull/5" || exit 9"#,
+    );
+
+    gh_close_pr_impl(&gh_path, "https://github.com/o/r/pull/5", "/usr/bin:/bin").unwrap();
   }
 
   #[test]

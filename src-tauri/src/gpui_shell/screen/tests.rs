@@ -625,6 +625,11 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Reset to remote", "Dropped 2 local commits".into())
   }
 
+  fn close_pr(&self, url: &str) -> workspace_data::Outcome {
+    self.record(format!("close pr {url}"));
+    workspace_data::Outcome::ok("Pull request closed", url.into())
+  }
+
   fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
     self.record(format!("rebase {branch}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
