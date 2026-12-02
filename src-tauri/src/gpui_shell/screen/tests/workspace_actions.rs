@@ -392,3 +392,30 @@ fn a_closed_pull_request_can_be_replaced(cx: &mut TestAppContext) {
   )
   .to_be_visible();
 }
+
+fn shown_branch(h: &mut Harness) -> Option<String> {
+  h.cx.run_until_parked();
+  let view = h
+    .screen
+    .read_with(&h.cx, |s, _| s.workspace.clone())
+    .expect("workspace view");
+  view.read_with(&h.cx, |w, _| w.branch().map(String::from))
+}
+
+/// Archiving the shown workspace: the window routes to the next one, and
+/// the header shows that one, not the archived one.
+#[gpui::test]
+fn archiving_shows_the_workspace_routed_to_next(cx: &mut TestAppContext) {
+  use super::kept_tabs::{set_workspace, workspace};
+  let mut host = feature_host();
+  if let Some(Some(pr)) = host.pr.pr.as_mut() {
+    pr.state = "MERGED".into();
+  }
+  host.workspaces = vec![workspace(7), workspace(8)];
+  let (mut h, _) = workspace_harness(cx, host, workspace_route());
+  set_workspace(&mut h, 7);
+  assert_eq!(shown_branch(&mut h).as_deref(), Some("feature/login"));
+  h.click("workspace-archive");
+  set_workspace(&mut h, 8);
+  assert_eq!(shown_branch(&mut h).as_deref(), Some("feature/8"));
+}
