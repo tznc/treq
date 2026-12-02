@@ -66,6 +66,29 @@ export function popupBox(): { x: number; y: number; w: number; h: number } | nul
 }
 
 /**
+ * The open menu (context menu or dropdown), drawn in the repo window, or
+ * null when none is. Measured as the popup window menus used to open in:
+ * the menu's box plus its 8px of shadow room on each side, so row offsets
+ * from that box still hold.
+ */
+export async function menuBox(
+  page: Page,
+): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const box = await page
+    .getByTestId("popup-menu")
+    .boundingBox({ timeout: 3000 })
+    .catch(() => null);
+  if (!box) return null;
+  const margin = 8;
+  return {
+    x: box.x - margin,
+    y: box.y - margin,
+    w: box.width + margin * 2,
+    h: box.height + margin * 2,
+  };
+}
+
+/**
  * The demo repository's home view. Only the selected repository's home row
  * has an accessible name (its branch, "main").
  */
@@ -107,9 +130,9 @@ export function settle(page: Page, ms = 1200): Promise<void> {
 
 /**
  * Moves (and with `click`, clicks that button) the real X pointer at a point given in
- * the repo window's logical pixels. Menus, popovers and tooltips are popup
- * windows `page.mouse` does not reach, so hovering or clicking inside one
- * goes through `xdotool`. Assumes the repo window sits at the screen's
+ * the repo window's logical pixels. Tooltips and toasts are popup windows
+ * `page.mouse` does not reach, so hovering or clicking inside one goes
+ * through `xdotool`. Assumes the repo window sits at the screen's
  * origin, as it does under Xvfb with no window manager.
  */
 export async function xPointer(
@@ -125,10 +148,9 @@ export async function xPointer(
 }
 
 /**
- * Closes a popover (Checks, Details, the checks badge) or a menu. Popovers
- * draw in the repo window and close on Escape; menus are popup windows of
- * their own that only a real click outside dismisses (`page.mouse` reaches
- * the repo window only), on an empty part of the header row.
+ * Closes a popover (Checks, Details, the checks badge) or a menu. Both draw
+ * in the repo window and close on Escape; a real click outside, on an empty
+ * part of the header row, closes whatever popup window is left.
  */
 export async function dismissPopover(page: Page): Promise<void> {
   await page.keyboard.press("Escape");

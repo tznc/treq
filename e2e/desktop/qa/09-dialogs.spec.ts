@@ -13,12 +13,10 @@ import {
   home,
   mod,
   openWorkspace,
-  popupBox,
   ready,
   row,
   settle,
-  xPointer,
-} from "./helpers.ts";
+  xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -202,7 +200,7 @@ test("dialogs: rename workspace from the context menu", async ({ page }) => {
   await row(page, "feat/alerting-logs").click({ button: "right" });
   await settle(page, 1000);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Open in…" (the sixth row) opens a submenu on hover.
   await xPointer(page, menu.x + 100, menu.y + 190);
