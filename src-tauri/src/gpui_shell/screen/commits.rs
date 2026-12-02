@@ -2003,6 +2003,15 @@ impl CommitsView {
                   .child(ui::Badge::new("Conflict", p).tone(ui::Tone::Danger)),
               )
             })
+            .when(!commit.author_name.is_empty(), |this| {
+              this.child(
+                div()
+                  .min_w_0()
+                  .truncate()
+                  .text_color(p.muted_foreground)
+                  .child(commit.author_name.clone()),
+              )
+            })
             .child(time)
             .children(edit_timestamp)
             .when(commit.insertions > 0 || commit.deletions > 0, |this| {
