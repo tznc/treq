@@ -61,7 +61,8 @@ fn commits_tab_lists_commits_and_opens_their_diffs(cx: &mut TestAppContext) {
 #[gpui::test]
 fn commits_tab_shows_each_commits_author(cx: &mut TestAppContext) {
   let (mut h, _host) = workspace_harness(cx, commits_host(), commits_route());
-  assert_eq!(h.rendered().query_all_by_text("Zn").len(), 2);
+  assert!(h.drawn("commit-author-a"));
+  assert!(h.drawn("commit-author-b"));
 }
 
 #[gpui::test]

@@ -2008,6 +2008,7 @@ impl CommitsView {
                 div()
                   .min_w_0()
                   .truncate()
+                  .selector(format!("commit-author-{}", commit.commit_id))
                   .text_color(p.muted_foreground)
                   .child(commit.author_name.clone()),
               )
