@@ -158,7 +158,7 @@ fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
   assert_eq!(
     writes[..2],
     [
-      "close pr https://github.com/tznc/treq/pull/42",
+      "close pr 42",
       "notify toast Pull request closed",
     ]
   );

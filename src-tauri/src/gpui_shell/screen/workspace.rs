@@ -994,8 +994,8 @@ impl WorkspaceView {
         "workspace.checks" => self.open_popover("workspace-checks", cx),
         "workspace.closePr" => {
           if let Some(Some(pr)) = &self.pr.pr {
-            let url = pr.url.clone();
-            self.run(Pending::ClosePr, cx, move |host| host.close_pr(&url));
+            let number = pr.number;
+            self.run(Pending::ClosePr, cx, move |host| host.close_pr(&repo, number));
           }
         }
         "workspace.viewPrWeb" => {

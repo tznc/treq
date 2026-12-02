@@ -168,8 +168,8 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn rebase_home(&self, repo_path: &str, branch: &str) -> Outcome;
   /// Fetches, then resets the workspace's branch to `origin`.
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
-  /// Closes the PR at `url` on GitHub without merging it.
-  fn close_pr(&self, url: &str) -> Outcome;
+  /// Closes PR `number` of the repository's GitHub remote, unmerged.
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome;
   fn notify(&self, event: NativeEvent);
 }
 
@@ -373,12 +373,12 @@ impl WorkspaceHost for Backend {
     }
   }
 
-  fn close_pr(&self, url: &str) -> Outcome {
-    let closed = crate::core::github_cli::gh_path().and_then(|gh| {
-      crate::github::gh_close_pr_impl(&gh, url, &crate::binary_paths::get_extended_path())
-    });
-    match closed {
-      Ok(()) => Outcome::ok("Pull request closed", url.to_string()),
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome {
+    let gh = crate::core::github_cli::remote(repo_path)
+      .and_then(|r| r.ok_or_else(|| "No GitHub remote".to_string()))
+      .and_then(|r| crate::core::github_cli::close_pr(&r.full_name, number));
+    match gh {
+      Ok(()) => Outcome::ok("Pull request closed", format!("#{number}")),
       Err(err) => Outcome::failed("Close failed", err),
     }
   }

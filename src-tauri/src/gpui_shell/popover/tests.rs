@@ -116,7 +116,7 @@ impl crate::gpui_shell::screen::WorkspaceHost for FakeHost {
     unreachable!()
   }
 
-  fn close_pr(&self, _: &str) -> Outcome {
+  fn close_pr(&self, _: &str, _: u64) -> Outcome {
     unreachable!()
   }
 
