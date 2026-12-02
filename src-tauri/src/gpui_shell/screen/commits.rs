@@ -2006,9 +2006,11 @@ impl CommitsView {
             .when(!commit.author_name.is_empty(), |this| {
               this.child(
                 div()
+                  .selector(format!("commit-author-{}", commit.commit_id))
+                  .role(gpui::Role::Label)
+                  .aria_label(SharedString::from(commit.author_name.clone()))
                   .min_w_0()
                   .truncate()
-                  .selector(format!("commit-author-{}", commit.commit_id))
                   .text_color(p.muted_foreground)
                   .child(commit.author_name.clone()),
               )
