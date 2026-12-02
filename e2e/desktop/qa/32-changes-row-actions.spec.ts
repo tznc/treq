@@ -67,6 +67,21 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
     ],
   });
 
+  // A long path's buttons cover its tail, on the row's fill.
+  const long = page.getByRole("button", { name: LONG, exact: true });
+  await long.hover();
+  await settle(page, 400);
+  await capture(page, {
+    name: "32-changes-row-actions-01b-long-hover",
+    title: "Hovered long-path row",
+    clip,
+    rest: false,
+    expectations: [
+      "stack.ts shows discard and + over the end of its path, on the hover fill",
+      "No path text shows through the buttons",
+    ],
+  });
+
   await users.hover();
   await settle(page, 400);
   await capture(page, {
@@ -105,21 +120,6 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
     expectations: [
       "No row is highlighted",
       "No row shows discard or + buttons; the M column is unchanged",
-    ],
-  });
-
-  // A long path's buttons cover its tail, on the row's fill.
-  const long = page.getByRole("button", { name: LONG, exact: true });
-  await long.hover();
-  await settle(page, 400);
-  await capture(page, {
-    name: "32-changes-row-actions-04b-long-hover",
-    title: "Hovered long-path row",
-    clip,
-    rest: false,
-    expectations: [
-      "stack.ts shows discard and + over the end of its path, on the hover fill",
-      "No path text shows through the buttons",
     ],
   });
 
