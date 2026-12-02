@@ -141,16 +141,69 @@ pub(super) fn tree_changes(
         tree_value_id(&values.after)
       )
     });
-    changes.push(JjFileChange {
-      path: file_path,
-      status: status.to_string(),
-      previous_path: None,
-      changed_line_count: 0,
-      diff_deferred: false,
-      content_id,
-    });
+    // Names the present side's content, so a delete and an add of it pair as a move.
+    let key = match status {
+      "D" => tree_value_id(&values.before),
+      "A" => tree_value_id(&values.after),
+      _ => String::new(),
+    };
+    changes.push((
+      JjFileChange {
+        path: file_path,
+        status: status.to_string(),
+        previous_path: None,
+        changed_line_count: 0,
+        diff_deferred: false,
+        content_id,
+      },
+      key,
+    ));
+  }
+  pair_moves(changes)
+}
+
+/// Lists a deleted file and an added file of the same content (`key`) as
+/// one move: status `R` at the added path, `previous_path` the deleted one.
+/// Among equal contents, files of the same name pair first.
+pub(super) fn pair_moves(changes: Vec<(JjFileChange, String)>) -> Vec<JjFileChange> {
+  let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+  let mut deleted: HashMap<&str, Vec<usize>> = HashMap::new();
+  for (i, (change, key)) in changes.iter().enumerate() {
+    if change.status == "D" {
+      deleted.entry(key.as_str()).or_default().push(i);
+    }
+  }
+  // Added index to the deleted path it moved from.
+  let mut moved_from: HashMap<usize, String> = HashMap::new();
+  let mut paired = std::collections::HashSet::new();
+  for (i, (change, key)) in changes.iter().enumerate() {
+    if change.status != "A" {
+      continue;
+    }
+    let Some(candidates) = deleted.get_mut(key.as_str()).filter(|c| !c.is_empty()) else {
+      continue;
+    };
+    let own = name(&change.path);
+    let pick = candidates
+      .iter()
+      .position(|&d| name(&changes[d].0.path) == own)
+      .unwrap_or(0);
+    let d = candidates.remove(pick);
+    paired.insert(d);
+    moved_from.insert(i, changes[d].0.path.clone());
   }
   changes
+    .into_iter()
+    .enumerate()
+    .filter(|(i, _)| !paired.contains(i))
+    .map(|(i, (mut change, _))| {
+      if let Some(old) = moved_from.remove(&i) {
+        change.status = "R".to_string();
+        change.previous_path = Some(old);
+      }
+      change
+    })
+    .collect()
 }
 
 /// Names one side of a path in a tree diff by its object ids.
@@ -868,4 +921,70 @@ pub fn jj_restore_snapshot(workspace_path: &str, snapshot_id: &str) -> Result<St
     CheckoutMode::Immediate,
   )?;
   Ok(String::new())
+}
+
+#[cfg(test)]
+mod move_tests {
+  use super::*;
+
+  fn change(path: &str, status: &str) -> JjFileChange {
+    JjFileChange {
+      path: path.into(),
+      status: status.into(),
+      previous_path: None,
+      changed_line_count: 0,
+      diff_deferred: false,
+      content_id: None,
+    }
+  }
+
+  #[test]
+  fn a_deleted_and_added_file_of_equal_content_list_as_one_move() {
+    let moved = pair_moves(vec![
+      (change("a/x.ts", "D"), "f1".into()),
+      (change("b/x.ts", "A"), "f1".into()),
+      (change("c.ts", "M"), String::new()),
+    ]);
+    assert_eq!(
+      moved,
+      vec![
+        JjFileChange {
+          previous_path: Some("a/x.ts".into()),
+          ..change("b/x.ts", "R")
+        },
+        change("c.ts", "M"),
+      ]
+    );
+  }
+
+  #[test]
+  fn files_of_different_content_stay_a_delete_and_an_add() {
+    let files = vec![
+      (change("a/x.ts", "D"), "f1".into()),
+      (change("b/x.ts", "A"), "f2".into()),
+    ];
+    let moved = pair_moves(files.clone());
+    assert_eq!(moved, files.into_iter().map(|(c, _)| c).collect::<Vec<_>>());
+  }
+
+  #[test]
+  fn equal_contents_pair_by_file_name_first() {
+    let moved = pair_moves(vec![
+      (change("old/a.txt", "D"), "f1".into()),
+      (change("old/b.txt", "D"), "f1".into()),
+      (change("new/b.txt", "A"), "f1".into()),
+      (change("new/a.txt", "A"), "f1".into()),
+    ]);
+    let pairs: Vec<_> = moved
+      .iter()
+      .map(|c| (c.previous_path.as_deref(), c.path.as_str()))
+      .collect();
+    assert_eq!(
+      pairs,
+      vec![
+        (Some("old/b.txt"), "new/b.txt"),
+        (Some("old/a.txt"), "new/a.txt")
+      ]
+    );
+  }
 }

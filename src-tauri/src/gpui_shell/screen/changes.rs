@@ -47,9 +47,9 @@ use super::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
     diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
     review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
-    visible_committed_at, Body, BodyInput, ChangedFile, ChangesHost, CommitAction, Conflict,
-    ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH, EXPAND_ALL_MAX,
-    FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost, CommitAction,
+    Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH,
+    EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
@@ -1150,13 +1150,14 @@ impl ChangesView {
   /// `handleDiscardFiles`: the row, or the selection it is in, with an Undo.
   fn discard_files(&mut self, path: &str, cx: &mut Context<Self>) {
     let paths = self.staging.targets(path);
+    let restore = with_moved_from(&paths, self.files());
     self.file_action = Some(path.to_string());
     cx.notify();
     self.run(
       move |host, parent| {
         let workspace = parent.working_directory();
         let snapshot = host.snapshot_working_copy(&workspace)?;
-        for path in &paths {
+        for path in &restore {
           host.discard_file(&workspace, path)?;
         }
         Ok::<_, String>((workspace, snapshot, paths))
@@ -1340,6 +1341,7 @@ impl ChangesView {
       .filter(|f| self.staging.staged.contains(&f.path))
       .map(|f| f.path.clone())
       .collect();
+    let staged = with_moved_from(&staged, self.files());
     let split = !staged.is_empty();
     let (host, parent) = (self.host.clone(), self.parent.clone());
     let key = parent.key();
@@ -3370,6 +3372,7 @@ impl ChangesView {
     let muted = p.muted_foreground;
     let fg = p.foreground;
     let renamed = old_path.is_some();
+    let moved = renamed && additions == 0 && deletions == 0;
     let viewed = self.viewed.contains_key(path);
     let badge = |text: &'static str, tone: Tone| ui::Badge::new(text, p).tone(tone);
     let file = path.to_string();
@@ -3397,6 +3400,7 @@ impl ChangesView {
         .into_any_element()
     };
     let shown_path = match old_path {
+      Some(old) if moved => format!("{old} -> {path}"),
       Some(old) => format!("{old} => {path}"),
       None => path.trim_end_matches('/').to_string(),
     };
@@ -3514,7 +3518,9 @@ impl ChangesView {
         cx,
       ),
     );
-    if renamed {
+    if moved {
+      right = right.child(badge("Moved", Tone::Primary));
+    } else if renamed {
       right = right.child(badge("Renamed", Tone::Primary));
     }
     let deleted = status == "D";

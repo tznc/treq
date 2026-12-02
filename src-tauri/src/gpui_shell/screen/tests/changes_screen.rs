@@ -2340,3 +2340,40 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
     .collect();
   assert_eq!(log, vec!["show"], "tooltip popup requests: {log:?}");
 }
+
+/// A file moved without edits reads `old -> new` with a Moved label; an
+/// edited rename keeps its Renamed label.
+#[gpui::test]
+fn an_unedited_move_shows_as_moved(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [
+      {"path": "c.rs", "status": "R", "previous_path": "old.rs", "changed_line_count": 1, "diff_deferred": false}
+    ],
+    "uncommitted_files": [
+      {"path": "new/x.ts", "status": "R", "previous_path": "old/x.ts", "changed_line_count": 0, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "c.rs", "hunks": [{"id": "h", "header": "@@ -1,1 +1,1 @@", "lines": ["-x", "+y"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, host) = workspace_harness(cx, host, committed_route(true));
+  let screen = a11y_screen(&mut h);
+  expect(screen.get_by_role(by::role(gpui::Role::Heading).name("old/x.ts -> new/x.ts")))
+    .to_be_visible();
+  let moved = screen.get_by_role(by::role(gpui::Role::Group).name("new/x.ts"));
+  expect(within(&moved).get_by_role(by::role(gpui::Role::Label).name("Moved"))).to_be_visible();
+  let renamed = screen.get_by_role(by::role(gpui::Role::Group).name("c.rs"));
+  expect(within(&renamed).get_by_role(by::role(gpui::Role::Label).name("Renamed"))).to_be_visible();
+  assert!(
+    !host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read hunks") && c.contains("new/x.ts")),
+    "{:?}",
+    host.calls()
+  );
+}
