@@ -1688,6 +1688,25 @@ fn changes_tab_quotes_a_review_thread(cx: &mut TestAppContext) {
   assert_eq!(saved[0]["start_line"], 2);
 }
 
+#[gpui::test]
+fn a_quoted_review_comment_shows_its_local_comment(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _host) = workspace_harness(cx, host, changes_route());
+  assert!(!h.shows(gpui::Role::Label, "Quoted in your review"));
+  h.click("github-comment-quote");
+  h.click("comment-input");
+  h.cx.simulate_input("Agreed");
+  h.click("comment-submit");
+  settle_save(&mut h);
+  let screen = a11y_screen(&mut h);
+  let comment = screen.get_by_role(by::role(gpui::Role::Group).name("Comment by octo"));
+  let badge =
+    within(&comment).get_by_role(by::role(gpui::Role::Label).name("Quoted in your review"));
+  expect(&badge).to_be_visible();
+}
+
 /// Clicks the first comment's Quote, then says whether the comment box sits
 /// between the first and the second comment.
 fn quote_box_follows_the_first_thread(h: &mut Harness) -> bool {

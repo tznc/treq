@@ -297,6 +297,15 @@ impl ChangesView {
     );
   }
 
+  /// Whether a saved local review comment quotes the GitHub comment at `url`.
+  fn quoted_in_review(&self, url: &str) -> bool {
+    self
+      .review
+      .comments
+      .iter()
+      .any(|c| c.github_comment_url.as_deref() == Some(url))
+  }
+
   /// The thread on `key`'s line, or above `path` when `key` is `None`,
   /// whose comment the open comment box quotes.
   pub(super) fn quoted_thread(&self, path: &str, key: Option<&LineKey>) -> Option<&str> {
@@ -629,7 +638,8 @@ impl ChangesView {
               .text_color(p.muted_foreground)
               .child(comment_date(&comment.created_at, this_year)),
           )
-          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p))),
+          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p)))
+          .children(self.quoted_in_review(&comment.url).then(|| quoted_badge(p))),
       )
       .child(self.github_comment_body(comment, lines, p))
       .child(
@@ -953,6 +963,25 @@ fn sent_tag(p: &Palette) -> impl IntoElement {
 }
 
 /// A resolved comment's "Resolved" badge.
+/// Marks a GitHub comment that a local review comment quotes.
+fn quoted_badge(p: &Palette) -> impl IntoElement {
+  let label = "Quoted in your review";
+  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+  ui::text(div(), TextSize::Xs)
+    .selector("github-comment-quoted")
+    .role(gpui::Role::Label)
+    .aria_label(label)
+    .flex_none()
+    .px_1p5()
+    .py_0p5()
+    .rounded(radius::SM)
+    .bg(violet(p, 0.1))
+    .text_color(Tone::GitMerged.text(p))
+    .font_weight(FontWeight::MEDIUM)
+    .child(label)
+    .test_support()
+}
+
 fn resolved_badge(p: &Palette) -> impl IntoElement {
   let grey = p.muted_foreground;
   // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
