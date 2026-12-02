@@ -2182,6 +2182,38 @@ fn archiving_drops_the_removed_rows_from_the_multi_selection(cx: &mut TestAppCon
   assert_eq!(window.last().sidebar.unwrap().bulk_archive, Some(1));
 }
 
+/// Bulk Archive with the open workspace among the rows: the view leaves
+/// it with the sidebar, as a single archive does.
+#[gpui::test]
+fn bulk_archiving_the_open_workspace_leaves_it(cx: &mut TestAppContext) {
+  let host = stack_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  select(&window, cx, 3, false);
+  select(&window, cx, 2, true);
+  window.controller.update(cx, |c, cx| {
+    c.native_event(
+      &NativeEvent::WorkspacesRemoving {
+        repo_path: "/repo".into(),
+        ids: vec![3, 2],
+      },
+      cx,
+    )
+  });
+  cx.run_until_parked();
+  remove(&host, 3);
+  remove(&host, 2);
+  archived(&window, cx, vec![3, 2]);
+  let sidebar = window.last().sidebar.unwrap();
+  let selected: Vec<_> = sidebar.repos[0]
+    .workspaces
+    .iter()
+    .filter(|r| r.selected)
+    .map(|r| r.id)
+    .collect();
+  assert_eq!(window.route_workspace(), Some(1));
+  assert_eq!(selected, [1]);
+}
+
 /// `supporting-repos.test.tsx`: a home row and a labelled group per
 /// repository, the main one first; folding one leaves the others.
 #[gpui::test]
