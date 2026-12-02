@@ -1396,13 +1396,18 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> Vec<gpui::AnyElement> {
     let mut out = Vec::new();
-    let under = comments_under(
+    let (number, side) = number_and_side(numbers, l);
+    let key = (path.to_string(), hunks[h].id.clone(), number, side);
+    // A saved quote sits under the thread it quotes, which `line_threads` draws.
+    let (quotes, under): (Vec<_>, Vec<_>) = comments_under(
       &self.review.comments,
       path,
       &hunks[h],
-      number_and_side(numbers, l),
+      (number, side),
       &|c| self.is_outdated_in(c, hunks),
-    );
+    )
+    .into_iter()
+    .partition(|c| self.quotes_a_thread(c, &key));
     if !under.is_empty() {
       let mut list = div()
         .id(SharedString::from(format!("line-comments-{path}-{h}-{l}")))
@@ -1425,15 +1430,13 @@ impl ChangesView {
       }
       out.push(list.test_support().into_any_element());
     }
-    out.extend(self.line_threads(path, hunks, h, l, numbers, p, cx));
+    out.extend(self.line_threads(path, hunks, h, l, numbers, &quotes, p, cx));
     let here = self
       .review
       .draft
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
     // A quote's box sits under the thread it quotes, which `line_threads` drew.
-    let (number, side) = number_and_side(numbers, l);
-    let key = (path.to_string(), hunks[h].id.clone(), number, side);
     if here && self.quoted_thread(path, Some(&key)).is_none() {
       out.push(self.comment_input(p, cx).into_any_element());
     }
@@ -1441,7 +1444,7 @@ impl ChangesView {
   }
 
   /// A comment, or its edit box (`inline-comment-card`, `file-comment-card`).
-  fn comment_card(
+  pub(super) fn comment_card(
     &self,
     id: &str,
     text: &str,

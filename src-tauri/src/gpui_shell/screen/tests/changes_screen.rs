@@ -1741,6 +1741,47 @@ fn quote_opens_the_comment_box_under_a_quoted_thread_above_the_file(cx: &mut Tes
   assert!(quote_box_follows_the_first_thread(&mut h));
 }
 
+/// Quotes the first of two threads, saves it, then says whether the saved
+/// comment sits between the first and the second thread's comment.
+fn saved_quote_follows_the_first_thread(h: &mut Harness) -> bool {
+  use gpui_testing_library::prelude::*;
+  assert!(quote_box_follows_the_first_thread(h));
+  h.click("comment-input");
+  h.cx.simulate_input("Agreed");
+  h.click("comment-submit");
+  settle_save(h);
+  let screen = a11y_screen(h);
+  let comments =
+    screen.get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex("^Comment by ")));
+  let saved = screen.get_by_role(by::role(gpui::Role::Button).name("Edit comment"));
+  let (first, second, saved) = (comments[0].bounds(), comments[1].bounds(), saved.bounds());
+  saved.top() >= first.bottom() && saved.bottom() <= second.top()
+}
+
+fn two_threads(a: i64, b: i64) -> Vec<crate::github::GhReviewThread> {
+  let mut second = gh_thread("t2", b, false);
+  second.comments[0].url = "https://github.com/o/r/pull/1#c2".into();
+  vec![gh_thread("t1", a, false), second]
+}
+
+/// A saved quote reads under the thread it quotes, like a reply.
+#[gpui::test]
+fn a_saved_quote_sits_under_the_quoted_thread(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = two_threads(2, 2);
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(saved_quote_follows_the_first_thread(&mut h));
+}
+
+/// The same for threads above the file, whose line is not in the diff.
+#[gpui::test]
+fn a_saved_quote_sits_under_a_quoted_thread_above_the_file(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = two_threads(40, 50);
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(saved_quote_follows_the_first_thread(&mut h));
+}
+
 #[gpui::test]
 fn changes_tab_draws_a_github_suggestion_as_a_diff(cx: &mut TestAppContext) {
   let mut host = changes_host();
