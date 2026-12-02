@@ -116,6 +116,9 @@ pub struct SidebarRow {
   pub conflicted: bool,
   pub status: Option<RowStatus>,
   pub pr: Option<PrState>,
+  /// The open PR has an approving review: a green pip on the branch icon.
+  #[serde(default)]
+  pub approved: bool,
   /// The branch the workspace merges into.
   #[serde(default)]
   pub target: Option<String>,
@@ -1518,11 +1521,27 @@ impl Sidebar {
       // The React sidebar flips the branch icon vertically.
       div()
         .selector(format!("{prefix}workspace-{id}-icon"))
+        .relative()
         .flex_none()
         .child(
           icon(theme::ICON_PR, 12., branch_color)
             .with_transformation(Transformation::scale(gpui::size(1., -1.))),
         )
+        // An approved PR: a green pip on the icon's bottom-right corner.
+        .when(row.approved, |this| {
+          this.child(
+            div()
+              .selector(format!("{prefix}workspace-{id}-approved"))
+              .absolute()
+              .right(px(-1.))
+              .bottom(px(-1.))
+              .size(px(6.))
+              .rounded_full()
+              .border_1()
+              .border_color(palette.sidebar)
+              .bg(palette.success),
+          )
+        })
         .into_any_element()
     };
 

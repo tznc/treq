@@ -304,6 +304,7 @@ mod tests {
       merge_state_status: None,
       is_draft: false,
       body: body.into(),
+      review_decision: None,
     }
   }
 

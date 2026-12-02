@@ -19,6 +19,7 @@ fn pr(number: u64, head: &str, base: &str, state: &str) -> (String, Option<PrInf
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     }),
   )
 }
