@@ -3035,9 +3035,7 @@ impl ChangesView {
       .pl_1()
       .bg(fill)
       .when(!shown, |this| {
-        this
-          .invisible()
-          .group_hover("file-row", |s| s.visible())
+        this.invisible().group_hover("file-row", |s| s.visible())
       });
     let (click, menu) = (path.clone(), path);
     ui::Row::new(
