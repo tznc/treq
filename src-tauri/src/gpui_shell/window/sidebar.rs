@@ -53,6 +53,15 @@ fn pr_state(pr: &PrInfo) -> PrState {
   }
 }
 
+/// An open, non-draft PR whose review decision is an approval.
+pub fn is_approved(pr: &PrInfo) -> bool {
+  pr_state(pr) == PrState::Open
+    && pr
+      .review_decision
+      .as_deref()
+      .is_some_and(|d| d.eq_ignore_ascii_case("APPROVED"))
+}
+
 /// `repoDisplayLabels`: each repository's directory name, or `parent/name`
 /// where two share a name.
 pub fn display_labels(paths: &[String]) -> HashMap<String, String> {
@@ -186,11 +195,11 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
               let selected = active
                 && (model.multi.contains(&workspace.id)
                   || (page_selects && model.selected == Some(workspace.id)));
-              let pr = repo
+              let info = repo
                 .and_then(|r| r.prs.get(branch))
                 .and_then(Option::as_ref)
-                .filter(|_| has_remote)
-                .map(pr_state);
+                .filter(|_| has_remote);
+              let pr = info.map(pr_state);
               SidebarRow {
                 id: workspace.id,
                 title: branch.clone(),
@@ -204,6 +213,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
                   streaming.get(branch).copied().unwrap_or(false),
                 ),
                 pr,
+                approved: info.is_some_and(is_approved),
                 target: workspace.target_branch.clone(),
                 archiving: false,
                 exiting: false,
@@ -327,6 +337,27 @@ mod tests {
     assert_eq!((yellow.color, yellow.spin), (StatusColor::Yellow, false));
     let neutral = status_indicator(false, false, true).unwrap();
     assert_eq!((neutral.color, neutral.spin), (StatusColor::Neutral, true));
+  }
+
+  #[test]
+  fn approved_means_an_open_pr_with_an_approving_review() {
+    let pr = |state: &str, draft: bool, decision: Option<&str>| PrInfo {
+      number: 1,
+      title: String::new(),
+      state: state.into(),
+      url: String::new(),
+      head_ref_name: "feat/a".into(),
+      base_ref_name: "main".into(),
+      merge_state_status: None,
+      is_draft: draft,
+      body: String::new(),
+      review_decision: decision.map(Into::into),
+    };
+    assert!(is_approved(&pr("OPEN", false, Some("APPROVED"))));
+    assert!(!is_approved(&pr("OPEN", false, Some("REVIEW_REQUIRED"))));
+    assert!(!is_approved(&pr("OPEN", false, None)));
+    assert!(!is_approved(&pr("OPEN", true, Some("APPROVED"))));
+    assert!(!is_approved(&pr("MERGED", false, Some("APPROVED"))));
   }
 
   #[test]

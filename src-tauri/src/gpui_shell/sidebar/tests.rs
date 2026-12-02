@@ -15,6 +15,7 @@ fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
     conflicted: false,
     status: None,
     pr: None,
+    approved: false,
     target: None,
     archiving: false,
     exiting: false,
@@ -1556,4 +1557,20 @@ fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
       .get_by_role(by::role(gpui::Role::Label).name("3 workspaces")),
   )
   .to_be_visible();
+}
+
+#[gpui::test]
+fn approved_pr_puts_a_pip_on_the_branch_icon(cx: &mut TestAppContext) {
+  let mut approved = pr_row(7, 0, Some(PrState::Open));
+  approved.approved = true;
+  let mut h = Harness::new(
+    cx,
+    snapshot(vec![approved, pr_row(8, 0, Some(PrState::Open))]),
+  );
+  let icon = h.bounds("workspace-7-icon").expect("icon");
+  let pip = h.bounds("workspace-7-approved").expect("pip");
+  // Sits on the icon's bottom-right corner.
+  assert!((pip.right() - icon.right()).abs() <= gpui::px(2.));
+  assert!((pip.bottom() - icon.bottom()).abs() <= gpui::px(2.));
+  assert!(h.bounds("workspace-8-approved").is_none());
 }
