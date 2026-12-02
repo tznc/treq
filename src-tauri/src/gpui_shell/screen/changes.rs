@@ -2958,7 +2958,7 @@ impl ChangesView {
     // The selection's last row keeps its buttons; the others show them on hover.
     let shown = selected && (staged || last);
     let hidden = !shown;
-    let mut actions = div().flex().items_center().gap_1().flex_none();
+    let mut actions = div().flex().items_center().gap_1();
     if !staged {
       let target = path.clone();
       let tip_key = format!("discard-tip-{}", file.path);
@@ -3008,26 +3008,37 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // Over the last button, at the committed rows' right edge, and hidden
-    // while the buttons show. Visibility, not display: a hover that changes
-    // layout can skip a child's prepaint and then panic in paint.
-    let letter = div()
+    // The row's only trailing element, at the committed rows' right edge,
+    // so the path runs up to it. The buttons sit over the path's tail, on
+    // the row's fill, and swap with it. Visibility, not display: a hover
+    // that changes layout can skip a child's prepaint and then panic in
+    // paint. Hidden buttons also take no clicks meant for the path.
+    let letter = div().flex_none().child(self.status_letter(
+      format!("{list:?}-{}", file.path),
+      &file.status,
+      status_color,
+      cx,
+    ));
+    let letter = match shown {
+      true => letter.invisible(),
+      false => letter.group_hover("file-row", |s| s.invisible()),
+    };
+    let fill = match selected || active {
+      true => p.sidebar.blend(p.selected()),
+      false => p.hover(),
+    };
+    let actions = actions
       .absolute()
       .top_0()
       .bottom_0()
-      .right_0()
-      .flex()
-      .items_center()
-      .child(self.status_letter(
-        format!("{list:?}-{}", file.path),
-        &file.status,
-        status_color,
-        cx,
-      ));
-    actions = actions.relative().child(match shown {
-      true => letter.invisible(),
-      false => letter.group_hover("file-row", |s| s.invisible()),
-    });
+      .right_1p5()
+      .pl_1()
+      .bg(fill)
+      .when(!shown, |this| {
+        this
+          .invisible()
+          .group_hover("file-row", |s| s.visible())
+      });
     let (click, menu) = (path.clone(), path);
     ui::Row::new(
       SharedString::from(format!(
@@ -3061,6 +3072,10 @@ impl ChangesView {
         .items_center()
         .gap_2()
         .min_w_0()
+        .debug_selector({
+          let id = format!("file-text-{}", file.path);
+          move || id
+        })
         .child(
           div()
             .min_w_0()
@@ -3081,7 +3096,8 @@ impl ChangesView {
           )
         }),
     )
-    .trailing(actions)
+    .trailing(letter)
+    .overlay(actions)
     .on_mouse_down(
       MouseButton::Right,
       cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {

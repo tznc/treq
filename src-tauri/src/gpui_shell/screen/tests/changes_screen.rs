@@ -554,6 +554,33 @@ fn changes_tab_aligns_status_letters_across_lists(cx: &mut TestAppContext) {
   assert_eq!(right("Changes-a.rs"), right("committed-c.rs"));
 }
 
+/// An uncommitted row's path runs up to its status letter: its buttons,
+/// hidden off hover, take no room from it.
+#[gpui::test]
+fn changes_tab_path_runs_up_to_the_status_letter(cx: &mut TestAppContext) {
+  use gpui_testing_library::by;
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  let text = h
+    .cx
+    .debug_bounds("file-text-a.rs")
+    .expect("a.rs drawn")
+    .right();
+  let id = gpui::ElementId::Name("status-Changes-a.rs".into());
+  let letter = h
+    .rendered()
+    .query_all_by_element_id(by::element_id(id))
+    .first()
+    .expect("letter drawn")
+    .snapshot()
+    .bounds()
+    .left();
+  assert!(
+    letter - text <= gpui::px(4.),
+    "{:?} between the path and its letter",
+    letter - text
+  );
+}
+
 /// Whether the file row named `name` is drawn selected.
 fn row_selected(h: &mut Harness, name: &str) -> bool {
   h.rendered()
