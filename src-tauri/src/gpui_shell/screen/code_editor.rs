@@ -5,10 +5,11 @@
 
 use gpui_kit::component::{
   input::{Editor, EditorState, InputEvent, Position},
-  ActiveTheme as _,
+  ActiveTheme as _, Sizable as _,
 };
 use tauri_plugin_gpui::gpui::{
-  div, prelude::*, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Subscription, Window,
+  div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Pixels,
+  Subscription, Window,
 };
 use treq_ui::SelectorExt as _;
 
@@ -37,6 +38,8 @@ pub(super) struct CodeEditor {
   text: String,
   /// The unsaved-edits prompt is open.
   leaving: bool,
+  /// As tall as its lines, among other rows, rather than filling its parent.
+  fit: bool,
   prompt_focus: FocusHandle,
   _change: Subscription,
 }
@@ -73,9 +76,34 @@ impl CodeEditor {
       saved: text.to_string(),
       text: text.to_string(),
       leaving: false,
+      fit: false,
       prompt_focus: cx.focus_handle(),
       _change,
     }
+  }
+
+  /// Draws only its lines, unboxed and as tall as they are, for an editor
+  /// among other rows like a diff's; the owner numbers them, one
+  /// [`Self::row_height`] each.
+  pub(super) fn fit_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.fit = true;
+    self.state.update(cx, |state, cx| {
+      state.set_scroll_beyond_last_line(Some(0), window, cx);
+      state.set_line_number(false, window, cx);
+      state.set_soft_wrap(false, window, cx);
+      state.set_folding(false, window, cx);
+    });
+  }
+
+  /// The height of one line, as the editor lays them out.
+  pub(super) fn row_height(&self, cx: &App) -> Pixels {
+    // Reads the laid-out row height. ast-grep-ignore: gpui-no-raw-text-size
+    let laid_out = self.state.read(cx).line_height();
+    laid_out.unwrap_or(cx.theme().mono_font_size * 1.5)
+  }
+
+  pub(super) fn line_count(&self) -> usize {
+    self.text.split('\n').count()
   }
 
   fn dirty(&self) -> bool {
@@ -178,19 +206,23 @@ impl Render for CodeEditor {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let p = theme::palette(cx.theme().mode.is_dark());
     let prompt = self.leaving.then(|| self.prompt(&p, window, cx));
+    let editor = Editor::new(&self.state).aria_label(format!("Edit {}", self.path));
+    let editor = if self.fit {
+      let height = self.row_height(cx) * self.line_count() as f32;
+      div()
+        .h(height)
+        .child(editor.xsmall().appearance(false).h_full())
+    } else {
+      div().flex_1().min_h_0().child(editor.h_full())
+    };
     div()
       .selector("code-editor")
-      .size_full()
+      .when(self.fit, |el| el.w_full())
+      .when(!self.fit, |el| el.size_full())
       .flex()
       .flex_col()
       .capture_key_down(cx.listener(Self::key))
-      .child(
-        div().flex_1().min_h_0().child(
-          Editor::new(&self.state)
-            .aria_label(format!("Edit {}", self.path))
-            .h_full(),
-        ),
-      )
+      .child(editor)
       .child(
         div()
           .flex()

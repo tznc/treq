@@ -44,13 +44,28 @@ impl WindowHarness for Editing {
 
 /// `text` from `a.rs` in an editor, the caret at the start of `line` (from 0).
 fn open(cx: &mut TestAppContext, text: &str, line: u32) -> Editing {
+  mount(cx, text, line, false)
+}
+
+/// [`open`], the editor only as tall as its lines.
+fn open_fitted(cx: &mut TestAppContext, text: &str) -> Editing {
+  mount(cx, text, 0, true)
+}
+
+fn mount(cx: &mut TestAppContext, text: &str, line: u32, fit: bool) -> Editing {
   cx.update(crate::gpui_shell::theme::init);
   let events: Events = Rc::default();
   let text = text.to_string();
   let (owner, vcx) = cx.add_window_view({
     let events = events.clone();
     move |window, cx| {
-      let editor = cx.new(|cx| CodeEditor::new("a.rs", &text, line, window, cx));
+      let editor = cx.new(|cx| {
+        let mut editor = CodeEditor::new("a.rs", &text, line, window, cx);
+        if fit {
+          editor.fit_lines(window, cx);
+        }
+        editor
+      });
       let _events = cx.subscribe(&editor, move |_, _, event: &CodeEditorEvent, _| {
         events.borrow_mut().push(event.clone())
       });
@@ -81,13 +96,19 @@ impl Editing {
       .click(&screen.get_by_role(by::role(Role::Button).name(name)));
   }
 
-  /// What the editor holds, as the user's screen reader reads it.
-  fn value(&mut self) -> String {
+  fn field(&mut self) -> gpui_testing_library::Node {
     self
       .rendered()
       .get_by_role(by::role(Role::MultilineTextInput).name("Edit a.rs"))
-      .value()
-      .unwrap_or_default()
+  }
+
+  /// What the editor holds, as the user's screen reader reads it.
+  fn value(&mut self) -> String {
+    self.field().value().unwrap_or_default()
+  }
+
+  fn height(&mut self) -> gpui::Pixels {
+    self.field().snapshot().bounds().size.height
   }
 
   fn unsaved(&mut self) -> bool {
@@ -202,4 +223,13 @@ fn save_in_the_prompt_saves_then_leaves(cx: &mut TestAppContext) {
   h.click_button("Save");
   assert!(!h.asks_to_save());
   assert_eq!(h.events(), [save_event("xone", true)]);
+}
+
+#[gpui::test]
+fn a_fitted_editor_is_as_tall_as_its_lines(cx: &mut TestAppContext) {
+  let mut h = open_fitted(cx, "one\ntwo");
+  let row = h.cx.update(|_, cx| h.editor.read(cx).row_height(cx));
+  assert_eq!(h.height(), row * 2.);
+  h.keyboard("{Enter}");
+  assert_eq!(h.height(), row * 3., "a new line grows it a row");
 }
