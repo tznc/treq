@@ -790,6 +790,36 @@ fn tab_moves_between_the_instructions_and_the_context_paths(cx: &mut TestAppCont
   assert_eq!(writes, ["project context \"ab\" [\"/p.md\"]"]);
 }
 
+/// An OS file drag sends no mouse events, so files dropped right after
+/// typing must still land.
+#[gpui::test]
+fn files_dropped_after_typing_are_added_to_the_context_paths(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  h.rendered().user().keyboard("a");
+  let at = h
+    .cx
+    .debug_bounds("project-context-paths")
+    .expect("paths")
+    .center();
+  let paths = gpui::ExternalPaths(["/p.md".into()].into_iter().collect());
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: at,
+    paths,
+  });
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: at });
+  h.cx.run_until_parked();
+  h.click("project-context-save");
+  h.cx.run_until_parked();
+  let writes: Vec<String> = host
+    .writes()
+    .into_iter()
+    .filter(|w| w.starts_with("project context "))
+    .collect();
+  assert_eq!(writes, ["project context \"a\" [\"/p.md\"]"]);
+}
+
 // Home: a repository deleted from disk, and fresh reads.
 
 fn home_screen() -> ScreenSnapshot {
