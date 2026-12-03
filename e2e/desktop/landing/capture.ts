@@ -121,9 +121,12 @@ const PR_TITLES: Record<string, string> = {
 function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
   const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
   const title = PR_TITLES[branch];
-  return title
-    ? byBranch.or(page.getByRole("button", { name: title, exact: true, ...options }))
-    : byBranch;
+  if (!title) return byBranch;
+  // A commit can share the PR title; only a workspace row has "Start agent".
+  const byTitle = page
+    .getByRole("button", { name: title, exact: true, ...options })
+    .filter({ has: page.getByRole("button", { name: "Start agent" }) });
+  return byBranch.or(byTitle);
 }
 
 async function openWorkspace(page: Page, branch: string): Promise<void> {
