@@ -157,10 +157,7 @@ fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
   let writes = host.writes();
   assert_eq!(
     writes[..2],
-    [
-      "close pr 42",
-      "notify toast Pull request closed",
-    ]
+    ["close pr 42", "notify toast Pull request closed",]
   );
 }
 

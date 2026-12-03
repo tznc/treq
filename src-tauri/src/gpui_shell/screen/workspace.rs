@@ -995,7 +995,9 @@ impl WorkspaceView {
         "workspace.closePr" => {
           if let Some(Some(pr)) = &self.pr.pr {
             let number = pr.number;
-            self.run(Pending::ClosePr, cx, move |host| host.close_pr(&repo, number));
+            self.run(Pending::ClosePr, cx, move |host| {
+              host.close_pr(&repo, number)
+            });
           }
         }
         "workspace.viewPrWeb" => {
