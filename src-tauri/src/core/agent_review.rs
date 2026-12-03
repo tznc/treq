@@ -212,6 +212,19 @@ pub fn splice_lines(
   write_atomically(&path, &updated)
 }
 
+/// Replaces all of `file_path` (contained in `root` as for [`splice_lines`])
+/// with `text`, refused when the file no longer reads as `expected`: it
+/// changed since the caller read it. Writes through a temporary file.
+pub fn replace_file(root: &str, file_path: &str, expected: &str, text: &str) -> Result<(), String> {
+  let path = contained_path(Path::new(root), file_path)?;
+  let original = std::fs::read_to_string(&path)
+    .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+  if original != expected {
+    return Err(format!("{} changed since it was opened", path.display()));
+  }
+  write_atomically(&path, text)
+}
+
 /// Resolves `file_path` under `root`, refusing anything that ends up outside it.
 fn contained_path(root: &Path, file_path: &str) -> Result<PathBuf, String> {
   let root = root
@@ -418,6 +431,19 @@ mod tests {
     splice_lines(root, "a.rs", 2, 2, Some(&["B".to_string()]), "").unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("a.rs")).unwrap(), "a\n");
     std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn replaces_a_file_only_while_it_still_reads_as_expected() {
+    let root = tempfile::TempDir::new().unwrap();
+    let path = root.path().join("new.rs");
+    std::fs::write(&path, "").unwrap();
+    let root = root.path().to_str().unwrap();
+    replace_file(root, "new.rs", "", "fn main() {}\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fn main() {}\n");
+    let err = replace_file(root, "new.rs", "", "x").unwrap_err();
+    assert!(err.contains("changed since"), "{err}");
+    assert!(replace_file(root, "../out.rs", "", "x").is_err());
   }
 
   #[test]

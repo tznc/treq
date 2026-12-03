@@ -6,7 +6,7 @@
 use super::*;
 use crate::core::review::{editable_lines, selection};
 use crate::gpui_shell::native::Toast;
-use crate::gpui_shell::screen::code_editor::{CodeEditor, CodeEditorEvent};
+use crate::gpui_shell::screen::code_editor::{written_lines, CodeEditor, CodeEditorEvent};
 use gpui::{AnyElement, Subscription};
 
 /// The lines open in the editor. The editor stands at the row numbered
@@ -181,14 +181,5 @@ impl ChangesView {
       n if n > start && n <= end => Some(div().into_any_element()),
       _ => None,
     }
-  }
-}
-
-/// The lines writing `text` leaves in the file, split as
-/// [`crate::core::agent_review::splice_lines`] splits them.
-fn written_lines(text: &str) -> Vec<String> {
-  match text.strip_suffix('\n').unwrap_or(text) {
-    "" => Vec::new(),
-    text => text.split('\n').map(str::to_string).collect(),
   }
 }
