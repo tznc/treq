@@ -774,6 +774,20 @@ impl Staging {
     }
   }
 
+  /// The paths a row's viewed mark applies to: the selection, staged or
+  /// not, that the row is in, else the row.
+  pub fn viewed_targets(&self, path: &str) -> Vec<String> {
+    let set = [&self.selected, &self.selected_staged]
+      .into_iter()
+      .find(|s| s.contains(path));
+    let mut all: Vec<String> = match set {
+      Some(set) => set.iter().cloned().collect(),
+      None => vec![path.to_string()],
+    };
+    all.sort();
+    all
+  }
+
   /// Drops paths no longer listed.
   pub fn retain(&mut self, files: &[ChangedFile]) {
     let listed: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();

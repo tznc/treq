@@ -161,8 +161,8 @@ pub struct FileBrowserView {
   marks_read: u64,
   /// Bumped per file read, so a slower earlier read is dropped.
   reads: u64,
-  /// The Markdown file whose preview shows.
-  preview: Option<String>,
+  /// The Markdown file switched to its code; the others open in their preview.
+  code_view: Option<String>,
   list: ListState,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
@@ -242,7 +242,7 @@ impl FileBrowserView {
       marks: LineMarks::default(),
       marks_read: 0,
       reads: 0,
-      preview: None,
+      code_view: None,
       list: ListState::new(0, ListAlignment::Top, px(400.)),
       rows_key: Vec::new(),
       selection: None,
@@ -1608,7 +1608,7 @@ impl FileBrowserView {
         .into_any_element();
     };
     let markdown = is_markdown(&path);
-    let previewing = markdown && self.preview.as_deref() == Some(path.as_str());
+    let previewing = markdown && self.code_view.as_deref() != Some(path.as_str());
     let body = if previewing {
       // The preview scrolls itself, so a long README draws only the blocks on screen.
       div()
@@ -1720,10 +1720,10 @@ impl FileBrowserView {
           .tab(ui::Tab::new("markdown-preview-tab", "Preview"))
           .selected(usize::from(previewing))
           .on_select(move |ix, _, cx| {
-            let preview = (ix == 1).then(|| file.clone());
+            let code_view = (ix == 0).then(|| file.clone());
             view
               .update(cx, |view, cx| {
-                view.preview = preview;
+                view.code_view = code_view;
                 cx.notify();
               })
               .ok();

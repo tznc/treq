@@ -772,6 +772,22 @@ fn right_click_hides_the_tooltip(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("workspace:7")));
 }
 
+/// A tooltip would draw behind an open menu's popup window, so none starts
+/// while one is open.
+#[gpui::test]
+fn no_tooltip_while_a_menu_is_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  crate::gpui_shell::popup::menu_opened();
+  h.hover("workspace-7");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  let shown = h
+    .sidebar
+    .read_with(&h.cx, |s, _| s.tooltip_shown("workspace:7"));
+  crate::gpui_shell::popup::hide_menus();
+  assert!(!shown);
+}
+
 #[gpui::test]
 fn modal_backdrop_covers_the_sidebar_and_dismisses(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
@@ -980,8 +996,8 @@ fn group_labels_fold_their_repository(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
   let fold = h.bounds("group-lib").expect("fold chevron");
   let home = h.bounds("home-lib").expect("home row");
-  // The chevron trails the name, inside the header row.
-  assert!(fold.left() > home.left() && fold.right() <= home.right());
+  // The chevron leads the name, in the gutter left of the header's text.
+  assert!(fold.right() <= home.left() + gpui::px(16.));
   h.click("group-lib");
   assert_eq!(
     h.sent(),
@@ -1206,29 +1222,13 @@ fn project_button_opens_the_project_menu(cx: &mut TestAppContext) {
   assert!(h.bounds("project-button").is_some());
   h.click("project-button");
   assert_eq!(h.sent(), vec![SidebarAction::ProjectMenu]);
-  // The menu opens under the button, not over it.
+  // The menu opens under the button, as wide as it.
   let button = h.bounds("project-button").expect("button");
-  let at = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
-  assert!(at.y >= button.bottom(), "{at:?} below {button:?}");
-  assert!(
-    (at.x - button.left()).abs() <= gpui::px(2.),
-    "{at:?} {button:?}"
-  );
-}
-
-#[gpui::test]
-fn project_button_chevron_ends_the_button(cx: &mut TestAppContext) {
-  let mut h = Harness::new(cx, snapshot(vec![]));
-  let button = h.bounds("project-button").expect("button");
-  let chevron = h.bounds("project-chevron").expect("chevron");
-  // A short name leaves room; the chevron still trails at the button's
-  // right edge (inside its border and padding), not after the name.
-  assert!(
-    button.right() - chevron.right() <= gpui::px(10.),
-    "chevron ends at {:?}, button at {:?}",
-    chevron.right(),
-    button.right()
-  );
+  let anchor = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
+  let MenuAnchor::Button(at) = anchor else {
+    panic!("{anchor:?}: not under the button");
+  };
+  assert_eq!(at, button);
 }
 
 /// Whether the project button reads as expanded, its menu open.
@@ -1422,28 +1422,24 @@ fn a_long_group_name_truncates_before_its_fold_chevron(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_truncated_group_chevron_lines_up_with_its_rows_status_dots(cx: &mut TestAppContext) {
-  const NAME: &str = "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name";
+fn a_group_chevron_sits_in_its_headers_top_left_corner(cx: &mut TestAppContext) {
   let mut snapshot = two_repos();
-  snapshot.repos[0].label = Some(NAME.into());
-  snapshot.repos[0].workspaces[0].status = Some(RowStatus {
-    color: StatusColor::Yellow,
-    spin: false,
-  });
+  snapshot.repos[1].home_ref = Some("main".into());
   let mut h = Harness::new(cx, snapshot);
-  let fold = h
-    .bounds(concat!(
-      "group-",
-      "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name"
-    ))
-    .expect("fold chevron");
-  let dot = h.bounds("status-7").expect("status dot");
-  // One right edge for the group: the chevron ends where the dots end.
+  let fold = h.bounds("group-lib").expect("fold chevron");
+  let home = h.bounds("home-lib").expect("home row");
+  // Left of the name, inside the sidebar's edge, on the name's line.
   assert!(
-    (fold.right() - dot.right()).abs() <= gpui::px(1.),
-    "chevron ends at {:?}, dot at {:?}",
-    fold.right(),
-    dot.right()
+    fold.left() >= home.left() - gpui::px(8.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.right() <= home.left() + gpui::px(16.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.center().y < home.center().y,
+    "fold {fold:?}, home {home:?}"
   );
 }
 
