@@ -2128,20 +2128,19 @@ mod tests {
 
   #[gpui::test]
   fn opens_a_menu_inside_its_window_over_what_is_under_it(cx: &mut gpui::TestAppContext) {
+    use gpui_testing_library::prelude::*;
     cx.update(theme::init);
     let clicks = Rc::new(Cell::new(0));
-    let (_, cx) = cx.add_window_view(|_, _| MenuHost {
+    let window = cx.add_window(|_, _| MenuHost {
       clicks: clicks.clone(),
     });
+    let screen = gpui_testing_library::Screen::new(cx, window);
     let picked = Rc::new(Cell::new(false));
     let entries = native_entries(vec![NativeMenuItem::item("Close", {
       let picked = picked.clone();
       move |_| picked.set(true)
     })]);
-    let MenuEntry::Item { id, .. } = entries[0] else {
-      panic!("{entries:?}");
-    };
-    cx.update(|window, cx| {
+    screen.update(|window, cx| {
       open_in_window(
         cx,
         "main",
@@ -2153,18 +2152,18 @@ mod tests {
       );
       window.refresh();
     });
-    cx.run_until_parked();
-    let selector: &'static str = Box::leak(format!("menu-item-{id}").into_boxed_str());
-    let item = cx
-      .debug_bounds(selector)
-      .expect("the menu draws in the window");
-    assert_eq!(item.origin.x, px(100. + 1. + MENU_PADDING));
-    cx.simulate_click(item.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
+    screen.redraw();
+    let item = screen.get_by_role(by::role(gpui::Role::MenuItem).name("Close"));
+    assert_eq!(item.bounds().origin.x, px(100. + 1. + MENU_PADDING));
+    screen.user().click(&item);
+    screen.run_until_parked();
+    screen.redraw();
     assert!(picked.get());
     assert_eq!(clicks.get(), 0, "the menu covers what is under it");
     assert!(
-      cx.debug_bounds(selector).is_none(),
+      screen
+        .query_by_role(by::role(gpui::Role::MenuItem).name("Close"))
+        .is_none(),
       "a pick closes the menu"
     );
   }

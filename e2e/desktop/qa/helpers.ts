@@ -77,7 +77,10 @@ export async function menuBox(
   const box = await page
     .getByTestId("popup-menu")
     .boundingBox({ timeout: 3000 })
-    .catch(() => null);
+    .catch(() => {
+      // The wait times out when no menu is open: that is the null answer.
+      return null;
+    });
   if (!box) return null;
   const margin = 8;
   return {
