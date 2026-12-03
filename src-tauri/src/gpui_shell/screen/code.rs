@@ -2161,10 +2161,12 @@ impl CodeView {
       .icon(icon, 16.)
       .label(format!("{level}/{total}"))
       .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::Stack, cx)));
+    // The header's semibold would carry into the menu's items.
     let panel = menu_panel("workspace-stack-menu", p)
       .top(zpx(28.))
       .right_0()
       .w(zpx(220.))
+      .font_weight(FontWeight::NORMAL)
       .children(self.stack_menu_items(p, cx));
     let open = self.menu == Some(Menu::Stack) && !self.stack_busy;
     let el = div().relative().child(button).when(open, |this| {
