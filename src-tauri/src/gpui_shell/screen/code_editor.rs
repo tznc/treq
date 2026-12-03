@@ -5,10 +5,11 @@
 
 use gpui_kit::component::{
   input::{Editor, EditorState, InputEvent, Position},
-  ActiveTheme as _,
+  ActiveTheme as _, Sizable as _,
 };
 use tauri_plugin_gpui::gpui::{
-  div, prelude::*, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Subscription, Window,
+  div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Pixels,
+  Subscription, Window,
 };
 use treq_ui::SelectorExt as _;
 
@@ -81,13 +82,28 @@ impl CodeEditor {
     }
   }
 
-  /// Grows with its lines instead of filling its parent, and never
-  /// scrolls: for an editor drawn among other rows, like a diff's.
+  /// Draws only its lines, unboxed and as tall as they are, for an editor
+  /// among other rows like a diff's; the owner numbers them, one
+  /// [`Self::row_height`] each.
   pub(super) fn fit_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.fit = true;
     self.state.update(cx, |state, cx| {
-      state.set_scroll_beyond_last_line(Some(0), window, cx)
+      state.set_scroll_beyond_last_line(Some(0), window, cx);
+      state.set_line_number(false, window, cx);
+      state.set_soft_wrap(false, window, cx);
+      state.set_folding(false, window, cx);
     });
+  }
+
+  /// The height of one line, as the editor lays them out.
+  pub(super) fn row_height(&self, cx: &App) -> Pixels {
+    // Reads the laid-out row height. ast-grep-ignore: gpui-no-raw-text-size
+    let laid_out = self.state.read(cx).line_height();
+    laid_out.unwrap_or(cx.theme().mono_font_size * 1.5)
+  }
+
+  pub(super) fn line_count(&self) -> usize {
+    self.text.split('\n').count()
   }
 
   fn dirty(&self) -> bool {
@@ -192,17 +208,10 @@ impl Render for CodeEditor {
     let prompt = self.leaving.then(|| self.prompt(&p, window, cx));
     let editor = Editor::new(&self.state).aria_label(format!("Edit {}", self.path));
     let editor = if self.fit {
-      // Reads the laid-out row height. ast-grep-ignore: gpui-no-raw-text-size
-      let line = self
-        .state
-        .read(cx)
-        .line_height()
-        .unwrap_or(cx.theme().mono_font_size * 1.5);
-      let lines = self.text.split('\n').count() as f32;
-      // The editor's padding and border around its lines.
+      let height = self.row_height(cx) * self.line_count() as f32;
       div()
-        .h(line * lines + ui::zoomed(18., window))
-        .child(editor.h_full())
+        .h(height)
+        .child(editor.xsmall().appearance(false).h_full())
     } else {
       div().flex_1().min_h_0().child(editor.h_full())
     };

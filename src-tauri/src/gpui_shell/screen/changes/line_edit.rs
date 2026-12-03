@@ -135,23 +135,49 @@ impl ChangesView {
   }
 
   /// What a row of `path` numbered `new` on the file's side draws while the
-  /// editor is open: the editor on its first line, nothing on the others.
-  /// `None` for a row it does not cover.
-  pub(super) fn line_edit_row(&self, path: &str, new: Option<u32>) -> Option<AnyElement> {
+  /// editor is open: the editor on its first line, with the file's line
+  /// numbers in the gutter, and nothing on the others. `None` for a row it
+  /// does not cover.
+  pub(super) fn line_edit_row(
+    &self,
+    path: &str,
+    new: Option<u32>,
+    p: &Palette,
+    cx: &App,
+  ) -> Option<AnyElement> {
     let edit = self.review.line_edit.as_ref().filter(|e| e.path == path)?;
     let (editor, _) = edit.editor.as_ref()?;
     let (start, end) = edit.lines;
     match new? {
-      n if n == start => Some(
-        div()
-          .flex()
-          // Lines up with the code: the gutter, comment and marker columns.
-          .child(div().w_24().flex_none())
-          .child(div().w_6().flex_none())
-          .child(div().w_5().flex_none())
-          .child(div().flex_1().min_w_0().py_1().pr_2().child(editor.clone()))
-          .into_any_element(),
-      ),
+      n if n == start => {
+        let (row, count) = {
+          let editor = editor.read(cx);
+          (editor.row_height(cx), editor.line_count() as u32)
+        };
+        let numbers = (start..start + count).map(move |n| div().h(row).child(n.to_string()));
+        Some(
+          div()
+            .flex()
+            .bg(p.background)
+            .child(
+              // As the diff's own lines number theirs, on the file's side.
+              div()
+                .w_24()
+                .flex_none()
+                .flex()
+                .gap_1()
+                .border_r_1()
+                .border_color(p.border.opacity(0.4))
+                .text_color(p.muted_foreground)
+                .child(div().w_10().mr_1())
+                .child(div().w_10().flex().flex_col().items_end().children(numbers)),
+            )
+            .child(div().w_6().flex_none())
+            .child(div().w_5().flex_none())
+            .child(div().flex_1().min_w_0().pr_2().child(editor.clone()))
+            .into_any_element(),
+        )
+      }
       n if n > start && n <= end => Some(div().into_any_element()),
       _ => None,
     }
