@@ -1586,9 +1586,14 @@ fn show(
 
 /// A menu opens, in place of any open one, which counts as closed. Main
 /// thread only.
-fn menu_opened() {
+pub(crate) fn menu_opened() {
   run_menu_closed();
   MENU_OPEN.with(|open| open.set(true));
+}
+
+/// A menu is open, so tooltips stay hidden. Main thread only.
+pub fn menu_open() -> bool {
+  MENU_OPEN.with(Cell::get)
 }
 
 /// Runs `f` once the open menu closes, or at once when none is open. Main
