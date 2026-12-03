@@ -1493,6 +1493,21 @@ impl ChangesView {
 
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
   fn toggle_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
+    let on = !self.viewed.contains_key(path);
+    self.set_viewed(&[path.to_string()], on, cx);
+  }
+
+  /// Marks `paths` viewed (`on`) or not; those already so are left be.
+  fn set_viewed(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
+    for path in paths {
+      if self.viewed.contains_key(path) != on {
+        self.flip_viewed(path, cx);
+      }
+    }
+    cx.notify();
+  }
+
+  fn flip_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
     let workspace = self.parent.working_directory();
     let path = path.to_string();
     // A pull request's viewed files are kept only while the screen shows.
@@ -1501,7 +1516,6 @@ impl ChangesView {
         self.viewed.insert(path.clone(), String::new());
         self.collapsed_files.insert(path);
       }
-      cx.notify();
       return;
     }
     if self.viewed.remove(&path).is_some() {
@@ -1530,7 +1544,6 @@ impl ChangesView {
         cx,
       );
     }
-    cx.notify();
   }
 
   /// `handleExpandContext`: twenty more lines above or below a hunk.
@@ -1761,6 +1774,24 @@ impl ChangesView {
         items: open,
       },
     ];
+    let marked = self.staging.viewed_targets(path);
+    let on = !marked.iter().all(|p| self.viewed.contains_key(p));
+    let label = match (marked.len(), on) {
+      (1, true) => "Mark as viewed".to_string(),
+      (1, false) => "Mark as not viewed".to_string(),
+      (n, true) => format!("Mark {n} files as viewed"),
+      (n, false) => format!("Mark {n} files as not viewed"),
+    };
+    items.push(NativeMenuItem::Separator);
+    items.push({
+      let entity = entity.clone();
+      NativeMenuItem::item(label, move |cx| {
+        entity
+          .update(cx, |view, cx| view.set_viewed(&marked, on, cx))
+          .ignore_closed();
+      })
+      .icon(MenuIcon::Check)
+    });
     let source = self
       .parent
       .workspace

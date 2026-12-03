@@ -2456,3 +2456,52 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
     .collect();
   assert_eq!(log, vec!["show"], "tooltip popup requests: {log:?}");
 }
+
+fn right_click(h: &mut Harness, selector: &'static str) {
+  let at = h.cx.debug_bounds(selector).expect("row").center();
+  h.cx
+    .simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+  h.cx
+    .simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+}
+
+/// The row menu marks the whole selection viewed, then not viewed.
+#[gpui::test]
+fn changes_tab_menu_marks_selected_files_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  let b = h.cx.debug_bounds("file-row-b.rs").expect("row").center();
+  h.cx.simulate_click(b, Modifiers::shift());
+  h.cx.run_until_parked();
+  right_click(&mut h, "file-row-b.rs");
+  h.pick("Mark 2 files as viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(
+      host
+        .writes()
+        .iter()
+        .any(|w| w.starts_with(&format!("mark viewed {path} "))),
+      "{:?}",
+      host.writes()
+    );
+  }
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark 2 files as not viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(host.writes().contains(&format!("unmark viewed {path}")));
+  }
+}
+
+/// A row outside the selection marks only itself.
+#[gpui::test]
+fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark as viewed");
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
+}
