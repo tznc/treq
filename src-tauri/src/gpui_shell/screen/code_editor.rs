@@ -221,6 +221,7 @@ impl Render for CodeEditor {
           .justify_end()
           .gap_2()
           .pt_1()
+          .font_family(theme::SANS_FONT)
           .text_xs()
           .text_color(p.muted_foreground)
           .children(
@@ -228,7 +229,7 @@ impl Render for CodeEditor {
               .dirty()
               .then(|| ui::Dot::new(Tone::Warning, "Unsaved changes", &p)),
           )
-          .child(keys::hint("⌘S to save · Esc to close")),
+          .child(keys::hint("⌘+S to save · Esc to close")),
       )
       .children(prompt)
   }
