@@ -6,8 +6,8 @@ use gpui::{Role, Subscription, TestAppContext};
 use gpui_testing_library::{by, prelude::*};
 
 use super::*;
+use crate::gpui_shell::screen::code_editor::{CodeEditor, CodeEditorEvent};
 use crate::gpui_shell::test_helpers::WindowHarness;
-use code_editor::{CodeEditor, CodeEditorEvent};
 
 /// The platform's primary modifier, as the keyboard syntax names it.
 const SECONDARY: &str = if cfg!(target_os = "macos") {

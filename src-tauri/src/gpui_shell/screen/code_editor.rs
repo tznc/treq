@@ -1,46 +1,212 @@
-//! A code editor over a file's text, shared by the diff and the file browser.
+//! A code editor over a file's text, shared by the diff and the file
+//! browser. Cmd+S asks to save and Esc asks to leave; leaving with unsaved
+//! edits asks the user first. The owner writes the file (refusing when the
+//! disk moved on) and calls [`CodeEditor::saved`] once the write lands.
 
-use gpui_kit::component::input::{Editor, EditorState};
-use tauri_plugin_gpui::gpui::{div, prelude::*, Context, Entity, EventEmitter, Window};
+use gpui_kit::component::{
+  input::{Editor, EditorState, InputEvent, Position},
+  ActiveTheme as _,
+};
+use tauri_plugin_gpui::gpui::{
+  div, prelude::*, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Subscription, Window,
+};
+use treq_ui::SelectorExt as _;
+
+use super::highlight;
+use crate::gpui_shell::{
+  keys, theme,
+  ui::{self, Button, Tone, Variant},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum CodeEditorEvent {
-  Save { text: String, close: bool },
+  /// Write `text` over the file, then leave if `close`.
+  Save {
+    text: String,
+    close: bool,
+  },
   Close,
 }
 
 pub(super) struct CodeEditor {
   path: String,
   state: Entity<EditorState>,
+  /// The text as the file has it, since it opened or was last saved.
+  saved: String,
+  /// The text as edited, kept on each change.
+  text: String,
+  /// The unsaved-edits prompt is open.
+  leaving: bool,
+  prompt_focus: FocusHandle,
+  _change: Subscription,
 }
 
 impl EventEmitter<CodeEditorEvent> for CodeEditor {}
 
 impl CodeEditor {
+  /// `text` from `path`, the caret at the start of `line` (from 0).
   pub(super) fn new(
     path: &str,
     text: &str,
-    _line: u32,
+    line: u32,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Self {
-    let text = text.to_string();
-    let state = cx.new(|cx| EditorState::new(window, cx).default_value(text));
+    let language = highlight::language(path).unwrap_or("text");
+    let value = text.to_string();
+    let state = cx.new(|cx| {
+      let mut state = EditorState::new(window, cx)
+        .language(language)
+        .default_value(value);
+      state.set_cursor_position(Position::new(line, 0), window, cx);
+      state
+    });
+    let _change = cx.subscribe(&state, |view, state, event: &InputEvent, cx| {
+      if let InputEvent::Change = event {
+        view.text = state.read(cx).value().to_string();
+        cx.notify();
+      }
+    });
     Self {
       path: path.to_string(),
       state,
+      saved: text.to_string(),
+      text: text.to_string(),
+      leaving: false,
+      prompt_focus: cx.focus_handle(),
+      _change,
     }
   }
 
-  pub(super) fn saved(&mut self, _text: &str, _cx: &mut Context<Self>) {}
+  fn dirty(&self) -> bool {
+    self.text != self.saved
+  }
+
+  /// The owner wrote `text`: it is what the file now holds.
+  pub(super) fn saved(&mut self, text: &str, cx: &mut Context<Self>) {
+    self.saved = text.to_string();
+    cx.notify();
+  }
+
+  fn save(&mut self, close: bool, cx: &mut Context<Self>) {
+    self.leaving = false;
+    if self.dirty() {
+      let text = self.text.clone();
+      cx.emit(CodeEditorEvent::Save { text, close });
+    } else if close {
+      cx.emit(CodeEditorEvent::Close);
+    }
+    cx.notify();
+  }
+
+  fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.dirty() {
+      self.leaving = true;
+      self.prompt_focus.focus(window, cx);
+    } else {
+      cx.emit(CodeEditorEvent::Close);
+    }
+    cx.notify();
+  }
+
+  fn discard(&mut self, cx: &mut Context<Self>) {
+    self.leaving = false;
+    cx.emit(CodeEditorEvent::Close);
+    cx.notify();
+  }
+
+  fn keep_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.leaving = false;
+    self.state.update(cx, |state, cx| state.focus(window, cx));
+    cx.notify();
+  }
+
+  /// Cmd+S and Esc, unless the prompt is open: it takes its own keys.
+  fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    if self.leaving {
+      return;
+    }
+    let k = &e.keystroke;
+    let held = keys::held(k.modifiers);
+    if ui::is_escape(k) {
+      cx.stop_propagation();
+      self.leave(window, cx);
+    } else if k.key == "s" && (held.platform || held.control) && !held.shift && !held.alt {
+      cx.stop_propagation();
+      self.save(false, cx);
+    }
+  }
+
+  fn prompt(
+    &self,
+    p: &theme::Palette,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let name = self.path.rsplit('/').next().unwrap_or(&self.path);
+    ui::Dialog::new("code-editor-unsaved", p)
+      .overlay(window.viewport_size())
+      .width(448.)
+      .title(format!("Save changes to {name}?"))
+      .description("Your changes are lost if you don't save them.")
+      .focus(&self.prompt_focus)
+      .on_close(ui::handler(cx, |view, window, cx| {
+        view.keep_editing(window, cx)
+      }))
+      .on_primary(ui::handler(cx, |view, _, cx| view.save(true, cx)))
+      .confirm()
+      .footer([
+        Button::new("code-editor-keep-editing", p)
+          .variant(Variant::Outline)
+          .label("Keep editing")
+          .on_click(cx.listener(|view, _, window, cx| view.keep_editing(window, cx)))
+          .into_any_element(),
+        Button::new("code-editor-discard", p)
+          .variant(Variant::DestructiveOutline)
+          .label("Discard")
+          .on_click(cx.listener(|view, _, _, cx| view.discard(cx)))
+          .into_any_element(),
+        Button::new("code-editor-save", p)
+          .label("Save")
+          .on_click(cx.listener(|view, _, _, cx| view.save(true, cx)))
+          .into_any_element(),
+      ])
+  }
 }
 
 impl Render for CodeEditor {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    div().size_full().child(
-      Editor::new(&self.state)
-        .aria_label(format!("Edit {}", self.path))
-        .h_full(),
-    )
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let p = theme::palette(cx.theme().mode.is_dark());
+    let prompt = self.leaving.then(|| self.prompt(&p, window, cx));
+    div()
+      .selector("code-editor")
+      .size_full()
+      .flex()
+      .flex_col()
+      .capture_key_down(cx.listener(Self::key))
+      .child(
+        div().flex_1().min_h_0().child(
+          Editor::new(&self.state)
+            .aria_label(format!("Edit {}", self.path))
+            .h_full(),
+        ),
+      )
+      .child(
+        div()
+          .flex()
+          .items_center()
+          .justify_end()
+          .gap_2()
+          .pt_1()
+          .text_xs()
+          .text_color(p.muted_foreground)
+          .children(
+            self
+              .dirty()
+              .then(|| ui::Dot::new(Tone::Warning, "Unsaved changes", &p)),
+          )
+          .child(keys::hint("⌘S to save · Esc to close")),
+      )
+      .children(prompt)
   }
 }

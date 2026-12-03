@@ -35,8 +35,15 @@ mod changes_review;
 mod changes_threads;
 pub(super) mod checklist;
 mod code;
-mod code_editor;
 pub(crate) mod code_data;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "its callers, the diff and the file browser, come next"
+  )
+)]
+mod code_editor;
 pub(super) use code_data::display_title;
 mod commits;
 mod commits_data;
