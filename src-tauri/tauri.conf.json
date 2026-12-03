@@ -825,7 +825,7 @@
             {
               "name": "target-id",
               "takesValue": true,
-              "description": "Identifier within the target type (workspace id, absolute file path, or Linear id)"
+              "description": "Identifier within the target type (workspace id, absolute file path, or Linear id). Defaults to the current workspace for workspace_diff"
             },
             {
               "name": "file",
