@@ -56,7 +56,7 @@ test("file browser: drag the line numbers to select lines", async ({ page }) => 
 });
 
 test("file browser: drag across code selects and copies its text", async ({ page }) => {
-  await openReadme(page);
+  // README.md is still open, lines 1 to 4 picked, from the test above.
   const [first, third] = [await gutter(page, 1), await gutter(page, 3)];
   const left = first.x + first.width + 2;
   await drag(
@@ -69,7 +69,7 @@ test("file browser: drag across code selects and copies its text", async ({ page
     title: "Drag across the code of README.md",
     expectations: [
       "Text from the start of line 1 to partway through line 3 has a text-selection highlight",
-      "No line is picked for a comment: the gutter and rows keep their normal fill",
+      "The text highlight is drawn over lines 1 to 4, still picked from the line-number drag",
     ],
   });
   await page.keyboard.press(`${mod}+c`);
@@ -77,5 +77,6 @@ test("file browser: drag across code selects and copies its text", async ({ page
   const copied = execFileSync("xclip", ["-o", "-selection", "clipboard"], {
     env: { ...process.env },
   }).toString();
-  expect(copied.split("\n").length).toBeGreaterThanOrEqual(3);
+  // Line 2 is blank: the copy keeps it.
+  expect(copied).toMatch(/^# event-bus\n\nLorem ipsum /);
 });

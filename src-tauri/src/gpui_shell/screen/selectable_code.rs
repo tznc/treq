@@ -3,16 +3,21 @@
 //! gpui-kit's `SelectableText` lays out plain text only. This is the same
 //! element over a `StyledText` that already carries its highlights.
 
-use std::ops::Range;
+use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui_kit::base::{
-  TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun, Theme,
+  TextSelection, TextSelectionEvent, TextSelectionHandle, TextSelectionRegistration,
+  TextSelectionRun, Theme,
 };
 use tauri_plugin_gpui::gpui::{
   point, transparent_black, App, BorderStyle, Bounds, Corners, Edges, Element, ElementId,
   GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-  PaintQuad, Pixels, SharedString, StyledText, TextLayout, Window,
+  PaintQuad, Pixels, SharedString, StyledText, Subscription, TextLayout, Window,
 };
+
+/// Each line's selected byte range, by `order`. The window's copy joins the
+/// lines' texts and skips blank ones; this keeps what a copy of code needs.
+pub(super) type Picked = Rc<RefCell<BTreeMap<u64, Range<usize>>>>;
 
 /// `text` drawn as `styled`, selectable across neighbouring lines, which
 /// read in `order`.
@@ -21,6 +26,15 @@ pub(super) struct SelectableCode {
   text: SharedString,
   styled: StyledText,
   order: u64,
+  picked: Picked,
+}
+
+/// A line's handle, and the subscription that forgets its range once the
+/// selection leaves it.
+#[derive(Clone)]
+pub(super) struct Kept {
+  handle: TextSelectionHandle,
+  _cleared: Rc<Subscription>,
 }
 
 impl SelectableCode {
@@ -29,12 +43,31 @@ impl SelectableCode {
     text: SharedString,
     styled: StyledText,
     order: u64,
+    picked: Picked,
   ) -> Self {
     Self {
       id: id.into(),
       text,
       styled,
       order,
+      picked,
+    }
+  }
+
+  fn keep(&self, cx: &mut App) -> Kept {
+    let handle = TextSelectionHandle::new(self.text.to_string(), cx);
+    let (picked, order) = (self.picked.clone(), self.order);
+    let cleared = handle.subscribe(
+      move |event, _| {
+        if matches!(event, TextSelectionEvent::SelectionChanged(None)) {
+          picked.borrow_mut().remove(&order);
+        }
+      },
+      cx,
+    );
+    Kept {
+      handle,
+      _cleared: Rc::new(cleared),
     }
   }
 }
@@ -48,7 +81,7 @@ impl IntoElement for SelectableCode {
 }
 
 impl Element for SelectableCode {
-  type RequestLayoutState = TextSelectionHandle;
+  type RequestLayoutState = Kept;
   type PrepaintState = Hitbox;
 
   fn id(&self) -> Option<ElementId> {
@@ -65,18 +98,17 @@ impl Element for SelectableCode {
     inspector_id: Option<&InspectorElementId>,
     window: &mut Window,
     cx: &mut App,
-  ) -> (LayoutId, TextSelectionHandle) {
-    let text = self.text.to_string();
+  ) -> (LayoutId, Kept) {
     // `id` always gives a global id; the handle lives in its element state.
-    let handle = match id {
-      Some(id) => window.with_element_state(id, |kept: Option<TextSelectionHandle>, _| {
-        let handle = kept.unwrap_or_else(|| TextSelectionHandle::new(text, cx));
-        (handle.clone(), handle)
+    let kept = match id {
+      Some(id) => window.with_element_state(id, |kept: Option<Kept>, _| {
+        let kept = kept.unwrap_or_else(|| self.keep(cx));
+        (kept.clone(), kept)
       }),
-      None => TextSelectionHandle::new(text, cx),
+      None => self.keep(cx),
     };
     let (layout, ()) = self.styled.request_layout(id, inspector_id, window, cx);
-    (layout, handle)
+    (layout, kept)
   }
 
   fn prepaint(
@@ -84,10 +116,11 @@ impl Element for SelectableCode {
     id: Option<&GlobalElementId>,
     inspector_id: Option<&InspectorElementId>,
     bounds: Bounds<Pixels>,
-    handle: &mut TextSelectionHandle,
+    kept: &mut Kept,
     window: &mut Window,
     cx: &mut App,
   ) -> Hitbox {
+    let handle = &kept.handle;
     self
       .styled
       .prepaint(id, inspector_id, bounds, &mut (), window, cx);
@@ -105,11 +138,12 @@ impl Element for SelectableCode {
     id: Option<&GlobalElementId>,
     inspector_id: Option<&InspectorElementId>,
     bounds: Bounds<Pixels>,
-    handle: &mut TextSelectionHandle,
+    kept: &mut Kept,
     _: &mut Hitbox,
     window: &mut Window,
     cx: &mut App,
   ) {
+    let handle = &kept.handle;
     let layout = self.styled.layout().clone();
     let before = TextSelection::selected_text(window, cx);
     let run = TextSelectionRun::new(self.text.clone(), layout.clone(), bounds)
@@ -118,6 +152,18 @@ impl Element for SelectableCode {
     if before != TextSelection::selected_text(window, cx) {
       window.refresh();
     }
+    let range = projection
+      .ranges()
+      .iter()
+      .flatten()
+      .find(|r| !r.is_empty())
+      .cloned();
+    let mut picked = self.picked.borrow_mut();
+    match range {
+      Some(range) => picked.insert(self.order, range),
+      None => picked.remove(&self.order),
+    };
+    drop(picked);
     let color = Theme::global(cx).tokens.colors.selection;
     for range in projection.ranges().iter().flatten().cloned() {
       paint_selection(&layout, range, color, window);

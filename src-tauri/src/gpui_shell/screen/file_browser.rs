@@ -37,15 +37,15 @@ use tauri_plugin_gpui::gpui::{
 
 use gpui_kit::base::TextSelection;
 
-use super::selectable_code::SelectableCode;
+use super::selectable_code::{Picked, SelectableCode};
 use super::{
   changes_data::{ChangedFile, EditorApps},
   changes_review::{count_label, review_markdown, LineComment},
   code::Parent,
   file_browser_data::{
     comment_counts, comment_target, dir_status, file_name, flatten, inherit_ignored, is_binary,
-    is_ignored, is_markdown, line_marks, line_number_width, parse_review, readme, relative,
-    review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
+    is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text, readme,
+    relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
     COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
@@ -204,6 +204,8 @@ pub struct FileBrowserView {
   prefetched: prefetch::Lru<String, Read>,
   /// Taken by a press on code text, so Cmd+C copies what it selected.
   focus: FocusHandle,
+  /// The open file's text selection, by line.
+  picked: Picked,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -276,6 +278,7 @@ impl FileBrowserView {
       hovered: prefetch::Intent::default(),
       prefetched: prefetch::Lru::new(8),
       focus: cx.focus_handle(),
+      picked: Picked::default(),
     };
     this.start(route, cx);
     this
@@ -565,6 +568,7 @@ impl FileBrowserView {
     let refreshing = self.selected.as_deref() == Some(path);
     if !refreshing {
       find::close(self, cx);
+      self.picked.borrow_mut().clear();
       self.selection = None;
       self.anchor = None;
       self.draft = None;
@@ -1262,16 +1266,20 @@ impl Render for FileBrowserView {
       .bg(p.background)
       .text_color(p.foreground)
       .track_focus(&self.focus)
-      .on_key_down(|e: &KeyDownEvent, window, cx| {
+      .on_key_down(cx.listener(|view, e: &KeyDownEvent, window, cx| {
         let held = crate::gpui_shell::keys::held(e.keystroke.modifiers);
         if e.keystroke.key == "c" && (held.platform || held.control) && !held.shift {
-          let text = TextSelection::selected_text(window, cx);
+          let code = view
+            .opened
+            .as_ref()
+            .and_then(|o| picked_text(&o.lines, &view.picked.borrow()));
+          let text = code.unwrap_or_else(|| TextSelection::selected_text(window, cx));
           if !text.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             cx.stop_propagation();
           }
         }
-      })
+      }))
       .on_mouse_up(
         MouseButton::Left,
         cx.listener(|view, _, _, cx| view.end_drag(cx)),
@@ -1802,7 +1810,8 @@ impl FileBrowserView {
       .relative()
       .flex()
       .items_start()
-      .overflow_hidden()
+      // Not clipped: a row's clip is what the text selection auto-scrolls
+      // against, and that must be the code view, not one line.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
       .when(bg.is_none(), |this| this.hover(move |s| s.bg(p.hover())))
@@ -1932,7 +1941,8 @@ impl FileBrowserView {
       highlight::styled_marked(text, self.language, self.dark, &marks)
     };
     let id = SharedString::from(format!("code-text-{ix}"));
-    SelectableCode::new(id, text.to_string().into(), styled, ix as u64).into_any_element()
+    let picked = self.picked.clone();
+    SelectableCode::new(id, text.to_string().into(), styled, ix as u64, picked).into_any_element()
   }
 }
 
