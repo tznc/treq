@@ -8,6 +8,7 @@
 //!
 //! [`file_browser_data`]: super::file_browser_data
 
+mod preview;
 mod review;
 
 use crate::gpui_shell::native::Toast;
@@ -164,6 +165,11 @@ pub struct FileBrowserView {
   /// The Markdown file switched to its code; the others open in their preview.
   code_view: Option<String>,
   list: ListState,
+  /// A Markdown file's blocks as source line ranges, drawn in its preview,
+  /// and the lines picked when a press or drag over them started.
+  blocks: Rc<Vec<(usize, usize)>>,
+  blocks_list: ListState,
+  block_anchor: Option<(u32, u32)>,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
   /// The lines picked by dragging (`lineSelection`) and the drag's anchor.
@@ -244,6 +250,9 @@ impl FileBrowserView {
       reads: 0,
       code_view: None,
       list: ListState::new(0, ListAlignment::Top, px(400.)),
+      blocks: Rc::default(),
+      blocks_list: ListState::new(0, ListAlignment::Top, px(400.)),
+      block_anchor: None,
       rows_key: Vec::new(),
       selection: None,
       anchor: None,
@@ -733,6 +742,7 @@ impl FileBrowserView {
     } else {
       self.list.reset(count);
     }
+    self.sync_blocks();
     self.rows_key.clear();
     self.index_matches();
     cx.notify();
@@ -780,6 +790,7 @@ impl FileBrowserView {
   fn end_drag(&mut self, cx: &mut Context<Self>) {
     if self.selecting {
       self.selecting = false;
+      self.end_block_drag(cx);
       cx.notify();
     }
   }
@@ -1088,6 +1099,8 @@ impl FileBrowserView {
       self.rows_key = key;
       let count = self.list.item_count();
       self.list.remeasure_items(0..count);
+      let count = self.blocks_list.item_count();
+      self.blocks_list.remeasure_items(0..count);
     }
   }
 
@@ -1585,7 +1598,7 @@ impl FileBrowserView {
       )
       .into_any_element();
     }
-    let Some(opened) = self.opened.clone().filter(|o| !o.content.is_empty()) else {
+    if self.opened.as_ref().is_none_or(|o| o.content.is_empty()) {
       let retry = path.clone();
       return Self::centered(p)
         .debug_selector(|| "file-browser-failed".into())
@@ -1606,23 +1619,23 @@ impl FileBrowserView {
           )),
         )
         .into_any_element();
-    };
+    }
     let markdown = is_markdown(&path);
     let previewing = markdown && self.code_view.as_deref() != Some(path.as_str());
     let body = if previewing {
-      // The preview scrolls itself, so a long README draws only the blocks on screen.
+      // A long README draws only the blocks on screen.
       div()
         .selector("file-markdown-preview")
         .size_full()
         .bg(p.background)
-        .px_8()
-        .py_6()
-        .child(super::code::scrolling_markdown(
-          "file-markdown",
-          &opened.content,
-          14.,
-          self.dark,
-        ))
+        .py_4()
+        .child(
+          list(
+            self.blocks_list.clone(),
+            cx.processor(|view, b: usize, _, cx| view.preview_block(b, cx)),
+          )
+          .size_full(),
+        )
         .into_any_element()
     } else {
       div()
