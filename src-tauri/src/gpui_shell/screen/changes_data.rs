@@ -1273,7 +1273,7 @@ pub fn short_rename(old: &str, new: &str, arrow: &str) -> String {
     .take_while(|(a, b)| a == b && a.ends_with('/'))
     .map(|(a, _)| a.len())
     .sum();
-  let tail = &new[shared..];
+  let tail = new.get(shared..).unwrap_or(new);
   if shared == 0 {
     format!("{old} {arrow} {new}")
   } else {
