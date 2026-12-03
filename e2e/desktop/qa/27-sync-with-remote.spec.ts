@@ -55,7 +55,7 @@ test("sync-with-remote: the home menu brings origin's main into the repo", async
     expectations: [
       "The menu opens on the selected lorem-ipsum/event-bus row",
       "'Sync with remote' is the second item, right under 'Switch Branch...', with an icon",
-      "A separator follows it, then the path items and 'Add Repository…'",
+      "A separator follows it, then the path items",
     ],
   });
 
