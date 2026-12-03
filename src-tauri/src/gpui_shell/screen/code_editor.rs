@@ -37,6 +37,8 @@ pub(super) struct CodeEditor {
   text: String,
   /// The unsaved-edits prompt is open.
   leaving: bool,
+  /// As tall as its lines, among other rows, rather than filling its parent.
+  fit: bool,
   prompt_focus: FocusHandle,
   _change: Subscription,
 }
@@ -73,9 +75,19 @@ impl CodeEditor {
       saved: text.to_string(),
       text: text.to_string(),
       leaving: false,
+      fit: false,
       prompt_focus: cx.focus_handle(),
       _change,
     }
+  }
+
+  /// Grows with its lines instead of filling its parent, and never
+  /// scrolls: for an editor drawn among other rows, like a diff's.
+  pub(super) fn fit_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.fit = true;
+    self.state.update(cx, |state, cx| {
+      state.set_scroll_beyond_last_line(Some(0), window, cx)
+    });
   }
 
   fn dirty(&self) -> bool {
@@ -178,19 +190,30 @@ impl Render for CodeEditor {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let p = theme::palette(cx.theme().mode.is_dark());
     let prompt = self.leaving.then(|| self.prompt(&p, window, cx));
+    let editor = Editor::new(&self.state).aria_label(format!("Edit {}", self.path));
+    let editor = if self.fit {
+      // Reads the laid-out row height. ast-grep-ignore: gpui-no-raw-text-size
+      let line = self
+        .state
+        .read(cx)
+        .line_height()
+        .unwrap_or(cx.theme().mono_font_size * 1.5);
+      let lines = self.text.split('\n').count() as f32;
+      // The editor's padding and border around its lines.
+      div()
+        .h(line * lines + ui::zoomed(18., window))
+        .child(editor.h_full())
+    } else {
+      div().flex_1().min_h_0().child(editor.h_full())
+    };
     div()
       .selector("code-editor")
-      .size_full()
+      .when(self.fit, |el| el.w_full())
+      .when(!self.fit, |el| el.size_full())
       .flex()
       .flex_col()
       .capture_key_down(cx.listener(Self::key))
-      .child(
-        div().flex_1().min_h_0().child(
-          Editor::new(&self.state)
-            .aria_label(format!("Edit {}", self.path))
-            .h_full(),
-        ),
-      )
+      .child(editor)
       .child(
         div()
           .flex()

@@ -8,6 +8,7 @@
 //! [`changes_data`]: super::changes_data
 
 mod keys;
+mod line_edit;
 pub(in crate::gpui_shell::screen) mod pr;
 mod review;
 mod rows;
@@ -1975,6 +1976,7 @@ impl Render for ChangesView {
     self.tips.sync(cx);
     self.ensure_input(window, cx);
     self.ensure_review_inputs(window, cx);
+    self.ensure_line_editor(window, cx);
     self.ensure_reply_inputs(window, cx);
     super::find::watch_key(self, window, cx);
     super::find::ensure_input(self, window, cx);

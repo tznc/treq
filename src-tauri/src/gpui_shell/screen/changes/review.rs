@@ -98,6 +98,8 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub(super) draft_input: Option<Input>,
   /// The comment, or the conflict's note, being edited.
   pub editing: Option<String>,
+  /// The lines E opened in the code editor.
+  pub line_edit: Option<super::line_edit::LineEdit>,
   pub edit_text: String,
   pub(super) edit_input: Option<Input>,
   pub notes: Vec<ConflictNote>,

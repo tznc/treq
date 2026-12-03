@@ -789,6 +789,9 @@ impl ChangesView {
           .as_ref()
           .and_then(|prep| prep.numbers.get(h)?.get(l).copied())
           .unwrap_or_else(|| line_number(hunk, l));
+        if let Some(editor) = self.line_edit_row(path, numbers.1) {
+          return editor;
+        }
         let changed = card
           .prepared
           .as_ref()
