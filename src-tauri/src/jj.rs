@@ -556,6 +556,15 @@ impl WorkspaceRepo {
     (local, !remote_ref.target.is_absent())
   }
 
+  /// Whether `name` is a local bookmark or a bookmark on any remote.
+  pub fn is_branch_anywhere(&self, name: &str) -> bool {
+    let view = self.loaded.repo.view();
+    !view.get_local_bookmark(RefName::new(name)).is_absent()
+      || view
+        .all_remote_bookmarks()
+        .any(|(sym, r)| sym.name.as_str() == name && !r.target.is_absent())
+  }
+
   /// `jj_get_commits_ahead`.
   pub fn commits_ahead(&self, target_branch: &str) -> Result<JjCommitsAhead, JjError> {
     commits_ahead_in(&self.loaded, &self.path, target_branch)
