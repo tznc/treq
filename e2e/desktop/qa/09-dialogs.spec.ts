@@ -264,7 +264,8 @@ test("dialogs: rename workspace from the context menu", async ({ page }) => {
     rest: false,
     expectations: ["Invalid characters flagged before submit"],
   });
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // The dialog has no Cancel button: its ✕ closes it.
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(name(dialog)).toHaveCount(0);
 });
 
