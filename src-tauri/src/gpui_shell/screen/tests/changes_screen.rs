@@ -1764,6 +1764,28 @@ fn two_threads(a: i64, b: i64) -> Vec<crate::github::GhReviewThread> {
   vec![gh_thread("t1", a, false), second]
 }
 
+/// A saved quote shows the text it quotes, and that it is a pending local comment.
+#[gpui::test]
+fn a_saved_quote_shows_its_quote_and_pending_label(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  h.click("github-comment-quote");
+  h.click("comment-input");
+  h.cx.simulate_input("Agreed");
+  h.click("comment-submit");
+  settle_save(&mut h);
+  let screen = a11y_screen(&mut h);
+  let saved = screen.get_by_role(by::role(gpui::Role::Button).name("Edit comment"));
+  let label =
+    within(&saved).get_by_role(by::role(gpui::Role::Label).name("Pending review comment"));
+  expect(&label).to_be_visible();
+  let quote = within(&saved).get_by_role(by::role(gpui::Role::Group).name("Quoting @octo"));
+  let text = within(&quote).get_by_role(by::role(gpui::Role::Paragraph).name("Why two lines?"));
+  expect(&text).to_be_visible();
+}
+
 /// A saved quote reads under the thread it quotes, like a reply.
 #[gpui::test]
 fn a_saved_quote_sits_under_the_quoted_thread(cx: &mut TestAppContext) {

@@ -1502,6 +1502,7 @@ impl ChangesView {
               .flex_col()
               .gap_1p5()
               .children(self.agent_tag(id, p))
+              .children(self.quote_header(id, p))
               .child(self.comment_body(id, text, p, cx)),
           )
           .child(
@@ -1533,6 +1534,36 @@ impl ChangesView {
     self
       .tip(format!("edit-comment-tip-{id}"), "Click to edit", card, cx)
       .into_any_element()
+  }
+
+  /// A saved quote's pending label and the text it quotes.
+  fn quote_header(&self, id: &str, p: &Palette) -> Option<impl IntoElement> {
+    let c = self.review.comments.iter().find(|c| c.id == id)?;
+    let author = c.github_author.as_deref()?;
+    let label = "Pending review comment";
+    Some(
+      div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap_1p5()
+        .child(
+          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+          ui::text(div(), TextSize::Xs)
+            .selector("pending-comment-label")
+            .role(gpui::Role::Label)
+            .aria_label(label)
+            .px_1p5()
+            .py_0p5()
+            .rounded(radius::SM)
+            .bg(Tone::GitMerged.color(p).opacity(0.1))
+            .text_color(Tone::GitMerged.text(p))
+            .font_weight(FontWeight::MEDIUM)
+            .child(label)
+            .test_support(),
+        )
+        .child(quote_block(author, &c.line_content.join(" "), p)),
+    )
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
@@ -1716,19 +1747,7 @@ impl ChangesView {
         Some(
           div()
             .mb_2()
-            .border_l_2()
-            .border_color(Tone::Primary.border(p))
-            .pl_3()
-            .italic()
-            .text_color(p.muted_foreground)
-            .child(
-              ui::text(div(), TextSize::Sm)
-                .font_weight(FontWeight::MEDIUM)
-                .not_italic()
-                .mb_0p5()
-                .child(format!("Quoting @{}", quote.author)),
-            )
-            .child(d.line_content.join(" ")),
+            .child(quote_block(&quote.author, &d.line_content.join(" "), p)),
         )
       }))
       .children(self.review.draft_input.as_ref().map(|i| {
@@ -2554,4 +2573,34 @@ mod row_paint_tests {
       Some(p.selected())
     );
   }
+}
+
+/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
+fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
+  let heading = format!("Quoting @{author}");
+  div()
+    .selector("comment-quote")
+    .role(gpui::Role::Group)
+    .aria_label(heading.clone())
+    .test_support()
+    .border_l_2()
+    .border_color(Tone::Primary.border(p))
+    .pl_3()
+    .italic()
+    .text_color(p.muted_foreground)
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(FontWeight::MEDIUM)
+        .not_italic()
+        .mb_0p5()
+        .child(heading),
+    )
+    .child(
+      div()
+        .selector("comment-quote-text")
+        .role(gpui::Role::Paragraph)
+        .aria_label(text.to_string())
+        .test_support()
+        .child(text.to_string()),
+    )
 }

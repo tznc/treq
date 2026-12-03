@@ -34,13 +34,16 @@ test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) 
   const quoted = await page.getByRole("group", { name: "Comment by zoe" }).boundingBox();
   const saved = await page.getByRole("button", { name: "Edit comment" }).boundingBox();
   expect(saved!.y).toBeGreaterThanOrEqual(quoted!.y + quoted!.height);
+  // It says it is a pending local comment, and shows what it quotes.
+  await expect(page.getByText("Pending review comment", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quoting @zoe" })).toHaveCount(1);
   await settle(page, 600);
   await capture(page, {
     name: "35-quoted-02-saved",
     title: "After save: the quoted GitHub comment shows the pill",
     expectations: [
       "The quoted GitHub comment's header shows a violet 'Quoted in your review' pill after the GitHub icon",
-      "The saved local comment 'Agreed, will fix' sits directly under @zoe's thread, not above it",
+      "The saved local comment sits directly under @zoe's thread: a violet 'Pending review comment' pill, then 'Quoting @zoe' over the quoted text, then 'Agreed, will fix'",
       "Other GitHub comments show no pill",
     ],
   });
