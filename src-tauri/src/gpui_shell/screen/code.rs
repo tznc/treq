@@ -33,8 +33,8 @@ use gpui_kit::component::{
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, prelude::*, px, relative, rems, Animation, AnimationExt as _,
-  AnyElement, App, Context, Div, Entity, FontWeight, Hsla, KeyDownEvent, Pixels, Role,
-  ScrollHandle, SharedString, Stateful, Subscription, Window,
+  AnyElement, App, Context, Div, Entity, FontWeight, Hsla, Pixels, Role, ScrollHandle,
+  SharedString, Stateful, Subscription, Window,
 };
 
 use super::{
@@ -44,7 +44,9 @@ use super::{
     Overview, TaskSettings, REMOTE_FILE_TREE_REASON,
   },
   merge::full_path,
-  prefetch, ActionSink, ScreenAction,
+  prefetch,
+  text_editor::{TextEditor, TextEditorEvent, TextKind, TextLabels},
+  ActionSink, ScreenAction,
 };
 use crate::{
   core::{
@@ -304,8 +306,6 @@ fn read_stack(host: &dyn CodeHost, parent: &Parent) -> Option<Vec<StackRow>> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-  /// The description editor's Save options.
-  SaveDescription,
   /// The description's Sync options: keep the local text or GitHub's.
   SyncDescription,
   /// The stack card's level button: the stack on GitHub.
@@ -354,9 +354,8 @@ pub struct CodeView {
   pub(super) menu: Option<Menu>,
   /// The title being edited, and its editor.
   chrome: CodeChrome,
-  /// The description being edited, and its editor.
-  pub(super) description_draft: Option<Entity<TextareaState>>,
-  saving_description: bool,
+  /// The description, edited in place; made as it first draws.
+  pub(super) description_editor: Option<(Entity<TextEditor>, Subscription)>,
   /// The PR text last copied into the workspace, as the latest-started
   /// read found it; [`Self::pr_sync`] checks the shown workspace against it.
   pr_sync: PrSyncRead,
@@ -452,8 +451,7 @@ impl CodeView {
       settings: None,
       menu: None,
       chrome,
-      description_draft: None,
-      saving_description: false,
+      description_editor: None,
       pr_sync: (0, None),
       rebase_hold: None,
       branch_deleted: false,
@@ -586,7 +584,7 @@ impl CodeView {
       Some(next) if next.key() == parent.key() => {
         self.parent = self.next.take().unwrap_or(parent);
         self.history_limit = HISTORY_PAGE;
-        self.description_draft = None;
+        self.description_editor = None;
         self.about_tab = AboutTab::Draft;
         self.pr_text = None;
         self.menu = None;
@@ -1017,89 +1015,36 @@ impl CodeView {
     );
   }
 
-  fn edit_description(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-    let draft = cx.new(|cx| {
-      TextareaState::new(window, cx)
-        .auto_grow(1, 30)
-        .default_value(text)
-    });
-    draft.update(cx, |d, cx| d.focus(window, cx));
-    self.description_draft = Some(draft);
-    cx.notify();
-  }
-
-  /// Saves the description being edited, as [`Self::save_title`] does.
-  fn save_description(&mut self, draft: bool, cx: &mut Context<Self>) {
-    let (Some(editor), Some(ws)) = (&self.description_draft, &self.parent.workspace) else {
+  /// Saves the description; to the pull request too unless `local`.
+  fn save_description(
+    &mut self,
+    editor: Entity<TextEditor>,
+    text: String,
+    local: bool,
+    cx: &mut Context<Self>,
+  ) {
+    let Some(ws) = &self.parent.workspace else {
       return;
     };
-    let text = editor.read(cx).value().to_string();
-    let (id, to_pr) = (ws.id, !draft);
-    self.saving_description = true;
-    self.menu = None;
+    let id = ws.id;
     self.read(
       move |host, parent| {
         host.set_description(&parent.repo_path, id, &text)?;
         Ok(
-          to_pr
+          (!local)
             .then(|| host.push_to_pr(&parent.repo_path, id).err())
             .flatten(),
         )
       },
-      |view, result, _| {
-        view.saving_description = false;
-        if view.saved("description", result) {
-          view.description_draft = None;
-        }
+      move |view, result, cx| {
+        let saved = view.saved("description", result);
+        editor.update(cx, |editor, cx| {
+          let text = saved.then(|| editor.text().to_string());
+          editor.saved(text, cx)
+        });
       },
       cx,
     );
-  }
-
-  /// An editor's Save: on a workspace that follows its pull request, a split
-  /// button whose menu saves a local draft instead.
-  fn save_button(
-    &self,
-    id: &'static str,
-    menu: Menu,
-    disabled: bool,
-    p: &Palette,
-    save: fn(&mut Self, bool, &mut Context<Self>),
-    cx: &mut Context<Self>,
-  ) -> AnyElement {
-    if self.pr_sync.1.is_none() {
-      return Button::new(id, p)
-        .size(Size::Sm)
-        .disabled(disabled)
-        .label("Save")
-        .on_click(cx.listener(move |view, _, _, cx| save(view, false, cx)))
-        .into_any_element();
-    }
-    let open = self.menu == Some(menu) && !disabled;
-    let draft_id = SharedString::from(format!("{id}-draft"));
-    let panel = menu_panel("workspace-save-menu", p)
-      .top(zpx(32.))
-      .right_0()
-      .w(zpx(240.))
-      .child(
-        ui::MenuItem::new(draft_id, "Save as local draft", p)
-          .description("Keep it here; it goes to the pull request on your next push")
-          .on_click(cx.listener(move |view, _, _, cx| save(view, true, cx))),
-      );
-    div()
-      .relative()
-      .child(
-        ui::SplitButton::new(id, "Save", p)
-          .menu_label("More save options")
-          .disabled(disabled)
-          .open(open)
-          .on_click(cx.listener(move |view, _, _, cx| save(view, false, cx)))
-          .on_menu(cx.listener(move |view, _, _, cx| view.toggle_menu(menu, cx))),
-      )
-      .when(open, |this| {
-        this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
-      })
-      .into_any_element()
   }
 
   fn sync_submodule(&mut self, path: String, enabled: bool, cx: &mut Context<Self>) {
@@ -1300,7 +1245,7 @@ impl Render for CodeView {
           .flex_col()
           .gap_4()
           .when(self.overview.is_none(), |this| this.child(skeleton(&p)))
-          .children(self.about(&p, window, cx))
+          .children(self.about(&p, cx))
           .child(self.action_row(&p, cx))
           .children(self.stack_panel(&p, cx))
           .child(self.files(&p, window, cx))
@@ -1654,12 +1599,7 @@ impl CodeView {
   /// The workspace's title and description in one card, with the pull
   /// request's sync state in its footer. While a local draft differs from
   /// the PR, tabs switch between the draft and what GitHub has.
-  fn about(
-    &mut self,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) -> Option<impl IntoElement> {
+  fn about(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let draft = self
       .pr_sync()
       .is_some_and(|sync| !(sync.title && sync.description));
@@ -1682,9 +1622,7 @@ impl CodeView {
           .into_any_element(),
       )
     } else {
-      self
-        .description(p, window, cx)
-        .map(IntoElement::into_any_element)
+      self.description(p, cx).map(IntoElement::into_any_element)
     };
     let footer = self.pr_footer(p).map(IntoElement::into_any_element);
     if !draft && body.is_none() && footer.is_none() {
@@ -1781,116 +1719,58 @@ impl CodeView {
       .test_support()
   }
 
-  fn description(
-    &mut self,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) -> Option<impl IntoElement> {
+  fn description(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let text = self.parent.workspace.as_ref().and_then(description)?;
-    let card = div()
-      .selector("workspace-description")
-      .role(gpui::Role::Group)
-      .aria_label("Description")
-      .relative();
-    let Some(draft) = self.description_draft.clone() else {
-      let shown = if looks_like_markdown(&text) {
-        div()
-          .pr_8()
-          .child(markdown("workspace-description-md", &text, self.dark))
-          .into_any_element()
-      } else {
-        ui::text(div(), TextSize::Sm)
-          .pr_8()
-          .whitespace_normal()
-          .child(text.clone())
-          .into_any_element()
-      };
-      return Some(
-        card
-          .child(
-            div()
-              .absolute()
-              .top_0()
-              .right_0()
-              .flex()
-              .items_center()
-              .gap_2()
-              .children(self.sync_button(p, cx))
-              .child(
-                Button::new("workspace-description-edit", p)
-                  .aria_label("Edit description")
-                  .variant(Variant::Ghost)
-                  .size(Size::Icon)
-                  .w(zpx(20.))
-                  .h(zpx(20.))
-                  .child(ui::icon(theme::ICON_PENCIL, 16., p.muted_foreground))
-                  .on_click(cx.listener(move |view, _, window, cx| {
-                    view.edit_description(text.clone(), window, cx)
-                  })),
-              ),
-          )
-          .child(shown)
-          .test_support()
-          .into_any_element(),
-      );
+    let (dark, offers_draft) = (self.dark, self.pr_sync.1.is_some());
+    let editor = match &self.description_editor {
+      Some((editor, _)) => {
+        editor.update(cx, |editor, cx| {
+          if !editor.is_editing() {
+            editor.set_text(text, dark, cx);
+          }
+          editor.set_offers_draft(offers_draft, cx);
+        });
+        editor.clone()
+      }
+      None => {
+        let labels = TextLabels {
+          input: "Workspace description".into(),
+          edit: "Edit description".into(),
+          tooltip: None,
+          cancel: None,
+          save: None,
+        };
+        let popups = self.tips.popups();
+        let editor = cx.new(|cx| {
+          let mut editor = TextEditor::new(
+            "workspace-description",
+            TextKind::Description,
+            labels,
+            text,
+            dark,
+            popups,
+            cx,
+          );
+          editor.set_offers_draft(offers_draft, cx);
+          editor
+        });
+        let sub = cx.subscribe(&editor, |view, editor, event, cx| {
+          if let TextEditorEvent::Save { text, local } = event {
+            view.save_description(editor, text.clone(), *local, cx);
+          }
+        });
+        self.description_editor = Some((editor.clone(), sub));
+        editor
+      }
     };
-    let _ = window;
-    let saving = self.saving_description;
+    let editing = editor.read(cx).is_editing();
+    let sync = (!editing).then(|| self.sync_button(p, cx)).flatten();
     Some(
-      card
-        .child(
-          div()
-            .id("workspace-description-editor")
-            .flex()
-            .flex_col()
-            .gap_2()
-            // ⌘/Ctrl+Enter is unbound in inputs (`treq_ui::theme`), so the key is read directly.
-            .capture_key_down(cx.listener(|view, e: &KeyDownEvent, _, cx| {
-              let k = &e.keystroke;
-              if k.key == "enter" && k.modifiers.secondary() {
-                view.save_description(false, cx);
-                cx.stop_propagation();
-              }
-            }))
-            .capture_action(cx.listener(|view, _: &Escape, _, cx| {
-              view.description_draft = None;
-              cx.notify();
-              cx.stop_propagation();
-            }))
-            .child(
-              ui::text(div(), TextSize::Sm)
-                .selector("workspace-description-input")
-                .child(Textarea::new(&draft).aria_label("Workspace description")),
-            )
-            .child(
-              div()
-                .flex()
-                .justify_end()
-                .gap_2()
-                .child(
-                  Button::new("workspace-description-cancel", p)
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .disabled(saving)
-                    .label("Cancel")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                      view.description_draft = None;
-                      cx.notify();
-                    })),
-                )
-                .child(self.save_button(
-                  "workspace-description-save",
-                  Menu::SaveDescription,
-                  saving,
-                  p,
-                  Self::save_description,
-                  cx,
-                )),
-            ),
-        )
-        .test_support()
-        .into_any_element(),
+      div()
+        .relative()
+        .child(editor)
+        // Beside the pencil, which is 20px wide with an 8px gap.
+        .children(sync.map(|sync| div().absolute().top_0().right(zpx(28.)).child(sync))),
     )
   }
 

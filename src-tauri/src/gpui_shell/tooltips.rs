@@ -49,6 +49,10 @@ impl Tooltips {
   }
 
   /// Closes the tooltip popup once no tooltip shows.
+  pub fn popups(&self) -> PopupSink {
+    self.popups.clone()
+  }
+
   pub fn sync(&self, cx: &mut App) {
     let shown = matches!(self.current, Some((_, true)));
     if !shown && self.sent.borrow_mut().take().is_some() {
