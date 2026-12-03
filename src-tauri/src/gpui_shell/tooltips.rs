@@ -8,9 +8,18 @@
 use crate::result_ext::ResultExt;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use tauri_plugin_gpui::gpui::{self, div, prelude::*, App, Context, Div, SharedString, Stateful};
+use tauri_plugin_gpui::gpui::{
+  self, anchored, deferred, div, prelude::*, px, relative, Anchor, App, Context, Div, SharedString,
+  Stateful,
+};
 
-use super::popup::{PopupRequest, PopupSink, Side, TooltipContent};
+use treq_ui::SelectorExt as _;
+
+use super::{
+  popup::{self, PopupRequest, PopupSink, Side, TooltipContent},
+  theme,
+  ui::zpx,
+};
 
 /// React's base-ui tooltips open after 200ms (`TooltipProvider delay={200}`).
 pub const DELAY: Duration = Duration::from_millis(200);
@@ -135,6 +144,57 @@ impl Tooltips {
       })
   }
 }
+
+/// A shown tooltip, drawn in the window on top of everything, on `side` of
+/// its parent (which must be `relative`), `border` px wide borders
+/// included. A tooltip has no hitbox: the pointer keeps hovering what is
+/// under it, and a click goes through.
+pub fn overlay(
+  side: Side,
+  content: &TooltipContent,
+  dark: bool,
+  border: f32,
+  cx: &App,
+) -> impl IntoElement {
+  let gap = zpx(popup::TOOLTIP_OFFSET);
+  // A point `gap` off the middle of the parent's `side`.
+  let at = div().absolute().size_0();
+  let (at, anchor) = match side {
+    Side::Bottom => (at.left(relative(0.5)).top_full().mt(gap), Anchor::TopCenter),
+    Side::Top => (
+      at.left(relative(0.5)).top_0().mt(-gap),
+      Anchor::BottomCenter,
+    ),
+    Side::Right => (
+      at.top(relative(0.5)).left_full().ml(gap),
+      Anchor::LeftCenter,
+    ),
+  };
+  let tooltip = popup::tooltip_box(content, &theme::palette(dark), cx)
+    .selector("tooltip")
+    .role(gpui::Role::Tooltip)
+    .aria_label(content.label());
+  div()
+    .absolute()
+    .top(zpx(-border))
+    .left(zpx(-border))
+    .right(zpx(-border))
+    .bottom(zpx(-border))
+    .child(
+      at.child(
+        deferred(
+          anchored()
+            .anchor(anchor)
+            .snap_to_window_with_margin(px(popup::EDGE_PADDING))
+            .child(tooltip),
+        )
+        .with_priority(TOOLTIP_PRIORITY),
+      ),
+    )
+}
+
+/// Above the screen's popovers and dialogs (`deferred` priorities 1 to 3).
+const TOOLTIP_PRIORITY: usize = 10;
 
 /// Marks `key` pending on hover-enter. Returns `false` when `key` is already
 /// pending or shown: a repeat enter (as the popup window opening sends) must

@@ -99,8 +99,7 @@ pub(super) fn handle_agent_review_command(
       let target_id = require_value(matches, "target-id")?;
       let file = require_value(matches, "file")?;
       let side = parse_side(get_arg_value(matches, "side").as_deref())?;
-      // Linear content is reviewed from a snapshot; keep the exact text the
-      // comment covers so a suggestion can be applied to the live content.
+      // Linear content is reviewed from a snapshot. The quoted text lets a suggestion apply live.
       let quoted_text = quoted_text_for(
         &repo_path,
         &target_type,
@@ -265,7 +264,7 @@ fn validate_add_target(
         format!("invalid_arguments: --target-id must be a workspace id, got '{target_id}'")
       })?;
       let workspace_dir = core::changes::resolve_workspace_dir(repo_path, Some(id))
-        .map_err(|_| format!("workspace_not_found: workspace {id} not found"))?;
+        .map_err(|e| format!("workspace_not_found: workspace {id} not found: {e}"))?;
       PathBuf::from(workspace_dir)
     }
     "file_browser_file" => PathBuf::from(repo_path),

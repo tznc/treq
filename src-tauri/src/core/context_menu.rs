@@ -277,14 +277,12 @@ pub fn workspace_relative_path(workspace_path: &str, repo_path: &str) -> String 
   }
 }
 
-/// `workspaceMenuEntries`. `archive` is false for a repository that is not
-/// on screen.
+/// `workspaceMenuEntries`.
 pub fn workspace_items(
   workspace: &Workspace,
   repo_path: &str,
   pr_url: Option<&str>,
   editors: EditorApps,
-  archive: bool,
 ) -> Vec<MenuItem> {
   let mut items = vec![MenuItem::item(
     "Copy branch name",
@@ -298,7 +296,7 @@ pub fn workspace_items(
   }
   items.push(
     MenuItem::item(
-      "Rename workspace",
+      "Rename branch",
       MenuAction::RenameWorkspace {
         repo_path: repo_path.into(),
         workspace_id: workspace.id,
@@ -312,20 +310,18 @@ pub fn workspace_items(
     &full_workspace_path(workspace),
     editors,
   ));
-  if archive {
-    items.push(MenuItem::Separator);
-    items.push(
-      MenuItem::item(
-        "Archive Workspace",
-        MenuAction::ArchiveWorkspace {
-          repo_path: workspace.repo_path.clone(),
-          workspace_id: workspace.id,
-        },
-      )
-      .icon(MenuIcon::Archive)
-      .destructive(),
-    );
-  }
+  items.push(MenuItem::Separator);
+  items.push(
+    MenuItem::item(
+      "Archive Workspace",
+      MenuAction::ArchiveWorkspace {
+        repo_path: workspace.repo_path.clone(),
+        workspace_id: workspace.id,
+      },
+    )
+    .icon(MenuIcon::Archive)
+    .destructive(),
+  );
   items
 }
 
@@ -845,19 +841,13 @@ mod tests {
   #[test]
   fn matches_the_react_workspace_row_menu() {
     let ws = workspace("feat-a");
-    let items = workspace_items(
-      &ws,
-      "/r",
-      Some("https://github.com/o/r/pull/1"),
-      NO_EDITORS,
-      true,
-    );
+    let items = workspace_items(&ws, "/r", Some("https://github.com/o/r/pull/1"), NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
         "Copy branch name",
         "Copy link to GitHub PR",
-        "Rename workspace",
+        "Rename branch",
         "---",
         "Copy relative path",
         "Copy full path",
@@ -931,11 +921,26 @@ mod tests {
   }
 
   #[test]
-  fn leaves_out_the_pr_link_and_archive_when_absent() {
-    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS, false);
-    let labels = labels(&items);
-    assert!(!labels.contains(&"Copy link to GitHub PR".to_string()));
-    assert!(!labels.contains(&"Archive Workspace".to_string()));
+  fn leaves_out_the_pr_link_when_absent() {
+    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS);
+    assert!(!labels(&items).contains(&"Copy link to GitHub PR".to_string()));
+  }
+
+  #[test]
+  fn archives_a_workspace_of_a_repository_not_on_screen() {
+    let mut ws = workspace("feat-a");
+    ws.repo_path = "/other".into();
+    let items = workspace_items(&ws, "/other", None, NO_EDITORS);
+    let Some(MenuItem::Item { action, .. }) = items.last() else {
+      panic!("no archive item");
+    };
+    assert_eq!(
+      *action,
+      MenuAction::ArchiveWorkspace {
+        repo_path: "/other".into(),
+        workspace_id: ws.id,
+      }
+    );
   }
 
   #[test]

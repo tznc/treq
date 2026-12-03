@@ -2,10 +2,11 @@
 //! React app's `TooltipContent` and `ContextMenuContent`. Toasts are drawn
 //! in their own window (`toast_layer`).
 //!
-//! Each popup is a small borderless, unfocusable Tauri window with GPUI
-//! attached, so it can reach past the edge of the shell window. One
-//! window per [`Slot`] is built on first use,
-//! then moved and resized.
+//! A tooltip is a small borderless, unfocusable Tauri window with GPUI
+//! attached, so it can reach past the edge of the shell window; it is built
+//! on first use, then moved and resized. Menus draw inside their owner
+//! window, over everything in it (see [`in_window_menus`]), so they get its
+//! pointer and cursor.
 
 use crate::gpui_shell::ui::zpx;
 use crate::gpui_shell::ui::{self, radius, TextSize};
@@ -28,7 +29,6 @@ use tauri_plugin_gpui::{
 };
 
 use super::{
-  defer_main,
   native::NativeEvent,
   sidebar::PrState,
   theme::{self, Palette},
@@ -36,14 +36,19 @@ use super::{
 
 /// A dropdown's gap below its button: `sideOffset={4}`.
 const DROPDOWN_OFFSET: f32 = 4.;
+/// Between a button and the menu it opens: tighter, so the two read as one
+/// control.
+const BUTTON_MENU_OFFSET: f32 = 2.;
+/// A popup's corners: `rounded-md`.
+const POPUP_RADIUS: gpui::Rems = gpui::Rems(0.375);
 /// Room around a popup's box for its shadow.
 const SHADOW_MARGIN: f32 = 8.;
 /// Gap between a tooltip and its element: base-ui's `sideOffset` in
 /// `ui/tooltip.tsx`.
-const TOOLTIP_OFFSET: f32 = 6.;
+pub(crate) const TOOLTIP_OFFSET: f32 = 6.;
 /// How close a tooltip may come to the window's edge, as base-ui's
 /// collision padding.
-const EDGE_PADDING: f32 = 5.;
+pub(crate) const EDGE_PADDING: f32 = 5.;
 /// `TextSize::Sm`: 13px on a 20px line.
 const TEXT_SIZE: f32 = 13.;
 const LINE_HEIGHT: f32 = 20.;
@@ -102,6 +107,40 @@ pub enum TooltipContent {
     text: SharedString,
     keys: SharedString,
   },
+}
+
+impl TooltipContent {
+  /// What the tooltip says, as one line: its accessible name.
+  pub fn label(&self) -> String {
+    match self {
+      Self::Text(text) => text.to_string(),
+      Self::Shortcut { text, keys } => format!("{text} ({keys})"),
+      Self::Branch {
+        name,
+        title,
+        target,
+        conflicted,
+        pr,
+      } => {
+        let branch = match target {
+          Some(target) => format!("{title} → {target}"),
+          None => title.to_string(),
+        };
+        let lines = [
+          name.as_ref().map(|n| n.to_string()),
+          Some(branch),
+          conflicted.then(|| "Conflicts detected".to_string()),
+          pr.map(|pr| pr.pill().0.to_string()),
+        ];
+        lines.into_iter().flatten().collect::<Vec<_>>().join(", ")
+      }
+      Self::List { title, items } => std::iter::once(title)
+        .chain(items)
+        .map(|s| s.as_ref())
+        .collect::<Vec<_>>()
+        .join(", "),
+    }
+  }
 }
 
 /// `ui/kbd.tsx`'s `Kbd`: `h-5 min-w-5 px-1 rounded-sm text-xs font-medium`.
@@ -321,6 +360,15 @@ pub fn copy_link_menu(
   dark: bool,
   notify: impl Fn(NativeEvent) + 'static,
 ) -> PopupRequest {
+  PopupRequest::ShowMenu {
+    entries: native_entries(copy_link_items(url, notify)),
+    at,
+    dark,
+  }
+}
+
+/// [`copy_link_menu`]'s items, for a menu that adds its own.
+pub fn copy_link_items(url: String, notify: impl Fn(NativeEvent) + 'static) -> Vec<NativeMenuItem> {
   let notify = std::rc::Rc::new(notify);
   let copy = |label: &str, link: String| {
     let notify = notify.clone();
@@ -336,11 +384,7 @@ pub fn copy_link_menu(
   if let Some(treq) = crate::core::pr_link::treq_web_link(&url) {
     items.push(copy("Copy Treq link", treq));
   }
-  PopupRequest::ShowMenu {
-    entries: native_entries(items),
-    at,
-    dark,
-  }
+  items
 }
 
 /// Flips the check of checkbox item `id`, in a submenu too.
@@ -382,6 +426,7 @@ pub type PopupSink = Rc<dyn Fn(PopupRequest, &mut App)>;
 pub enum MenuIcon {
   Archive,
   ArrowRightLeft,
+  Check,
   Copy,
   FileDiff,
   Globe,
@@ -391,6 +436,8 @@ pub enum MenuIcon {
   FolderSearch,
   GitBranch,
   Link,
+  #[serde(rename = "git-pull-request-closed")]
+  PrClosed,
   Pencil,
   RotateCcw,
   Settings,
@@ -403,6 +450,7 @@ impl MenuIcon {
     match self {
       MenuIcon::Archive => theme::ICON_ARCHIVE,
       MenuIcon::Copy => theme::ICON_COPY,
+      MenuIcon::Check => theme::ICON_CHECK,
       MenuIcon::FolderOpen => theme::ICON_FOLDER_OPEN,
       MenuIcon::FolderPlus => theme::ICON_FOLDER_PLUS,
       MenuIcon::FolderSearch => theme::ICON_FOLDER_SEARCH,
@@ -412,6 +460,7 @@ impl MenuIcon {
       MenuIcon::MessageSquare => theme::ICON_MESSAGE,
       MenuIcon::GitBranch => theme::ICON_BRANCH,
       MenuIcon::Link => theme::ICON_LINK,
+      MenuIcon::PrClosed => theme::ICON_PR_CLOSED,
       MenuIcon::Pencil => theme::ICON_PENCIL,
       MenuIcon::RotateCcw => theme::ICON_ROTATE_CCW,
       MenuIcon::Settings => theme::ICON_SETTINGS,
@@ -499,6 +548,14 @@ impl Slot {
     !matches!(self, Slot::Tooltip)
   }
 
+  /// A menu's test id in its owner window.
+  fn test_id(self) -> &'static str {
+    match self {
+      Slot::Submenu => "popup-submenu",
+      _ => "popup-menu",
+    }
+  }
+
   fn label(self) -> String {
     match self {
       Slot::Tooltip => "gpui-popup-tooltip".into(),
@@ -516,19 +573,22 @@ enum Content {
     entries: Vec<MenuEntry>,
     /// The submenu trigger whose submenu is open.
     open_submenu: Option<usize>,
+    /// The box's corners.
+    radius: gpui::Rems,
   },
 }
 
-/// The root view of a popup window.
+/// A tooltip window's root view, or a menu drawn in its owner window.
 struct PopupView {
-  app: AppHandle,
   slot: Slot,
   content: Content,
   palette: Palette,
   /// The window the popup belongs to.
   owner: String,
-  /// The popup's box on screen, for placing a submenu beside an item.
+  /// A menu's box in its window, for placing a submenu beside an item.
   frame: Bounds<Pixels>,
+  /// A menu's window, `frame`'s coordinates, which it stays inside.
+  viewport: Bounds<Pixels>,
 }
 
 /// The width of `text` in `family` at `text-sm`, without kerning.
@@ -703,13 +763,77 @@ fn entry_height(entry: &MenuEntry) -> f32 {
   }
 }
 
-/// The menu box's size: its widest row, at least `min-w-[8rem]`.
-fn menu_size(cx: &App, entries: &[MenuEntry]) -> (f32, f32) {
+/// Where a menu opens: beside the pointer, as a context menu, or under a
+/// button.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenuAnchor {
+  Pointer(Point<Pixels>),
+  Button(Bounds<Pixels>),
+}
+
+impl Default for MenuAnchor {
+  fn default() -> Self {
+    MenuAnchor::Pointer(Point::default())
+  }
+}
+
+impl MenuAnchor {
+  /// How wide the menu box must be on screen: a button's width, so the
+  /// menu does not stop partway along it.
+  fn width(self) -> f32 {
+    match self {
+      MenuAnchor::Pointer(_) => 0.,
+      MenuAnchor::Button(b) => f32::from(b.size.width),
+    }
+  }
+
+  /// The menu box's corners: a button's radius under a button, so the two
+  /// read as one control.
+  fn radius(self) -> gpui::Rems {
+    match self {
+      MenuAnchor::Pointer(_) => POPUP_RADIUS,
+      MenuAnchor::Button(_) => radius::MD,
+    }
+  }
+
+  /// The menu box's corner for a box of `size` on `screen`.
+  fn place(self, size: (f32, f32), screen: Bounds<Pixels>) -> Point<Pixels> {
+    match self {
+      // base-ui's context menu: 2px right of and 5px above the pointer.
+      MenuAnchor::Pointer(at) => place_menu(at + gpui::point(px(2.), px(-5.)), size, screen),
+      MenuAnchor::Button(b) => place_below(b, size, screen, true, BUTTON_MENU_OFFSET),
+    }
+  }
+}
+
+/// A menu box's own look: how wide it must be on screen, and its corners.
+#[derive(Debug, Clone, Copy)]
+struct MenuBox {
+  at_least: f32,
+  radius: gpui::Rems,
+}
+
+impl MenuBox {
+  /// Sized by its rows, `rounded-md`.
+  const PLAIN: Self = MenuBox {
+    at_least: 0.,
+    radius: POPUP_RADIUS,
+  };
+}
+
+/// The narrowest a menu box measured at 100% may be, to be at least
+/// `at_least` wide on screen at `zoom`; never under `min-w-[8rem]`.
+fn menu_min_width(at_least: f32, zoom: f32) -> f32 {
+  (at_least / zoom).max(MENU_MIN_WIDTH)
+}
+
+/// The menu box's size: its widest row, at least `min_width`.
+fn menu_size(cx: &App, entries: &[MenuEntry], min_width: f32) -> (f32, f32) {
   let inner = entries
     .iter()
     .map(|entry| entry_width(cx, entry))
     .fold(0., f32::max);
-  let width = (inner + MENU_PADDING * 2. + 2.).max(MENU_MIN_WIDTH).ceil();
+  let width = (inner + MENU_PADDING * 2. + 2.).max(min_width).ceil();
   let height = entries.iter().map(entry_height).sum::<f32>() + MENU_PADDING * 2. + 2.;
   (width, height)
 }
@@ -806,118 +930,135 @@ fn place_submenu(
   gpui::point(px(x), px(y))
 }
 
-impl PopupView {
-  fn render_tooltip(&self, content: &TooltipContent, cx: &App) -> gpui::AnyElement {
-    let palette = &self.palette;
-    match content {
-      // Text `tooltip_size` fits on one line stays there, even if its shaped width is a hair over.
-      TooltipContent::Text(text) => div()
-        .when(
-          wrapped_text(cx, text, TOOLTIP_MAX_WIDTH - 24. - 2.).1 == 1,
-          |this| this.whitespace_nowrap(),
-        )
-        .child(text.clone())
-        .into_any_element(),
-      TooltipContent::Shortcut { text, keys } => div()
-        .flex()
-        .items_center()
-        .gap(zpx(KBD_GAP))
-        .child(text.clone())
-        .child(
-          // Short label (kbd hint). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .selector("tooltip-kbd")
-            .h(zpx(KBD_HEIGHT))
-            .min_w(zpx(KBD_HEIGHT))
-            .px(zpx(KBD_PADDING_X))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(radius::MD)
-            .bg(palette.muted)
-            .text_color(palette.muted_foreground)
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(keys.clone()),
-        )
-        .into_any_element(),
-      TooltipContent::Branch {
-        name,
-        title,
-        target,
-        conflicted,
-        pr,
-      } => div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .when_some(name.as_ref(), |this, name| {
-          let one_line = wrapped_text(cx, name, BRANCH_NAME_MAX_WIDTH).1 == 1;
-          this.child(
-            div()
-              .max_w(zpx(BRANCH_NAME_MAX_WIDTH))
-              .when(one_line, |this| this.whitespace_nowrap())
-              .child(name.clone()),
-          )
-        })
-        .child(
+/// What a tooltip shows, as the React app's `TooltipContent` draws it.
+fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpui::AnyElement {
+  match content {
+    // Text `tooltip_size` fits on one line stays there, even if its shaped width is a hair over.
+    TooltipContent::Text(text) => div()
+      .when(
+        wrapped_text(cx, text, TOOLTIP_MAX_WIDTH - 24. - 2.).1 == 1,
+        |this| this.whitespace_nowrap(),
+      )
+      .child(text.clone())
+      .into_any_element(),
+    TooltipContent::Shortcut { text, keys } => div()
+      .flex()
+      .items_center()
+      .gap(zpx(KBD_GAP))
+      .child(text.clone())
+      .child(
+        // Short label (kbd hint). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
+          .selector("tooltip-kbd")
+          .h(zpx(KBD_HEIGHT))
+          .min_w(zpx(KBD_HEIGHT))
+          .px(zpx(KBD_PADDING_X))
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded(radius::MD)
+          .bg(palette.muted)
+          .text_color(palette.muted_foreground)
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .child(keys.clone()),
+      )
+      .into_any_element(),
+    TooltipContent::Branch {
+      name,
+      title,
+      target,
+      conflicted,
+      pr,
+    } => div()
+      .flex()
+      .flex_col()
+      .gap_1()
+      .when_some(name.as_ref(), |this, name| {
+        let one_line = wrapped_text(cx, name, BRANCH_NAME_MAX_WIDTH).1 == 1;
+        this.child(
           div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .font_family(theme::MONO_FONT)
-            .child(
-              svg()
-                .path(theme::ICON_BRANCH)
-                .size(zpx(12.))
-                .flex_none()
-                .text_color(palette.popover_foreground),
+            .max_w(zpx(BRANCH_NAME_MAX_WIDTH))
+            .when(one_line, |this| this.whitespace_nowrap())
+            .child(name.clone()),
+        )
+      })
+      .child(
+        div()
+          .flex()
+          .items_center()
+          .gap_1p5()
+          .font_family(theme::MONO_FONT)
+          .child(
+            svg()
+              .path(theme::ICON_BRANCH)
+              .size(zpx(12.))
+              .flex_none()
+              .text_color(palette.popover_foreground),
+          )
+          .child(title.clone())
+          .when_some(target.as_ref(), |this, target| {
+            this.child(
+              div()
+                .text_color(palette.muted_foreground)
+                .child(format!("→ {target}")),
             )
-            .child(title.clone())
-            .when_some(target.as_ref(), |this, target| {
-              this.child(
-                div()
-                  .text_color(palette.muted_foreground)
-                  .child(format!("→ {target}")),
-              )
-            }),
-        )
-        .when(*conflicted, |this| {
-          this.child(
-            div()
-              .text_color(palette.destructive)
-              .child("Conflicts detected"),
-          )
-        })
-        .when_some(*pr, |this, pr| {
-          let (label, icon, tone) = pr.pill();
-          this.child(
-            div()
-              .flex()
-              .child(ui::Badge::new(label, palette).tone(tone).icon(icon)),
-          )
-        })
-        .into_any_element(),
-      TooltipContent::List { title, items } => div()
-        .flex()
-        .flex_col()
-        .child(
+          }),
+      )
+      .when(*conflicted, |this| {
+        this.child(
           div()
-            .mb_1()
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(title.clone()),
+            .text_color(palette.destructive)
+            .child("Conflicts detected"),
         )
-        .child(
-          ui::text(div(), TextSize::Sm)
+      })
+      .when_some(*pr, |this, pr| {
+        let (label, icon, tone) = pr.pill();
+        this.child(
+          div()
             .flex()
-            .flex_col()
-            .gap_0p5()
-            .font_family(theme::MONO_FONT)
-            .children(items.iter().cloned()),
+            .child(ui::Badge::new(label, palette).tone(tone).icon(icon)),
         )
-        .into_any_element(),
-    }
+      })
+      .into_any_element(),
+    TooltipContent::List { title, items } => div()
+      .flex()
+      .flex_col()
+      .child(
+        div()
+          .mb_1()
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .child(title.clone()),
+      )
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .flex()
+          .flex_col()
+          .gap_0p5()
+          .font_family(theme::MONO_FONT)
+          .children(items.iter().cloned()),
+      )
+      .into_any_element(),
   }
+}
 
+/// A tooltip's box, drawn in the window it belongs to: `rounded-md border
+/// bg-popover px-3 py-1.5 shadow-md`, as in its popup window.
+pub(crate) fn tooltip_box(content: &TooltipContent, palette: &Palette, cx: &App) -> gpui::Div {
+  ui::text(div(), TextSize::Sm)
+    .max_w(zpx(TOOLTIP_MAX_WIDTH))
+    .px_3()
+    .py_1p5()
+    .shadow_md()
+    .rounded_md()
+    .border_1()
+    .border_color(palette.border)
+    .bg(palette.popover)
+    .text_color(palette.popover_foreground)
+    .font_family(theme::SANS_FONT)
+    .child(tooltip_content(content, palette, cx))
+}
+
+impl PopupView {
   fn render_menu(
     &self,
     entries: &[MenuEntry],
@@ -992,14 +1133,16 @@ impl PopupView {
                 this.set_open_submenu(None, cx);
               }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
               if checkable {
                 if let Content::Menu { entries, .. } = &mut this.content {
                   toggle_check(entries, id);
                 }
                 cx.notify();
               } else {
-                this.close();
+                close_in_window(cx, Slot::Submenu);
+                close_in_window(cx, Slot::Menu);
+                window.refresh();
               }
               if let Some(pick) = native_pick(id) {
                 pick(cx);
@@ -1037,7 +1180,7 @@ impl PopupView {
           .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered && this.content_open_submenu() != Some(index) {
               this.set_open_submenu(Some(index), cx);
-              this.open_submenu_window(index, items.clone(), super::ui::zoom_factor(cx));
+              this.open_submenu(index, items.clone(), super::ui::zoom_factor(cx), cx);
             }
           }))
           .into_any_element()
@@ -1062,14 +1205,14 @@ impl PopupView {
         *open_submenu = index;
         cx.notify();
         if closing && index.is_none() && self.slot == Slot::Menu {
-          defer_main(&self.app, |_| hide(Slot::Submenu));
+          close_in_window(cx, Slot::Submenu);
         }
       }
     }
   }
 
   /// Opens the submenu of row `index` beside it.
-  fn open_submenu_window(&self, index: usize, items: Vec<MenuEntry>, zoom: f32) {
+  fn open_submenu(&self, index: usize, items: Vec<MenuEntry>, zoom: f32, cx: &mut App) {
     let Content::Menu { entries, .. } = &self.content else {
       return;
     };
@@ -1080,25 +1223,16 @@ impl PopupView {
       gpui::point(self.frame.origin.x + inset, top),
       gpui::size(self.frame.size.width - inset * 2., px(ITEM_HEIGHT * zoom)),
     );
-    let (palette, owner) = (self.palette, self.owner.clone());
-    defer_main(&self.app, move |app| {
-      show_menu_at(
-        app,
-        Slot::Submenu,
-        &owner,
-        items,
-        palette,
-        move |size, screen| place_submenu(trigger, size, screen),
-      );
-    });
-  }
-
-  /// Closes the menus.
-  fn close(&self) {
-    defer_main(&self.app, |_| {
-      hide(Slot::Submenu);
-      hide(Slot::Menu);
-    });
+    open_in_window(
+      cx,
+      &self.owner,
+      Slot::Submenu,
+      items,
+      self.palette,
+      self.viewport,
+      MenuBox::PLAIN,
+      move |size, viewport| place_submenu(trigger, size, viewport),
+    );
   }
 }
 
@@ -1166,24 +1300,23 @@ fn radio_dot(color: Hsla) -> gpui::AnyElement {
 
 impl Render for PopupView {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    #[cfg(feature = "e2e")]
-    super::e2e::begin_frame(window);
-    super::ui::apply_zoom(window, cx);
+    // A menu draws in its owner window, which begins the frame and zooms.
+    let own_window = self.slot == Slot::Tooltip;
+    if own_window {
+      #[cfg(feature = "e2e")]
+      super::e2e::begin_frame(window);
+      super::ui::apply_zoom(window, cx);
+    }
     let palette = self.palette;
     let body = match self.content.clone() {
       Content::Empty => None,
       // `px-3 py-1.5 shadow-md`
-      Content::Tooltip(content) => Some(
-        div()
-          .px_3()
-          .py_1p5()
-          .shadow_md()
-          .child(self.render_tooltip(&content, cx)),
-      ),
+      Content::Tooltip(content) => Some(tooltip_box(&content, &palette, cx)),
       // `p-1 shadow-md`, `shadow-lg` for a submenu
       Content::Menu {
         entries,
         open_submenu,
+        ..
       } => Some(
         div()
           .p(zpx(MENU_PADDING))
@@ -1192,18 +1325,29 @@ impl Render for PopupView {
           .child(self.render_menu(&entries, open_submenu, cx)),
       ),
     };
-    let composited = composited();
+    let composited = !own_window || composited();
     let body = body.map(|body| if composited { body } else { body.shadow_none() });
+    let rounded = match &self.content {
+      Content::Menu { radius, .. } => *radius,
+      _ => POPUP_RADIUS,
+    };
     ui::text(div(), TextSize::Sm)
       .size_full()
-      .p(zpx(shadow_margin()))
+      .when(own_window, |this| this.p(zpx(shadow_margin())))
       .font_family(theme::SANS_FONT)
       .when_some(body, |this, body| {
         // `rounded-md border bg-popover text-popover-foreground`
         this.child(
           body
             .size_full()
-            .when(composited, |this| this.rounded_md())
+            // A tooltip's box comes rounded: square it too.
+            .map(|this| {
+              if composited {
+                this.rounded(rounded)
+              } else {
+                this.rounded_none()
+              }
+            })
             .border_1()
             .border_color(palette.border)
             .bg(palette.popover)
@@ -1255,6 +1399,123 @@ thread_local! {
   static MENU_OPEN: Cell<bool> = const { Cell::new(false) };
   /// What runs when the open menu closes, for its owner's button.
   static MENU_CLOSED: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::default();
+  /// The menus open in windows, by owner window and slot.
+  static IN_WINDOW: RefCell<HashMap<(String, Slot), InWindow>> = RefCell::default();
+}
+
+/// A menu drawn in its owner window.
+struct InWindow {
+  view: gpui::Entity<PopupView>,
+  /// Its box in the window.
+  frame: Bounds<Pixels>,
+}
+
+/// Opens a menu of `entries` in window `owner`'s `slot`, in place of the one
+/// there, placed by `place` given its size and `viewport`, the window's
+/// box in its own coordinates.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "a menu's window, slot, rows, look and placement, each needed to open it"
+)]
+fn open_in_window(
+  cx: &mut App,
+  owner: &str,
+  slot: Slot,
+  entries: Vec<MenuEntry>,
+  palette: Palette,
+  viewport: Bounds<Pixels>,
+  menu_box: MenuBox,
+  place: impl FnOnce((f32, f32), Bounds<Pixels>) -> Point<Pixels>,
+) {
+  // Measured at 100%; the window draws at the app's zoom.
+  let zoom = super::ui::zoom_factor(cx);
+  let (width, height) = menu_size(cx, &entries, menu_min_width(menu_box.at_least, zoom));
+  let size = (width * zoom, height * zoom);
+  let frame = Bounds::new(place(size, viewport), gpui::size(px(size.0), px(size.1)));
+  let view = cx.new(|_| PopupView {
+    slot,
+    content: Content::Menu {
+      entries,
+      open_submenu: None,
+      radius: menu_box.radius,
+    },
+    palette,
+    owner: owner.to_string(),
+    frame,
+    viewport,
+  });
+  IN_WINDOW.with(|menus| {
+    menus
+      .borrow_mut()
+      .insert((owner.to_string(), slot), InWindow { view, frame })
+  });
+  redraw(cx, owner);
+}
+
+/// Forgets the menus in `slot`, in every window, and names their windows.
+/// Closing the menu counts as its close for [`on_menu_closed`].
+fn take_in_window(slot: Slot) -> Vec<String> {
+  if slot == Slot::Menu {
+    MENU_OPEN.with(|open| open.set(false));
+    run_menu_closed();
+  }
+  IN_WINDOW.with(|menus| {
+    let mut menus = menus.borrow_mut();
+    let owners: Vec<String> = menus
+      .keys()
+      .filter(|(_, s)| *s == slot)
+      .map(|(owner, _)| owner.clone())
+      .collect();
+    for owner in &owners {
+      menus.remove(&(owner.clone(), slot));
+    }
+    owners
+  })
+}
+
+/// Closes the menus in `slot`.
+fn close_in_window(cx: &mut App, slot: Slot) {
+  for owner in take_in_window(slot) {
+    redraw(cx, &owner);
+  }
+}
+
+/// Draws shell window `owner` again.
+fn redraw(cx: &mut App, owner: &str) {
+  let shell = cx
+    .try_global::<super::Shells>()
+    .and_then(|shells| shells.0.get(owner))
+    .and_then(WeakEntity::upgrade);
+  if let Some(shell) = shell {
+    shell.update(cx, |_, cx| cx.notify());
+  }
+}
+
+/// Window `owner`'s open menus, a submenu over its menu, for it to draw
+/// over everything in it. Each takes the pointer from what is under it.
+pub fn in_window_menus(owner: &str) -> Vec<gpui::AnyElement> {
+  IN_WINDOW.with(|menus| {
+    let menus = menus.borrow();
+    [Slot::Menu, Slot::Submenu]
+      .into_iter()
+      .filter_map(|slot| Some((slot, menus.get(&(owner.to_string(), slot))?)))
+      .enumerate()
+      .map(|(layer, (slot, menu))| {
+        gpui::deferred(
+          gpui::anchored().position(menu.frame.origin).child(
+            div()
+              .selector(slot.test_id())
+              .occlude()
+              .w(menu.frame.size.width)
+              .h(menu.frame.size.height)
+              .child(menu.view.clone()),
+          ),
+        )
+        .with_priority(1 + layer)
+        .into_any_element()
+      })
+      .collect()
+  })
 }
 
 /// A dropdown's box below `anchor` with their right edges lined up, or their
@@ -1266,6 +1527,17 @@ pub fn place_dropdown(
   screen: Bounds<Pixels>,
   start: bool,
 ) -> Point<Pixels> {
+  place_below(anchor, size, screen, start, DROPDOWN_OFFSET)
+}
+
+/// A box below `anchor`, `offset` away, as [`place_dropdown`] places one.
+fn place_below(
+  anchor: Bounds<Pixels>,
+  size: (f32, f32),
+  screen: Bounds<Pixels>,
+  start: bool,
+  offset: f32,
+) -> Point<Pixels> {
   let (width, height) = size;
   let x = if start {
     f32::from(anchor.left()).min(f32::from(screen.right()) - width)
@@ -1273,9 +1545,9 @@ pub fn place_dropdown(
     f32::from(anchor.right()) - width
   }
   .max(f32::from(screen.left()));
-  let mut y = f32::from(anchor.bottom()) + DROPDOWN_OFFSET;
+  let mut y = f32::from(anchor.bottom()) + offset;
   if y + height > f32::from(screen.bottom()) {
-    y = f32::from(anchor.top()) - DROPDOWN_OFFSET - height;
+    y = f32::from(anchor.top()) - offset - height;
   }
   gpui::point(px(x), px(y))
 }
@@ -1325,17 +1597,16 @@ fn popup_window(
   }
   let view: Rc<RefCell<Option<WeakEntity<PopupView>>>> = Rc::default();
   let built = view.clone();
-  let popup_app = app.clone();
   let attached = window.attach_gpui_with(
     GpuiOptions::default().focus(false).transparent(true),
     move |cx| {
       let entity = cx.new(|_| PopupView {
-        app: popup_app,
         slot,
         content: Content::Empty,
         palette: theme::palette(false),
         owner: String::new(),
         frame: Bounds::default(),
+        viewport: Bounds::default(),
       });
       *built.borrow_mut() = Some(entity.downgrade());
       entity
@@ -1437,9 +1708,14 @@ fn show(
 
 /// A menu opens, in place of any open one, which counts as closed. Main
 /// thread only.
-fn menu_opened() {
+pub(crate) fn menu_opened() {
   run_menu_closed();
   MENU_OPEN.with(|open| open.set(true));
+}
+
+/// A menu is open, so tooltips stay hidden. Main thread only.
+pub fn menu_open() -> bool {
+  MENU_OPEN.with(Cell::get)
 }
 
 /// Runs `f` once the open menu closes, or at once when none is open. Main
@@ -1460,11 +1736,19 @@ fn run_menu_closed() {
 
 /// Hides the popup for `slot` (a tooltip or menu). Main thread only.
 fn hide(slot: Slot) {
-  if slot == Slot::Menu {
-    MENU_OPEN.with(|open| open.set(false));
-    run_menu_closed();
+  if slot == Slot::Tooltip {
+    hide_label(&slot.label());
+    return;
   }
-  hide_label(&slot.label());
+  let owners = take_in_window(slot);
+  if !owners.is_empty() {
+    tauri_plugin_gpui::with_app(|cx| {
+      for owner in &owners {
+        redraw(cx, owner);
+      }
+    })
+    .warn_on_err("redraw a window after closing its menu");
+  }
 }
 
 fn hide_label(label: &str) {
@@ -1506,29 +1790,14 @@ pub(super) fn client_bounds(window: &tauri::Window<Wry>) -> Option<Bounds<Pixels
   ))
 }
 
-/// The work area of the monitor `window` is on, in logical pixels.
-fn screen_bounds(window: &tauri::Window<Wry>) -> Option<Bounds<Pixels>> {
-  let monitor = window.current_monitor().ok().flatten()?;
-  let scale = monitor.scale_factor() as f32;
-  let area = monitor.work_area();
-  Some(Bounds::new(
-    gpui::point(
-      px(area.position.x as f32 / scale),
-      px(area.position.y as f32 / scale),
-    ),
-    gpui::size(
-      px(area.size.width as f32 / scale),
-      px(area.size.height as f32 / scale),
-    ),
-  ))
-}
-
 /// Carries out a sidebar's popup request for window `owner`. Main thread
 /// only, outside a GPUI update.
 pub fn handle(app: &AppHandle, owner: &str, request: PopupRequest) {
   match request {
     PopupRequest::HideTooltip => hide(Slot::Tooltip),
-    PopupRequest::ShowMenu { entries, at, dark } => show_menu(app, owner, entries, at, dark),
+    PopupRequest::ShowMenu { entries, at, dark } => {
+      show_menu(app, owner, entries, MenuAnchor::Pointer(at), dark)
+    }
     PopupRequest::ShowDropdown {
       entries,
       anchor,
@@ -1571,37 +1840,29 @@ pub fn handle(app: &AppHandle, owner: &str, request: PopupRequest) {
   }
 }
 
-/// Shows a menu of `entries` in `slot`, placed by `place` given its size and
-/// the screen's work area. Main thread only.
+/// Shows a menu of `entries` in window `owner`'s `slot`, placed by
+/// `place` given its size and the window's box. Main thread only, outside a
+/// GPUI update.
 fn show_menu_at(
   app: &AppHandle,
   slot: Slot,
   owner: &str,
   entries: Vec<MenuEntry>,
   palette: Palette,
+  menu_box: MenuBox,
   place: impl FnOnce((f32, f32), Bounds<Pixels>) -> Point<Pixels> + 'static,
 ) {
-  let Some(screen) = tauri::Manager::get_window(app, owner)
+  let Some(client) = tauri::Manager::get_window(app, owner)
     .as_ref()
-    .and_then(screen_bounds)
+    .and_then(client_bounds)
   else {
     return;
   };
-  show(
-    app,
-    slot,
-    owner,
-    palette,
-    Content::Menu {
-      entries,
-      open_submenu: None,
-    },
-    |cx, content| match content {
-      Content::Menu { entries, .. } => menu_size(cx, entries),
-      _ => (0., 0.),
-    },
-    move |size| Some(place(size, screen)),
-  );
+  let viewport = Bounds::new(Point::default(), client.size);
+  tauri_plugin_gpui::with_app(|cx| {
+    open_in_window(cx, owner, slot, entries, palette, viewport, menu_box, place)
+  })
+  .warn_on_err("open a menu");
 }
 
 /// Opens a menu of `entries` for window `owner` with its corner at `at`
@@ -1610,27 +1871,23 @@ pub fn show_menu(
   app: &AppHandle,
   owner: &str,
   entries: Vec<MenuEntry>,
-  at: Point<Pixels>,
+  anchor: MenuAnchor,
   dark: bool,
 ) {
-  let Some(client) = tauri::Manager::get_window(app, owner)
-    .as_ref()
-    .and_then(client_bounds)
-  else {
-    return;
-  };
   menu_opened();
   hide(Slot::Tooltip);
   hide(Slot::Submenu);
-  // base-ui's context menu: 2px right of and 5px above the pointer.
-  let at = at + client.origin + gpui::point(px(2.), px(-5.));
   show_menu_at(
     app,
     Slot::Menu,
     owner,
     entries,
     theme::palette(dark),
-    move |size, screen| place_menu(at, size, screen),
+    MenuBox {
+      at_least: anchor.width(),
+      radius: anchor.radius(),
+    },
+    move |size, screen| anchor.place(size, screen),
   );
 }
 
@@ -1644,22 +1901,16 @@ pub fn show_dropdown(
   start: bool,
   dark: bool,
 ) {
-  let Some(client) = tauri::Manager::get_window(app, owner)
-    .as_ref()
-    .and_then(client_bounds)
-  else {
-    return;
-  };
   menu_opened();
   hide(Slot::Tooltip);
   hide(Slot::Submenu);
-  let anchor = Bounds::new(anchor.origin + client.origin, anchor.size);
   show_menu_at(
     app,
     Slot::Menu,
     owner,
     entries,
     theme::palette(dark),
+    MenuBox::PLAIN,
     move |size, screen| place_dropdown(anchor, size, screen, start),
   );
 }
@@ -1768,6 +2019,26 @@ mod tests {
       bounds(0., 0., 1400., 900.),
     );
     assert_eq!(at.x, px(5.));
+  }
+
+  #[test]
+  fn labels_a_tooltip_with_its_lines() {
+    let branch = TooltipContent::Branch {
+      name: Some("Fix login".into()),
+      title: "fix/login".into(),
+      target: Some("main".into()),
+      conflicted: true,
+      pr: Some(PrState::Open),
+    };
+    assert_eq!(
+      branch.label(),
+      "Fix login, fix/login → main, Conflicts detected, Open"
+    );
+    let shortcut = TooltipContent::Shortcut {
+      text: "Split".into(),
+      keys: "⌘D".into(),
+    };
+    assert_eq!(shortcut.label(), "Split (⌘D)");
   }
 
   #[test]
@@ -1951,6 +2222,66 @@ mod tests {
     let dot = cx.debug_bounds("menu-indicator").expect("indicator");
     assert_eq!(dot.origin.x, row.origin.x + px(ITEM_PADDING_X));
     assert_eq!(dot.center().y, row.center().y);
+  }
+
+  /// Window "main" as the shell draws it: a full-window button, under the
+  /// window's in-window menus.
+  struct MenuHost {
+    clicks: Rc<Cell<u32>>,
+  }
+
+  impl Render for MenuHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+      let clicks = self.clicks.clone();
+      div()
+        .id("under")
+        .size_full()
+        .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+        .children(in_window_menus("main"))
+    }
+  }
+
+  #[gpui::test]
+  fn opens_a_menu_inside_its_window_over_what_is_under_it(cx: &mut gpui::TestAppContext) {
+    use gpui_testing_library::prelude::*;
+    cx.update(theme::init);
+    let clicks = Rc::new(Cell::new(0));
+    let window = cx.add_window(|_, _| MenuHost {
+      clicks: clicks.clone(),
+    });
+    let screen = gpui_testing_library::Screen::new(cx, window);
+    let picked = Rc::new(Cell::new(false));
+    let entries = native_entries(vec![NativeMenuItem::item("Close", {
+      let picked = picked.clone();
+      move |_| picked.set(true)
+    })]);
+    screen.update(|window, cx| {
+      open_in_window(
+        cx,
+        "main",
+        Slot::Menu,
+        entries,
+        theme::palette(false),
+        bounds(0., 0., 800., 600.),
+        MenuBox::PLAIN,
+        |size, viewport| place_menu(gpui::point(px(100.), px(50.)), size, viewport),
+      );
+      window.refresh();
+    });
+    screen.redraw();
+    let item = screen.get_by_role(by::role(gpui::Role::MenuItem).name("Close"));
+    assert_eq!(item.bounds().origin.x, px(100. + 1. + MENU_PADDING));
+    screen.user().click(&item);
+    screen.run_until_parked();
+    screen.redraw();
+    assert!(picked.get());
+    assert_eq!(clicks.get(), 0, "the menu covers what is under it");
+    assert!(
+      screen
+        .query_by_role(by::role(gpui::Role::MenuItem).name("Close"))
+        .is_none(),
+      "a pick closes the menu"
+    );
   }
 
   #[test]

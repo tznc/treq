@@ -148,6 +148,20 @@ fn workspace_header_github_buttons_copy_their_link(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  h.right_click("workspace-view-pr");
+  h.pick("Close pull request");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty());
+  let writes = host.writes();
+  assert_eq!(
+    writes[..2],
+    ["close pr 42", "notify toast Pull request closed",]
+  );
+}
+
+#[gpui::test]
 fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
   h.click("workspace-sync");
@@ -161,10 +175,7 @@ fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
       "notify workspaceChanged",
     ]
   );
-  // The window reads again on `workspaceChanged` and bumps the route's
-  // revision, which reads the header again
-  // (`workspace_header_reads_again_when_the_model_refreshes`): the header
-  // doesn't read it twice.
+  // The revision bump on `workspaceChanged` rereads the header, so the header adds no read itself.
   let reads = host
     .calls()
     .iter()

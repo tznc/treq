@@ -1396,13 +1396,18 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> Vec<gpui::AnyElement> {
     let mut out = Vec::new();
-    let under = comments_under(
+    let (number, side) = number_and_side(numbers, l);
+    let key = (path.to_string(), hunks[h].id.clone(), number, side);
+    // A saved quote sits under the thread it quotes, which `line_threads` draws.
+    let (quotes, under): (Vec<_>, Vec<_>) = comments_under(
       &self.review.comments,
       path,
       &hunks[h],
-      number_and_side(numbers, l),
+      (number, side),
       &|c| self.is_outdated_in(c, hunks),
-    );
+    )
+    .into_iter()
+    .partition(|c| self.quotes_a_thread(c, &key));
     if !under.is_empty() {
       let mut list = div()
         .id(SharedString::from(format!("line-comments-{path}-{h}-{l}")))
@@ -1425,15 +1430,13 @@ impl ChangesView {
       }
       out.push(list.test_support().into_any_element());
     }
-    out.extend(self.line_threads(path, hunks, h, l, numbers, p, cx));
+    out.extend(self.line_threads(path, hunks, h, l, numbers, &quotes, p, cx));
     let here = self
       .review
       .draft
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
     // A quote's box sits under the thread it quotes, which `line_threads` drew.
-    let (number, side) = number_and_side(numbers, l);
-    let key = (path.to_string(), hunks[h].id.clone(), number, side);
     if here && self.quoted_thread(path, Some(&key)).is_none() {
       out.push(self.comment_input(p, cx).into_any_element());
     }
@@ -1441,7 +1444,7 @@ impl ChangesView {
   }
 
   /// A comment, or its edit box (`inline-comment-card`, `file-comment-card`).
-  fn comment_card(
+  pub(super) fn comment_card(
     &self,
     id: &str,
     text: &str,
@@ -1499,6 +1502,7 @@ impl ChangesView {
               .flex_col()
               .gap_1p5()
               .children(self.agent_tag(id, p))
+              .children(self.quote_header(id, p))
               .child(self.comment_body(id, text, p, cx)),
           )
           .child(
@@ -1530,6 +1534,36 @@ impl ChangesView {
     self
       .tip(format!("edit-comment-tip-{id}"), "Click to edit", card, cx)
       .into_any_element()
+  }
+
+  /// A saved quote's pending label and the text it quotes.
+  fn quote_header(&self, id: &str, p: &Palette) -> Option<impl IntoElement> {
+    let c = self.review.comments.iter().find(|c| c.id == id)?;
+    let author = c.github_author.as_deref()?;
+    let label = "Pending review comment";
+    Some(
+      div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap_1p5()
+        .child(
+          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+          ui::text(div(), TextSize::Xs)
+            .selector("pending-comment-label")
+            .role(gpui::Role::Label)
+            .aria_label(label)
+            .px_1p5()
+            .py_0p5()
+            .rounded(radius::SM)
+            .bg(Tone::GitMerged.color(p).opacity(0.1))
+            .text_color(Tone::GitMerged.text(p))
+            .font_weight(FontWeight::MEDIUM)
+            .child(label)
+            .test_support(),
+        )
+        .child(quote_block(author, &c.line_content.join(" "), p)),
+    )
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
@@ -1713,19 +1747,7 @@ impl ChangesView {
         Some(
           div()
             .mb_2()
-            .border_l_2()
-            .border_color(Tone::Primary.border(p))
-            .pl_3()
-            .italic()
-            .text_color(p.muted_foreground)
-            .child(
-              ui::text(div(), TextSize::Sm)
-                .font_weight(FontWeight::MEDIUM)
-                .not_italic()
-                .mb_0p5()
-                .child(format!("Quoting @{}", quote.author)),
-            )
-            .child(d.line_content.join(" ")),
+            .child(quote_block(&quote.author, &d.line_content.join(" "), p)),
         )
       }))
       .children(self.review.draft_input.as_ref().map(|i| {
@@ -2499,6 +2521,36 @@ pub(super) fn row_fill(
 /// highlight stops at the row and does not wash over the comments.
 pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
   p.background
+}
+
+/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
+fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
+  let heading = format!("Quoting @{author}");
+  div()
+    .selector("comment-quote")
+    .role(gpui::Role::Group)
+    .aria_label(heading.clone())
+    .test_support()
+    .border_l_2()
+    .border_color(Tone::Primary.border(p))
+    .pl_3()
+    .italic()
+    .text_color(p.muted_foreground)
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(FontWeight::MEDIUM)
+        .not_italic()
+        .mb_0p5()
+        .child(heading),
+    )
+    .child(
+      div()
+        .selector("comment-quote-text")
+        .role(gpui::Role::Paragraph)
+        .aria_label(text.to_string())
+        .test_support()
+        .child(text.to_string()),
+    )
 }
 
 #[cfg(test)]

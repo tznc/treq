@@ -30,19 +30,22 @@ use serde::Deserialize;
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, list, point, prelude::*, px, uniform_list, App, Bounds,
-  ClipboardItem, Context, Div, Entity, FontWeight, Hsla, KeyDownEvent, ListAlignment, ListOffset,
-  ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription, Task,
-  UniformListScrollHandle, Window,
+  ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyDownEvent, ListAlignment,
+  ListOffset, ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription,
+  Task, UniformListScrollHandle, Window,
 };
 
+use gpui_kit::base::TextSelection;
+
+use super::selectable_code::{Picked, SelectableCode};
 use super::{
   changes_data::{ChangedFile, EditorApps},
   changes_review::{count_label, review_markdown, LineComment},
   code::Parent,
   file_browser_data::{
     comment_counts, comment_target, dir_status, file_name, flatten, inherit_ignored, is_binary,
-    is_ignored, is_markdown, line_marks, line_number_width, parse_review, readme, relative,
-    review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
+    is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text, readme,
+    relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
     COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
@@ -161,8 +164,8 @@ pub struct FileBrowserView {
   marks_read: u64,
   /// Bumped per file read, so a slower earlier read is dropped.
   reads: u64,
-  /// The Markdown file whose preview shows.
-  preview: Option<String>,
+  /// The Markdown file switched to its code; the others open in their preview.
+  code_view: Option<String>,
   list: ListState,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
@@ -199,6 +202,10 @@ pub struct FileBrowserView {
   /// by path, until the workspace's files change.
   hovered: prefetch::Intent<String>,
   prefetched: prefetch::Lru<String, Read>,
+  /// Taken by a press on code text, so Cmd+C copies what it selected.
+  focus: FocusHandle,
+  /// The open file's text selection, by line.
+  picked: Picked,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -242,7 +249,7 @@ impl FileBrowserView {
       marks: LineMarks::default(),
       marks_read: 0,
       reads: 0,
-      preview: None,
+      code_view: None,
       list: ListState::new(0, ListAlignment::Top, px(400.)),
       rows_key: Vec::new(),
       selection: None,
@@ -270,6 +277,8 @@ impl FileBrowserView {
       hidden_at: None,
       hovered: prefetch::Intent::default(),
       prefetched: prefetch::Lru::new(8),
+      focus: cx.focus_handle(),
+      picked: Picked::default(),
     };
     this.start(route, cx);
     this
@@ -332,8 +341,7 @@ impl FileBrowserView {
       }
       (true, Some(at)) => {
         self.hidden_at = None;
-        // Until its first read lands (a view made ahead), that read is
-        // still on the way.
+        // Before its first read lands (a view made ahead), that read is still in flight.
         if at == self.revision && self.ready() {
           self.refresh(cx);
         }
@@ -560,6 +568,7 @@ impl FileBrowserView {
     let refreshing = self.selected.as_deref() == Some(path);
     if !refreshing {
       find::close(self, cx);
+      self.picked.borrow_mut().clear();
       self.selection = None;
       self.anchor = None;
       self.draft = None;
@@ -642,8 +651,7 @@ impl FileBrowserView {
           return;
         }
         view.loading_file = false;
-        // Another file's marks never show on this one; a file read again
-        // keeps its marks until the new ones land.
+        // Another file's marks never show here. A reread file keeps its marks until new ones land.
         if !hunks || (!refreshing && view.marks_read != read) {
           view.marks = LineMarks::default();
         }
@@ -1257,6 +1265,21 @@ impl Render for FileBrowserView {
       .overflow_hidden()
       .bg(p.background)
       .text_color(p.foreground)
+      .track_focus(&self.focus)
+      .on_key_down(cx.listener(|view, e: &KeyDownEvent, window, cx| {
+        let held = crate::gpui_shell::keys::held(e.keystroke.modifiers);
+        if e.keystroke.key == "c" && (held.platform || held.control) && !held.shift {
+          let code = view
+            .opened
+            .as_ref()
+            .and_then(|o| picked_text(&o.lines, &view.picked.borrow()));
+          let text = code.unwrap_or_else(|| TextSelection::selected_text(window, cx));
+          if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.stop_propagation();
+          }
+        }
+      }))
       .on_mouse_up(
         MouseButton::Left,
         cx.listener(|view, _, _, cx| view.end_drag(cx)),
@@ -1505,8 +1528,7 @@ impl FileBrowserView {
                 if count == 1 { "" } else { "s" }
               ),
               Side::Top,
-              // Short label (['count']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
+              // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
               ui::text(div(), TextSize::Xs)
                 .flex()
                 .items_center()
@@ -1611,10 +1633,9 @@ impl FileBrowserView {
         .into_any_element();
     };
     let markdown = is_markdown(&path);
-    let previewing = markdown && self.preview.as_deref() == Some(path.as_str());
+    let previewing = markdown && self.code_view.as_deref() != Some(path.as_str());
     let body = if previewing {
-      // The preview scrolls itself, so a long README draws only the blocks
-      // on screen.
+      // The preview scrolls itself, so a long README draws only the blocks on screen.
       div()
         .selector("file-markdown-preview")
         .size_full()
@@ -1724,10 +1745,10 @@ impl FileBrowserView {
           .tab(ui::Tab::new("markdown-preview-tab", "Preview"))
           .selected(usize::from(previewing))
           .on_select(move |ix, _, cx| {
-            let preview = (ix == 1).then(|| file.clone());
+            let code_view = (ix == 0).then(|| file.clone());
             view
               .update(cx, |view, cx| {
-                view.preview = preview;
+                view.code_view = code_view;
                 cx.notify();
               })
               .ok();
@@ -1782,15 +1803,15 @@ impl FileBrowserView {
     let bg = line_fill(selected, has_comment, added, &p);
     let selecting = self.selecting;
     let accent = p.primary;
-    // Code line: the file view sets the mono font on its parent.
-    // ast-grep-ignore: gpui-sans-text-min-size
+    // Code line: its parent sets the mono font. ast-grep-ignore: gpui-sans-text-min-size
     let line = ui::text(div(), TextSize::Code)
       .selector(SharedString::from(format!("code-line-{n}")))
       .group("code-line")
       .relative()
       .flex()
       .items_start()
-      .overflow_hidden()
+      // Not clipped: a row's clip is what the text selection auto-scrolls
+      // against, and that must be the code view, not one line.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
       .when(bg.is_none(), |this| this.hover(move |s| s.bg(p.hover())))
@@ -1827,7 +1848,6 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          // Room for the add-comment button's overhang past the number.
           .pr_1()
           .cursor_pointer()
           .on_mouse_down(
@@ -1845,11 +1865,9 @@ impl FileBrowserView {
               .child(n.to_string()),
           )
           .child(
+            // Its own column, so pressing the number starts a drag.
             div()
-              // Over the number's padding: a negative margin collapses the gutter.
-              .absolute()
-              .top_0()
-              .right_0()
+              .flex_none()
               .size_5()
               .flex()
               .items_center()
@@ -1887,7 +1905,17 @@ impl FileBrowserView {
           )
           .test_support(),
       )
-      .child(div().flex_1().min_w_0().child(self.marked_line(ix, text)));
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .cursor_text()
+          .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
+          )
+          .child(self.marked_line(ix, text)),
+      );
     let under: Vec<&LineComment> = comments.iter().filter(|c| c.end_line == n).collect();
     let input_here = self.draft_open && self.draft.as_ref().is_some_and(|d| d.end == n);
     if under.is_empty() && !input_here {
@@ -1900,17 +1928,22 @@ impl FileBrowserView {
   }
 
   /// A line's text, highlighted, with its search matches marked.
+  /// Selectable, so its text copies like any other.
   fn marked_line(&self, ix: usize, text: &str) -> gpui::AnyElement {
     // The matches run in line order: this line's are one run of them.
     let matches = &self.matches;
     let first = matches.partition_point(|(l, _)| *l < ix);
     let count = matches[first..].partition_point(|(l, _)| *l == ix);
-    if self.search.applied.is_empty() || count == 0 {
-      return highlight::styled(text, self.language, self.dark).into_any_element();
-    }
-    let primary = theme::palette(self.dark).primary;
-    let marks = self.search.marks(text, first, primary);
-    highlight::styled_marked(text, self.language, self.dark, &marks).into_any_element()
+    let styled = if self.search.applied.is_empty() || count == 0 {
+      highlight::styled(text, self.language, self.dark)
+    } else {
+      let primary = theme::palette(self.dark).primary;
+      let marks = self.search.marks(text, first, primary);
+      highlight::styled_marked(text, self.language, self.dark, &marks)
+    };
+    let id = SharedString::from(format!("code-text-{ix}"));
+    let picked = self.picked.clone();
+    SelectableCode::new(id, text.to_string().into(), styled, ix as u64, picked).into_any_element()
   }
 }
 

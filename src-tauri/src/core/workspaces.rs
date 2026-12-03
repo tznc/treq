@@ -146,6 +146,9 @@ pub struct WorkspaceStatus {
   pub dag_nodes: Vec<WorkspaceNode>,
   pub conflicted_workspace_ids: Vec<i64>,
   pub commits_ahead_of_target: Vec<WorkspaceCommit>,
+  /// How the stack would merge with the target's current tip; `None` when unknown.
+  #[serde(default)]
+  pub target_merge: Option<jj::JjTargetMergeStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -454,12 +457,15 @@ pub fn parse_hunk_spec(raw: &str) -> Result<HunkSpec, String> {
   let (start, end) = range
     .split_once('-')
     .ok_or_else(|| format!("Invalid hunk spec '{}': expected start-end", raw))?;
-  let start_line = start
-    .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': start line is not a number", raw))?;
+  let start_line = start.parse::<usize>().map_err(|e| {
+    format!(
+      "Invalid hunk spec '{}': start line is not a number: {e}",
+      raw
+    )
+  })?;
   let end_line = end
     .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': end line is not a number", raw))?;
+    .map_err(|e| format!("Invalid hunk spec '{}': end line is not a number: {e}", raw))?;
   if start_line == 0 || end_line == 0 {
     return Err(format!(
       "Invalid hunk spec '{}': line numbers must be >= 1",
@@ -1765,6 +1771,7 @@ pub fn workspace_status(
       dag_nodes: Vec::new(),
       conflicted_workspace_ids: Vec::new(),
       commits_ahead_of_target: Vec::new(),
+      target_merge: None,
     });
   };
 
@@ -1845,6 +1852,11 @@ pub fn workspace_status(
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
     || !conflicted_files.is_empty();
 
+  // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
+  let target_merge = (!conflict_target.is_empty())
+    .then(|| jj::jj_trial_merge_with_target(workspace_path_str, &conflict_target).ok())
+    .flatten();
+
   let commits_ahead_count = commits_ahead_of_target.len();
 
   let remote_sync = if current_workspace.not_on_remote {
@@ -1886,6 +1898,7 @@ pub fn workspace_status(
     dag_nodes,
     conflicted_workspace_ids,
     commits_ahead_of_target,
+    target_merge,
   })
 }
 

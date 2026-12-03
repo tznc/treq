@@ -30,22 +30,6 @@ const tools = [
     tags: ['bdd', 'testing', 'gherkin'],
   },
   {
-    name: 'Vibe Idea Generator',
-    slug: 'vibe-idea-generator',
-    description:
-      'Throw buzzword-packed vibe coding ideas at the wall and see what sticks. A potato helps.',
-    icon: '🥔',
-    tags: ['fun', 'ideas', 'vibes'],
-  },
-  {
-    name: 'Rubber Duck Debugger',
-    slug: 'rubber-duck',
-    description:
-      'Explain your bug to a giant rubber duck. The duck will quack. You will solve it yourself.',
-    icon: '🦆',
-    tags: ['fun', 'debugging', 'rubber-duck'],
-  },
-  {
     name: 'Markdown Annotator',
     slug: 'markdown-annotator',
     description:

@@ -1,18 +1,18 @@
-// Sidebar repo groups fold with a chevron after the repository's name.
+// Sidebar repo groups fold with a chevron in the header's top-left corner.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { home, ready, settle } from "./helpers.ts";
 
 const clip = { x: 0, y: 0, width: 300, height: 420 };
 
-test("sidebar group fold: trailing chevron", async ({ page }) => {
+test("sidebar group fold: leading chevron", async ({ page }) => {
   await ready(page);
   await settle(page, 2500);
   await home(page);
   await capture(page, {
     name: "21-sidebar-group-fold-01-open",
     title: "Repo groups, open",
-    expectations: ["A down chevron follows each repository name, inside its header row"],
+    expectations: ["A down chevron sits left of each repository name, on the name's line"],
     clip,
   });
   const fold = page.getByRole("button", { name: "Collapse docs-site" });
@@ -22,7 +22,7 @@ test("sidebar group fold: trailing chevron", async ({ page }) => {
   await capture(page, {
     name: "21-sidebar-group-fold-02-shut",
     title: "docs-site folded",
-    expectations: ["docs-site shows a right chevron after its name", "event-bus stays open"],
+    expectations: ["docs-site shows a right chevron left of its name", "event-bus stays open"],
     clip,
   });
 
@@ -40,7 +40,7 @@ test("sidebar group fold: trailing chevron", async ({ page }) => {
     title: "Long repository names in a narrow sidebar",
     expectations: [
       "Each repository name ends in an ellipsis",
-      "The chevron after each name is whole and inside its header row",
+      "The chevron left of each name is whole and inside the sidebar",
     ],
     clip,
   });

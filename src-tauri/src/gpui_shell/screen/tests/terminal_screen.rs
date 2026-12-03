@@ -95,6 +95,58 @@ fn terminal_pane_starts_the_agent_with_its_profile(cx: &mut TestAppContext) {
   );
 }
 
+/// Calls a Claude session on `profile` makes, with `work` and its `fast` mode the defaults.
+fn start_in_mode(cx: &mut TestAppContext, profile: Option<&str>) -> Vec<String> {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.settings.lock().unwrap().extend([
+    (
+      "agent_profiles".to_string(),
+      Some(r#"[{"agent":"claude","name":"work"}]"#.into()),
+    ),
+    (
+      "agent_modes".to_string(),
+      Some(
+        r#"[{"agent":"claude","profile":"work","default":"fast","modes":[{"name":"fast"},{"name":"deep","effort":"high","permissionMode":"plan"}]}]"#
+          .into(),
+      ),
+    ),
+    ("default_profile_claude".to_string(), Some("work".into())),
+  ]);
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("claude".into()),
+      profile: profile.map(str::to_string),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  host.calls()
+}
+
+#[gpui::test]
+fn terminal_pane_starts_the_agent_in_the_chosen_mode(cx: &mut TestAppContext) {
+  let calls = start_in_mode(cx, Some("work/deep"));
+  assert!(
+    calls.contains(&"prepare profile claude work".to_string()),
+    "{calls:?}"
+  );
+  // The mode's permission mode wins over the request's.
+  assert!(
+    calls.contains(&"prepare mode deep Some(\"plan\")".to_string()),
+    "{calls:?}"
+  );
+}
+
+#[gpui::test]
+fn terminal_pane_starts_the_agent_in_its_profiles_default_mode(cx: &mut TestAppContext) {
+  let calls = start_in_mode(cx, None);
+  assert!(
+    calls.contains(&"prepare mode fast None".to_string()),
+    "{calls:?}"
+  );
+}
+
 /// A supporting repository on screen: the backend numbers its sessions
 /// relative to the window's main repository, so the pane must too.
 #[gpui::test]
@@ -367,6 +419,31 @@ fn terminal_pty_resizes_once_the_grid_settles(cx: &mut TestAppContext) {
   );
 }
 
+/// A width change reflows the scrollback once the grid settles, along
+/// with the PTY's resize, not per drag step: a reflow rewraps every line.
+#[gpui::test]
+fn terminal_grid_reflows_once_its_width_settles(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let pty = agent_pty();
+  let wait = |h: &mut Harness, ms: u64| {
+    h.cx
+      .executor()
+      .advance_clock(std::time::Duration::from_millis(ms));
+    h.cx.run_until_parked();
+  };
+  wait(&mut h, 1000);
+  let cols = grid(&host, &pty).cols;
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(1100.), gpui::px(900.)));
+  assert_eq!(grid(&host, &pty).cols, cols);
+  wait(&mut h, 100);
+  let settled = grid(&host, &pty);
+  assert!(settled.cols < cols);
+  let last = host.resizes.lock().unwrap().last().cloned();
+  assert_eq!(last, Some((pty, settled.cols as u16, settled.rows as u16)));
+}
+
 #[gpui::test]
 fn terminal_search_keeps_what_is_typed_out_of_the_pty(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
@@ -430,8 +507,7 @@ fn terminal_pane_opens_and_closes_shells_by_shortcut(cx: &mut TestAppContext) {
       && c.contains("Some(\"/repo/.treq/workspaces/login\") running Some(\"export\")")
   });
   assert!(spawned_shell, "{:?}", host.calls());
-  // The new shell has focus: Cmd+W closes it, and the agent next to it
-  // takes focus.
+  // The new shell has focus: Cmd+W closes it, and the agent next to it takes focus.
   h.cx.simulate_keystrokes("cmd-w");
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Group, "Shell terminal"));
@@ -1236,8 +1312,7 @@ fn double_clicking_a_remote_session_scrolls_it_fully_into_view(cx: &mut TestAppC
     .cx
     .debug_bounds("terminal-scroll-container")
     .expect("container");
-  // The newest session opened in view; drag the row's scrollbar back to
-  // the start so the last one overflows again.
+  // The newest session opened in view: drag the scrollbar back so the last one overflows again.
   let thumb = h
     .cx
     .debug_bounds("terminal-row-scrollbar")
@@ -1306,8 +1381,7 @@ fn double_clicking_a_session_clipped_on_the_left_scrolls_it_into_view(cx: &mut T
     .cx
     .debug_bounds("terminal-scroll-container")
     .expect("container");
-  // Drag the row's scrollbar to the end so the first session is clipped
-  // by the left edge.
+  // With the row's scrollbar dragged to the end, the left edge clips the first session.
   let thumb = h
     .cx
     .debug_bounds("terminal-row-scrollbar")
@@ -1604,6 +1678,28 @@ fn lightbox_moves_between_attachments(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Button, "Zoom in"));
   h.cx.simulate_keystrokes("left");
   assert!(h.shows(gpui::Role::Group, "Text preview"));
+}
+
+/// On a narrow window the previous/next buttons shrink into the actions row
+/// instead of floating over the slide.
+#[gpui::test]
+fn lightbox_nav_sits_in_the_actions_row_when_narrow(cx: &mut TestAppContext) {
+  let (mut h, _) = send_harness(cx);
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(1000.), gpui::px(800.)));
+  h.click("terminal-send-preview-t1");
+  h.cx.run_until_parked();
+  let close = h.cx.debug_bounds("treq-send-close").expect("close");
+  for id in ["treq-send-previous", "treq-send-next"] {
+    let nav = h.cx.debug_bounds(id).expect(id);
+    assert!(nav.size.width <= gpui::px(32.), "{id} too big: {nav:?}");
+    assert!(
+      nav.top() < close.bottom() && close.top() < nav.bottom(),
+      "{id} not in the actions row: {nav:?} vs {close:?}"
+    );
+  }
+  h.click("treq-send-next");
+  assert!(h.shows(gpui::Role::Image, "Drag to highlight a region"));
 }
 
 #[gpui::test]
@@ -2172,11 +2268,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   let ptys = host.ptys.lock().unwrap().clone();
   assert_eq!(ptys.len(), 2);
-  let left = h
-    .cx
-    .debug_bounds(super::changes_large::leak(format!("terminal-{}", ptys[0])))
-    .expect("left terminal");
-  let cols = grid(&host, &ptys[0]).cols;
+  let selector = super::changes_large::leak(format!("terminal-{}", ptys[0]));
+  let left = h.cx.debug_bounds(selector).expect("left terminal");
   let mut at = gpui::point(left.right() + gpui::px(2.), left.center().y);
   h.cx
     .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
@@ -2187,7 +2280,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
     h.cx
       .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
   }
-  assert!(grid(&host, &ptys[0]).cols < cols);
+  let narrowed = h.cx.debug_bounds(selector).expect("left terminal");
+  assert_eq!(narrowed.size.width, left.size.width - gpui::px(60.));
   assert_eq!(frames.get() - drawn, 20);
 }
 

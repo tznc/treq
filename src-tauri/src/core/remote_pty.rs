@@ -86,6 +86,9 @@ pub enum PtyLaunchSpec {
   Agent {
     agent: RemoteAgentId,
     args: Vec<String>,
+    /// Account profile name, mapped to the host's own `~/.treq/agent-profiles`; older hosts ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
   },
 }
 
@@ -209,9 +212,14 @@ impl From<SshTransportError> for RemotePtyError {
 pub fn build_launch_program(spec: &PtyLaunchSpec) -> String {
   match spec {
     PtyLaunchSpec::Shell => "\"${SHELL:-/bin/bash}\" -l".to_string(),
-    PtyLaunchSpec::Agent { agent, args } => {
+    PtyLaunchSpec::Agent {
+      agent,
+      args,
+      profile,
+    } => {
+      let export = profile_export(*agent, profile.as_deref()).unwrap_or_default();
       let mut parts = vec![
-        "exec".to_string(),
+        format!("{export}exec"),
         crate::core::remote::shell_quote(agent.binary_name()),
       ];
       parts.extend(args.iter().map(|arg| crate::core::remote::shell_quote(arg)));
@@ -221,6 +229,27 @@ pub fn build_launch_program(spec: &PtyLaunchSpec) -> String {
       )
     }
   }
+}
+
+/// Exports a valid profile's config dir under the host's home, so each host keeps its own sign-in.
+fn profile_export(agent: RemoteAgentId, profile: Option<&str>) -> Option<String> {
+  use crate::core::agent_profiles::{self, AgentProfile};
+  let id = match agent {
+    RemoteAgentId::Claude => "claude",
+    RemoteAgentId::Codex => "codex",
+    RemoteAgentId::Gemini => "gemini",
+    _ => return None,
+  };
+  let profile = AgentProfile {
+    agent: id.to_string(),
+    name: agent_profiles::validate_name(profile?).ok()?,
+  };
+  let var = agent_profiles::config_dir_var(id)?;
+  let dir = agent_profiles::config_dir(std::path::Path::new(".treq"), &profile);
+  Some(format!(
+    "export {var}=\"$HOME\"/{}; mkdir -p \"${var}\"; ",
+    crate::core::remote::shell_quote(&dir.to_string_lossy())
+  ))
 }
 
 /// Builds the remote command line for a [`PtyLaunchSpec`], starting in
@@ -365,11 +394,7 @@ impl RemotePtyManager {
       let exit_status = loop {
         match channel.read_event().await {
           Ok(PtyReadEvent::Data(chunk)) => {
-            // Bounded buffering: track how much this session has produced so
-            // an operator/diagnostic path could cap it; the callback is
-            // still handed every chunk immediately (streamed), never logged
-            // here (PRD: "never log raw terminal data or prompts by
-            // default").
+            // Size is tracked for a cap. Chunks stream unlogged (PRD: never log raw terminal data).
             buffered = buffered
               .saturating_add(chunk.len())
               .min(MAX_BUFFERED_OUTPUT_BYTES);
@@ -669,8 +694,7 @@ mod tests {
     ) -> Result<(), Self::Error> {
       *self.last_exec_command.lock().unwrap() = Some(String::from_utf8_lossy(data).to_string());
       session.channel_success(channel)?;
-      // Announce readiness so the client's first write is not racing pty
-      // setup, then behave like an interactive echo shell.
+      // "ready" stops the client's first write racing pty setup. Then this acts as an echo shell.
       session.data(channel, bytes::Bytes::from_static(b"ready\n"))?;
       Ok(())
     }
@@ -681,9 +705,7 @@ mod tests {
       data: &[u8],
       session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-      // Echo stdin straight back, and exit(with code 7) on a magic string so
-      // exit-observation can be tested without tearing down the whole
-      // connection.
+      // Echo stdin back, and exit with code 7 on a magic string to test exit without a disconnect.
       if data == b"__exit__" {
         session.exit_status_request(channel, 7)?;
         session.close(channel)?;
@@ -748,9 +770,7 @@ mod tests {
   fn build_launch_command_quotes_a_malicious_working_directory() {
     let spec = PtyLaunchSpec::Shell;
     let command = build_launch_command("/tmp/x'; rm -rf / #", &spec);
-    // The hostile segment must appear only inside a single-quoted literal,
-    // never as an unescaped shell metacharacter sequence that could break
-    // out of the `cd` argument.
+    // The hostile segment must stay inside a single-quoted literal so it can't escape the `cd` arg.
     assert!(command.contains("'/tmp/x'\\''; rm -rf / #'"));
     assert!(!command.contains("x'; rm -rf / #'\n"));
   }
@@ -760,6 +780,7 @@ mod tests {
     let spec = PtyLaunchSpec::Agent {
       agent: RemoteAgentId::Claude,
       args: vec!["--prompt".to_string(), "$(rm -rf /)".to_string()],
+      profile: None,
     };
     let command = build_launch_command("/srv/project", &spec);
     assert!(command.contains("-lc "));
@@ -796,6 +817,7 @@ mod tests {
         hostile.to_string(),
         "$(id)".to_string(),
       ],
+      profile: None,
     };
     let output = std::process::Command::new("/bin/sh")
       .arg("-c")
@@ -815,9 +837,94 @@ mod tests {
     assert!(!home.path().join("pwned").exists());
   }
 
-  // -- Failing-before-manager-exists coverage is structural: RemotePtyManager
-  // did not exist before this module; every test below only compiles and
-  // passes once it does, satisfying requirement 1 of the task's TDD list.
+  /// The profile's config dir is exported under the host's own home.
+  #[cfg(unix)]
+  #[test]
+  fn agent_launch_exports_the_profile_dir_under_the_host_home() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let agent = bin.join("claude");
+    std::fs::write(&agent, "#!/bin/sh\nprintf '%s\\n' \"$CLAUDE_CONFIG_DIR\"\n").unwrap();
+    std::fs::set_permissions(
+      &agent,
+      <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::write(
+      home.path().join(".bash_profile"),
+      "PATH=\"$HOME/.local/bin:$PATH\"\n",
+    )
+    .unwrap();
+    let run = |profile: Option<&str>| {
+      let spec = PtyLaunchSpec::Agent {
+        agent: RemoteAgentId::Claude,
+        args: Vec::new(),
+        profile: profile.map(str::to_string),
+      };
+      let output = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(build_launch_command(home.path().to_str().unwrap(), &spec))
+        .env("HOME", home.path())
+        .env("SHELL", "/bin/bash")
+        .env("PATH", "/usr/bin:/bin")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .output()
+        .unwrap();
+      assert!(output.status.success(), "{output:?}");
+      String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+      run(Some("work")),
+      format!(
+        "{}/.treq/agent-profiles/claude/work\n",
+        home.path().display()
+      )
+    );
+    // Codex refuses to start when its CODEX_HOME is missing.
+    assert!(home
+      .path()
+      .join(".treq/agent-profiles/claude/work")
+      .is_dir());
+    assert_eq!(run(None), "\n");
+    // A name that isn't a valid profile never reaches the command line.
+    assert_eq!(run(Some("$(touch pwned)")), "\n");
+    assert!(!home.path().join("pwned").exists());
+  }
+
+  #[test]
+  fn gemini_launch_exports_gemini_cli_home() {
+    let spec = PtyLaunchSpec::Agent {
+      agent: RemoteAgentId::Gemini,
+      args: Vec::new(),
+      profile: Some("work".into()),
+    };
+    let program = build_launch_program(&spec);
+    assert!(
+      program.contains(
+        "export GEMINI_CLI_HOME=\"$HOME\"/'\\''.treq/agent-profiles/gemini/work'\\''; mkdir -p \"$GEMINI_CLI_HOME\"; exec"
+      ),
+      "{program}"
+    );
+  }
+
+  #[test]
+  fn launch_specs_without_a_profile_keep_their_wire_shape() {
+    let spec: PtyLaunchSpec =
+      serde_json::from_str(r#"{"type":"agent","agent":"claude","args":[]}"#).unwrap();
+    assert_eq!(
+      spec,
+      PtyLaunchSpec::Agent {
+        agent: RemoteAgentId::Claude,
+        args: Vec::new(),
+        profile: None,
+      }
+    );
+    assert_eq!(
+      serde_json::to_string(&spec).unwrap(),
+      r#"{"type":"agent","agent":"claude","args":[]}"#
+    );
+  }
 
   #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
   async fn create_starts_in_the_requested_remote_working_directory() {
@@ -924,8 +1031,7 @@ mod tests {
     let status = exit_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(status, Some(7));
 
-    // The reader loop removes the session once the channel closes, so
-    // closing again is a no-op (idempotent), not an error.
+    // The reader loop drops the session once the channel closes, so a second close is a no-op.
     manager.close("sess-exit").await.unwrap();
   }
 
@@ -958,8 +1064,7 @@ mod tests {
     let _ready = rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
     manager.close("sess-3").await.unwrap();
-    // Closing again must not error — mirrors `PtyManager::close_session`'s
-    // "nothing to close is success" convention.
+    // A second close must not error, like `PtyManager::close_session`.
     manager.close("sess-3").await.unwrap();
   }
 
@@ -1338,9 +1443,7 @@ mod tests {
     let manager = RemotePtyManager::new(pool);
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
 
-    // Mirrors what `pty-remote attach-command` would return: a fully
-    // pre-built literal command line, not a `PtyLaunchSpec` this manager
-    // assembles itself.
+    // Like `pty-remote attach-command` output: a prebuilt command line, not a `PtyLaunchSpec`.
     let command = "cd /srv/project && exec tmux new-session -A -s treq-pty-1-term";
 
     manager
