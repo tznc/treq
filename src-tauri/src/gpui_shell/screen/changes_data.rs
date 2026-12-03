@@ -1265,6 +1265,22 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
+/// `old <arrow> new`, with the folders `new` shares with `old` shown as `…/`.
+pub fn short_rename(old: &str, new: &str, arrow: &str) -> String {
+  let shared: usize = old
+    .split_inclusive('/')
+    .zip(new.split_inclusive('/'))
+    .take_while(|(a, b)| a == b && a.ends_with('/'))
+    .map(|(a, _)| a.len())
+    .sum();
+  let tail = &new[shared..];
+  if shared == 0 {
+    format!("{old} {arrow} {new}")
+  } else {
+    format!("{old} {arrow} …/{tail}")
+  }
+}
+
 /// `paths` and the path each moved file among them left, so an action on
 /// a move covers both sides.
 pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
@@ -1321,6 +1337,27 @@ mod tests {
     assert_eq!(
       with_moved_from(&["a.rs".into(), "new/x.rs".into()], &listed),
       vec!["a.rs", "new/x.rs", "old/x.rs"]
+    );
+  }
+
+  #[test]
+  fn a_rename_shortens_the_folders_both_paths_share() {
+    assert_eq!(
+      short_rename(
+        "pulumi/o11y-access/Pulumi.yaml",
+        "pulumi/o11y-team/Pulumi.yaml",
+        "->"
+      ),
+      "pulumi/o11y-access/Pulumi.yaml -> …/o11y-team/Pulumi.yaml"
+    );
+    assert_eq!(
+      short_rename("a/b/old.rs", "a/b/new.rs", "=>"),
+      "a/b/old.rs => …/new.rs"
+    );
+    assert_eq!(short_rename("x/a.rs", "y/a.rs", "->"), "x/a.rs -> y/a.rs");
+    assert_eq!(
+      short_rename("ab/c.rs", "abc/c.rs", "->"),
+      "ab/c.rs -> abc/c.rs"
     );
   }
 

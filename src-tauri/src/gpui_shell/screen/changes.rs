@@ -46,7 +46,7 @@ use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
     diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
-    review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
+    review_prompt, section_label, select_all_label, short_rename, split_path, stashed, total_lines,
     visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost, CommitAction,
     Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH,
     EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
@@ -3399,10 +3399,18 @@ impl ChangesView {
         }))
         .into_any_element()
     };
-    let shown_path = match old_path {
-      Some(old) if moved => format!("{old} -> {path}"),
-      Some(old) => format!("{old} => {path}"),
-      None => path.trim_end_matches('/').to_string(),
+    let (shown_path, label) = match old_path {
+      Some(old) => {
+        let arrow = if moved { "->" } else { "=>" };
+        (
+          short_rename(old, path, arrow),
+          format!("{old} {arrow} {path}"),
+        )
+      }
+      None => {
+        let path = path.trim_end_matches('/').to_string();
+        (path.clone(), path)
+      }
     };
     let copy_path = path.to_string();
     let left = div()
@@ -3423,7 +3431,7 @@ impl ChangesView {
             ui::text(div(), TextSize::Code)
               .id(SharedString::from(format!("file-path-{path}")))
               .role(gpui::Role::Heading)
-              .aria_label(shown_path.clone())
+              .aria_label(label)
               .truncate()
               .font_family(theme::MONO_FONT)
               .text_color(muted)
