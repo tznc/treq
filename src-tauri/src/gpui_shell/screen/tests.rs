@@ -40,6 +40,8 @@ struct FakeHost {
   gone: Vec<&'static str>,
   /// Saving repository settings fails, as a full disk would.
   fail_repo_settings: bool,
+  /// Why writing lines into a file is refused, as when it changed on disk.
+  refuse_writes: Option<String>,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
   /// What the folder picker returns, and why starting a dev container fails.
@@ -1217,7 +1219,7 @@ impl changes_data::ChangesHost for FakeHost {
     self.record(format!(
       "apply suggestion {workspace_path} {path} {start}..{end} {original:?} -> {suggested:?}"
     ));
-    Ok(())
+    self.refuse_writes.clone().map_or(Ok(()), Err)
   }
 
   fn apply_agent_suggestion(&self, _: &str, id: &str) -> Result<(), String> {
@@ -3186,6 +3188,7 @@ mod home_screen;
 mod idle;
 mod input_latency;
 mod kept_tabs;
+mod line_edit;
 mod linear_view;
 mod logs_explorer;
 mod logs_screen;

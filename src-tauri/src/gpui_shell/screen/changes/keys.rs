@@ -50,6 +50,7 @@ impl ChangesView {
       Some(ui::ListKey::Last) => self.move_to_edge(false, shift, cx),
       Some(ui::ListKey::Open) if !shift => return self.edit_cursor_comment(cx),
       _ if key == "left" && !shift => self.comment_selection(cx),
+      _ if key == "e" && !shift => return self.start_line_edit(cx),
       _ => return false,
     }
     true
