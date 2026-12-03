@@ -440,3 +440,71 @@ fn added_file_dot_uses_the_diff_tone() {
     Some(crate::gpui_shell::ui::Tone::DiffRemoved)
   );
 }
+
+/// A README of three blocks: a heading, a paragraph over two lines, a list.
+fn preview_harness(cx: &mut TestAppContext) -> (Harness, Arc<FakeHost>) {
+  let mut host = browser_host();
+  host.file_texts.insert(
+    format!("{BASE}/README.md"),
+    "# Login\n\nSign in here\nwith a passkey\n\n- one\n- two".into(),
+  );
+  workspace_harness(cx, host, browser_route(serde_json::json!({})))
+}
+
+fn saved_review(host: &FakeHost) -> serde_json::Value {
+  serde_json::from_str(
+    &host
+      .browser_review
+      .lock()
+      .unwrap()
+      .clone()
+      .unwrap_or_default(),
+  )
+  .expect("saved review")
+}
+
+#[gpui::test]
+fn file_browser_comments_on_a_markdown_block_in_the_preview(cx: &mut TestAppContext) {
+  let (mut h, host) = preview_harness(cx);
+  assert!(h.shows(gpui::Role::Button, "Block 2"));
+  h.click("markdown-block-1");
+  assert!(h.shows(gpui::Role::MultilineTextInput, "Add a comment…"));
+  h.cx.simulate_input("Mention SSO");
+  h.click("comment-submit");
+  h.cx.executor().advance_clock(Duration::from_millis(500));
+  h.cx.run_until_parked();
+  // The comment is on the block's source lines, and shows under it.
+  let saved = saved_review(&host);
+  assert_eq!(saved[0]["start_line"], 3, "{saved}");
+  assert_eq!(saved[0]["end_line"], 4, "{saved}");
+  assert_eq!(
+    saved[0]["line_content"],
+    serde_json::json!(["Sign in here", "with a passkey"]),
+    "{saved}"
+  );
+  assert!(h.shows(gpui::Role::Status, "1 comment pending"));
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
+  // The same comment shows on its lines in the code.
+  show_code(&mut h);
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
+}
+
+#[gpui::test]
+fn file_browser_shift_click_comments_on_several_blocks(cx: &mut TestAppContext) {
+  let (mut h, host) = preview_harness(cx);
+  h.click("markdown-block-0");
+  let target = h
+    .cx
+    .debug_bounds("markdown-block-2")
+    .expect("block")
+    .center();
+  h.cx.simulate_click(target, Modifiers::shift());
+  h.cx.run_until_parked();
+  h.cx.simulate_input("Whole thing");
+  h.click("comment-submit");
+  h.cx.executor().advance_clock(Duration::from_millis(500));
+  h.cx.run_until_parked();
+  let saved = saved_review(&host);
+  assert_eq!(saved[0]["start_line"], 1, "{saved}");
+  assert_eq!(saved[0]["end_line"], 7, "{saved}");
+}

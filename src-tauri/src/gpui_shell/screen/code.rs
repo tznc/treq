@@ -1126,18 +1126,7 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
 /// `MarkdownContent`'s prose, at the type scale step nearest `size` (`Lg`
 /// for `prose`, `Sm` for `prose-sm`); the step sets the line height.
 pub(super) fn markdown(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
-  markdown_view(id, text, size, dark, false)
-}
-
-/// [`markdown`] that fills its parent and scrolls itself, drawing only the
-/// blocks on screen: for a whole document.
-pub(super) fn scrolling_markdown(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-) -> Div {
-  markdown_view(id, text, size, dark, true).size_full()
+  markdown_view(id, text, size, dark)
 }
 
 fn markdown_text_size(size: f32) -> TextSize {
@@ -1152,13 +1141,7 @@ fn markdown_text_size(size: f32) -> TextSize {
   }
 }
 
-fn markdown_view(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-  scrollable: bool,
-) -> Div {
+fn markdown_view(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
   let id: SharedString = id.into();
   let text_size = markdown_text_size(size);
   let size = text_size.metrics().0;
@@ -1177,7 +1160,7 @@ fn markdown_view(
     TextView::markdown(id, prepared_markdown(text))
       .style(style)
       .selectable(true)
-      .scrollable(scrollable)
+      .scrollable(false)
       .on_link_click(|url, event, _, cx| {
         let opens = match event {
           gpui::ClickEvent::Mouse(click) => matches!(
