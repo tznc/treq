@@ -157,6 +157,16 @@ struct Key {
   file_comments: BTreeSet<String>,
 }
 
+impl DiffRows {
+  /// Whether the file's card is bare: read, with nothing to view.
+  pub(super) fn bare(&self, path: &str, committed: bool) -> bool {
+    self
+      .cards
+      .iter()
+      .any(|c| c.body == Body::Bare && c.committed == committed && c.path == path)
+  }
+}
+
 impl Default for DiffRows {
   fn default() -> Self {
     Self {

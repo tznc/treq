@@ -76,6 +76,12 @@ const BATCH_REDRAW: Duration = Duration::from_millis(100);
 /// Opacity of a viewed file's name in the file lists.
 const VIEWED_OPACITY: f32 = 0.5;
 
+/// The debug selector of a listed file with nothing to view.
+fn nothing_to_view(path: &str) -> impl FnOnce() -> String {
+  let id = format!("nothing-to-view-{path}");
+  move || id
+}
+
 /// A workspace, or the home repository, files can move to.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MoveTarget {
@@ -2778,7 +2784,8 @@ impl ChangesView {
     };
     let (name, dir) = split_path(&file.path);
     let active = self.active.as_deref() == Some(file.path.as_str());
-    let dimmed = self.viewed.contains_key(&file.path);
+    let bare = self.diff.bare(&file.path, true);
+    let dimmed = bare || self.viewed.contains_key(&file.path);
     let path = file.path.clone();
     let menu = file.path.clone();
     let row = ui::Row::new(
@@ -2807,6 +2814,9 @@ impl ChangesView {
             .font_weight(FontWeight::MEDIUM)
             .truncate()
             .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
+            .when(bare, |this| {
+              this.debug_selector(nothing_to_view(&file.path))
+            })
             .child(name),
         )
         .when_some(dir, |this, dir| {
@@ -2882,8 +2892,9 @@ impl ChangesView {
   ) -> impl IntoElement {
     let staged = list == List::Selected;
     let active = self.active.as_deref() == Some(file.path.as_str());
-    // Viewed files fade back, like GitHub's file tree.
-    let dimmed = self.viewed.contains_key(&file.path) && !selected;
+    // Viewed files fade back, like GitHub's file tree, as do files with nothing to view.
+    let bare = self.diff.bare(&file.path, false);
+    let dimmed = (bare || self.viewed.contains_key(&file.path)) && !selected;
     let (name, dir) = split_path(&file.path);
     let path = file.path.clone();
     let name_color = p.foreground;
@@ -2993,6 +3004,9 @@ impl ChangesView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(name_color)
             .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
+            .when(bare, |this| {
+              this.debug_selector(nothing_to_view(&file.path))
+            })
             .child(name),
         )
         .when_some(dir, |this, dir| {
@@ -3186,7 +3200,7 @@ impl ChangesView {
       old_path.as_deref(),
       committed,
       shut,
-      kind != Body::Bare,
+      kind == Body::Bare,
       note.as_deref(),
       counts,
       p,
@@ -3314,7 +3328,7 @@ impl ChangesView {
     old_path: Option<&str>,
     committed: bool,
     shut: bool,
-    collapsible: bool,
+    bare: bool,
     note: Option<&str>,
     (additions, deletions): (usize, usize),
     p: &Palette,
@@ -3326,7 +3340,7 @@ impl ChangesView {
     let viewed = self.viewed.contains_key(path);
     let badge = |text: &'static str, tone: Tone| ui::Badge::new(text, p).tone(tone);
     let file = path.to_string();
-    let chevron = if renamed || !collapsible {
+    let chevron = if renamed || bare {
       div().size_3().flex_none().into_any_element()
     } else {
       div()
@@ -3412,6 +3426,14 @@ impl ChangesView {
             ),
             cx,
           ))
+          .children(note.map(|note| {
+            div()
+              .id(SharedString::from(format!("bare-note-{path}")))
+              .role(gpui::Role::Label)
+              .aria_label(note.to_string())
+              .child(ui::Badge::new(note.to_string(), p).tone(Tone::Neutral))
+              .test_support()
+          }))
           .children(
             (committed
               && self
@@ -3449,13 +3471,16 @@ impl ChangesView {
     right = right.child(
       self.tip(
         format!("viewed-tip-{path}"),
-        if viewed {
+        if bare {
+          "Nothing to view"
+        } else if viewed {
           "Mark as not viewed"
         } else {
           "Mark as viewed"
         },
         ui::Checkbox::new(format!("viewed-{path}"), p)
           .checked(viewed)
+          .disabled(bare)
           .label("Viewed")
           .gap_1()
           .px_2()
@@ -3483,16 +3508,6 @@ impl ChangesView {
     }
     if super::changes_data::is_binary(path) {
       right = right.child(badge("Binary", Tone::Neutral));
-    }
-    if let Some(note) = note {
-      right = right.child(
-        div()
-          .id(SharedString::from(format!("bare-note-{path}")))
-          .role(gpui::Role::Label)
-          .aria_label(note.to_string())
-          .child(ui::Badge::new(note.to_string(), p).tone(Tone::Neutral))
-          .test_support(),
-      );
     }
     if !deleted && (additions > 0 || deletions > 0) {
       right = right.child(

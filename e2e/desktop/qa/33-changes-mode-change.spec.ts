@@ -1,6 +1,7 @@
 // A file whose diff holds no hunks is its header alone, with no collapse
 // chevron and no empty state, and the header says what changed: here a
-// chmod and a new empty file, above a file with a diff.
+// chmod and a new empty file, above a file with a diff. With nothing to
+// view, its Viewed box is disabled and its name in the list is dimmed.
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -29,8 +30,8 @@ test("changes: a mode change shows its header alone", async ({ page }) => {
     name: "33-changes-mode-change-01-header-alone",
     title: "Changes tab: a chmod and an empty file next to a file with a diff",
     expectations: [
-      "README.md and empty.txt are header-only cards with rounded bottoms and no chevron; notes.md keeps its chevron",
-      "README.md's header shows a 'File mode 100644 → 100755' badge and empty.txt's an 'Empty file' badge",
+      "README.md and empty.txt are header-only cards with no chevron, labelled 'File mode 100644 → 100755' and 'Empty file' just after the copy-path icon; notes.md keeps its chevron",
+      "README.md's and empty.txt's Viewed boxes are greyed out and their names in the Changes list dimmed; notes.md's are not",
       "No 'No diff hunks' empty state anywhere",
     ],
   });
