@@ -876,6 +876,10 @@ impl code_data::CodeHost for FakeHost {
     Ok(())
   }
 
+  fn refresh_pr(&self, _: &str, workspace_id: i64) {
+    self.record(format!("refresh PR {workspace_id}"));
+  }
+
   fn search_files(
     &self,
     _: &str,

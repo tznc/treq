@@ -281,7 +281,28 @@ fn code_tab_says_the_description_follows_the_pr(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
   assert!(h.shows(gpui::Role::Label, "Synced with PR #42"));
-  assert!(!h.shows(gpui::Role::Button, "Sync"));
+  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
+}
+
+#[gpui::test]
+fn code_tab_sync_rereads_the_pr_while_synced(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    pr_sync: synced(true),
+    ..code_host()
+  };
+  let (mut h, host) = workspace_harness(cx, host, code_route());
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::Button, "Sync"));
+  h.click("workspace-pr-refresh");
+  h.cx.run_until_parked();
+  assert!(
+    host.writes().contains(&"refresh PR 7".to_string()),
+    "{:?}",
+    host.writes()
+  );
+  // Still in sync: nothing to choose.
+  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
+  assert!(h.shows(gpui::Role::Label, "Synced with PR #42"));
 }
 
 /// PR #42 with a locally edited description: `code_tab`'s harness, the
@@ -306,6 +327,13 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
   assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
   h.click("workspace-description-sync");
   h.cx.run_until_parked();
+  // The PR is read again first; it still differs, so the menu opens.
+  assert!(
+    host.writes().contains(&"refresh PR 7".to_string()),
+    "{:?}",
+    host.writes()
+  );
+  assert!(h.shows(gpui::Role::MenuItem, "Save local version"));
   (h, host)
 }
 

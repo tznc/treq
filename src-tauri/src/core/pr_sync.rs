@@ -232,6 +232,17 @@ pub fn github_text(repo_path: &str, workspace: &Workspace) -> Option<(String, St
   ))
 }
 
+/// Reads the workspace's branch PR from GitHub now, which also copies its
+/// text into the workspace while it follows the PR.
+#[cfg(feature = "gui")]
+pub fn refresh_workspace_pr(repo_path: &str, workspace_id: i64) {
+  match local_db::get_workspace_by_id(repo_path, workspace_id) {
+    Ok(Some(ws)) => crate::pr_status::global().refresh_branch_now(repo_path, &ws.branch_name),
+    Ok(None) => {}
+    Err(err) => log::warn!("pr-sync: reading workspace {workspace_id}: {err}"),
+  }
+}
+
 /// [`resync`] with the PR the poller last read for the workspace's branch.
 #[cfg(feature = "gui")]
 pub fn resync_workspace(repo_path: &str, workspace_id: i64) -> Result<(), String> {

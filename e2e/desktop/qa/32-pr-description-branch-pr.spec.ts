@@ -73,4 +73,23 @@ test("pr-description-branch-pr: out of sync, then synced", async ({ page }) => {
       "The footer shows a green check and 'Synced with PR #401'; no Sync button",
     ],
   });
+
+  // GitHub changes the body; the footer's Sync reads it now instead of
+  // waiting for the next poll.
+  writeFileSync(
+    overrides(),
+    JSON.stringify({ [BRANCH]: { title: BRANCH, body: "Caches keyvalues lookups for 5 min." } }),
+  );
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect(synced).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Save GitHub version")).toBeHidden();
+  await settle(page);
+  await capture(page, {
+    name: "32-pr-description-branch-pr-resynced",
+    title: "Footer Sync picks up a PR edit",
+    expectations: [
+      "The description reads 'Caches keyvalues lookups for 5 min.'",
+      "The footer shows a green check, 'Synced with PR #401' and a plain 'Sync' text button at its right",
+    ],
+  });
 });

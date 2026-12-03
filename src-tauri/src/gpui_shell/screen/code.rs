@@ -814,10 +814,10 @@ impl CodeView {
     Some(pr_sync::state(workspace, self.pr_sync.1.as_ref()?))
   }
 
-  /// The card's footer on a workspace with a pull request: a check
-  /// while title and description match the PR, else that a local draft
-  /// waits for the next push.
-  fn pr_footer(&self, p: &Palette) -> Option<AnyElement> {
+  /// The card's footer on a workspace with a pull request: a check and a
+  /// Sync that reads the PR again while title and description match it,
+  /// else that a local draft waits for the next push.
+  fn pr_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
     let note = |id: &'static str, text: String| {
       ui::text(div(), TextSize::Sm)
@@ -850,6 +850,15 @@ impl CodeView {
                 "workspace-description-synced",
                 format!("Synced with PR #{}", sync.pr_number),
               )),
+          )
+          .child(
+            Button::new("workspace-pr-refresh", p)
+              .variant(Variant::Ghost)
+              .size(Size::Sm)
+              .h(zpx(20.))
+              .disabled(self.resyncing)
+              .label("Sync")
+              .on_click(cx.listener(|view, _, _, cx| view.sync_with_pr(cx))),
           )
           .into_any_element(),
       );
@@ -906,13 +915,57 @@ impl CodeView {
             .h(zpx(20.))
             .disabled(self.resyncing)
             .label("Sync")
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::SyncDescription, cx))),
+            .on_click(cx.listener(|view, _, _, cx| {
+              if view.menu == Some(Menu::SyncDescription) {
+                view.toggle_menu(Menu::SyncDescription, cx);
+              } else {
+                view.sync_with_pr(cx);
+              }
+            })),
         )
         .when(open, |this| {
           this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
         })
         .into_any_element(),
     )
+  }
+
+  /// Reads the PR from GitHub again, then offers the Sync menu if the text
+  /// here still differs from it.
+  fn sync_with_pr(&mut self, cx: &mut Context<Self>) {
+    let Some(ws) = &self.parent.workspace else {
+      return;
+    };
+    if self.resyncing {
+      return;
+    }
+    let id = ws.id;
+    self.resyncing = true;
+    self.menu = None;
+    cx.notify();
+    self.read(
+      move |host, parent| {
+        host.refresh_pr(&parent.repo_path, id);
+        read_pr_sync(host, parent)
+      },
+      |view, read, _| {
+        view.resyncing = false;
+        view.take_pr_sync(read);
+        if view
+          .pr_sync()
+          .is_some_and(|sync| !(sync.title && sync.description))
+        {
+          view.menu = Some(Menu::SyncDescription);
+        }
+        tell(
+          view.host.as_ref(),
+          NativeEvent::WorkspaceChanged {
+            repo_path: view.parent.repo_path.clone(),
+          },
+        );
+      },
+      cx,
+    );
   }
 
   /// Sends the local title and description to the PR.
@@ -1639,7 +1692,7 @@ impl CodeView {
         .description(p, window, cx)
         .map(IntoElement::into_any_element)
     };
-    let footer = self.pr_footer(p).map(IntoElement::into_any_element);
+    let footer = self.pr_footer(p, cx).map(IntoElement::into_any_element);
     if !draft && body.is_none() && footer.is_none() {
       return None;
     }

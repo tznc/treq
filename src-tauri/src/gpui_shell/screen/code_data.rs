@@ -232,6 +232,9 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   fn push_to_pr(&self, repo_path: &str, workspace_id: i64) -> Result<(), String>;
   /// The pull request's title and body as GitHub has them.
   fn pr_text(&self, repo_path: &str, workspace: &Workspace) -> Option<(String, String)>;
+  /// Reads the workspace's pull request from GitHub again now, copying its
+  /// text in where the workspace still follows it.
+  fn refresh_pr(&self, repo_path: &str, workspace_id: i64);
   /// Builds the file index the first time, then searches it.
   fn search_files(
     &self,
@@ -376,6 +379,12 @@ impl CodeHost for Backend {
       return None;
     }
     core::pr_sync::effective_record_cached(repo_path, workspace_id)
+  }
+
+  fn refresh_pr(&self, repo_path: &str, workspace_id: i64) {
+    if self.remote_containing(repo_path).is_none() {
+      core::pr_sync::refresh_workspace_pr(repo_path, workspace_id);
+    }
   }
 
   fn resync_from_pr(&self, repo_path: &str, workspace_id: i64) -> Result<(), String> {
