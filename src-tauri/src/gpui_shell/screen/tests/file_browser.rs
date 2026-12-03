@@ -67,7 +67,10 @@ pub(super) fn browser_route(open: serde_json::Value) -> ScreenSnapshot {
   serde_json::from_value(route).expect("file browser route")
 }
 
-pub(super) fn harness(cx: &mut TestAppContext, open: serde_json::Value) -> (Harness, Arc<FakeHost>) {
+pub(super) fn harness(
+  cx: &mut TestAppContext,
+  open: serde_json::Value,
+) -> (Harness, Arc<FakeHost>) {
   workspace_harness(cx, browser_host(), browser_route(open))
 }
 

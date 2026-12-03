@@ -51,6 +51,15 @@ pub trait FileBrowserHost: ChangesHost {
     summary: Option<&str>,
   ) -> Result<(), String>;
   fn clear_browser_review(&self, repo_path: &str, workspace_id: i64) -> Result<(), String>;
+  /// Replaces all of `path` (relative to the checkout) with `text`, refused
+  /// when the file no longer reads as `expected`.
+  fn write_file(
+    &self,
+    workspace_path: &str,
+    path: &str,
+    expected: &str,
+    text: &str,
+  ) -> Result<(), String>;
 }
 
 impl FileBrowserHost for Backend {
@@ -86,6 +95,19 @@ impl FileBrowserHost for Backend {
 
   fn clear_browser_review(&self, repo_path: &str, workspace_id: i64) -> Result<(), String> {
     core::review_drafts::clear_file_browser_review(repo_path, workspace_id)
+  }
+
+  fn write_file(
+    &self,
+    workspace_path: &str,
+    path: &str,
+    expected: &str,
+    text: &str,
+  ) -> Result<(), String> {
+    if self.remote_containing(workspace_path).is_some() {
+      return Err(crate::gpui_shell::remote_repo::unsupported("Saving a file"));
+    }
+    core::agent_review::replace_file(workspace_path, path, expected, text)
   }
 }
 

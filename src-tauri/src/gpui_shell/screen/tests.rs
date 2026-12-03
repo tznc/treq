@@ -272,6 +272,19 @@ impl file_browser_data::FileBrowserHost for FakeHost {
     *self.browser_review.lock().unwrap() = None;
     Ok(())
   }
+
+  fn write_file(
+    &self,
+    workspace_path: &str,
+    path: &str,
+    expected: &str,
+    text: &str,
+  ) -> Result<(), String> {
+    self.record(format!(
+      "write file {workspace_path} {path} {expected:?} -> {text:?}"
+    ));
+    self.refuse_writes.clone().map_or(Ok(()), Err)
+  }
 }
 
 impl FakeHost {

@@ -16,7 +16,10 @@ const SECONDARY: &str = if cfg!(target_os = "macos") {
 
 /// `a.rs` ("a", "b", "c") open in the file browser.
 fn open_a(cx: &mut TestAppContext) -> (Harness, Arc<FakeHost>) {
-  harness(cx, serde_json::json!({"selectedFile": format!("{BASE}/a.rs")}))
+  harness(
+    cx,
+    serde_json::json!({"selectedFile": format!("{BASE}/a.rs")}),
+  )
 }
 
 /// What the editor over `a.rs` holds, while it is open.
@@ -32,7 +35,7 @@ fn writes(host: &FakeHost) -> Vec<String> {
   host
     .calls()
     .into_iter()
-    .filter(|c| c.starts_with("apply suggestion"))
+    .filter(|c| c.starts_with("apply suggestion") || c.starts_with("write file"))
     .collect()
 }
 
@@ -63,9 +66,15 @@ fn e_edits_the_picked_line_and_cmd_s_writes_it(cx: &mut TestAppContext) {
   shortcut(&mut h, "s");
   assert_eq!(
     writes(&host),
-    [format!(r#"apply suggestion {BASE} a.rs 2..2 ["b"] -> "xb""#)]
+    [format!(
+      r#"apply suggestion {BASE} a.rs 2..2 ["b"] -> "xb""#
+    )]
   );
-  assert_eq!(editor(&mut h).as_deref(), Some("xb"), "saving keeps editing");
+  assert_eq!(
+    editor(&mut h).as_deref(),
+    Some("xb"),
+    "saving keeps editing"
+  );
   keyboard(&mut h, "{Escape}");
   assert_eq!(editor(&mut h), None);
   assert!(h.shows(Role::Button, "Line 2"), "the file shows again");
@@ -78,11 +87,15 @@ fn cmd_e_edits_the_whole_file_from_the_picked_line(cx: &mut TestAppContext) {
   shortcut(&mut h, "e");
   assert_eq!(editor(&mut h).as_deref(), Some("a\nb\nc"));
   keyboard(&mut h, "x");
-  assert_eq!(editor(&mut h).as_deref(), Some("a\nxb\nc"), "the caret starts on line 2");
+  assert_eq!(
+    editor(&mut h).as_deref(),
+    Some("a\nxb\nc"),
+    "the caret starts on line 2"
+  );
   shortcut(&mut h, "s");
   assert_eq!(
     writes(&host),
-    [format!(r#"apply suggestion {BASE} a.rs 1..3 ["a", "b", "c"] -> "a\nxb\nc""#)]
+    [format!(r#"write file {BASE} a.rs "a\nb\nc" -> "a\nxb\nc""#)]
   );
 }
 

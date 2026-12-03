@@ -62,6 +62,8 @@ impl CodeEditor {
         .language(language)
         .default_value(value);
       state.set_cursor_position(Position::new(line, 0), window, cx);
+      // No folding: its gutter buttons take no focus, which test support refuses.
+      state.set_folding(false, window, cx);
       state
     });
     let _change = cx.subscribe(&state, |view, state, event: &InputEvent, cx| {
@@ -91,7 +93,6 @@ impl CodeEditor {
       state.set_scroll_beyond_last_line(Some(0), window, cx);
       state.set_line_number(false, window, cx);
       state.set_soft_wrap(false, window, cx);
-      state.set_folding(false, window, cx);
     });
   }
 
@@ -241,5 +242,14 @@ impl Render for CodeEditor {
           .child(keys::hint("⌘+S to save · Esc to close")),
       )
       .children(prompt)
+  }
+}
+
+/// The lines writing `text` over picked lines leaves in the file, split as
+/// [`crate::core::agent_review::splice_lines`] splits them.
+pub(super) fn written_lines(text: &str) -> Vec<String> {
+  match text.strip_suffix('\n').unwrap_or(text) {
+    "" => Vec::new(),
+    text => text.split('\n').map(str::to_string).collect(),
   }
 }

@@ -8,6 +8,7 @@
 //!
 //! [`file_browser_data`]: super::file_browser_data
 
+mod edit;
 mod review;
 
 use crate::gpui_shell::native::Toast;
@@ -206,6 +207,10 @@ pub struct FileBrowserView {
   focus: FocusHandle,
   /// The open file's text selection, by line.
   picked: Picked,
+  /// The code editor over the open file, while it edits.
+  code_edit: Option<edit::CodeEdit>,
+  /// The editor closed with no window at hand: the next frame refocuses.
+  refocus_code: bool,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -279,6 +284,8 @@ impl FileBrowserView {
       prefetched: prefetch::Lru::new(8),
       focus: cx.focus_handle(),
       picked: Picked::default(),
+      code_edit: None,
+      refocus_code: false,
     };
     this.start(route, cx);
     this
@@ -568,6 +575,7 @@ impl FileBrowserView {
     let refreshing = self.selected.as_deref() == Some(path);
     if !refreshing {
       find::close(self, cx);
+      self.code_edit = None;
       self.picked.borrow_mut().clear();
       self.selection = None;
       self.anchor = None;
@@ -1094,6 +1102,7 @@ impl FileBrowserView {
     if let Some(id) = &self.editing {
       key.push((0, format!("edit-{id}"), 0));
     }
+    key.extend(self.code_edit_key());
     if key != self.rows_key {
       self.rows_key = key;
       let count = self.list.item_count();
@@ -1247,6 +1256,7 @@ impl Render for FileBrowserView {
     find::watch_key(self, window, cx);
     find::ensure_input(self, window, cx);
     self.ensure_inputs(window, cx);
+    self.ensure_code_editor(window, cx);
     self.sync_rows();
     let p = theme::palette(self.dark);
     let header = self.header(&p, cx);
@@ -1267,6 +1277,13 @@ impl Render for FileBrowserView {
       .text_color(p.foreground)
       .track_focus(&self.focus)
       .on_key_down(cx.listener(|view, e: &KeyDownEvent, window, cx| {
+        if view.code_edit.is_some() {
+          return;
+        }
+        if view.edit_key(e, window, cx) {
+          cx.stop_propagation();
+          return;
+        }
         let held = crate::gpui_shell::keys::held(e.keystroke.modifiers);
         if e.keystroke.key == "c" && (held.platform || held.control) && !held.shift {
           let code = view
@@ -1610,6 +1627,17 @@ impl FileBrowserView {
       )
       .into_any_element();
     }
+    if let Some(editor) = self.file_editor() {
+      return div()
+        .selector("file-content")
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(p.background)
+        .child(self.path_bar(&path, false, false, p, cx))
+        .child(div().flex_1().min_h_0().child(editor))
+        .into_any_element();
+    }
     let Some(opened) = self.opened.clone().filter(|o| !o.content.is_empty()) else {
       let retry = path.clone();
       return Self::centered(p)
@@ -1792,6 +1820,10 @@ impl FileBrowserView {
       return div().into_any_element();
     };
     let n = ix as u32 + 1;
+    let width = line_number_width(lines.len());
+    if let Some(editor) = self.line_editor(n, width, &p, cx) {
+      return editor;
+    }
     let added = self.marks.added.contains(&n);
     let deleted = self.marks.deleted_after.contains(&n);
     let comments = self.file_comments.clone();
@@ -1799,7 +1831,6 @@ impl FileBrowserView {
       .iter()
       .any(|c| n >= c.start_line && n <= c.end_line);
     let selected = self.selection.is_some_and(|(s, e)| n >= s && n <= e);
-    let width = line_number_width(lines.len());
     let bg = line_fill(selected, has_comment, added, &p);
     let selecting = self.selecting;
     let accent = p.primary;
@@ -1852,7 +1883,11 @@ impl FileBrowserView {
           .cursor_pointer()
           .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |view, e: &MouseDownEvent, _, cx| view.press_line(n, e, cx)),
+            cx.listener(move |view, e: &MouseDownEvent, window, cx| {
+              // So E and Cmd+E reach the browser.
+              window.focus(&view.focus, cx);
+              view.press_line(n, e, cx);
+            }),
           )
           .child(
             div()
