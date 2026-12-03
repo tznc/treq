@@ -674,18 +674,9 @@ impl Sidebar {
       cx.background_executor().timer(TOOLTIP_DELAY).await;
       this
         .update(cx, |this, cx| {
-          // An open menu's popup window would cover the tooltip.
-          if crate::gpui_shell::popup::menu_open() {
-            if this.tooltip.as_ref().is_some_and(|(k, _)| *k == key) {
-              this.tooltip = None;
-            }
-            return;
-          }
-          if let Some((k, shown)) = this.tooltip.as_mut() {
-            if *k == key && !*shown {
-              *shown = true;
-              cx.notify();
-            }
+          let menu_open = crate::gpui_shell::popup::menu_open();
+          if crate::gpui_shell::tooltips::settle(&mut this.tooltip, &key, menu_open) {
+            cx.notify();
           }
         })
         .ignore_closed();
