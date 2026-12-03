@@ -90,8 +90,7 @@ pub fn handle(
         repo_path: repo_path.clone(),
         missing: snapshot.repos[index].missing,
         supporting: index > 0,
-        // Any local repository can leave; the next takes over the window,
-        // or the project shows empty. A remote window's one repository stays.
+        // Any local repository can leave, but a remote window's one repository stays.
         removable: snapshot.repos.len() > 1 || !remote,
         remote,
       };
@@ -100,10 +99,10 @@ pub fn handle(
       true
     }
     SidebarAction::WorkspaceMenu { id } => {
-      workspace_menu(app, label, backend, &active.path, *id, true, cx)
+      workspace_menu(app, label, backend, &active.path, *id, cx)
     }
     SidebarAction::RepoWorkspaceMenu { repo_path, id } => {
-      workspace_menu(app, label, backend, repo_path, *id, false, cx)
+      workspace_menu(app, label, backend, repo_path, *id, cx)
     }
     SidebarAction::WorkspacesMenu => {
       let ids = selected_ids(active);
@@ -252,7 +251,7 @@ fn editors(host: &dyn ChangesHost) -> EditorApps {
 }
 
 /// `workspaceMenuEntries` for workspace `id` of `repo_path`, which may be
-/// a repository that is not on screen (`archive` false). The workspace
+/// a repository that is not on screen. The workspace
 /// comes from what the window last read; one it has not read (and a remote
 /// repository's, which has no pull request poller) is read off the main
 /// thread, so the menu never waits on the repository or SSH.
@@ -262,20 +261,14 @@ fn workspace_menu(
   backend: Arc<Backend>,
   repo_path: &str,
   id: i64,
-  archive: bool,
   cx: &App,
 ) -> bool {
   let remote = backend.remote(repo_path).is_some();
   if !remote {
     if let Some(workspace) = super::window::workspace(label, repo_path, id, cx) {
       let pr_url = pr_url(repo_path, &workspace);
-      let items = context_menu::workspace_items(
-        &workspace,
-        repo_path,
-        pr_url.as_deref(),
-        editors(&*backend),
-        archive,
-      );
+      let items =
+        context_menu::workspace_items(&workspace, repo_path, pr_url.as_deref(), editors(&*backend));
       show(app, label, backend, items);
       return true;
     }
@@ -297,7 +290,6 @@ fn workspace_menu(
         &repo_path,
         pr_url.as_deref(),
         editors(&*backend),
-        archive,
       );
       show(app, &label, backend, items);
     });
@@ -352,8 +344,7 @@ fn run(app: &AppHandle, backend: Arc<Backend>, action: MenuAction) {
         log::warn!("moving project: {e}");
       }
     }
-    // A pick runs inside a GPUI update, where `run_on_main_thread` runs at
-    // once and the new window could not attach GPUI: open it after.
+    // In a GPUI update `run_on_main_thread` runs at once and the window can't attach, so defer.
     MenuAction::SwitchProject(id) => {
       super::defer_main(app, move |app| super::projects::open_project(app, &id))
     }

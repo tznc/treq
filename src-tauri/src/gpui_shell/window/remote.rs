@@ -233,12 +233,13 @@ pub fn remote_agent(agent: &str) -> Option<RemoteAgentId> {
   }
 }
 
-/// `remoteLaunchFor`: the agent binary with no arguments, or a login shell.
-pub fn launch_for(agent: Option<RemoteAgentId>) -> PtyLaunchSpec {
+/// `remoteLaunchFor`: the agent binary on `profile`'s account, or a login shell.
+pub fn launch_for(agent: Option<RemoteAgentId>, profile: Option<String>) -> PtyLaunchSpec {
   match agent {
     Some(agent) => PtyLaunchSpec::Agent {
       agent,
       args: Vec::new(),
+      profile,
     },
     None => PtyLaunchSpec::Shell,
   }
@@ -467,8 +468,7 @@ impl Remote {
           .into_iter()
           .collect();
       }
-      // A folder that holds no repository: offer to clone or initialize
-      // one there, as a probe of it would.
+      // A folder with no repository offers clone or init there, as a probe of it would.
       "remoteRepo.useFolder" => {
         self.form.probe = Some(RemoteRepoProbe {
           host: String::new(),
@@ -726,8 +726,7 @@ pub fn open(
         };
         return Err((Some(probe), message.into()));
       }
-      // A plain Git repository needs jj colocated before its workspaces and
-      // commits load; one that has it is left as it is.
+      // Workspaces and commits need jj colocated, and init leaves an existing jj repo as it is.
       change(TreqCommandRequest::InitRepo {
         repo: canonical,
         idempotency_key: String::new(),
@@ -809,13 +808,14 @@ mod tests {
   #[test]
   fn launches_the_agent_binary_as_a_typed_spec_or_a_login_shell() {
     assert_eq!(
-      launch_for(Some(RemoteAgentId::Codex)),
+      launch_for(Some(RemoteAgentId::Codex), None),
       PtyLaunchSpec::Agent {
         agent: RemoteAgentId::Codex,
-        args: Vec::new()
+        args: Vec::new(),
+        profile: None,
       }
     );
-    assert_eq!(launch_for(None), PtyLaunchSpec::Shell);
+    assert_eq!(launch_for(None, None), PtyLaunchSpec::Shell);
   }
 
   #[test]
