@@ -309,15 +309,109 @@ fn changes_host_committed_only() -> FakeHost {
   host
 }
 
-/// With nothing uncommitted there is nothing to commit: no commit box, one
-/// muted line where the Changes group would be.
+/// Where `selector` is drawn, from the top.
+fn top_of(h: &mut Harness, selector: &'static str) -> gpui::Pixels {
+  h.cx.run_until_parked();
+  h.cx
+    .debug_bounds(selector)
+    .unwrap_or_else(|| panic!("{selector} not drawn"))
+    .origin
+    .y
+}
+
+/// With nothing uncommitted there is nothing to commit: no commit box, and
+/// the Changes group holds the "No changes" placeholder, above the
+/// Committed group whether its files are shown or hidden.
 #[gpui::test]
 fn changes_tab_offers_no_commit_box_with_nothing_to_commit(cx: &mut TestAppContext) {
+  for show in [true, false] {
+    let (mut h, _) = workspace_harness(cx, changes_host_committed_only(), committed_route(show));
+    let toggle = if show {
+      "Collapse Committed"
+    } else {
+      "Expand Committed"
+    };
+    assert!(h.shows(gpui::Role::Button, toggle), "show: {show}");
+    assert!(!h.shows(gpui::Role::Button, "Commit"), "show: {show}");
+    assert!(
+      !h.shows(gpui::Role::MultilineTextInput, "Message"),
+      "show: {show}"
+    );
+    assert!(
+      h.shows(gpui::Role::Button, "Collapse Changes"),
+      "show: {show}"
+    );
+    assert!(h.shows(gpui::Role::Status, "No changes"), "show: {show}");
+    assert!(
+      !h.shows(gpui::Role::Status, "Nothing to commit"),
+      "show: {show}"
+    );
+    let header = top_of(&mut h, "changes-section-toggle");
+    let empty = top_of(&mut h, "changes-empty");
+    let committed = top_of(&mut h, "committed-section-toggle");
+    assert!(header < empty, "placeholder under the Changes header");
+    assert!(empty < committed, "the Committed group follows");
+  }
+}
+
+/// Collapsing the empty Changes group folds its placeholder away.
+#[gpui::test]
+fn changes_tab_collapses_the_empty_changes_group(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_committed_only(), committed_route(true));
+  h.click("changes-section-toggle");
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::Button, "Expand Changes"));
+  assert!(!h.shows(gpui::Role::Status, "No changes"));
   assert!(h.shows(gpui::Role::Button, "Collapse Committed"));
-  assert!(!h.shows(gpui::Role::Button, "Commit"));
-  assert!(!h.shows(gpui::Role::MultilineTextInput, "Message"));
-  assert!(h.shows(gpui::Role::Status, "Nothing to commit"));
+}
+
+/// A workspace with nothing changed or committed still shows the Changes
+/// group, holding the placeholder.
+#[gpui::test]
+fn changes_tab_holds_the_placeholder_in_the_changes_group_with_no_changes(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [],
+    "hunks_by_file": [],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(h.shows(gpui::Role::Button, "Collapse Changes"));
+  assert!(h.shows(gpui::Role::Status, "No changes"));
+  let header = top_of(&mut h, "changes-section-toggle");
+  let empty = top_of(&mut h, "changes-empty");
+  assert!(header < empty, "placeholder under the Changes header");
+}
+
+/// With only conflicts left, the Changes group between Conflicts and
+/// Committed holds the placeholder.
+#[gpui::test]
+fn changes_tab_holds_the_placeholder_between_conflicts_and_committed(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [
+      {"path": "c.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false}
+    ],
+    "uncommitted_files": [],
+    "conflicted_files": ["c.rs"],
+    "hunks_by_file": [
+      {"path": "c.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-c", "+d"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, _) = workspace_harness(cx, host, committed_route(true));
+  assert!(!h.shows(gpui::Role::Status, "Nothing to commit"));
+  assert!(h.shows(gpui::Role::Status, "No changes"));
+  let conflicts = top_of(&mut h, "conflicts-section-toggle");
+  let header = top_of(&mut h, "changes-section-toggle");
+  let empty = top_of(&mut h, "changes-empty");
+  let committed = top_of(&mut h, "committed-section-toggle");
+  assert!(conflicts < header, "Conflicts above Changes");
+  assert!(header < empty, "placeholder under the Changes header");
+  assert!(empty < committed, "the Committed group follows");
 }
 
 /// The commit box sits in the Changes group: under its header, above its
@@ -615,6 +709,28 @@ fn reopening_the_tab_restores_viewed_files(cx: &mut TestAppContext) {
     "{:?}",
     host.writes()
   );
+}
+
+/// A file both committed and dirty is marked viewed at its working-copy
+/// diff, and stays viewed when Committed shows its branch diff instead.
+#[gpui::test]
+fn a_viewed_file_stays_viewed_when_committed_is_shown(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host_partly_committed(), changes_route());
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(true);
+    }
+  });
+  h.cx.run_until_parked();
+  let viewed = h.screen.read_with(&h.cx, |screen, cx| {
+    let workspace = screen.workspace.as_ref().expect("workspace").read(cx);
+    let changes = workspace.changes().expect("changes").read(cx);
+    changes.viewed.contains_key("a.rs")
+  });
+  assert!(viewed, "{:?}", host.writes());
+  assert!(!host.writes().contains(&"unmark viewed a.rs".to_string()));
 }
 
 #[gpui::test]
@@ -2339,4 +2455,53 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
     })
     .collect();
   assert_eq!(log, vec!["show"], "tooltip popup requests: {log:?}");
+}
+
+fn right_click(h: &mut Harness, selector: &'static str) {
+  let at = h.cx.debug_bounds(selector).expect("row").center();
+  h.cx
+    .simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+  h.cx
+    .simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+}
+
+/// The row menu marks the whole selection viewed, then not viewed.
+#[gpui::test]
+fn changes_tab_menu_marks_selected_files_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  let b = h.cx.debug_bounds("file-row-b.rs").expect("row").center();
+  h.cx.simulate_click(b, Modifiers::shift());
+  h.cx.run_until_parked();
+  right_click(&mut h, "file-row-b.rs");
+  h.pick("Mark 2 files as viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(
+      host
+        .writes()
+        .iter()
+        .any(|w| w.starts_with(&format!("mark viewed {path} "))),
+      "{:?}",
+      host.writes()
+    );
+  }
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark 2 files as not viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(host.writes().contains(&format!("unmark viewed {path}")));
+  }
+}
+
+/// A row outside the selection marks only itself.
+#[gpui::test]
+fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark as viewed");
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
 }

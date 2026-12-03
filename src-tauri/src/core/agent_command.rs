@@ -372,7 +372,8 @@ pub fn build_auto_command(
   let exports: String = options
     .env
     .iter()
-    .map(|(key, value)| format!("export {key}={}; ", shell_quote(value)))
+    // Each value is a profile's config dir; Codex won't start without it.
+    .map(|(key, value)| format!("export {key}={}; mkdir -p \"${key}\"; ", shell_quote(value)))
     .collect();
   command = format!(
     "( trap \"rm -rf {}\" EXIT; {exports}{}{command} ); {NOTIFY_ON_AGENT_EXIT}",
@@ -608,7 +609,8 @@ mod tests {
       &files(),
     )
     .unwrap();
-    let export = "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; claude ";
+    let export =
+      "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; mkdir -p \"$CLAUDE_CONFIG_DIR\"; claude ";
     assert!(command.contains(export), "{command}");
     // Inside the subshell, so the terminal's own shell keeps its config.
     assert!(command.find(" EXIT; ").unwrap() < command.find(export).unwrap());
