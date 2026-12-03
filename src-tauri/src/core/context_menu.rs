@@ -296,7 +296,7 @@ pub fn workspace_items(
   }
   items.push(
     MenuItem::item(
-      "Rename workspace",
+      "Rename branch",
       MenuAction::RenameWorkspace {
         repo_path: repo_path.into(),
         workspace_id: workspace.id,
@@ -847,7 +847,7 @@ mod tests {
       [
         "Copy branch name",
         "Copy link to GitHub PR",
-        "Rename workspace",
+        "Rename branch",
         "---",
         "Copy relative path",
         "Copy full path",
