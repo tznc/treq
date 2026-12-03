@@ -175,6 +175,10 @@ const config: Config = {
               label: 'Learn',
             },
             {
+              to: '/skills',
+              label: 'Skills',
+            },
+            {
               to: '/tools',
               label: 'Tools',
             },
@@ -205,11 +209,6 @@ const config: Config = {
               label: 'Compare',
             },
           ],
-        },
-        {
-          to: '/skills',
-          label: 'Skills',
-          position: 'left',
         },
         {
           to: '/pricing',
