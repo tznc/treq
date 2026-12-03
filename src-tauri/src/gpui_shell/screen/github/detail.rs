@@ -944,14 +944,17 @@ impl GithubView {
         .on_right_click(copy_link),
       );
     let checks = self.detail.checks.clone().filter(|c| c.total > 0);
+    let (title, body) = self.pr_text_editors(pr, cx);
+    // An open title editor takes the whole row.
+    let buttons = (!title.read(cx).is_editing()).then_some(buttons);
     let head = div()
       .child(
         div()
           .flex()
           .items_start()
           .gap_3()
-          .child(Self::title(&pr.title))
-          .child(buttons),
+          .child(div().flex_1().min_w_0().child(title))
+          .children(buttons),
       )
       .child(
         div()
@@ -1120,7 +1123,13 @@ impl GithubView {
         .child(head)
         .children(checks_list)
         .children(treq)
-        .children(self.body("github-pr-body", &pr.body, p))
+        .child(
+          div()
+            .bg(p.muted.opacity(0.3))
+            .rounded(radius::MD)
+            .p_3()
+            .child(body),
+        )
         .children(self.comments(&pr.comments, &pr.reviews, p, cx))
         .child(add),
     )

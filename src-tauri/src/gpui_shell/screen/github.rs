@@ -57,6 +57,7 @@ mod detail;
 mod mention;
 mod new_pr;
 pub(super) mod parts;
+mod pr_text;
 
 use parts::named;
 
@@ -282,6 +283,8 @@ pub struct GithubView {
   /// button does not open it again.
   popover_closed: Option<(Popover, Instant)>,
   pub(super) workspaces: Vec<Workspace>,
+  /// The open PR's title and description editors.
+  pr_text: Option<pr_text::PrTextEditors>,
   pub(super) logs_enabled: bool,
   /// The dialog's focus, for Escape.
   dialog_focus: FocusHandle,
@@ -346,6 +349,7 @@ impl GithubView {
       reaction_picker: None,
       popover_closed: None,
       workspaces: Vec::new(),
+      pr_text: None,
       logs_enabled: false,
       hovered: Intent::default(),
       dialog_focus: cx.focus_handle(),
