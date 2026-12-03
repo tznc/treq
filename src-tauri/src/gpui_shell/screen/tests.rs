@@ -69,6 +69,8 @@ struct FakeHost {
   /// What the workspace header reads.
   loaded: workspace_data::Loaded,
   pr: workspace_data::PrCache,
+  /// Syncing with the remote succeeds.
+  synced: bool,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -612,12 +614,20 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn sync(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
     self.record(format!("sync {workspace_id:?}"));
+    if self.synced {
+      return workspace_data::Outcome::ok("Synced", "Fetched and pushed".into());
+    }
     workspace_data::Outcome::failed("Sync failed", "offline".into())
   }
 
   fn reset_to_remote(&self, _: &str, workspace_id: i64) -> workspace_data::Outcome {
     self.record(format!("reset {workspace_id}"));
     workspace_data::Outcome::ok("Reset to remote", "Dropped 2 local commits".into())
+  }
+
+  fn close_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("close pr {number}"));
+    workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
   }
 
   fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
@@ -1378,6 +1388,15 @@ impl terminal_data::TerminalHost for FakeHost {
       "prepare {} {:?}",
       start.agent, start.pending_prompt
     ));
+    if let Some(p) = &start.profile {
+      self.record(format!("prepare profile {} {}", p.agent, p.name));
+    }
+    if let Some(m) = &start.mode {
+      self.record(format!(
+        "prepare mode {} {:?}",
+        m.name, start.permission_mode
+      ));
+    }
     Ok(terminal_data::Prepared {
       command: format!("{} --start", start.agent),
       skill_write_warning: None,

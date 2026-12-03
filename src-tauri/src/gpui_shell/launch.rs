@@ -102,7 +102,7 @@ impl LaunchStore for Store<'_> {
       IssueSource::Github => {
         let number: u64 = id
           .parse()
-          .map_err(|_| format!("Invalid GitHub issue number: {id}"))?;
+          .map_err(|e| format!("Invalid GitHub issue number: {id}: {e}"))?;
         crate::core::github_issues::open_or_create_workspace_from_github_issue(
           repo, number, title, url,
         )
@@ -268,6 +268,7 @@ pub fn auto_review(app: &AppHandle, event: crate::auto_review::AutoReviewEvent) 
         agent: launch::agent_kind(agent.as_deref()),
         session_name: Some("AI Review".into()),
         link: None,
+        profile: None,
       };
       if let Err(err) = backend.launch_session(&request, true) {
         backend.toast(ToastTone::Error, "Failed to start automatic review", err);
@@ -302,6 +303,7 @@ pub(super) fn start_deep_link(host: &dyn WindowHost, request: &AgentDeepLinkRequ
     agent: Some(request.agent.clone()),
     session_name: None,
     link: None,
+    profile: request.profile.clone(),
   };
   match host.launch(&launched, true) {
     Ok(()) => launch::deep_links()

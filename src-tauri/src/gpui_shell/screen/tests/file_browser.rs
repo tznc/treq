@@ -71,6 +71,11 @@ fn harness(cx: &mut TestAppContext, open: serde_json::Value) -> (Harness, Arc<Fa
   workspace_harness(cx, browser_host(), browser_route(open))
 }
 
+/// The README opens in its preview; line comments need its code.
+fn show_code(h: &mut Harness) {
+  h.click("markdown-code");
+}
+
 fn browser(h: &mut Harness) -> Entity<FileBrowserView> {
   h.cx.run_until_parked();
   h.screen.read_with(&h.cx, |screen, cx| {
@@ -92,9 +97,6 @@ fn file_browser_replaces_the_code_tab_and_opens_the_readme(cx: &mut TestAppConte
   assert_eq!(selected(&mut h), Some(format!("{BASE}/README.md")));
   assert!(h.shows(gpui::Role::Button, "Copy file contents"));
   assert!(h.shows(gpui::Role::Heading, "README.md"));
-  assert!(h.shows(gpui::Role::Button, "Line 1"));
-  assert!(h.shows(gpui::Role::Button, "Line 2"));
-  assert!(!h.shows(gpui::Role::Button, "Line 3"));
   assert!(h
     .rendered()
     .query_by_role(
@@ -102,13 +104,25 @@ fn file_browser_replaces_the_code_tab_and_opens_the_readme(cx: &mut TestAppConte
         .name(gpui_testing_library::TextMatch::regex("^Modified "))
     )
     .is_some());
-  // Markdown offers its preview; hidden directories are left out.
-  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  // Hidden directories are left out.
   assert!(h.shows(gpui::Role::Button, "src"));
   assert!(h.shows(gpui::Role::Button, ".github"));
   assert!(host
     .calls()
     .contains(&format!("read file {BASE}/README.md")));
+}
+
+#[gpui::test]
+fn file_browser_opens_markdown_in_its_preview(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(!h.shows(gpui::Role::Button, "Line 1"));
+  h.click("markdown-code");
+  assert!(h.shows(gpui::Role::Button, "Line 1"));
+  assert!(h.shows(gpui::Role::Button, "Line 2"));
+  assert!(!h.shows(gpui::Role::Button, "Line 3"));
+  h.click("markdown-preview-tab");
+  assert!(!h.shows(gpui::Role::Button, "Line 1"));
 }
 
 #[gpui::test]
@@ -213,6 +227,7 @@ fn comment_line_one(h: &mut Harness, text: &str) {
 #[gpui::test]
 fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
+  show_code(&mut h);
   assert!(!h.shows(gpui::Role::Status, "1 comment pending"));
   comment_line_one(&mut h, "Say who");
   assert!(h.shows(gpui::Role::Status, "1 comment pending"));
@@ -259,6 +274,7 @@ fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) 
 #[gpui::test]
 fn file_browser_finish_popover_stays_under_its_button_when_zoomed(cx: &mut TestAppContext) {
   let (mut h, _) = harness(cx, serde_json::json!({}));
+  show_code(&mut h);
   zoom(&mut h, 125);
   comment_line_one(&mut h, "Say who");
   h.click("finish-review");
@@ -282,6 +298,7 @@ fn file_browser_loads_the_kept_review(cx: &mut TestAppContext) {
     .to_string(),
   );
   let (mut h, _) = workspace_harness(cx, host, browser_route(serde_json::json!({})));
+  show_code(&mut h);
   assert!(h.shows(gpui::Role::Status, "1 comment pending"));
   assert!(h.shows(gpui::Role::Button, "Edit comment"));
 }
@@ -289,6 +306,7 @@ fn file_browser_loads_the_kept_review(cx: &mut TestAppContext) {
 #[gpui::test]
 fn file_browser_discards_the_review_after_confirming(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
+  show_code(&mut h);
   comment_line_one(&mut h, "Drop me");
   h.click("discard-review");
   assert!(h.shows(gpui::Role::Dialog, "Discard review?"));
@@ -352,6 +370,7 @@ fn file_browser_tree_menu_copies_paths(cx: &mut TestAppContext) {
 #[gpui::test]
 fn file_lines_show_their_numbers_in_a_gutter(cx: &mut TestAppContext) {
   let (mut h, _) = harness(cx, serde_json::json!({}));
+  show_code(&mut h);
   browser(&mut h);
   let gutter = h.cx.debug_bounds("code-gutter-1").expect("gutter");
   let line = h.cx.debug_bounds("code-line-1").expect("line");
@@ -363,6 +382,7 @@ fn file_lines_show_their_numbers_in_a_gutter(cx: &mut TestAppContext) {
 #[gpui::test]
 fn file_browser_discard_review_keeps_on_escape_and_discards_on_enter(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
+  show_code(&mut h);
   comment_line_one(&mut h, "Drop me");
   h.click("discard-review");
   h.cx.simulate_keystrokes("escape");

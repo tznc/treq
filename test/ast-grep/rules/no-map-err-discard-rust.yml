@@ -1,0 +1,25 @@
+id: no-map-err-discard-rust
+language: rust
+severity: error
+message: >
+  Do not discard the source error in `map_err(|_| …)`. It drops the reason
+  the call failed. Name the error and keep it in the new one, for example
+  `map_err(|e| format!("Invalid URL: {e}"))`, or convert it with a function
+  or `From` impl. If the error type is `()`, write `|()|` so the pattern says
+  there is nothing to keep.
+files:
+  - "src-tauri/**/*.rs"
+  - "crates/**/*.rs"
+rule:
+  kind: closure_expression
+  # One parameter, `_` or `_name`, with an optional type.
+  has:
+    field: parameters
+    regex: ^\|\s*_\w*\s*(:[^|]*)?\|$
+  inside:
+    kind: arguments
+    inside:
+      kind: call_expression
+      has:
+        field: function
+        regex: (^|[.:\s])map_err$

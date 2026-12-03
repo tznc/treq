@@ -13,7 +13,9 @@
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use std::{collections::HashMap, rc::Rc, sync::Arc, time::Instant};
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::base::TestSupportExt as _;
 use serde::Deserialize;
@@ -517,8 +519,7 @@ impl OnboardingView {
         endpoint_id: Some(endpoint_id),
         status,
       } if status == "ready" => (self.react)(press(format!("machines.connect:{endpoint_id}")), cx),
-      // The setup dialog signs in, creates, wakes or repairs the cloud
-      // workspace.
+      // The setup dialog signs in, creates, wakes or repairs the cloud workspace.
       Place::Cloud { .. } => (self.react)(press("machines.cloud".into()), cx),
       Place::DevContainer { repo_path, .. } => self.host.open_local(repo_path),
     }
@@ -646,8 +647,7 @@ fn live_status(
     },
   };
   div()
-    .id("machine-terminals-status")
-    .debug_selector(|| "machine-terminals-status".into())
+    .selector("machine-terminals-status")
     .role(gpui::Role::Status)
     .aria_label(gpui::SharedString::from(line.clone()))
     .flex()
@@ -796,7 +796,7 @@ impl OnboardingView {
     let busy = matches!(state, Some(None));
     let switchable = matches!(machine.place, Place::Ssh { .. });
     div()
-      .debug_selector(|| "machine-terminals".into())
+      .selector("machine-terminals")
       .pt_2()
       .border_t_1()
       .border_color(p.border)
@@ -854,7 +854,11 @@ impl OnboardingView {
   }
 
   /// The left panel: the machines by section, and adding one.
-  fn machines_panel(&self, ctx: &Ctx, cx: &mut Context<Self>) -> Div {
+  fn machines_panel(
+    &self,
+    ctx: &Ctx,
+    cx: &mut Context<Self>,
+  ) -> ObservedElement<gpui::Stateful<Div>> {
     let p = ctx.palette;
     let mut sections: Vec<(&'static str, Vec<AnyElement>)> = Vec::new();
     for machine in &self.listing.machines {
@@ -876,8 +880,7 @@ impl OnboardingView {
       running: false,
     }
     .section();
-    // Until there is an SSH host or a dev container, one Other machines
-    // group stands for both, with one +.
+    // Until an SSH host or dev container exists, one Other machines group with one + covers both.
     let offered = self.listing.ssh || self.listing.containers;
     let any_other =
       self.container.is_some() || sections.iter().any(|(s, _)| *s == ssh || *s == containers);
@@ -966,7 +969,7 @@ impl OnboardingView {
         .into_any_element(),
     });
     div()
-      .debug_selector(|| "onboarding-machines".into())
+      .selector("onboarding-machines")
       .flex_none()
       .w(zpx(MACHINES_WIDTH))
       .h_full()
@@ -995,7 +998,7 @@ impl OnboardingView {
             let empty = rows.is_empty();
             let group = group_id(section);
             div()
-              .debug_selector(move || group.into())
+              .selector(group)
               .pb_3()
               .child(
                 div()
@@ -1111,7 +1114,7 @@ impl OnboardingView {
         }
         let form = with_form.then(|| {
           div()
-            .debug_selector(|| "onboarding-remote-form".into())
+            .selector("onboarding-remote-form")
             .mx_2()
             .mt_2()
             .p_3()
@@ -1132,7 +1135,7 @@ impl OnboardingView {
         });
         Some(
           div()
-            .debug_selector(|| "onboarding-recent-group".into())
+            .selector("onboarding-recent-group")
             .pb_5()
             .child(
               div()
@@ -1148,8 +1151,7 @@ impl OnboardingView {
                 ))
                 // A name the user gave: kept as typed.
                 .child(
-                  // Short label (['machine name label']): 11px is fine.
-                  // ast-grep-ignore: gpui-text-xs-short-label-only
+                  // Short label (machine name). ast-grep-ignore: gpui-text-xs-short-label-only
                   ui::text(div(), TextSize::Xs)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.muted_foreground)
@@ -1215,7 +1217,7 @@ impl OnboardingView {
       .collect();
     let projects = (!shown.is_empty() || switcher.is_some()).then(|| {
       div()
-        .debug_selector(|| "onboarding-projects".into())
+        .selector("onboarding-projects")
         .pb_5()
         .child(
           ui::text(div(), TextSize::Sm)
@@ -1295,8 +1297,7 @@ impl OnboardingView {
       )
       .child(
         div()
-          .id("onboarding-recents")
-          .debug_selector(|| "onboarding-recents".into())
+          .selector("onboarding-recents")
           .flex_1()
           .min_h_0()
           .overflow_y_scroll()
@@ -1376,8 +1377,7 @@ where
     );
     return;
   }
-  // The rebase pass runs behind the window, which opens at once; its
-  // `prepare_repo` must not set the repository up a second time.
+  // The rebase pass runs behind the open window. Its `prepare_repo` must not set up the repo twice.
   if let Err(err) = core::init_deferring_rebase(path) {
     toast(
       ToastTone::Error,

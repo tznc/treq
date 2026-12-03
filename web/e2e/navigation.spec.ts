@@ -89,10 +89,10 @@ test.describe('Navbar navigation', () => {
     await expect(page.getByRole('heading', { name: 'Treq', level: 1 })).toBeVisible();
   });
 
-  test('Download button links to the latest release when signed out', async ({ page }) => {
+  test('Download button links to the download page when signed out', async ({ page }) => {
     await page.goto('/');
     await expect(nav(page).getByRole('link', { name: 'Download', exact: true }))
-      .toHaveAttribute('href', /^https:\/\/github\.com\/tznc\/treq\/releases\//);
+      .toHaveAttribute('href', '/download/');
   });
 
   test('installation lists each release target', async ({ page }) => {
@@ -278,10 +278,16 @@ test.describe('Navbar navigation', () => {
     await expect(page.getByRole('heading', { name: 'Roadmap', level: 1 })).toBeVisible();
   });
 
-  test('Tools link navigates to tools page', async ({ page }) => {
+  test('Discover holds Learn, Skills and Tools, and Skills navigates to the skills page', async ({ page }) => {
     await page.goto('/');
-    await clickNavDropdownItem(page, 'Discover', 'Tools');
-    await expect(page.getByRole('heading', { name: 'Tools', level: 1 })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Discover' }).hover();
+    const menu = nav(page)
+      .getByRole('list')
+      .filter({ has: page.getByRole('link', { name: 'Learn', exact: true }) });
+    await expect(menu.getByRole('link')).toHaveText(['Learn', 'Skills', 'Tools']);
+    await expect(nav(page).getByRole('link', { name: 'Skills', exact: true })).toHaveCount(1);
+    await menu.getByRole('link', { name: 'Skills', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Skills Library', level: 1 })).toBeVisible();
   });
 
   test('Changelog link navigates to changelog page', async ({ page }) => {

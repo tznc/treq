@@ -88,7 +88,7 @@ async function step(page: Page, what: string, run: () => Promise<void>): Promise
     await run();
   } catch (err) {
     trail.push(`  miss: ${(errorMessage(err).split("\n")[0] ?? "").slice(0, 120)}`);
-    await page.keyboard.press("Escape").catch(() => {});
+    await page.keyboard.press("Escape").catch((e) => trail.push(`  escape: ${errorMessage(e)}`));
   }
   await settle(page, 250);
   await alive(page, what);
