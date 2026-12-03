@@ -360,6 +360,15 @@ pub fn copy_link_menu(
   dark: bool,
   notify: impl Fn(NativeEvent) + 'static,
 ) -> PopupRequest {
+  PopupRequest::ShowMenu {
+    entries: native_entries(copy_link_items(url, notify)),
+    at,
+    dark,
+  }
+}
+
+/// [`copy_link_menu`]'s items, for a menu that adds its own.
+pub fn copy_link_items(url: String, notify: impl Fn(NativeEvent) + 'static) -> Vec<NativeMenuItem> {
   let notify = std::rc::Rc::new(notify);
   let copy = |label: &str, link: String| {
     let notify = notify.clone();
@@ -375,11 +384,7 @@ pub fn copy_link_menu(
   if let Some(treq) = crate::core::pr_link::treq_web_link(&url) {
     items.push(copy("Copy Treq link", treq));
   }
-  PopupRequest::ShowMenu {
-    entries: native_entries(items),
-    at,
-    dark,
-  }
+  items
 }
 
 /// Flips the check of checkbox item `id`, in a submenu too.
@@ -431,6 +436,8 @@ pub enum MenuIcon {
   FolderSearch,
   GitBranch,
   Link,
+  #[serde(rename = "git-pull-request-closed")]
+  PrClosed,
   Pencil,
   RotateCcw,
   Settings,
@@ -453,6 +460,7 @@ impl MenuIcon {
       MenuIcon::MessageSquare => theme::ICON_MESSAGE,
       MenuIcon::GitBranch => theme::ICON_BRANCH,
       MenuIcon::Link => theme::ICON_LINK,
+      MenuIcon::PrClosed => theme::ICON_PR_CLOSED,
       MenuIcon::Pencil => theme::ICON_PENCIL,
       MenuIcon::RotateCcw => theme::ICON_ROTATE_CCW,
       MenuIcon::Settings => theme::ICON_SETTINGS,

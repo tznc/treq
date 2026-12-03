@@ -992,6 +992,14 @@ impl WorkspaceView {
         "workspace.details" => self.open_popover("workspace-details", cx),
         "workspace.target" => self.open_popover("workspace-target", cx),
         "workspace.checks" => self.open_popover("workspace-checks", cx),
+        "workspace.closePr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ClosePr, cx, move |host| {
+              host.close_pr(&repo, number)
+            });
+          }
+        }
         "workspace.viewPrWeb" => {
           if let Some(Some(pr)) = &self.pr.pr {
             self.host.open_url(&pr.url);
@@ -1090,6 +1098,49 @@ impl WorkspaceView {
       let host = host.clone();
       let menu = popup::copy_link_menu(url, e.position, dark, move |e| host.notify(e));
       popups(menu, cx);
+    }
+  }
+
+  /// A right-click on the PR pill: its copy-link menu, plus Close pull
+  /// request while the PR is open.
+  fn pr_menu(&self, open: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (popups, host, dark, sink) = (
+      self.popups.clone(),
+      self.host.clone(),
+      self.dark,
+      self.sink.clone(),
+    );
+    let url = self.pr_url();
+    move |e, _, cx| {
+      let Some(url) = url.clone() else {
+        return;
+      };
+      let host = host.clone();
+      let mut items = popup::copy_link_items(url, move |e| host.notify(e));
+      if open {
+        let sink = sink.clone();
+        items.push(popup::NativeMenuItem::Separator);
+        items.push(
+          popup::NativeMenuItem::item("Close pull request", move |cx| {
+            sink(
+              ScreenAction::Press {
+                id: "workspace.closePr".into(),
+              },
+              cx,
+            )
+          })
+          .icon(popup::MenuIcon::PrClosed)
+          .destructive(),
+        );
+      }
+      popups(
+        popup::PopupRequest::ShowMenu {
+          entries: popup::native_entries(items),
+          at: e.position,
+          dark,
+        },
+        cx,
+      );
     }
   }
 
@@ -1550,7 +1601,7 @@ impl WorkspaceView {
       PrState::Closed => ("Closed", theme::ICON_PR_CLOSED, ui::Tone::GitClosed),
       PrState::Merged => ("Merged", theme::ICON_MERGE, ui::Tone::GitMerged),
     };
-    let copy = self.copy_link(self.pr_url());
+    let copy = self.pr_menu(pr.state == PrState::Open);
     let pill = ui::SplitButton::new("workspace-view-pr", label, p)
       .pill(tone)
       .icon(icon)
