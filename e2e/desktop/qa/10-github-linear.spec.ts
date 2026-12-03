@@ -77,6 +77,28 @@ test("github-linear: issues", async ({ page }) => {
   await settle(page, 600);
 });
 
+test("github-linear: edit an issue's title and description", async ({ page }) => {
+  await github(page);
+  await page.mouse.click(ISSUES_TAB.x, ISSUES_TAB.y);
+  await settle(page, 1500);
+  await page.mouse.click(FIRST_ROW.x, FIRST_ROW.y);
+  await expect(page.getByRole("button", { name: "Edit description" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit description" }).click();
+  await expect(page.getByRole("textbox", { name: "Issue description" })).toBeVisible();
+  await settle(page, 600);
+  await capture(page, {
+    name: "10-github-issue-description-editing",
+    title: "Issue: description editor open",
+    expectations: [
+      "The title keeps its pencil beside the Delete / Agent / Open in web buttons",
+      "The description card shows a multi-line editor with Cancel and Save right-aligned under it",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await settle(page, 600);
+  await expect(page.getByRole("button", { name: "Edit title" })).toBeVisible();
+});
+
 test("github-linear: pull requests", async ({ page }) => {
   await github(page);
   await page.mouse.click(PRS_TAB.x, PRS_TAB.y);

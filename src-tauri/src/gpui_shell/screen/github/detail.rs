@@ -25,6 +25,7 @@ use crate::{
     screen::{
       code::markdown,
       github_data::{self as data, CiState, GithubHost, IssueChange, PrChange, Tab},
+      text_editor::TextEditor,
     },
     theme::{self, Palette},
     time,
@@ -136,50 +137,6 @@ impl GithubView {
         }
       },
       cx,
-    );
-  }
-
-  /// `IssueEditForm`'s Save: the editor closes once the issue is read again.
-  fn save_issue(&mut self, cx: &mut Context<Self>) {
-    let Some((title, body)) = self.detail.editing.clone() else {
-      return;
-    };
-    if title.trim().is_empty() {
-      return;
-    }
-    let Some(key) = self.detail.key.clone() else {
-      return;
-    };
-    if !self.detail.busy.insert(Busy::Save) {
-      return;
-    }
-    let generation = self.detail.generation;
-    self.run(
-      cx,
-      move |host| {
-        host.change_issue(&key.repo, key.number, &IssueChange::Edit { title, body })?;
-        Ok(host.issue(&key.repo, key.number).ok())
-      },
-      move |view, result: Result<Option<GhIssue>, String>, cx| {
-        if view.detail.generation != generation {
-          return;
-        }
-        view.detail.busy.remove(&Busy::Save);
-        match result {
-          Ok(issue) => {
-            if issue.is_some() {
-              view.detail.issue = issue;
-            }
-            view.detail.editing = None;
-            view.reload_list(false, cx);
-          }
-          Err(err) => view.host.notify(
-            Toast::error("Failed to update issue")
-              .description(err)
-              .into(),
-          ),
-        }
-      },
     );
   }
 
@@ -355,28 +312,13 @@ impl GithubView {
       .gap_4()
   }
 
-  fn title(title: &str) -> Div {
-    ui::text(div(), TextSize::Xl)
-      .flex_1()
-      .min_w_0()
-      .font_weight(FontWeight::SEMIBOLD)
-      .child(title.to_string())
-  }
-
-  fn body(&self, id: &str, body: &Option<String>, p: &Palette) -> Option<Div> {
-    let body = body.as_deref().filter(|b| !b.is_empty())?;
-    Some(
-      div()
-        .bg(p.muted.opacity(0.3))
-        .rounded(radius::MD)
-        .p_3()
-        .child(markdown(
-          SharedString::from(id.to_string()),
-          body,
-          13.,
-          self.dark,
-        )),
-    )
+  /// The description's card under the heading.
+  fn text_card(editor: gpui::Entity<TextEditor>, p: &Palette) -> Div {
+    div()
+      .bg(p.muted.opacity(0.3))
+      .rounded(radius::MD)
+      .p_3()
+      .child(editor)
   }
 
   /// The comments and, on a pull request, its reviewers' verdicts.
@@ -552,11 +494,16 @@ impl GithubView {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
-    let head = match self.detail.editing.clone() {
-      Some((title, body)) => self
-        .edit_form(&title, &body, p, window, cx)
-        .into_any_element(),
-      None => {
+    let (title_editor, body_editor) = self.detail_text_editors(
+      Tab::Issues,
+      issue.number,
+      issue.title.clone(),
+      issue.body.clone().unwrap_or_default(),
+      cx,
+    );
+    let editing = title_editor.read(cx).is_editing();
+    let head = {
+      {
         let (number, url, title) = (issue.number, issue.url.clone(), issue.title.clone());
         let open = url.clone();
         let copy_link = self.copy_link(url.clone());
@@ -565,24 +512,6 @@ impl GithubView {
           .flex_none()
           .items_center()
           .gap_2()
-          .child(
-            Button::new("github-edit", p)
-              .aria_label("Edit issue")
-              .variant(Variant::Ghost)
-              .size(Size::Icon)
-              .w(zpx(32.))
-              .h(zpx(32.))
-              .icon(theme::ICON_PENCIL, 16.)
-              .on_click(cx.listener({
-                let (title, body) = (issue.title.clone(), issue.body.clone().unwrap_or_default());
-                move |view, _, _, cx| {
-                  view.detail.editing = Some((title.clone(), body.clone()));
-                  view.reset_field("github.edit.title");
-                  view.reset_field("github.edit.body");
-                  cx.notify();
-                }
-              })),
-          )
           .child(
             Button::new("github-delete", p)
               .aria_label("Delete issue")
@@ -624,8 +553,9 @@ impl GithubView {
               .flex()
               .items_start()
               .gap_3()
-              .child(Self::title(&issue.title))
-              .child(buttons),
+              .child(div().flex_1().min_w_0().child(title_editor))
+              // An open title editor takes the whole row.
+              .when(!editing, |d| d.child(buttons)),
           )
           .child(
             div()
@@ -650,7 +580,6 @@ impl GithubView {
           .into_any_element()
       }
     };
-    let editing = self.detail.editing.is_some();
     let closing = self.detail.busy.contains(&Busy::Close);
     let reopening = self.detail.busy.contains(&Busy::Reopen);
     let actions = if issue.state == "OPEN" {
@@ -744,79 +673,10 @@ impl GithubView {
     Self::scroll(
       Self::content()
         .child(head)
-        .when(!editing, |d| {
-          d.children(self.body("github-issue-body", &issue.body, p))
-        })
+        .child(Self::text_card(body_editor, p))
         .children(self.comments(&issue.comments, &[], p, cx))
         .child(add),
     )
-  }
-
-  /// `IssueEditForm`.
-  fn edit_form(
-    &mut self,
-    title: &str,
-    body: &str,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
-    let title_state = self.input("github.edit.title", title, "Title", window, cx);
-    let body_state = self.textarea(
-      "github.edit.body",
-      body,
-      "Description (optional)",
-      8,
-      window,
-      cx,
-    );
-    let saving = self.detail.busy.contains(&Busy::Save);
-    div()
-      .flex()
-      .flex_col()
-      .gap_2()
-      .child(ui::text(
-        div().child(form::input_field(
-          "github-edit-title",
-          &title_state,
-          false,
-          false,
-        )),
-        TextSize::Sm,
-      ))
-      .child(ui::text(
-        div().child(form::textarea_field(&body_state, false, false)),
-        TextSize::Sm,
-      ))
-      .child(
-        div()
-          .flex()
-          .gap_2()
-          .child(
-            parts::busy_spinner(
-              Button::new("github-edit-save", p)
-                .size(Size::Sm)
-                .gap_1()
-                .disabled(title.trim().is_empty() || saving),
-              "github-edit-save",
-              saving,
-              p.primary_foreground,
-            )
-            .label("Save")
-            .on_click(cx.listener(|view, _, _, cx| view.save_issue(cx))),
-          )
-          .child(
-            Button::new("github-edit-cancel", p)
-              .variant(Variant::Ghost)
-              .size(Size::Sm)
-              .disabled(saving)
-              .label("Cancel")
-              .on_click(cx.listener(|view, _, _, cx| {
-                view.detail.editing = None;
-                cx.notify();
-              })),
-          ),
-      )
   }
 
   /// `DeleteIssueButton`'s confirmation.
@@ -946,7 +806,13 @@ impl GithubView {
         .on_right_click(copy_link),
       );
     let checks = self.detail.checks.clone().filter(|c| c.total > 0);
-    let (title, body) = self.pr_text_editors(pr, cx);
+    let (title, body) = self.detail_text_editors(
+      Tab::Prs,
+      pr.number,
+      pr.title.clone(),
+      pr.body.clone().unwrap_or_default(),
+      cx,
+    );
     // An open title editor takes the whole row.
     let buttons = (!title.read(cx).is_editing()).then_some(buttons);
     let head = div()
@@ -1125,13 +991,7 @@ impl GithubView {
         .child(head)
         .children(checks_list)
         .children(treq)
-        .child(
-          div()
-            .bg(p.muted.opacity(0.3))
-            .rounded(radius::MD)
-            .p_3()
-            .child(body),
-        )
+        .child(Self::text_card(body, p))
         .children(self.comments(&pr.comments, &pr.reviews, p, cx))
         .child(add),
     )
