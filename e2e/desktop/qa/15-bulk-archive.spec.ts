@@ -3,7 +3,7 @@
 // both (no archive bar under the list).
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { focusMain, openWorkspace, popupBox, ready, row, settle, xPointer } from "./helpers.ts";
+import { focusMain, openWorkspace, ready, row, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -29,7 +29,7 @@ test("bulk-archive: right-click opens the multi-select menu", async ({ page }) =
     ],
   });
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Open in…" (the fourth row) opens a submenu on hover.
   await xPointer(page, menu.x + 100, menu.y + 120);
