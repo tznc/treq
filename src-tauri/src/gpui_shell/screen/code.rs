@@ -2164,7 +2164,7 @@ impl CodeView {
     let panel = menu_panel("workspace-stack-menu", p)
       .top(zpx(28.))
       .right_0()
-      .w(zpx(260.))
+      .w(zpx(220.))
       .children(self.stack_menu_items(p, cx));
     let open = self.menu == Some(Menu::Stack) && !self.stack_busy;
     let el = div().relative().child(button).when(open, |this| {
@@ -2202,17 +2202,15 @@ impl CodeView {
       )
     };
     let mut items = Vec::new();
-    if let Some(stack) = &self.github_stack {
+    if self.github_stack.is_some() {
       items.push(
         ui::MenuItem::new("workspace-stack-open", "Open on GitHub", p)
-          .description(format!("See stack #{} on its pull request", stack.number))
           .on_click(cx.listener(|view, _, _, cx| view.open_stack_on_github(cx))),
       );
     }
     if self.stack_cli == Some(false) {
       items.push(
         ui::MenuItem::new("workspace-stack-install", "Install gh stack", p)
-          .description("The GitHub CLI extension that changes stacks")
           .on_click(change(StackChange::Install)),
       );
       return items;
@@ -2221,11 +2219,6 @@ impl CodeView {
       let ready = !open.is_empty() && open.len() == rows.len();
       items.push(
         ui::MenuItem::new("workspace-stack-create", "Create stack on GitHub", p)
-          .description(if ready {
-            "Stack these pull requests on GitHub, in this order"
-          } else {
-            "Each workspace needs an open pull request first"
-          })
           .disabled(!ready)
           // A disabled item still hears clicks.
           .when(ready, |item| item.on_click(change(StackChange::Link(open)))),
@@ -2238,22 +2231,16 @@ impl CodeView {
     if missing {
       items.push(
         ui::MenuItem::new("workspace-stack-link", "Add missing pull requests", p)
-          .description(format!(
-            "Add this stack's other pull requests to #{}",
-            stack.number
-          ))
           .on_click(change(StackChange::Link(open))),
       );
     }
     let number = stack.number;
     items.push(
       ui::MenuItem::new("workspace-stack-unstack", "Unstack on GitHub", p)
-        .description("Keep the pull requests, without the stack")
         .on_click(change(StackChange::Unstack(number))),
     );
     items.push(
       ui::MenuItem::new("workspace-stack-merge", "Merge stack…", p)
-        .description("Merge every pull request in it at once")
         .on_click(cx.listener(move |view, _, _, cx| view.ask_merge_stack(number, cx))),
     );
     items
