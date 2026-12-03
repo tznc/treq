@@ -135,13 +135,6 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
       "Rendered Markdown (headings, no line numbers); Preview selected in the Code/Preview toggle",
     ],
   });
-  await page.getByTestId("markdown-code").click();
-  await settle(page, 1000);
-  await capture(page, {
-    name: "03-code-file-view-markdown",
-    title: "File view: README.md as code",
-    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
-  });
 
   // Cmd+F searches the rendered preview: "ingest" shows twice in it.
   await page.keyboard.press(`${mod}+f`);
@@ -169,6 +162,14 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   });
   await page.keyboard.press("Escape");
   await expect(find).toHaveCount(0);
+
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 1000);
+  await capture(page, {
+    name: "03-code-file-view-markdown",
+    title: "File view: README.md as code",
+    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
+  });
 
   await page.keyboard.press(`${mod}+p`);
   await expect(search).toBeVisible();
