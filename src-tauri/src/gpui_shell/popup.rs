@@ -1403,6 +1403,10 @@ struct InWindow {
 /// Opens a menu of `entries` in window `owner`'s `slot`, in place of the one
 /// there, placed by `place` given its size and `viewport`, the window's
 /// box in its own coordinates.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "a menu's window, slot, rows, look and placement, each needed to open it"
+)]
 fn open_in_window(
   cx: &mut App,
   owner: &str,
