@@ -13,7 +13,8 @@ use crate::{
   github::PrInfo,
   gpui_shell::screen::display_title,
   gpui_shell::sidebar::{
-    open_pr_first, PrState, RepoSection, RowStatus, SidebarRow, SidebarSnapshot, StatusColor,
+    open_pr_first, PrState, RepoSection, ReviewPip, RowStatus, SidebarRow, SidebarSnapshot,
+    StatusColor,
   },
   local_db::Workspace,
 };
@@ -53,13 +54,17 @@ fn pr_state(pr: &PrInfo) -> PrState {
   }
 }
 
-/// An open, non-draft PR whose review decision is an approval.
-pub fn is_approved(pr: &PrInfo) -> bool {
-  pr_state(pr) == PrState::Open
-    && pr
-      .review_decision
-      .as_deref()
-      .is_some_and(|d| d.eq_ignore_ascii_case("APPROVED"))
+/// The pip an open, non-draft PR's review decision earns: approved or
+/// changes requested. Pending reviews earn none.
+pub fn review_pip(pr: &PrInfo) -> Option<ReviewPip> {
+  if pr_state(pr) != PrState::Open {
+    return None;
+  }
+  match pr.review_decision.as_deref()?.to_uppercase().as_str() {
+    "APPROVED" => Some(ReviewPip::Approved),
+    "CHANGES_REQUESTED" => Some(ReviewPip::ChangesRequested),
+    _ => None,
+  }
 }
 
 /// `repoDisplayLabels`: each repository's directory name, or `parent/name`
@@ -213,7 +218,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
                   streaming.get(branch).copied().unwrap_or(false),
                 ),
                 pr,
-                approved: info.is_some_and(is_approved),
+                review: info.and_then(review_pip),
                 target: workspace.target_branch.clone(),
                 archiving: false,
                 exiting: false,
@@ -340,7 +345,7 @@ mod tests {
   }
 
   #[test]
-  fn approved_means_an_open_pr_with_an_approving_review() {
+  fn review_pip_shows_an_open_prs_review_decision() {
     let pr = |state: &str, draft: bool, decision: Option<&str>| PrInfo {
       number: 1,
       title: String::new(),
@@ -353,11 +358,25 @@ mod tests {
       body: String::new(),
       review_decision: decision.map(Into::into),
     };
-    assert!(is_approved(&pr("OPEN", false, Some("APPROVED"))));
-    assert!(!is_approved(&pr("OPEN", false, Some("REVIEW_REQUIRED"))));
-    assert!(!is_approved(&pr("OPEN", false, None)));
-    assert!(!is_approved(&pr("OPEN", true, Some("APPROVED"))));
-    assert!(!is_approved(&pr("MERGED", false, Some("APPROVED"))));
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("APPROVED"))),
+      Some(ReviewPip::Approved)
+    );
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("CHANGES_REQUESTED"))),
+      Some(ReviewPip::ChangesRequested)
+    );
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("REVIEW_REQUIRED"))),
+      None
+    );
+    assert_eq!(review_pip(&pr("OPEN", false, None)), None);
+    assert_eq!(review_pip(&pr("OPEN", true, Some("APPROVED"))), None);
+    assert_eq!(review_pip(&pr("MERGED", false, Some("APPROVED"))), None);
+    assert_eq!(
+      review_pip(&pr("CLOSED", false, Some("CHANGES_REQUESTED"))),
+      None
+    );
   }
 
   #[test]

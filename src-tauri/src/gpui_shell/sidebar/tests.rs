@@ -15,7 +15,7 @@ fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
     conflicted: false,
     status: None,
     pr: None,
-    approved: false,
+    review: None,
     target: None,
     archiving: false,
     exiting: false,
@@ -1560,17 +1560,39 @@ fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn approved_pr_puts_a_pip_on_the_branch_icon(cx: &mut TestAppContext) {
+fn reviewed_prs_put_a_pip_past_the_branch_icons_corner(cx: &mut TestAppContext) {
   let mut approved = pr_row(7, 0, Some(PrState::Open));
-  approved.approved = true;
+  approved.review = Some(ReviewPip::Approved);
+  let mut changes = pr_row(8, 0, Some(PrState::Open));
+  changes.review = Some(ReviewPip::ChangesRequested);
   let mut h = Harness::new(
     cx,
-    snapshot(vec![approved, pr_row(8, 0, Some(PrState::Open))]),
+    snapshot(vec![approved, changes, pr_row(9, 0, Some(PrState::Open))]),
   );
-  let icon = h.bounds("workspace-7-icon").expect("icon");
-  let pip = h.bounds("workspace-7-approved").expect("pip");
-  // Sits on the icon's bottom-right corner.
-  assert!((pip.right() - icon.right()).abs() <= gpui::px(2.));
-  assert!((pip.bottom() - icon.bottom()).abs() <= gpui::px(2.));
+  for (id, selector) in [
+    (7, "workspace-7-approved"),
+    (8, "workspace-8-changes-requested"),
+  ] {
+    let icon = h
+      .bounds(["workspace-7-icon", "workspace-8-icon"][id - 7])
+      .expect("icon");
+    let pip = h.bounds(selector).expect("pip");
+    // Hangs off the bottom-right corner rather than covering the icon.
+    assert!(
+      pip.right() > icon.right() + gpui::px(2.),
+      "{selector} right"
+    );
+    assert!(
+      pip.bottom() > icon.bottom() + gpui::px(1.),
+      "{selector} bottom"
+    );
+    assert!(
+      pip.left() > icon.left() + icon.size.width / 2.,
+      "{selector} left"
+    );
+  }
+  assert!(h.bounds("workspace-7-changes-requested").is_none());
   assert!(h.bounds("workspace-8-approved").is_none());
+  assert!(h.bounds("workspace-9-approved").is_none());
+  assert!(h.bounds("workspace-9-changes-requested").is_none());
 }
