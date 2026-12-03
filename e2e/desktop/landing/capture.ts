@@ -111,15 +111,24 @@ function file(page: Page, path: string) {
   return page.getByRole("button", { name: path, exact: true });
 }
 
-function row(page: Page, branch: string) {
-  return page.getByRole("button", { name: branch, exact: true });
+// The fake `gh` PR titles; untitled workspaces take them on the first PR poll.
+const PR_TITLES: Record<string, string> = {
+  [MARKETING]: "feat: handle empty event messages",
+  [CACHE]: "feat: keyvalues cache",
+};
+
+/** A workspace's sidebar row: its branch until the PR poll, then its PR title. */
+function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
+  const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
+  const title = PR_TITLES[branch];
+  return title
+    ? byBranch.or(page.getByRole("button", { name: title, exact: true, ...options }))
+    : byBranch;
 }
 
 async function openWorkspace(page: Page, branch: string): Promise<void> {
   await row(page, branch).click();
-  await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
-  ).toBeVisible();
+  await expect(row(page, branch, { selected: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string): Promise<void> {
