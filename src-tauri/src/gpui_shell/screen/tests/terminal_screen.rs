@@ -207,6 +207,47 @@ fn terminal_draws_output_and_types_into_the_pty(cx: &mut TestAppContext) {
   );
 }
 
+fn arrow_writes(cx: &mut TestAppContext, output: &str) -> Vec<String> {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let pty = agent_pty();
+  host.output(&pty, output);
+  h.cx.run_until_parked();
+  click_terminal(&mut h);
+  h.cx
+    .simulate_keystrokes("cmd-left cmd-right shift-left shift-right");
+  let prefix = format!("write {pty} ");
+  host
+    .calls()
+    .into_iter()
+    .filter_map(|c| c.strip_prefix(&prefix).map(str::to_owned))
+    .collect()
+}
+
+/// At a shell prompt Cmd+arrows jump to the line's ends and Shift+arrows
+/// move the cursor: zsh and bash print `;2D` for xterm's Shift+← unbound.
+#[gpui::test]
+fn cmd_and_shift_arrows_move_the_shell_cursor(cx: &mut TestAppContext) {
+  assert_eq!(
+    arrow_writes(cx, "$ "),
+    ["\"\\u{1}\"", "\"\\u{5}\"", "\"\\u{1b}[D\"", "\"\\u{1b}[C\""]
+  );
+}
+
+/// A full-screen program (vim, tmux) still gets xterm's Shift+arrows.
+#[gpui::test]
+fn shift_arrows_keep_their_modifier_on_the_alternate_screen(cx: &mut TestAppContext) {
+  assert_eq!(
+    arrow_writes(cx, "\x1b[?1049h"),
+    [
+      "\"\\u{1}\"",
+      "\"\\u{5}\"",
+      "\"\\u{1b}[1;2D\"",
+      "\"\\u{1b}[1;2C\""
+    ]
+  );
+}
+
 /// Claude Code and the shell both read `\` then Enter as a new line.
 #[gpui::test]
 fn shift_enter_sends_a_backslash_and_enter(cx: &mut TestAppContext) {
