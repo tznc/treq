@@ -234,7 +234,7 @@ impl Render for FilePicker {
           let id = SharedString::from(format!("file-picker-item-{i}"));
           ui::Row::new(id, &p)
             .role(gpui::Role::ListBoxOption)
-            .label(hit.path.clone())
+            .label(format!("{}, {}", hit.path, hit.repo_name()))
             .selected(i == selected)
             .density(ui::RowDensity::Default)
             .px_3()
