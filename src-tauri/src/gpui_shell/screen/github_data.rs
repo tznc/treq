@@ -672,6 +672,7 @@ mod tests {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     };
     let statuses = HashMap::from([
       ("open".to_string(), Some(info("OPEN"))),

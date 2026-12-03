@@ -116,6 +116,9 @@ pub struct SidebarRow {
   pub conflicted: bool,
   pub status: Option<RowStatus>,
   pub pr: Option<PrState>,
+  /// The open PR's review decision, as a pip on the branch icon.
+  #[serde(default)]
+  pub review: Option<ReviewPip>,
   /// The branch the workspace merges into.
   #[serde(default)]
   pub target: Option<String>,
@@ -158,6 +161,15 @@ pub enum StatusColor {
   Red,
   Yellow,
   Neutral,
+}
+
+/// An open PR's review decision: a green pip when approved, a red one when
+/// changes are requested.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewPip {
+  Approved,
+  ChangesRequested,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -1519,11 +1531,31 @@ impl Sidebar {
       // The React sidebar flips the branch icon vertically.
       div()
         .selector(format!("{prefix}workspace-{id}-icon"))
+        .relative()
         .flex_none()
         .child(
           icon(theme::ICON_PR, 12., branch_color)
             .with_transformation(Transformation::scale(gpui::size(1., -1.))),
         )
+        // The PR's review decision: a pip hanging off the bottom-right corner.
+        .when_some(row.review, |this, review| {
+          let (name, color) = match review {
+            ReviewPip::Approved => ("approved", palette.success),
+            ReviewPip::ChangesRequested => ("changes-requested", palette.pr_closed),
+          };
+          this.child(
+            div()
+              .selector(format!("{prefix}workspace-{id}-{name}"))
+              .absolute()
+              .right(px(-4.))
+              .bottom(px(-3.))
+              .size(px(6.))
+              .rounded_full()
+              .border_1()
+              .border_color(palette.sidebar)
+              .bg(color),
+          )
+        })
         .into_any_element()
     };
 
