@@ -211,6 +211,9 @@ pub struct FileBrowserView {
   code_edit: Option<edit::CodeEdit>,
   /// The editor closed with no window at hand: the next frame refocuses.
   refocus_code: bool,
+  /// In a modal over another view: no header, and an edit to start.
+  in_modal: bool,
+  pending_edit: Option<u32>,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -286,6 +289,8 @@ impl FileBrowserView {
       picked: Picked::default(),
       code_edit: None,
       refocus_code: false,
+      in_modal: false,
+      pending_edit: None,
     };
     this.start(route, cx);
     this
@@ -753,6 +758,7 @@ impl FileBrowserView {
     }
     self.rows_key.clear();
     self.index_matches();
+    self.start_pending_edit(cx);
     cx.notify();
   }
 
@@ -1305,7 +1311,7 @@ impl Render for FileBrowserView {
         MouseButton::Left,
         cx.listener(|view, _, _, cx| view.end_drag(cx)),
       )
-      .child(header)
+      .children((!self.in_modal).then_some(header))
       .child(
         div()
           .flex_1()

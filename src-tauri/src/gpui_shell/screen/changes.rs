@@ -7,6 +7,7 @@
 //!
 //! [`changes_data`]: super::changes_data
 
+mod file_edit;
 mod keys;
 mod line_edit;
 pub(in crate::gpui_shell::screen) mod pr;
@@ -253,6 +254,9 @@ pub struct ChangesView {
   focus: FocusHandle,
   /// Hidden while another tab or workspace shows.
   hidden: bool,
+  /// What Cmd+E opens files through, and the file it opened.
+  files: Option<Arc<dyn super::file_browser_data::FileBrowserHost>>,
+  file_edit: Option<file_edit::FileEdit>,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -347,6 +351,8 @@ impl ChangesView {
       pr: None,
       focus: cx.focus_handle(),
       hidden: false,
+      files: None,
+      file_edit: None,
       _subscriptions: Vec::new(),
     }
   }
@@ -2010,9 +2016,10 @@ impl Render for ChangesView {
       .on_key_down(cx.listener(|view, e: &KeyDownEvent, window, cx| {
         let k = &e.keystroke;
         let held = crate::gpui_shell::keys::held(k.modifiers);
-        if view.focus.is_focused(window)
-          && !(held.platform || held.control || held.alt)
-          && view.diff_key(&k.key, held, cx)
+        let focused = view.focus.is_focused(window);
+        let command = held.platform || held.control;
+        if focused && !(command || held.alt) && view.diff_key(&k.key, held, cx)
+          || focused && command && !held.shift && k.key == "e" && view.open_file_edit(cx)
         {
           cx.stop_propagation();
         } else if k.key == "c"
@@ -2087,12 +2094,14 @@ impl Render for ChangesView {
     let dialog = self.discard_all_dialog(window, &p, cx);
     let finish = self.finish_popover(&p, cx);
     let review_dialog = self.review_dialog(window, &p, cx);
+    let file_edit = self.file_edit_dialog(window, &p, cx);
     root
       .children(sidebar)
       .child(main)
       .children(dialog)
       .children(finish)
       .children(review_dialog)
+      .children(file_edit)
   }
 }
 

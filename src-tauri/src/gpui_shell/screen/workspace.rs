@@ -660,7 +660,12 @@ impl WorkspaceView {
         };
         self.changes.prefetch(
           key,
-          |cx| cx.new(|cx| ChangesView::new(parent, options, host, react, popups, dark, cx)),
+          |cx| {
+            let files: Arc<dyn FileBrowserHost> = host.clone();
+            cx.new(|cx| {
+              ChangesView::new(parent, options, host, react, popups, dark, cx).with_files(files)
+            })
+          },
           cx,
         );
       }
@@ -2328,7 +2333,10 @@ impl WorkspaceView {
         was_drawn,
         |cx| {
           let (parent, options) = (parent.clone(), options.clone());
-          cx.new(|cx| ChangesView::new(parent, options, host, react, popups, dark, cx))
+          let files: Arc<dyn FileBrowserHost> = host.clone();
+          cx.new(|cx| {
+            ChangesView::new(parent, options, host, react, popups, dark, cx).with_files(files)
+          })
         },
         cx,
       );

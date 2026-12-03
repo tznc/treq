@@ -78,6 +78,32 @@ impl FileBrowserView {
     true
   }
 
+  /// Shown in a modal over another view, with no header of its own: opens
+  /// the tree to the file and, once it reads, edits all of it from `line`.
+  pub(in crate::gpui_shell::screen) fn edit_in_modal(&mut self, line: u32, cx: &mut Context<Self>) {
+    self.in_modal = true;
+    self.pending_edit = Some(line);
+    let Some(file) = self.selected.clone() else {
+      return;
+    };
+    let base = self.base();
+    let dirs = std::path::Path::new(&file).ancestors().skip(1);
+    for dir in dirs.map(|d| d.to_string_lossy().into_owned()) {
+      if dir.len() <= base.len() || !dir.starts_with(&base) {
+        break;
+      }
+      self.load_dir(dir, false, true, cx);
+    }
+  }
+
+  /// The file read: the edit [`Self::edit_in_modal`] asked for starts.
+  pub(super) fn start_pending_edit(&mut self, cx: &mut Context<Self>) {
+    if let Some(line) = self.pending_edit.take() {
+      self.selection = Some((line, line));
+      self.start_code_edit(true, cx);
+    }
+  }
+
   /// Builds the editor the first frame after E or Cmd+E.
   pub(super) fn ensure_code_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if std::mem::take(&mut self.refocus_code) {

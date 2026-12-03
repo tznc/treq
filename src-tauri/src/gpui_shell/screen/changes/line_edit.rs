@@ -4,7 +4,7 @@
 //! file no longer reads as the editor last saw it.
 
 use super::*;
-use crate::core::review::{editable_lines, selection};
+use crate::core::review::{editable_lines, selection, EditableLines};
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::screen::code_editor::{written_lines, CodeEditor, CodeEditorEvent};
 use gpui::{AnyElement, Subscription};
@@ -28,21 +28,7 @@ impl ChangesView {
     if self.read_only() || self.review.line_edit.is_some() {
       return false;
     }
-    let picked = match (&self.review.selection, &self.review.text) {
-      (Some(s), _) => Some((s.path.clone(), s.lines.clone(), s.head.0)),
-      (None, Some(t)) => self.file_hunks(&t.path).map(|d| {
-        let rows = selection(&d.hunks, t.anchor.0, t.head.0);
-        (t.path.clone(), rows, t.head.0 .0)
-      }),
-      (None, None) => None,
-    };
-    let Some((path, rows, head)) = picked else {
-      return false;
-    };
-    let Some(edit) = self
-      .file_hunks(&path)
-      .and_then(|d| editable_lines(&d.hunks, &rows, head))
-    else {
+    let Some((path, edit)) = self.picked_lines() else {
       return false;
     };
     self.review.line_edit = Some(LineEdit {
@@ -53,6 +39,22 @@ impl ChangesView {
     });
     cx.notify();
     true
+  }
+
+  /// The picked file and the lines of it the editor can take: those the
+  /// selected lines, the cursor's line or the selected text cover.
+  pub(super) fn picked_lines(&self) -> Option<(String, EditableLines)> {
+    let (path, rows, head) = match (&self.review.selection, &self.review.text) {
+      (Some(s), _) => (s.path.clone(), s.lines.clone(), s.head.0),
+      (None, Some(t)) => {
+        let d = self.file_hunks(&t.path)?;
+        let rows = selection(&d.hunks, t.anchor.0, t.head.0);
+        (t.path.clone(), rows, t.head.0 .0)
+      }
+      (None, None) => return None,
+    };
+    let edit = editable_lines(&self.file_hunks(&path)?.hunks, &rows, head)?;
+    Some((path, edit))
   }
 
   /// Builds the editor the first frame after E.

@@ -3194,6 +3194,7 @@ mod commits_screen;
 mod conflicts;
 mod dialogs;
 mod diff_extremes;
+mod diff_file_edit;
 mod file_browser;
 mod fuzz;
 mod github;
