@@ -421,6 +421,30 @@ fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
   items
 }
 
+/// Whether a group's rail is drawn blue: its repository is on screen and
+/// one of its rows, home included, is selected.
+fn rail_lit(repo: &RepoSection) -> bool {
+  repo.active && (repo.home_selected || repo.workspaces.iter().any(|row| row.selected))
+}
+
+/// Whether an open group has rows under its header for a rail to run along.
+fn has_rail(repo: &RepoSection) -> bool {
+  repo.label.is_some() && !repo.collapsed && (repo.loading || !repo.workspaces.is_empty())
+}
+
+/// How far left of a group's text its rail runs: under the fold chevron's centre.
+const RAIL_INSET: f32 = 11.;
+
+/// One stretch of a group's rail, filling the height of the element it sits in.
+fn rail(repo: &RepoSection, palette: &Palette) -> gpui::Div {
+  let color = if rail_lit(repo) {
+    palette.primary
+  } else {
+    palette.border
+  };
+  div().absolute().top_0().bottom_0().w(zpx(1.)).bg(color)
+}
+
 impl Sidebar {
   pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
     let items = items(&snapshot);
@@ -1166,11 +1190,20 @@ impl Sidebar {
           |this, home_ref| {
             this.child(
               ui::text(div(), TextSize::Sm)
+                .relative()
                 .min_w_0()
-                .truncate()
                 .font_family(theme::MONO_FONT)
                 .text_color(palette.muted_foreground)
-                .child(home_ref),
+                .child(div().truncate().child(home_ref))
+                // The rail leaves from under the chevron, down past the row's bottom padding.
+                .when(group_header && has_rail(repo), |this| {
+                  this.child(
+                    rail(repo, palette)
+                      .left(zpx(-RAIL_INSET))
+                      .bottom(gpui::rems(-0.375))
+                      .selector(format!("rail-{name}")),
+                  )
+                }),
             )
           },
         )
@@ -1476,13 +1509,32 @@ impl Sidebar {
         None => div().into_any_element(),
       },
     };
+    let last = ix + 1 == self.items.len();
+    // Under a group's header, each row carries its stretch of the group's rail.
+    let row_rail = match item {
+      Item::Skeleton(_, i) | Item::Row(_, i) if has_rail(repo) => {
+        let name = repo.label.as_deref().unwrap_or_default();
+        Some(
+          rail(repo, &palette)
+            // Under the chevron: the header's text starts 1.5rem in.
+            .left(gpui::rems(1.5))
+            .ml(zpx(-RAIL_INSET))
+            .when(last, |this| this.bottom(gpui::rems(0.5)))
+            .selector(format!("rail-{name}-{i}")),
+        )
+      }
+      _ => None,
+    };
     // Each repository gets its own element, so per-repository workspace ids do not collide.
     div()
       .id(("repo-section", index))
+      .relative()
       .px_2()
       .pt(zpx(gap))
-      .when(ix + 1 == self.items.len(), |this| this.pb_2())
+      .when(last, |this| this.pb_2())
       .child(content)
+      // After the row, so a selected row's fill doesn't cover it.
+      .children(row_rail)
       .into_any_element()
   }
 

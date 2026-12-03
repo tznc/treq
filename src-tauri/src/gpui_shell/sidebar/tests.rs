@@ -1496,3 +1496,69 @@ fn a_stacked_rows_elbow_reaches_up_to_its_parents_icon(cx: &mut TestAppContext) 
     "above {above:?}, beside {beside:?}"
   );
 }
+
+#[gpui::test]
+fn a_group_rail_runs_from_its_chevron_down_its_rows(cx: &mut TestAppContext) {
+  let mut snapshot = two_repos();
+  snapshot.repos[1].home_ref = Some("main".into());
+  snapshot.repos[1].workspaces.push(row(8, "lib-fix", 0));
+  let mut h = Harness::new(cx, snapshot);
+  let fold = h.bounds("group-lib").expect("fold chevron");
+  let head = h.bounds("rail-lib").expect("header rail");
+  let first = h.bounds("rail-lib-0").expect("first row's rail");
+  let last = h.bounds("rail-lib-1").expect("last row's rail");
+  let last_row = h.bounds("repo1-workspace-8").expect("last row");
+  // It leaves from just under the chevron, centred on it.
+  assert!(
+    (head.center().x - fold.center().x).abs() <= px(1.),
+    "head {head:?}, fold {fold:?}"
+  );
+  assert!(
+    head.top() >= fold.center().y && head.top() <= fold.bottom() + px(2.),
+    "head {head:?}, fold {fold:?}"
+  );
+  // One unbroken line down the group's left edge.
+  for (above, below) in [(head, first), (first, last)] {
+    assert!(
+      (below.center().x - above.center().x).abs() <= px(0.5),
+      "{above:?} then {below:?}"
+    );
+    assert!(
+      below.top() <= above.bottom() + px(0.5),
+      "{above:?} then {below:?}"
+    );
+  }
+  // It ends with the group's last row, left of the row's content.
+  assert!(
+    (last.bottom() - last_row.bottom()).abs() <= px(1.),
+    "rail {last:?}, row {last_row:?}"
+  );
+  assert!(
+    last.right() <= last_row.left() + px(8.),
+    "rail {last:?}, row {last_row:?}"
+  );
+}
+
+#[gpui::test]
+fn a_folded_group_has_no_rail(cx: &mut TestAppContext) {
+  let mut snapshot = two_repos();
+  snapshot.repos[1].home_ref = Some("main".into());
+  snapshot.repos[1].collapsed = true;
+  let mut h = Harness::new(cx, snapshot);
+  assert!(h.bounds("rail-lib").is_none());
+  assert!(h.bounds("rail-treq").is_some());
+}
+
+#[test]
+fn a_group_rail_lights_while_its_repository_is_on_screen_with_a_selection() {
+  let mut s = two_repos();
+  // treq is on screen with its home selected; lib is not on screen.
+  assert!(rail_lit(&s.repos[0]));
+  assert!(!rail_lit(&s.repos[1]));
+  s.repos[0].home_selected = false;
+  assert!(!rail_lit(&s.repos[0]));
+  s.repos[0].workspaces[0].selected = true;
+  assert!(rail_lit(&s.repos[0]));
+  s.repos[1].workspaces[0].selected = true;
+  assert!(!rail_lit(&s.repos[1]));
+}
