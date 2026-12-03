@@ -128,8 +128,7 @@ pub fn apply_agent_review_suggestion(repo_path: String, comment_id: String) -> R
     .as_deref()
     .ok_or_else(|| "Review comment has no suggested change".to_string())?;
 
-  // A workspace diff's file lives in that workspace, not the home repo, and
-  // its comment quotes the lines it covered: refuse if they have moved since.
+  // A workspace diff's file lives in that workspace. Refuse if its quoted lines have moved since.
   let workspace = workspace_root(&repo_path, &comment.target_type, &comment.target_id)?;
   let expected: Option<Vec<String>> = workspace
     .as_ref()
@@ -226,7 +225,7 @@ fn contained_path(root: &Path, file_path: &str) -> Result<PathBuf, String> {
       .map_err(|e| format!("Failed to read {file_path}: {e}"))?;
     requested
       .strip_prefix(&root)
-      .map_err(|_| format!("'{file_path}' is outside the workspace"))?
+      .map_err(|e| format!("'{file_path}' is outside the workspace: {e}"))?
       .to_string_lossy()
       .into_owned()
   } else {

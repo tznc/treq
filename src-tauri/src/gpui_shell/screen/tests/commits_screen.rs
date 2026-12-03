@@ -59,6 +59,16 @@ fn commits_tab_lists_commits_and_opens_their_diffs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn commits_tab_shows_each_commits_author(cx: &mut TestAppContext) {
+  let (mut h, _host) = workspace_harness(cx, commits_host(), commits_route());
+  let authors = h
+    .rendered()
+    .query_all_by_role(gpui_testing_library::by::role(gpui::Role::Label).name("Zn"))
+    .len();
+  assert_eq!(authors, 2);
+}
+
+#[gpui::test]
 fn commits_tab_rewrites_commits_in_the_home_repo(cx: &mut TestAppContext) {
   let mut route = route_json(None, "main");
   route["code"] = true.into();
@@ -508,8 +518,7 @@ fn commits_tab_finds_text_in_messages_and_open_diffs(cx: &mut TestAppContext) {
   assert_eq!(count(&mut h), (1, 2));
   h.click("commits-search-next");
   assert_eq!(count(&mut h), (0, 2));
-  // a's diff (" a", "+b", "+c") is searched once open.
-  // Cmd+F again focuses the input and selects its text.
+  // Cmd+F refocuses and selects the query. a's diff (" a", "+b", "+c") is searched once open.
   h.cx.simulate_keystrokes("cmd-f");
   h.cx.simulate_input("b");
   assert_eq!(count(&mut h), (0, 0));

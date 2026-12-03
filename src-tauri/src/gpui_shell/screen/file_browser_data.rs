@@ -111,8 +111,7 @@ pub fn inherit_ignored(
 /// Directories first, then by name as `localeCompare` orders them: case
 /// folded, lowercase first on a tie.
 pub fn compare_entries(a: &WorkspaceEntry, b: &WorkspaceEntry) -> Ordering {
-  // Folded char by char, not into new strings: a sort makes thousands of
-  // comparisons.
+  // Folded char by char, not into new strings: a sort makes thousands of comparisons.
   fn fold(s: &str) -> impl Iterator<Item = char> + '_ {
     s.chars().flat_map(char::to_lowercase)
   }
@@ -335,9 +334,47 @@ pub fn review_to_save(comments: &[LineComment], summary: &str) -> (String, Optio
   (serde_json::to_string(comments).unwrap_or_default(), summary)
 }
 
+/// The text a selection over `lines` picked: `picked` holds the selected
+/// byte range of each line it reaches (0-based); the lines between its first
+/// and last are whole, blank ones included.
+pub fn picked_text(
+  lines: &[String],
+  picked: &std::collections::BTreeMap<u64, std::ops::Range<usize>>,
+) -> Option<String> {
+  let (&first, start) = picked.first_key_value()?;
+  let (&last, end) = picked.last_key_value()?;
+  let line = |ix: u64| lines.get(ix as usize).map_or("", String::as_str);
+  let part = |ix: u64, range: std::ops::Range<usize>| line(ix).get(range).unwrap_or_default();
+  if first == last {
+    return Some(part(first, start.clone()).to_string());
+  }
+  let mut text = vec![part(first, start.start..line(first).len())];
+  text.extend((first + 1..last).map(line));
+  text.push(part(last, 0..end.end));
+  Some(text.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn picked_text_keeps_the_lines_between_its_ends_whole_and_blank() {
+    let lines: Vec<String> = ["# title", "", "  body", "end"].map(String::from).into();
+    let picked = std::collections::BTreeMap::from([(0, 2..7), (3, 0..2)]);
+    assert_eq!(
+      picked_text(&lines, &picked).as_deref(),
+      Some("title\n\n  body\nen")
+    );
+  }
+
+  #[test]
+  fn picked_text_of_one_line_is_its_range() {
+    let lines: Vec<String> = ["abcdef".to_string()].into();
+    let picked = std::collections::BTreeMap::from([(0, 1..4)]);
+    assert_eq!(picked_text(&lines, &picked).as_deref(), Some("bcd"));
+    assert_eq!(picked_text(&lines, &Default::default()), None);
+  }
 
   fn entry(name: &str, is_directory: bool) -> WorkspaceEntry {
     WorkspaceEntry {

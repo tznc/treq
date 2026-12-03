@@ -92,6 +92,10 @@
 # Tools that were removed: the tools index.
 /tools/dag-visualizer/ /tools/ 301
 /tools/dag-visualizer /tools/ 301
+/tools/rubber-duck/ /tools/ 301
+/tools/rubber-duck /tools/ 301
+/tools/vibe-idea-generator/ /tools/ 301
+/tools/vibe-idea-generator /tools/ 301
 # Skills an upstream repo renamed or removed: the new name, else the author page.
 /skills/mattpocock/engineering/resolving-merge-conflicts/ /skills/mattpocock/ 301
 /skills/mattpocock/engineering/resolving-merge-conflicts /skills/mattpocock/ 301
