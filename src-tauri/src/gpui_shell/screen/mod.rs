@@ -35,6 +35,7 @@ mod changes_review;
 mod changes_threads;
 pub(super) mod checklist;
 mod code;
+mod code_editor;
 pub(crate) mod code_data;
 pub(super) use code_data::display_title;
 mod commits;
