@@ -143,6 +143,33 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
     expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
   });
 
+  // Cmd+F searches the rendered preview: "ingest" shows twice in it.
+  await page.keyboard.press(`${mod}+f`);
+  const find = page.getByRole("textbox", { name: "Find" });
+  await expect(find).toBeVisible();
+  await page.keyboard.type("ingest");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-file-view-preview-find",
+    title: "File view: find in the Markdown preview",
+    expectations: [
+      "Find bar top right of the preview reads '1 of 2'",
+      "Both 'ingest' words in the rendered text are highlighted, the first stronger",
+    ],
+  });
+  await page.keyboard.press("Enter");
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-file-view-preview-find-next",
+    title: "File view: next match in the Markdown preview",
+    expectations: [
+      "Find bar reads '2 of 2'",
+      "The 'ingest' in the Packages list is now the stronger highlight",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
   await page.keyboard.press(`${mod}+p`);
   await expect(search).toBeVisible();
   await search.fill("Home.tsx");
