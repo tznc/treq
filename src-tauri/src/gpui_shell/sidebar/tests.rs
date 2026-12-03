@@ -1504,21 +1504,22 @@ fn a_group_rail_runs_from_its_chevron_down_its_rows(cx: &mut TestAppContext) {
   snapshot.repos[1].workspaces.push(row(8, "lib-fix", 0));
   let mut h = Harness::new(cx, snapshot);
   let fold = h.bounds("group-lib").expect("fold chevron");
+  let stem = h.bounds("rail-lib-stem").expect("rail under the chevron");
   let head = h.bounds("rail-lib").expect("header rail");
   let first = h.bounds("rail-lib-0").expect("first row's rail");
   let last = h.bounds("rail-lib-1").expect("last row's rail");
   let last_row = h.bounds("repo1-workspace-8").expect("last row");
-  // It leaves from just under the chevron, centred on it.
+  // It leaves from the chevron's glyph (14px, centred in the toggle), centred on it.
   assert!(
-    (head.center().x - fold.center().x).abs() <= px(1.),
-    "head {head:?}, fold {fold:?}"
+    (stem.center().x - fold.center().x).abs() <= px(1.),
+    "stem {stem:?}, fold {fold:?}"
   );
   assert!(
-    head.top() >= fold.center().y && head.top() <= fold.bottom() + px(2.),
-    "head {head:?}, fold {fold:?}"
+    stem.top() >= fold.center().y + px(5.) && stem.top() <= fold.center().y + px(8.),
+    "stem {stem:?}, fold {fold:?}"
   );
   // One unbroken line down the group's left edge.
-  for (above, below) in [(head, first), (first, last)] {
+  for (above, below) in [(stem, head), (head, first), (first, last)] {
     assert!(
       (below.center().x - above.center().x).abs() <= px(0.5),
       "{above:?} then {below:?}"

@@ -438,7 +438,7 @@ const RAIL_INSET: f32 = 11.;
 /// One stretch of a group's rail, filling the height of the element it sits in.
 fn rail(repo: &RepoSection, palette: &Palette) -> gpui::Div {
   let color = if rail_lit(repo) {
-    palette.primary
+    palette.primary.opacity(0.55)
   } else {
     palette.border
   };
@@ -1181,7 +1181,17 @@ impl Sidebar {
                   .bottom_0()
                   .flex()
                   .items_center()
-                  .child(fold),
+                  .child(fold)
+                  // The rail's first stretch: from under the chevron's glyph down to the branch.
+                  .when(has_rail(repo), |this| {
+                    this.child(
+                      rail(repo, palette)
+                        .top(gpui::relative(0.5))
+                        .mt(zpx(7.))
+                        .left(zpx(20. - RAIL_INSET))
+                        .selector(format!("rail-{name}-stem")),
+                    )
+                  }),
               )
             }),
         )
