@@ -3824,13 +3824,9 @@ fn merge_workspace_landing(
       .map_err(|e| format!("Failed to squash merge workspace: {}", e))?;
     }
     MergeCommit::RebaseAndMerge => {
-      let rebase_result = jj::jj_rebase_merge_commit(
-        workspace_path_str,
-        &workspace.branch_name,
-        target_branch,
-        message,
-      )
-      .map_err(|e| format!("Failed to rebase merge workspace: {}", e))?;
+      let rebase_result =
+        jj::jj_rebase_merge_commit(workspace_path_str, &workspace.branch_name, target_branch)
+          .map_err(|e| format!("Failed to rebase merge workspace: {}", e))?;
 
       if !rebase_result.success {
         return Err(format!("Rebase merge failed: {}", rebase_result.message));
