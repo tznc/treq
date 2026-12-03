@@ -1620,7 +1620,6 @@ impl FileBrowserView {
         .child(super::code::scrolling_markdown(
           "file-markdown",
           &opened.content,
-          14.,
           self.dark,
         ))
         .into_any_element()

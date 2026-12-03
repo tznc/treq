@@ -380,7 +380,6 @@ impl Lightbox {
       .child(super::code::markdown(
         format!("treq-send-md-{}-{b}", asset.id),
         &resolve_relative_links(&text, &dir),
-        14.,
         self.dark,
       ));
     // In the Preview the box sits in the margin beside its first block, so the text never moves.

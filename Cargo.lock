@@ -2380,7 +2380,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.7.4",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -4597,7 +4597,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=claude%2Finspiring-archimedes-2cxiq6#fe6259d082bb38fd80477234b4be189d6c4b4e34"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4646,7 +4646,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=claude%2Finspiring-archimedes-2cxiq6#fe6259d082bb38fd80477234b4be189d6c4b4e34"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4693,7 +4693,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=claude%2Finspiring-archimedes-2cxiq6#fe6259d082bb38fd80477234b4be189d6c4b4e34"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -5017,7 +5017,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=claude%2Finspiring-archimedes-2cxiq6#fe6259d082bb38fd80477234b4be189d6c4b4e34"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -5033,7 +5033,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=claude%2Finspiring-archimedes-2cxiq6#fe6259d082bb38fd80477234b4be189d6c4b4e34"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -10535,7 +10535,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -12075,7 +12075,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
