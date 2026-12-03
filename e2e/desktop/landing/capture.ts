@@ -299,10 +299,8 @@ async function capture(page: Page): Promise<void> {
   // Three agent workspaces stacked on the cache workspace.
   for (const name of ["one", "two", "three"]) {
     const branch = `feat/agent-${name}`;
-    await row(page, CACHE).hover();
-    await row(page, CACHE)
-      .getByRole("button", { name: "Stack on this…" })
-      .click();
+    await row(page, CACHE).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Stack on this…" }).click();
     await page.getByLabel("Workspaces", { exact: true }).fill(branch);
     await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
     await expect(row(page, branch)).toBeVisible({ timeout: 20_000 });

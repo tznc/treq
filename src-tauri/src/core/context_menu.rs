@@ -12,15 +12,18 @@ pub const ARCHIVE_SELECTION_KEY: &str = "backspace";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuIcon {
   Archive,
+  Bot,
   Copy,
   FolderOpen,
   FolderPlus,
   FolderSearch,
   GitBranch,
+  Layers,
   Link,
   Pencil,
   RotateCcw,
   Settings,
+  Terminal,
   Trash,
 }
 
@@ -55,6 +58,17 @@ pub enum MenuAction {
   ArchiveWorkspaces {
     repo_path: String,
     workspace_ids: Vec<i64>,
+  },
+  /// The sidebar row's Start agent, Open shell and Stack on this… for
+  /// a workspace of the repository on screen.
+  StartAgent {
+    workspace_id: i64,
+  },
+  OpenShell {
+    workspace_id: i64,
+  },
+  StackOn {
+    workspace_id: i64,
   },
   /// Runs each action in turn, such as opening several paths.
   Each(Vec<MenuAction>),
@@ -322,6 +336,30 @@ pub fn workspace_items(
     .icon(MenuIcon::Archive)
     .destructive(),
   );
+  items
+}
+
+/// Start agent, Open shell and Stack on this… for workspace `id`, then a
+/// separator; `agent` and `shell` say whether those can run here.
+pub fn workspace_action_items(id: i64, agent: bool, shell: bool) -> Vec<MenuItem> {
+  let mut items = Vec::new();
+  if agent {
+    items.push(
+      MenuItem::item("Start agent", MenuAction::StartAgent { workspace_id: id })
+        .icon(MenuIcon::Bot),
+    );
+  }
+  if shell {
+    items.push(
+      MenuItem::item("Open shell", MenuAction::OpenShell { workspace_id: id })
+        .icon(MenuIcon::Terminal),
+    );
+  }
+  items.push(
+    MenuItem::item("Stack on this…", MenuAction::StackOn { workspace_id: id })
+      .icon(MenuIcon::Layers),
+  );
+  items.push(MenuItem::Separator);
   items
 }
 
@@ -917,6 +955,41 @@ mod tests {
         repo_path: "/r".into(),
         workspace_ids: vec![4, 5],
       }
+    );
+  }
+
+  #[test]
+  fn leads_with_the_workspace_row_actions() {
+    let items = workspace_action_items(4, true, true);
+    assert_eq!(
+      labels(&items),
+      ["Start agent", "Open shell", "Stack on this…", "---"]
+    );
+    assert_eq!(
+      items[0],
+      MenuItem::item("Start agent", MenuAction::StartAgent { workspace_id: 4 }).icon(MenuIcon::Bot)
+    );
+    assert_eq!(
+      items[1],
+      MenuItem::item("Open shell", MenuAction::OpenShell { workspace_id: 4 })
+        .icon(MenuIcon::Terminal)
+    );
+    assert_eq!(
+      items[2],
+      MenuItem::item("Stack on this…", MenuAction::StackOn { workspace_id: 4 })
+        .icon(MenuIcon::Layers)
+    );
+  }
+
+  #[test]
+  fn leaves_out_unavailable_row_actions() {
+    assert_eq!(
+      labels(&workspace_action_items(4, false, true)),
+      ["Open shell", "Stack on this…", "---"]
+    );
+    assert_eq!(
+      labels(&workspace_action_items(4, true, false)),
+      ["Start agent", "Stack on this…", "---"]
     );
   }
 
