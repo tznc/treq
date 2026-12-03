@@ -345,6 +345,36 @@ fn file_browser_finds_text_in_the_open_file(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn file_browser_finds_text_in_the_markdown_preview(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("markdown-preview-tab");
+  h.click("file-markdown-preview");
+  h.cx.simulate_keystrokes("cmd-f");
+  assert!(h.shows(gpui::Role::TextInput, "Find"));
+  let count = |h: &mut Harness| {
+    let browser = browser(h);
+    browser.read_with(&h.cx, |b, _| (b.search.current, b.search.total))
+  };
+  // The preview's text is searched, not its source: "# Login" shows as "Login".
+  h.cx.simulate_input("#");
+  h.cx.executor().advance_clock(Duration::from_millis(150));
+  assert_eq!(count(&mut h), (0, 0));
+  h.cx.simulate_keystrokes("backspace");
+  h.cx.simulate_input("in");
+  h.cx.executor().advance_clock(Duration::from_millis(150));
+  assert_eq!(count(&mut h), (0, 2));
+  h.cx.simulate_keystrokes("enter");
+  assert_eq!(count(&mut h), (1, 2));
+  // Back to the code, the source is searched again.
+  h.click("markdown-code");
+  assert_eq!(count(&mut h), (0, 2));
+  h.cx.simulate_keystrokes("cmd-a");
+  h.cx.simulate_input("#");
+  h.cx.executor().advance_clock(Duration::from_millis(150));
+  assert_eq!(count(&mut h), (0, 1));
+}
+
+#[gpui::test]
 fn file_browser_tree_menu_copies_paths(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
   h.cx.run_until_parked();
