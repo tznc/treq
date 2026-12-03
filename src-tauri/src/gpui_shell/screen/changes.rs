@@ -1051,10 +1051,7 @@ impl ChangesView {
         }
         !hash.is_empty()
           && read.is_none_or(|read| read.contains(*path))
-          && self
-            .file_hunks(path)
-            .filter(|d| !d.loading && !d.hunks.is_empty())
-            .is_some_and(|d| hunks_hash(&d.hunks) != **hash)
+          && self.modified(path, hash)
       })
       .map(|(p, _)| p.clone())
       .collect();
@@ -1067,6 +1064,28 @@ impl ChangesView {
         cx,
       );
     }
+  }
+
+  /// Whether `path`'s diff differs from the one hashed to `hash`. A file
+  /// can be marked from its working-copy or its branch diff, so it is
+  /// modified only once its working-copy hunks are read and neither diff
+  /// hashes the same; before that the branch diff alone would differ.
+  fn modified(&self, path: &str, hash: &str) -> bool {
+    let loaded = |d: &&FileHunks| !d.loading && !d.hunks.is_empty();
+    let working = self.hunks.get(path).filter(|d| !d.loading);
+    let uncommitted = self
+      .snapshot
+      .as_ref()
+      .is_some_and(|s| s.files.iter().any(|f| f.path == path));
+    if uncommitted && working.is_none() {
+      return false;
+    }
+    let branch = self
+      .snapshot
+      .as_ref()
+      .and_then(|s| s.committed_hunks.get(path));
+    let diffs: Vec<&FileHunks> = working.into_iter().chain(branch).filter(loaded).collect();
+    !diffs.is_empty() && diffs.iter().all(|d| hunks_hash(&d.hunks) != hash)
   }
 
   // Sidebar.

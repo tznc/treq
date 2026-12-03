@@ -617,6 +617,28 @@ fn reopening_the_tab_restores_viewed_files(cx: &mut TestAppContext) {
   );
 }
 
+/// A file both committed and dirty is marked viewed at its working-copy
+/// diff, and stays viewed when Committed shows its branch diff instead.
+#[gpui::test]
+fn a_viewed_file_stays_viewed_when_committed_is_shown(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host_partly_committed(), changes_route());
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(true);
+    }
+  });
+  h.cx.run_until_parked();
+  let viewed = h.screen.read_with(&h.cx, |screen, cx| {
+    let workspace = screen.workspace.as_ref().expect("workspace").read(cx);
+    let changes = workspace.changes().expect("changes").read(cx);
+    changes.viewed.contains_key("a.rs")
+  });
+  assert!(viewed, "{:?}", host.writes());
+  assert!(!host.writes().contains(&"unmark viewed a.rs".to_string()));
+}
+
 #[gpui::test]
 fn a_viewed_committed_file_stays_viewed_across_reloads(cx: &mut TestAppContext) {
   let mut host = changes_host();
