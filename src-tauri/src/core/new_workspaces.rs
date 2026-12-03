@@ -501,6 +501,8 @@ fn create(
 ) -> Result<(i64, String), String> {
   let stacked = base != default;
   let metadata = WorkspaceMetadata {
+    // A title's branch already carries the plan's suffix.
+    exact_branch: title.is_some(),
     title,
     ..Default::default()
   };

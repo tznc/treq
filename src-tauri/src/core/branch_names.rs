@@ -5,10 +5,14 @@
 /// `requested` with `-{suffix}` appended. When a leading part of `requested`
 /// is already a branch (`studio` for `studio/copy-id`), git can't store both
 /// refs, so the `/` separators become `-` first: `studio-copy-id-{suffix}`.
-pub fn unique_branch_name(requested: &str, is_taken: impl Fn(&str) -> bool, suffix: &str) -> String {
+pub fn unique_branch_name(
+  requested: &str,
+  is_taken: impl Fn(&str) -> bool,
+  suffix: &str,
+) -> String {
   let under_a_branch = requested
     .match_indices('/')
-    .any(|(i, _)| is_taken(&requested[..i]));
+    .any(|(i, _)| requested.get(..i).is_some_and(&is_taken));
   let base = if under_a_branch {
     requested.replace('/', "-")
   } else {
@@ -40,7 +44,10 @@ mod tests {
 
   #[test]
   fn appends_suffix() {
-    assert_eq!(unique_branch_name("feat-x", none_taken, "a1b2c3"), "feat-x-a1b2c3");
+    assert_eq!(
+      unique_branch_name("feat-x", none_taken, "a1b2c3"),
+      "feat-x-a1b2c3"
+    );
   }
 
   #[test]
@@ -69,14 +76,19 @@ mod tests {
   #[test]
   fn full_name_being_taken_is_not_a_prefix_conflict() {
     let taken = |name: &str| name == "treq/x";
-    assert_eq!(unique_branch_name("treq/x", taken, "a1b2c3"), "treq/x-a1b2c3");
+    assert_eq!(
+      unique_branch_name("treq/x", taken, "a1b2c3"),
+      "treq/x-a1b2c3"
+    );
   }
 
   #[test]
   fn random_suffix_is_six_base36_chars_and_varies() {
     let a = random_suffix();
     assert_eq!(a.len(), 6);
-    assert!(a.chars().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase()));
+    assert!(a
+      .chars()
+      .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase()));
     assert_ne!(a, random_suffix());
   }
 }

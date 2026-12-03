@@ -54,6 +54,10 @@
               "description": "Path to symlink from the home repo into the new workspace; repeatable (e.g. node_modules)"
             },
             {
+              "name": "exact-branch",
+              "description": "Use the branch name as given; by default a new branch gets a random suffix"
+            },
+            {
               "name": "repo",
               "short": "r",
               "takesValue": true,

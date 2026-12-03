@@ -2612,7 +2612,11 @@ mod tests {
       None,
     )
     .expect("create workspace");
-    assert!(is_suffixed(&ws.branch_name, "studio-copy-id"), "{}", ws.branch_name);
+    assert!(
+      is_suffixed(&ws.branch_name, "studio-copy-id"),
+      "{}",
+      ws.branch_name
+    );
   }
 
   #[test]
@@ -2659,8 +2663,8 @@ mod tests {
   fn new_workspaces_run_stacks_on_the_suffixed_parent() {
     let temp = TempDir::new().expect("tempdir");
     let repo_path = init_workspace_creation_repo(&temp);
-    let rows =
-      crate::core::new_workspaces::run(&repo_path, "Add parent\n  Add child\n", None).expect("run");
+    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
+      .expect("run");
     let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
     let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
       .expect("db")
@@ -2668,8 +2672,20 @@ mod tests {
     let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
       .expect("db")
       .expect("child");
-    assert!(is_suffixed(&parent.branch_name, "treq/add-parent"), "{}", parent.branch_name);
-    assert_eq!(child.target_branch.as_deref(), Some(parent.branch_name.as_str()));
+    assert!(
+      is_suffixed(&parent.branch_name, "feat/parent"),
+      "{}",
+      parent.branch_name
+    );
+    assert!(
+      is_suffixed(&child.branch_name, "feat/child"),
+      "{}",
+      child.branch_name
+    );
+    assert_eq!(
+      child.target_branch.as_deref(),
+      Some(parent.branch_name.as_str())
+    );
   }
 
   #[test]
