@@ -125,25 +125,22 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
+  // Markdown opens in its preview.
+  await expect(page.getByRole("tab", { name: "Preview", selected: true })).toBeVisible();
+  await capture(page, {
+    name: "03-code-file-view-preview",
+    title: "File view: README.md opens in its Markdown preview",
+    expectations: [
+      "Tree on the left (packages expanded to api/web), README.md highlighted",
+      "Rendered Markdown (headings, no line numbers); Preview selected in the Code/Preview toggle",
+    ],
+  });
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 1000);
   await capture(page, {
     name: "03-code-file-view-markdown",
     title: "File view: README.md as code",
-    expectations: [
-      "Tree on the left (packages expanded to api/web), README.md highlighted",
-      "Line numbers, Markdown highlighting, 'Modified … ago', Code/Preview toggle",
-    ],
-  });
-  const preview = page.getByRole("button", { name: "Preview" });
-  if ((await preview.count()) > 0) {
-    await preview.click();
-  } else {
-    await page.mouse.click(1310, 164);
-  }
-  await settle(page, 1000);
-  await capture(page, {
-    name: "03-code-file-view-preview",
-    title: "File view: README.md Markdown preview",
-    expectations: ["Rendered Markdown; Preview segment selected in the toggle"],
+    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
   });
 
   await page.keyboard.press(`${mod}+p`);
