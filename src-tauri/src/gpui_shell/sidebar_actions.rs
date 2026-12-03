@@ -120,8 +120,13 @@ pub fn handle(
           .into_iter()
           .filter(|w| ids.contains(&w.id))
           .collect();
+        let pr_urls: Vec<String> = selected
+          .iter()
+          .filter_map(|w| pr_url(&repo_path, w))
+          .collect();
         super::defer_main(&app.clone(), move |app| {
-          let items = context_menu::workspaces_items(&selected, &repo_path, editors(&*backend));
+          let items =
+            context_menu::workspaces_items(&selected, &repo_path, &pr_urls, editors(&*backend));
           show(app, &label, backend, items);
         });
       });
