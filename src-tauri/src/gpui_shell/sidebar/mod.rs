@@ -1148,13 +1148,25 @@ impl Sidebar {
         .min_w_0()
         .child(
           div()
+            .relative()
             .flex()
             .items_center()
-            .gap_1()
             .min_w_0()
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(div().min_w_0().truncate().child(name.clone()))
-            .children(fold),
+            // The chevron hangs in the gutter left of the name, so the text keeps its place.
+            .when_some(fold, |this, fold| {
+              this.child(
+                div()
+                  .absolute()
+                  .left(zpx(-20.))
+                  .top_0()
+                  .bottom_0()
+                  .flex()
+                  .items_center()
+                  .child(fold),
+              )
+            }),
         )
         .when_some(
           repo.home_ref.clone().filter(|_| !repo.missing),
@@ -1201,7 +1213,7 @@ impl Sidebar {
       .relative()
       .gap_1p5()
       .mx_2()
-      // A group header spans its rows to align its chevron with their status dots.
+      // A group header spans its rows, its chevron in the gutter left of the name.
       .when(group_header, |this| this.mx_0().pl_4())
       .rounded_md()
       .text_color(palette.sidebar_foreground)
@@ -1370,7 +1382,7 @@ impl Sidebar {
 
   /// A repository's group header in a window with several: the
   /// repository's home row (its clone and checked-out branch), with a fold
-  /// chevron after the name.
+  /// chevron left of the name.
   fn group_header(
     &self,
     repo: &RepoSection,
