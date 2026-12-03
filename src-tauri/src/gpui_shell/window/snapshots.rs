@@ -531,6 +531,23 @@ mod tests {
   }
 
   #[test]
+  fn the_workspace_route_carries_the_repo_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        default_branch: Some(Some("master".into())),
+        ..RepoRead::default()
+      },
+    );
+    let snapshot = screen(&Model::new(Some("/repo".into())), &data).unwrap();
+    let View::Workspace(route) = snapshot.view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.default_branch(), "master");
+  }
+
+  #[test]
   fn shows_onboarding_without_a_repository() {
     let snapshot = screen(&Model::new(None), &Data::default()).unwrap();
     assert!(matches!(snapshot.view, View::Onboarding(_)));
