@@ -54,10 +54,10 @@ use crate::{
 };
 
 mod detail;
+mod detail_text;
 mod mention;
 mod new_pr;
 pub(super) mod parts;
-mod pr_text;
 
 use parts::named;
 
@@ -181,7 +181,6 @@ pub(super) enum Busy {
   Reopen,
   Draft,
   Workspace,
-  Save,
   Delete,
 }
 
@@ -195,8 +194,6 @@ pub(super) struct Detail {
   pub(super) error: Option<String>,
   pub(super) checks: Option<PrCiStatus>,
   pub(super) busy: HashSet<Busy>,
-  /// The issue's title and body being edited.
-  pub(super) editing: Option<(String, String)>,
   /// The delete confirmation is open.
   pub(super) confirm_delete: bool,
   /// The PR's workspace's Treq checks, once read.
@@ -280,8 +277,8 @@ pub struct GithubView {
   /// button does not open it again.
   popover_closed: Option<(Popover, Instant)>,
   pub(super) workspaces: Vec<Workspace>,
-  /// The open PR's title and description editors.
-  pr_text: Option<pr_text::PrTextEditors>,
+  /// The open issue's or PR's title and description editors.
+  detail_text: Option<detail_text::DetailTextEditors>,
   pub(super) logs_enabled: bool,
   /// The dialog's focus, for Escape.
   dialog_focus: FocusHandle,
@@ -345,7 +342,7 @@ impl GithubView {
       reaction_picker: None,
       popover_closed: None,
       workspaces: Vec::new(),
-      pr_text: None,
+      detail_text: None,
       logs_enabled: false,
       hovered: Intent::default(),
       dialog_focus: cx.focus_handle(),
@@ -1042,16 +1039,6 @@ impl GithubView {
       }
       "github.newIssue.title" => self.new_issue.title = text,
       "github.newIssue.body" => self.new_issue.body = text,
-      "github.edit.title" => {
-        if let Some((title, _)) = &mut self.detail.editing {
-          *title = text;
-        }
-      }
-      "github.edit.body" => {
-        if let Some((_, body)) = &mut self.detail.editing {
-          *body = text;
-        }
-      }
       other => {
         if let Some(new_pr) = &mut self.new_pr {
           new_pr.set_field(other, text);
