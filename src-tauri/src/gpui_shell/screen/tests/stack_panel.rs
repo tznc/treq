@@ -357,24 +357,91 @@ fn reorders(host: &FakeHost) -> Vec<String> {
     .collect()
 }
 
+/// Picks `item` from the ⋯ menu of the stack row for workspace `id`.
+fn choose_for(h: &mut Harness, id: i64, item: &str) {
+  h.click(Box::leak(
+    format!("workspace-stack-more-{id}").into_boxed_str(),
+  ));
+  h.cx.run_until_parked();
+  click_named(h, gpui::Role::MenuItem, item);
+  h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_level_menu_leaves_reordering_to_the_rows(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, open_prs_host(), code_route());
+  h.click("workspace-stack-level");
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::MenuItem, "Create stack on GitHub"));
+  assert!(!h.shows(gpui::Role::MenuItem, "Move up"));
+}
+
+#[gpui::test]
+fn a_rows_more_button_opens_its_menu_without_opening_the_row(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, open_prs_host(), code_route());
+  h.click("workspace-stack-more-8");
+  h.cx.run_until_parked();
+  for item in [
+    "Open pull request",
+    "Move up",
+    "Move down",
+    "Take out of stack",
+  ] {
+    assert!(h.shows(gpui::Role::MenuItem, item), "{item}");
+  }
+  assert!(fields(&h, "code.stack").is_empty(), "the row stays put");
+}
+
+#[gpui::test]
+fn a_row_menu_opens_its_pull_request(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, open_prs_host(), code_route());
+  choose_for(&mut h, 8, "Open pull request");
+  assert!(
+    host
+      .calls()
+      .contains(&"open https://github.com/o/r/pull/41".to_string()),
+    "{:?}",
+    host.calls()
+  );
+}
+
+#[gpui::test]
+fn a_row_without_a_pull_request_offers_none(cx: &mut TestAppContext) {
+  let mut host = open_prs_host();
+  host.branch_prs.insert("feat/beta".into(), None);
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  h.click("workspace-stack-more-8");
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::MenuItem, "Move down"));
+  assert!(!h.shows(gpui::Role::MenuItem, "Open pull request"));
+}
+
 #[gpui::test]
 fn moving_a_workspace_up_reorders_the_local_stack(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, open_prs_host(), code_route());
-  choose(&mut h, "Move up");
+  choose_for(&mut h, 7, "Move up");
   assert_eq!(reorders(&host), ["reorder workspace 7 Up"]);
+}
+
+#[gpui::test]
+fn a_row_menu_moves_its_own_workspace(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, open_prs_host(), code_route());
+  choose_for(&mut h, 8, "Move down");
+  assert_eq!(reorders(&host), ["reorder workspace 8 Down"]);
 }
 
 #[gpui::test]
 fn taking_a_workspace_out_reorders_the_local_stack(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, open_prs_host(), code_route());
-  choose(&mut h, "Take out of stack");
+  choose_for(&mut h, 7, "Take out of stack");
   assert_eq!(reorders(&host), ["reorder workspace 7 Out"]);
 }
 
 #[gpui::test]
-fn the_bottom_workspace_cannot_move_down(cx: &mut TestAppContext) {
+fn the_ends_of_a_stack_cannot_move_past_it(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, open_prs_host(), code_route());
-  choose(&mut h, "Move down");
+  choose_for(&mut h, 7, "Move down");
+  choose_for(&mut h, 8, "Move up");
   assert!(reorders(&host).is_empty(), "{:?}", reorders(&host));
 }
 
@@ -383,7 +450,8 @@ fn reordering_a_github_stack_asks_then_stacks_it_again(cx: &mut TestAppContext) 
   let mut host = open_prs_host();
   host.gh_stack = Some(github_stack(12));
   let (mut h, host) = workspace_harness(cx, host, code_route());
-  choose(&mut h, "Move up");
+  // The top row, not the one on screen: the new order follows the row.
+  choose_for(&mut h, 8, "Move down");
   assert!(
     reorders(&host).is_empty(),
     "nothing moves before the answer"
@@ -392,7 +460,7 @@ fn reordering_a_github_stack_asks_then_stacks_it_again(cx: &mut TestAppContext) 
   assert_eq!(
     reorders(&host),
     [
-      "reorder workspace 7 Up",
+      "reorder workspace 8 Down",
       "change github stack Unstack(12)",
       r#"change github stack Bases([("feat/beta", "main"), ("feat/alpha", "feat/beta")])"#,
       "change github stack Link([41, 40])",
@@ -405,7 +473,7 @@ fn a_failed_reorder_says_why(cx: &mut TestAppContext) {
   let mut host = open_prs_host();
   host.reorder_error = Some("Only a stack without branches can be reordered".into());
   let (mut h, host) = workspace_harness(cx, host, code_route());
-  choose(&mut h, "Move up");
+  choose_for(&mut h, 7, "Move up");
   assert!(
     host
       .calls()
