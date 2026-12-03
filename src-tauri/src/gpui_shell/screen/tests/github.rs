@@ -13,7 +13,7 @@ use crate::{
   },
   gpui_shell::screen::{
     github::GithubView,
-    github_data::{GithubHost, IssueChange, LogLine, PrChange, TreqChecks},
+    github_data::{GithubHost, IssueChange, LogLine, PrChange, PrText, TreqChecks},
   },
 };
 
@@ -194,6 +194,23 @@ impl GithubHost for FakeHost {
   fn change_pr(&self, repo: &str, number: u64, change: &PrChange) -> Result<(), String> {
     self.record(format!("pr {repo}#{number} {change:?}"));
     self.gh_fails("change_pr")
+  }
+
+  fn save_workspace_text(
+    &self,
+    _: &str,
+    workspace_id: i64,
+    text: &PrText,
+    to_pr: bool,
+  ) -> Result<Option<String>, String> {
+    self.record(match text {
+      PrText::Title(t) => format!("set title {workspace_id} {t:?}"),
+      PrText::Body(b) => format!("set description {workspace_id} {b:?}"),
+    });
+    if to_pr {
+      self.record(format!("push to PR {workspace_id}"));
+    }
+    Ok(None)
   }
 
   fn mentionable_users(&self, _: &str) -> Result<Vec<String>, String> {
@@ -991,6 +1008,94 @@ fn github_pr_detail_changes_the_pr(cx: &mut TestAppContext) {
 
   h.click("github-review");
   assert_eq!(h.sent(), [press("github.review:1")]);
+}
+
+#[gpui::test]
+fn github_pr_detail_edits_the_description_on_github(cx: &mut TestAppContext) {
+  let (mut h, host) = harness(cx, prs(), route("prs", Some(1), false));
+  h.click("github-pr-description-edit");
+  assert!(h.shows(gpui::Role::MultilineTextInput, "Pull request description"));
+  h.cx.simulate_input("!");
+  h.click("github-pr-description-save");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes
+      .iter()
+      .any(|w| w.starts_with("pr acme/treq#1 Edit(Body(") && w.contains('!')),
+    "{writes:?}"
+  );
+  assert!(!h.shows(gpui::Role::MultilineTextInput, "Pull request description"));
+}
+
+#[gpui::test]
+fn github_pr_detail_edits_the_title_on_github(cx: &mut TestAppContext) {
+  let (mut h, host) = harness(cx, prs(), route("prs", Some(1), false));
+  h.click("github-pr-title-edit");
+  h.cx.simulate_input("!");
+  h.click("github-pr-title-save");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes
+      .iter()
+      .any(|w| w.starts_with("pr acme/treq#1 Edit(Title(") && w.contains('!')),
+    "{writes:?}"
+  );
+}
+
+#[gpui::test]
+fn github_pr_detail_title_editor_fills_the_heading_row(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, prs(), route("prs", Some(1), false));
+  h.click("github-pr-title-edit");
+  let input = h.cx.debug_bounds("github-pr-title-input").expect("input");
+  assert!(input.size.width > gpui::px(300.), "{input:?}");
+  assert!(!h.shows(gpui::Role::Button, "Review changes"));
+  h.cx.simulate_keystrokes("escape");
+  assert!(h.shows(gpui::Role::Button, "Review changes"));
+}
+
+/// With a workspace on its branch, the text saves there and on to the PR.
+#[gpui::test]
+fn github_pr_detail_saves_the_description_through_its_workspace(cx: &mut TestAppContext) {
+  let fake = Fake {
+    workspaces: vec![workspace(3, "feat/a", Some("main"))],
+    ..prs()
+  };
+  let (mut h, host) = harness(cx, fake, route("prs", Some(1), false));
+  h.click("github-pr-description-edit");
+  h.cx.simulate_input("!");
+  h.click("github-pr-description-save");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes
+      .iter()
+      .any(|w| w.starts_with("set description 3 ") && w.contains('!')),
+    "{writes:?}"
+  );
+  assert!(writes.contains(&"push to PR 3".to_string()), "{writes:?}");
+  assert!(!writes.iter().any(|w| w.contains("Edit(")), "{writes:?}");
+}
+
+#[gpui::test]
+fn github_pr_detail_saves_a_title_as_a_local_draft(cx: &mut TestAppContext) {
+  let fake = Fake {
+    workspaces: vec![workspace(3, "feat/a", Some("main"))],
+    ..prs()
+  };
+  let (mut h, host) = harness(cx, fake, route("prs", Some(1), false));
+  h.click("github-pr-title-edit");
+  h.cx.simulate_input("!");
+  h.click("github-pr-title-save-menu");
+  h.click("github-pr-title-save-draft");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("set title 3 ")),
+    "{writes:?}"
+  );
+  assert!(!writes.contains(&"push to PR 3".to_string()), "{writes:?}");
 }
 
 #[gpui::test]

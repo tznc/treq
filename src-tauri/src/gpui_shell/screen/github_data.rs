@@ -117,6 +117,14 @@ pub enum PrChange {
   Close,
   Reopen,
   Draft(bool),
+  Edit(PrText),
+}
+
+/// A pull request's title or body, as edited on its page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PrText {
+  Title(String),
+  Body(String),
 }
 
 /// `useWorkspaceChecks`: the Treq workflow checks of a PR's workspace.
@@ -167,6 +175,15 @@ pub trait GithubHost: WorkspaceHost {
   fn pr_checks(&self, repo: &str, number: u64) -> Result<Option<PrCiStatus>, String>;
   fn change_issue(&self, repo: &str, number: u64, change: &IssueChange) -> Result<(), String>;
   fn change_pr(&self, repo: &str, number: u64, change: &PrChange) -> Result<(), String>;
+  /// Saves `text` to the PR's workspace, then to the PR when `to_pr`: the
+  /// PR's error, if only that failed.
+  fn save_workspace_text(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    text: &PrText,
+    to_pr: bool,
+  ) -> Result<Option<String>, String>;
   /// Adds (`on`) or removes the user's `content` reaction on a comment.
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String>;
   /// Who `@` can mention in `repo` besides the thread's participants.
@@ -270,7 +287,28 @@ impl GithubHost for Backend {
       PrChange::Close => gh::close_pr(repo, number),
       PrChange::Reopen => gh::reopen_pr(repo, number),
       PrChange::Draft(draft) => gh::set_pr_draft(repo, number, *draft),
+      PrChange::Edit(PrText::Title(title)) => gh::edit_pr(repo, number, Some(title.as_str()), None),
+      PrChange::Edit(PrText::Body(body)) => gh::edit_pr(repo, number, None, Some(body.as_str())),
     }
+  }
+
+  fn save_workspace_text(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    text: &PrText,
+    to_pr: bool,
+  ) -> Result<Option<String>, String> {
+    use super::code_data::CodeHost;
+    match text {
+      PrText::Title(title) => CodeHost::set_title(self, repo_path, workspace_id, title)?,
+      PrText::Body(body) => CodeHost::set_description(self, repo_path, workspace_id, body)?,
+    }
+    Ok(
+      to_pr
+        .then(|| CodeHost::push_to_pr(self, repo_path, workspace_id).err())
+        .flatten(),
+    )
   }
 
   fn mentionable_users(&self, repo: &str) -> Result<Vec<String>, String> {
