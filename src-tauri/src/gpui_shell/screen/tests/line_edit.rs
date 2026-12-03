@@ -162,3 +162,78 @@ fn e_on_removed_lines_alone_opens_nothing(cx: &mut TestAppContext) {
   keyboard(&mut h, "e");
   assert_eq!(editor(&mut h, "a.rs"), None);
 }
+
+/// a.rs's hunk closes on three unchanged lines, so the lines below it
+/// ("line 7" on) can be read.
+fn context_host() -> FakeHost {
+  let mut host = changes_host();
+  host.working = host.working.map(|mut diff| {
+    diff.hunks_by_file[0].hunks[0] = serde_json::from_value(serde_json::json!({
+      "id": "h", "header": "@@ -1,4 +1,6 @@",
+      "lines": [" a", "+b", "+c", " d", " e", " f"], "patch": ""
+    }))
+    .expect("hunk");
+    diff
+  });
+  host
+}
+
+/// Reads the lines below a.rs's hunk.
+fn show_lines_below(h: &mut Harness) {
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Show more lines of a.rs from line 7")));
+  h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn e_edits_a_line_show_more_lines_read(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, context_host(), changes_route());
+  show_lines_below(&mut h);
+  click_gutter(&mut h, "Line 8 of a.rs");
+  keyboard(&mut h, "e");
+  assert_eq!(editor(&mut h, "a.rs").as_deref(), Some("line 8"));
+  keyboard(&mut h, "x");
+  save(&mut h);
+  assert_eq!(
+    writes(&host),
+    [r#"apply suggestion /repo/.treq/workspaces/login a.rs 8..8 ["line 8"] -> "xline 8""#]
+  );
+}
+
+#[gpui::test]
+fn shift_click_extends_the_picked_read_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, context_host(), changes_route());
+  show_lines_below(&mut h);
+  click_gutter(&mut h, "Line 9 of a.rs");
+  let screen = h.rendered();
+  let user = screen.user();
+  user.keyboard("{Shift>}");
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Line 7 of a.rs")));
+  user.keyboard("{/Shift}");
+  keyboard(&mut h, "e");
+  assert_eq!(
+    editor(&mut h, "a.rs").as_deref(),
+    Some("line 7\nline 8\nline 9")
+  );
+}
+
+#[gpui::test]
+fn picking_a_diff_line_drops_the_picked_read_line(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, context_host(), changes_route());
+  show_lines_below(&mut h);
+  click_gutter(&mut h, "Line 7 of a.rs");
+  click_gutter(&mut h, "Line 2 of a.rs");
+  keyboard(&mut h, "e");
+  assert_eq!(editor(&mut h, "a.rs").as_deref(), Some("b"));
+}
+
+#[gpui::test]
+fn escape_drops_the_picked_read_line(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, context_host(), changes_route());
+  show_lines_below(&mut h);
+  click_gutter(&mut h, "Line 7 of a.rs");
+  keyboard(&mut h, "{Escape}e");
+  assert_eq!(editor(&mut h, "a.rs"), None);
+}
