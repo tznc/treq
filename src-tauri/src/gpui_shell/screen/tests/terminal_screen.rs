@@ -2451,3 +2451,51 @@ fn terminal_height_drag_fits_the_grid_in_one_frame(cx: &mut TestAppContext) {
   assert!(grid(&host, &agent_pty()).rows > rows);
   assert_eq!(frames.get() - drawn, 20);
 }
+
+/// A shell opened in a workspace joins that workspace's terminals rather
+/// than the end of the row, so a sidebar shell sits beside its agent.
+#[gpui::test]
+fn a_new_shell_sits_after_its_workspaces_terminals(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  set_terminal(
+    &mut h,
+    serde_json::json!({
+      "activeSessionId": 3,
+      "commands": [
+        { "nonce": 1, "kind": "newShell", "dir": "/repo" },
+        { "nonce": 2, "kind": "newShell", "dir": "/repo/.treq/workspaces/login" },
+      ],
+    }),
+  );
+  let shells: Vec<String> = host
+    .calls()
+    .iter()
+    .filter_map(|c| c.strip_prefix("spawn ").and_then(|c| c.split(' ').next()))
+    .filter(|id| id.starts_with("shell-"))
+    .map(str::to_string)
+    .collect();
+  let left = |h: &mut Harness, id: &str| {
+    f32::from(
+      h.cx
+        .debug_bounds(Box::leak(format!("terminal-column-{id}").into_boxed_str()))
+        .expect("column")
+        .left(),
+    )
+  };
+  let login = shells
+    .iter()
+    .find(|s| s.contains("-login-"))
+    .expect("login shell");
+  let home = shells
+    .iter()
+    .find(|s| !s.contains("-login-"))
+    .expect("home shell");
+  let agent = left(&mut h, "agent-3");
+  let login_x = left(&mut h, login);
+  let home_x = left(&mut h, home);
+  assert!(
+    agent < login_x && login_x < home_x,
+    "{agent} {login_x} {home_x}"
+  );
+}
