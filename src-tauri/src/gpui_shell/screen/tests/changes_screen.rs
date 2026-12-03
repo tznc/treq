@@ -309,15 +309,109 @@ fn changes_host_committed_only() -> FakeHost {
   host
 }
 
-/// With nothing uncommitted there is nothing to commit: no commit box, one
-/// muted line where the Changes group would be.
+/// Where `selector` is drawn, from the top.
+fn top_of(h: &mut Harness, selector: &'static str) -> gpui::Pixels {
+  h.cx.run_until_parked();
+  h.cx
+    .debug_bounds(selector)
+    .unwrap_or_else(|| panic!("{selector} not drawn"))
+    .origin
+    .y
+}
+
+/// With nothing uncommitted there is nothing to commit: no commit box, and
+/// the Changes group holds the "No changes" placeholder, above the
+/// Committed group whether its files are shown or hidden.
 #[gpui::test]
 fn changes_tab_offers_no_commit_box_with_nothing_to_commit(cx: &mut TestAppContext) {
+  for show in [true, false] {
+    let (mut h, _) = workspace_harness(cx, changes_host_committed_only(), committed_route(show));
+    let toggle = if show {
+      "Collapse Committed"
+    } else {
+      "Expand Committed"
+    };
+    assert!(h.shows(gpui::Role::Button, toggle), "show: {show}");
+    assert!(!h.shows(gpui::Role::Button, "Commit"), "show: {show}");
+    assert!(
+      !h.shows(gpui::Role::MultilineTextInput, "Message"),
+      "show: {show}"
+    );
+    assert!(
+      h.shows(gpui::Role::Button, "Collapse Changes"),
+      "show: {show}"
+    );
+    assert!(h.shows(gpui::Role::Status, "No changes"), "show: {show}");
+    assert!(
+      !h.shows(gpui::Role::Status, "Nothing to commit"),
+      "show: {show}"
+    );
+    let header = top_of(&mut h, "changes-section-toggle");
+    let empty = top_of(&mut h, "changes-empty");
+    let committed = top_of(&mut h, "committed-section-toggle");
+    assert!(header < empty, "placeholder under the Changes header");
+    assert!(empty < committed, "the Committed group follows");
+  }
+}
+
+/// Collapsing the empty Changes group folds its placeholder away.
+#[gpui::test]
+fn changes_tab_collapses_the_empty_changes_group(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_committed_only(), committed_route(true));
+  h.click("changes-section-toggle");
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::Button, "Expand Changes"));
+  assert!(!h.shows(gpui::Role::Status, "No changes"));
   assert!(h.shows(gpui::Role::Button, "Collapse Committed"));
-  assert!(!h.shows(gpui::Role::Button, "Commit"));
-  assert!(!h.shows(gpui::Role::MultilineTextInput, "Message"));
-  assert!(h.shows(gpui::Role::Status, "Nothing to commit"));
+}
+
+/// A workspace with nothing changed or committed still shows the Changes
+/// group, holding the placeholder.
+#[gpui::test]
+fn changes_tab_holds_the_placeholder_in_the_changes_group_with_no_changes(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [],
+    "hunks_by_file": [],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(h.shows(gpui::Role::Button, "Collapse Changes"));
+  assert!(h.shows(gpui::Role::Status, "No changes"));
+  let header = top_of(&mut h, "changes-section-toggle");
+  let empty = top_of(&mut h, "changes-empty");
+  assert!(header < empty, "placeholder under the Changes header");
+}
+
+/// With only conflicts left, the Changes group between Conflicts and
+/// Committed holds the placeholder.
+#[gpui::test]
+fn changes_tab_holds_the_placeholder_between_conflicts_and_committed(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [
+      {"path": "c.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false}
+    ],
+    "uncommitted_files": [],
+    "conflicted_files": ["c.rs"],
+    "hunks_by_file": [
+      {"path": "c.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-c", "+d"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, _) = workspace_harness(cx, host, committed_route(true));
+  assert!(!h.shows(gpui::Role::Status, "Nothing to commit"));
+  assert!(h.shows(gpui::Role::Status, "No changes"));
+  let conflicts = top_of(&mut h, "conflicts-section-toggle");
+  let header = top_of(&mut h, "changes-section-toggle");
+  let empty = top_of(&mut h, "changes-empty");
+  let committed = top_of(&mut h, "committed-section-toggle");
+  assert!(conflicts < header, "Conflicts above Changes");
+  assert!(header < empty, "placeholder under the Changes header");
+  assert!(empty < committed, "the Committed group follows");
 }
 
 /// The commit box sits in the Changes group: under its header, above its
@@ -615,6 +709,28 @@ fn reopening_the_tab_restores_viewed_files(cx: &mut TestAppContext) {
     "{:?}",
     host.writes()
   );
+}
+
+/// A file both committed and dirty is marked viewed at its working-copy
+/// diff, and stays viewed when Committed shows its branch diff instead.
+#[gpui::test]
+fn a_viewed_file_stays_viewed_when_committed_is_shown(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host_partly_committed(), changes_route());
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(true);
+    }
+  });
+  h.cx.run_until_parked();
+  let viewed = h.screen.read_with(&h.cx, |screen, cx| {
+    let workspace = screen.workspace.as_ref().expect("workspace").read(cx);
+    let changes = workspace.changes().expect("changes").read(cx);
+    changes.viewed.contains_key("a.rs")
+  });
+  assert!(viewed, "{:?}", host.writes());
+  assert!(!host.writes().contains(&"unmark viewed a.rs".to_string()));
 }
 
 #[gpui::test]
@@ -1572,8 +1688,7 @@ fn changes_tab_finds_text_in_the_diff(cx: &mut TestAppContext) {
   h.click("file-card-a.rs");
   h.cx.simulate_keystrokes("cmd-f");
   assert!(h.shows(gpui::Role::Search, "Find"));
-  // a.rs: " a", "+b", "+c"; b.rs: "+d".
-  // A short diff is searched on every key: no pause is waited for.
+  // a.rs: " a", "+b", "+c", b.rs: "+d". A short diff is searched on every key, without a pause.
   h.cx.simulate_input("b");
   h.cx.run_until_parked();
   let count = |h: &mut Harness| {
@@ -1662,9 +1777,7 @@ fn review_thread_quote_button_sits_in_the_card_bottom_row(cx: &mut TestAppContex
   let button = within(&comment).get_by_role(by::role(gpui::Role::Button).name("Quote"));
   expect(&button).to_be_visible();
   expect(&button).to_have_text_content("Quote");
-  // The library reads a button's text from its accessible name, so an
-  // icon-only button with aria_label "Quote" would pass the above; its
-  // width shows the label is drawn.
+  // Text content is the accessible name here, so only the width proves the label is drawn.
   assert!(quote.size.width > gpui::px(40.), "{quote:?} draws no label");
 }
 
@@ -1821,6 +1934,33 @@ fn changes_tab_marks_a_sent_review_comment_and_folds_it_once_resolved(cx: &mut T
   assert!(h.shows(Role::Group, "Sent comment on a.rs line 2"));
   assert!(!h.shows(Role::Button, "Resolve"));
   assert!(h.shows(Role::Button, "Hide resolved comment"));
+}
+
+/// A resolved sent comment folds like a review thread: open, its fold
+/// toggle is a separate button above the card, not inside it.
+#[gpui::test]
+fn a_resolved_sent_comment_folds_from_a_toggle_above_its_card(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let host = changes_host();
+  let mut sent = agent_comment(None);
+  sent.source = "sent-review".into();
+  sent.status = "resolved".into();
+  *host.agent.lock().unwrap() = vec![sent];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  click_named(&mut h, Role::Button, "Show resolved comment");
+  let screen = a11y_screen(&mut h);
+  let hide = screen.get_by_role(
+    by::role(Role::Button)
+      .name("Hide resolved comment")
+      .expanded(true),
+  );
+  let card = screen.get_by_role(by::role(Role::Group).name("Sent comment on a.rs line 2"));
+  assert!(hide.bounds().bottom() <= card.bounds().top());
+  screen.user().click(&hide);
+  h.cx.run_until_parked();
+  assert!(!h.shows(Role::Group, "Sent comment on a.rs line 2"));
+  assert!(h.shows(Role::Button, "Show resolved comment"));
 }
 
 #[gpui::test]
@@ -2430,4 +2570,53 @@ fn changes_tab_keeps_the_thread_open_when_a_suggestion_fails(cx: &mut TestAppCon
   h.click("gh-apply-t1-c");
   h.cx.run_until_parked();
   assert!(!host.writes().contains(&"resolve thread t1".to_string()));
+}
+
+fn right_click(h: &mut Harness, selector: &'static str) {
+  let at = h.cx.debug_bounds(selector).expect("row").center();
+  h.cx
+    .simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+  h.cx
+    .simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+}
+
+/// The row menu marks the whole selection viewed, then not viewed.
+#[gpui::test]
+fn changes_tab_menu_marks_selected_files_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  let b = h.cx.debug_bounds("file-row-b.rs").expect("row").center();
+  h.cx.simulate_click(b, Modifiers::shift());
+  h.cx.run_until_parked();
+  right_click(&mut h, "file-row-b.rs");
+  h.pick("Mark 2 files as viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(
+      host
+        .writes()
+        .iter()
+        .any(|w| w.starts_with(&format!("mark viewed {path} "))),
+      "{:?}",
+      host.writes()
+    );
+  }
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark 2 files as not viewed");
+  for path in ["a.rs", "b.rs"] {
+    assert!(host.writes().contains(&format!("unmark viewed {path}")));
+  }
+}
+
+/// A row outside the selection marks only itself.
+#[gpui::test]
+fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  right_click(&mut h, "file-row-a.rs");
+  h.pick("Mark as viewed");
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
 }

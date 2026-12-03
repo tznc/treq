@@ -108,6 +108,8 @@ const retired = [
   '/learn/workflows/stacks/rust-refactoring/',
   '/learn/workflows/stacks/tauri-development/',
   '/tools/dag-visualizer/',
+  '/tools/rubber-duck/',
+  '/tools/vibe-idea-generator/',
 ];
 
 test.each(retired)('%s redirects with and without the trailing slash', (url) => {

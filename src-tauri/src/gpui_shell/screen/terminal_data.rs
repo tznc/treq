@@ -49,6 +49,8 @@ pub struct AgentStart {
   pub permission_mode: Option<String>,
   /// The account profile the agent signs in with; `None` uses its own config.
   pub profile: Option<crate::core::agent_profiles::AgentProfile>,
+  /// The profile's mode: its model, effort, permission and instructions.
+  pub mode: Option<crate::core::agent_modes::Mode>,
 }
 
 /// Where a persistent remote shell or agent runs (`RemoteTerminalTarget`).
@@ -300,8 +302,7 @@ impl TerminalHost for Backend {
       emit,
     )?;
     if let Some(command) = &spawn.auto_command {
-      // As React did: the shell is given a moment to start, then the
-      // command is typed with its echo hidden.
+      // As React did: the shell gets a moment to start, then the command is typed with echo hidden.
       let manager = state.pty_manager.clone();
       let (id, command) = (spawn.id.clone(), agent_command::normalize_command(command));
       std::thread::spawn(move || {
@@ -394,8 +395,7 @@ impl TerminalHost for Backend {
       RemoteAgentId::Gemini => "gemini",
     };
     self.connect_agent_msg();
-    // The repository is on the host; what its agent sends is recorded on
-    // this machine, where the window keeps the repository's state.
+    // The repo is on the host, but agent messages are recorded here, where the window keeps state.
     let ledger = crate::gpui_shell::remote_repo::for_window(self.label())
       .map(|repo| repo.scope(&repo.canonical_path))
       .or_else(|| {
@@ -638,6 +638,7 @@ impl TerminalHost for Backend {
         project: project.as_ref(),
         app_instructions: app_instructions.as_deref(),
         repo_instructions: repo_instructions.as_deref(),
+        mode_instructions: start.mode.as_ref().and_then(|m| m.instructions.as_deref()),
       },
       &AutoCommand {
         agent: &start.agent,
@@ -646,6 +647,8 @@ impl TerminalHost for Backend {
         pending_prompt: start.pending_prompt.as_deref(),
         treq_bin_dir: bin_dir.as_deref(),
         env: &env,
+        model: start.mode.as_ref().and_then(|m| m.model.as_deref()),
+        effort: start.mode.as_ref().and_then(|m| m.effort.as_deref()),
       },
     )?;
     Ok(Prepared {
@@ -1033,8 +1036,7 @@ mod tests {
     assert!(live.pending_echo.lock_or_recover().text.len() <= ECHO_MAX);
     live.typed("x");
     live.pending_echo.lock_or_recover().typed_at = Some(Instant::now() - ECHO_EXPIRES * 2);
-    // Output that does not start with the typing is the process writing, and
-    // the expired typing is forgotten rather than matched against later output.
+    // Output not starting with the typing is the process's own, and expired typing is forgotten.
     assert_eq!(live.pending_echo.lock_or_recover().pending().len(), 0);
   }
 

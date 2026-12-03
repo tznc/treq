@@ -255,6 +255,16 @@ pub(crate) fn format_focused_workspace_status(
     lines.push(format!("  Conflicts: {n} files"));
     lines.push("  run `treq diff --conflicts` to inspect conflicts".to_string());
   }
+  if let Some(merge) = status.target_merge.as_ref().filter(|m| m.behind > 0) {
+    lines.push(format!("  Behind target: {} commits", merge.behind));
+    if !merge.conflicted_files.is_empty() {
+      lines.push(format!(
+        "  Rebase conflicts: {} files ({})",
+        merge.conflicted_files.len(),
+        merge.conflicted_files.join(", ")
+      ));
+    }
+  }
   lines.push(format!(
     "  Commits: {}",
     status.commits_ahead_of_target.len()
@@ -661,7 +671,50 @@ mod tests {
           message: format!("commit {i}"),
         })
         .collect(),
+      target_merge: None,
     }
+  }
+
+  #[test]
+  fn focused_status_warns_when_a_rebase_onto_the_target_would_conflict() {
+    let current = workspace(1, "feat/api", "API", None, Some("main"));
+    let mut status = focused_status(current, false, vec![], 1);
+    status.target_merge = Some(crate::jj::JjTargetMergeStatus {
+      behind: 79,
+      conflicted_files: vec!["src/a.rs".into(), "src/b.rs".into()],
+    });
+
+    let lines = format_focused_workspace_status(&status, &[], 0, "main", None);
+
+    assert!(lines.contains(&"  Conflicts: none".to_string()));
+    assert!(lines.contains(&"  Behind target: 79 commits".to_string()));
+    assert!(lines.contains(&"  Rebase conflicts: 2 files (src/a.rs, src/b.rs)".to_string()));
+  }
+
+  #[test]
+  fn focused_status_reports_drift_without_rebase_conflicts() {
+    let current = workspace(1, "feat/api", "API", None, Some("main"));
+    let mut status = focused_status(current, false, vec![], 1);
+    status.target_merge = Some(crate::jj::JjTargetMergeStatus {
+      behind: 2,
+      conflicted_files: Vec::new(),
+    });
+
+    let lines = format_focused_workspace_status(&status, &[], 0, "main", None);
+
+    assert!(lines.contains(&"  Behind target: 2 commits".to_string()));
+    assert!(!lines.iter().any(|line| line.contains("Rebase conflicts")));
+  }
+
+  #[test]
+  fn focused_status_reports_drift_lines_only_when_behind() {
+    let current = workspace(1, "feat/api", "API", None, Some("main"));
+    let mut status = focused_status(current, false, vec![], 1);
+    status.target_merge = Some(crate::jj::JjTargetMergeStatus::default());
+
+    let lines = format_focused_workspace_status(&status, &[], 0, "main", None);
+
+    assert!(!lines.iter().any(|line| line.contains("Behind target")));
   }
 
   #[test]

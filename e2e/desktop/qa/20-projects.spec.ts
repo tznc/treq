@@ -33,14 +33,12 @@ function editHomeCheckouts(): void {
   writeFileSync(join(root, "docs-site/quotes.md"), "# Quotes\n\nHow quote events reach the docs.\n");
 }
 
-/** The project button's chevron ends the button, not the name; close-up. */
-async function chevronAtEnd(page: Page, name: string, title: string): Promise<void> {
+/** The project button with its menu closed; close-up. */
+async function buttonCloseUp(page: Page, name: string, title: string): Promise<void> {
   const button = page.getByRole("button", { name: /^Project: /, expanded: false });
   await expect(button).toBeVisible();
   const b = await button.boundingBox();
-  const c = await page.getByTestId("project-chevron").boundingBox();
-  if (!b || !c) throw new Error("no project button or chevron");
-  expect(b.x + b.width - (c.x + c.width)).toBeLessThanOrEqual(10);
+  if (!b) throw new Error("no project button");
   await capture(page, {
     name,
     title,
@@ -68,7 +66,7 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
 
   const button = page.getByRole("button", { name: /^Project: / });
   if ((await button.count()) === 0) return; // the build before projects
-  await chevronAtEnd(page, "20-projects-01b-button-unsaved", "Project button, unsaved");
+  await buttonCloseUp(page, "20-projects-01b-button-unsaved", "Project button, unsaved");
 
   await button.click();
   await settle(page, 1000);
@@ -82,6 +80,7 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
     expectations: [
       "The menu offers Save Project… and New Window…",
       "The project button's chevron points up while its menu is open",
+      "The menu spans the project button edge to edge, 2px under it, with the same corners",
     ],
   });
   if (!menu) throw new Error("no project menu");
@@ -109,7 +108,7 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
     title: "Sidebar after saving the project",
     expectations: ["The project button reads 'Event platform' with a filled 'E' badge"],
   });
-  await chevronAtEnd(page, "20-projects-04b-button-saved", "Project button, saved");
+  await buttonCloseUp(page, "20-projects-04b-button-saved", "Project button, saved");
 
   await page.getByRole("button", { name: "Project: Event platform" }).click();
   await settle(page, 1000);

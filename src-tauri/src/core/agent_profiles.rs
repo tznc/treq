@@ -19,10 +19,12 @@ pub struct AgentProfile {
 
 /// The variable an agent reads its config directory from; `None` when the
 /// agent has no profiles.
-fn config_dir_var(agent: &str) -> Option<&'static str> {
+pub fn config_dir_var(agent: &str) -> Option<&'static str> {
   match agent {
     "claude" => Some("CLAUDE_CONFIG_DIR"),
     "codex" => Some("CODEX_HOME"),
+    // Gemini keeps its sign-in in a file under this home by default.
+    "gemini" => Some("GEMINI_CLI_HOME"),
     _ => None,
   }
 }
@@ -59,7 +61,10 @@ pub fn parse(json: Option<&str>) -> Vec<AgentProfile> {
 }
 
 pub fn to_json(profiles: &[AgentProfile]) -> String {
-  serde_json::to_string(profiles).unwrap_or_else(|_| "[]".into())
+  serde_json::to_string(profiles).unwrap_or_else(|e| {
+    log::error!("Could not serialize agent profiles: {e}");
+    "[]".into()
+  })
 }
 
 /// `profiles` with a new one added.
@@ -193,10 +198,25 @@ mod tests {
   }
 
   #[test]
-  fn only_claude_and_codex_support_profiles() {
+  fn agents_with_a_movable_sign_in_support_profiles() {
     assert!(supports_profiles("claude"));
     assert!(supports_profiles("codex"));
-    assert!(!supports_profiles("cursor"));
+    assert!(supports_profiles("gemini"));
+    // Their sign-in can't be moved per profile.
+    for agent in ["cursor", "copilot", "devin"] {
+      assert!(!supports_profiles(agent), "{agent}");
+    }
+  }
+
+  #[test]
+  fn gemini_profiles_move_gemini_cli_home() {
+    assert_eq!(
+      env(Path::new("/data"), &profile("gemini", "work")),
+      vec![(
+        "GEMINI_CLI_HOME".to_string(),
+        "/data/agent-profiles/gemini/work".to_string()
+      )]
+    );
   }
 
   #[test]
@@ -214,7 +234,7 @@ mod tests {
       "-p",
       "_work",
     ] {
-      assert!(validate_name(bad).is_err(), "{bad:?} should be refused");
+      validate_name(bad).expect_err(&format!("{bad:?} should be refused"));
     }
   }
 
@@ -237,9 +257,9 @@ mod tests {
   #[test]
   fn refuses_duplicates_unsupported_agents_and_bad_names() {
     let existing = vec![profile("claude", "work")];
-    assert!(add(&existing, "claude", "work").is_err());
-    assert!(add(&existing, "cursor", "work").is_err());
-    assert!(add(&existing, "claude", "Bad Name").is_err());
+    add(&existing, "claude", "work").unwrap_err();
+    add(&existing, "cursor", "work").unwrap_err();
+    add(&existing, "claude", "Bad Name").unwrap_err();
   }
 
   #[test]

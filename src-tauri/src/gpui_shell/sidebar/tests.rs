@@ -124,7 +124,6 @@ struct Harness {
   cx: VisualTestContext,
   sidebar: Entity<Sidebar>,
   sent: Rc<RefCell<Vec<SidebarAction>>>,
-  popups: Rc<RefCell<Vec<PopupRequest>>>,
 }
 
 impl WindowHarness for Harness {
@@ -141,20 +140,10 @@ impl Harness {
       let sent = sent.clone();
       Rc::new(move |action, _| sent.borrow_mut().push(action))
     };
-    let popups = Rc::new(RefCell::new(Vec::new()));
-    let popup_sink: PopupSink = {
-      let popups = popups.clone();
-      Rc::new(move |request, _| popups.borrow_mut().push(request))
-    };
     let (sidebar, cx) =
-      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink, popup_sink).watch_terminals(cx));
+      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink).watch_terminals(cx));
     let cx = cx.clone();
-    Self {
-      cx,
-      sidebar,
-      sent,
-      popups,
-    }
+    Self { cx, sidebar, sent }
   }
 
   fn bounds(&mut self, selector: &'static str) -> Option<gpui::Bounds<gpui::Pixels>> {
@@ -612,8 +601,8 @@ fn tooltip_shows_after_a_short_rest(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("settings")));
 }
 
-/// A repeat hover-enter, as a popup window opening can send, keeps a shown
-/// tooltip instead of hiding and reopening it in a loop.
+/// A repeat hover-enter keeps a shown tooltip instead of hiding and
+/// reopening it in a loop.
 #[gpui::test]
 fn repeat_hover_keeps_a_shown_tooltip(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
@@ -626,7 +615,7 @@ fn repeat_hover_keeps_a_shown_tooltip(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   h.sidebar
     .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("settings")));
-  assert!(!h.popups.borrow().contains(&PopupRequest::HideTooltip));
+  assert!(h.bounds("tooltip").is_some());
 }
 
 #[gpui::test]
@@ -655,27 +644,17 @@ fn row_button_tooltip_wins_over_its_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn workspace_tooltip_opens_a_popup_beside_the_row(cx: &mut TestAppContext) {
+fn workspace_tooltip_draws_beside_the_row(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let row = h.bounds("workspace-7").unwrap();
-  assert_eq!(
-    h.popups.borrow().as_slice(),
-    &[PopupRequest::ShowTooltip {
-      anchor: row,
-      side: Side::Right,
-      content: TooltipContent::Branch {
-        name: None,
-        title: "feat-a".into(),
-        target: None,
-        conflicted: false,
-        pr: None,
-      },
-      dark: false,
-    }]
-  );
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.left() > row.right());
+  assert!((tooltip.center().y - row.center().y).abs() < gpui::px(1.));
 }
 
 #[gpui::test]
@@ -686,13 +665,12 @@ fn workspace_tooltip_names_the_target_branch(cx: &mut TestAppContext) {
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { target: Some(target), .. },
-      ..
-    }] if target.as_ref() == "main"
-  ));
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  use gpui_testing_library::prelude::*;
+  let tooltip = by::role(gpui::Role::Tooltip).name("fix/transform-non-map-dest → main");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -715,13 +693,10 @@ fn titled_row_shows_its_title_and_keeps_the_branch_in_the_tooltip(cx: &mut TestA
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { name: Some(name), title, .. },
-      ..
-    }] if name.as_ref() == "feat(spool): fail readiness" && title.as_ref() == "zn/blissful-shannon"
-  ));
+  screen.redraw();
+  let tooltip =
+    by::role(gpui::Role::Tooltip).name("feat(spool): fail readiness, zn/blissful-shannon");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -731,34 +706,34 @@ fn button_tooltip_opens_below_and_closes_on_leave(cx: &mut TestAppContext) {
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let settings = h.bounds("settings").unwrap();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip { anchor, side: Side::Bottom, content: TooltipContent::Text(_), .. }]
-      if *anchor == settings
-  ));
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > settings.bottom());
   h.hover("command-palette");
   h.cx.run_until_parked();
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert!(h.bounds("tooltip").is_none());
 }
 
-/// Clicking a button closes its tooltip: the dialog or menu it opens would
-/// otherwise sit under a tooltip that no pointer move takes away.
+/// A row button's tooltip draws in the window, below the button, and opens
+/// no popup window: a window under the pointer took the row's hover on
+/// macOS, hiding the row's buttons mid-click.
 #[gpui::test]
-fn clicking_a_row_button_closes_its_tooltip(cx: &mut TestAppContext) {
+fn row_button_tooltip_draws_in_the_window_and_the_click_still_lands(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
   h.hover("home");
   h.hover("home-stack");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().last(),
-    Some(PopupRequest::ShowTooltip { .. })
-  ));
+  let button = h.bounds("home-stack").unwrap();
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > button.bottom());
+  assert!((tooltip.center().x - button.center().x).abs() < gpui::px(1.));
   h.click("home-stack");
-  h.cx.run_until_parked();
-  h.sidebar
-    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("home-stack")));
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert_eq!(h.sent(), vec![SidebarAction::Stack { id: None }]);
+  assert!(h.bounds("tooltip").is_none());
 }
 
 fn right_click(h: &mut Harness, selector: &'static str) {
@@ -795,6 +770,22 @@ fn right_click_hides_the_tooltip(cx: &mut TestAppContext) {
   right_click(&mut h, "workspace-7");
   h.sidebar
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("workspace:7")));
+}
+
+/// A tooltip would draw behind an open menu's popup window, so none starts
+/// while one is open.
+#[gpui::test]
+fn no_tooltip_while_a_menu_is_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  crate::gpui_shell::popup::menu_opened();
+  h.hover("workspace-7");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  let shown = h
+    .sidebar
+    .read_with(&h.cx, |s, _| s.tooltip_shown("workspace:7"));
+  crate::gpui_shell::popup::hide_menus();
+  assert!(!shown);
 }
 
 #[gpui::test]
@@ -1005,8 +996,8 @@ fn group_labels_fold_their_repository(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
   let fold = h.bounds("group-lib").expect("fold chevron");
   let home = h.bounds("home-lib").expect("home row");
-  // The chevron trails the name, inside the header row.
-  assert!(fold.left() > home.left() && fold.right() <= home.right());
+  // The chevron leads the name, in the gutter left of the header's text.
+  assert!(fold.right() <= home.left() + gpui::px(16.));
   h.click("group-lib");
   assert_eq!(
     h.sent(),
@@ -1171,8 +1162,7 @@ fn sidebar_perf(cx: &mut TestAppContext) {
       })
       .collect();
     report(&format!("{count} rows: select"), &mut select);
-    // Another view beside the sidebar redraws (a terminal's output, a
-    // hover in the screen), as in the shell.
+    // A view beside the sidebar redraws, as terminal output or a screen hover does in the shell.
     for cached in [false, true] {
       let sidebar = h.sidebar.clone();
       let (shell, vcx) = cx.add_window_view(|_, cx| Beside {
@@ -1232,29 +1222,13 @@ fn project_button_opens_the_project_menu(cx: &mut TestAppContext) {
   assert!(h.bounds("project-button").is_some());
   h.click("project-button");
   assert_eq!(h.sent(), vec![SidebarAction::ProjectMenu]);
-  // The menu opens under the button, not over it.
+  // The menu opens under the button, as wide as it.
   let button = h.bounds("project-button").expect("button");
-  let at = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
-  assert!(at.y >= button.bottom(), "{at:?} below {button:?}");
-  assert!(
-    (at.x - button.left()).abs() <= gpui::px(2.),
-    "{at:?} {button:?}"
-  );
-}
-
-#[gpui::test]
-fn project_button_chevron_ends_the_button(cx: &mut TestAppContext) {
-  let mut h = Harness::new(cx, snapshot(vec![]));
-  let button = h.bounds("project-button").expect("button");
-  let chevron = h.bounds("project-chevron").expect("chevron");
-  // A short name leaves room; the chevron still trails at the button's
-  // right edge (inside its border and padding), not after the name.
-  assert!(
-    button.right() - chevron.right() <= gpui::px(10.),
-    "chevron ends at {:?}, button at {:?}",
-    chevron.right(),
-    button.right()
-  );
+  let anchor = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
+  let MenuAnchor::Button(at) = anchor else {
+    panic!("{anchor:?}: not under the button");
+  };
+  assert_eq!(at, button);
 }
 
 /// Whether the project button reads as expanded, its menu open.
@@ -1448,28 +1422,24 @@ fn a_long_group_name_truncates_before_its_fold_chevron(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_truncated_group_chevron_lines_up_with_its_rows_status_dots(cx: &mut TestAppContext) {
-  const NAME: &str = "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name";
+fn a_group_chevron_sits_in_its_headers_top_left_corner(cx: &mut TestAppContext) {
   let mut snapshot = two_repos();
-  snapshot.repos[0].label = Some(NAME.into());
-  snapshot.repos[0].workspaces[0].status = Some(RowStatus {
-    color: StatusColor::Yellow,
-    spin: false,
-  });
+  snapshot.repos[1].home_ref = Some("main".into());
   let mut h = Harness::new(cx, snapshot);
-  let fold = h
-    .bounds(concat!(
-      "group-",
-      "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name"
-    ))
-    .expect("fold chevron");
-  let dot = h.bounds("status-7").expect("status dot");
-  // One right edge for the group: the chevron ends where the dots end.
+  let fold = h.bounds("group-lib").expect("fold chevron");
+  let home = h.bounds("home-lib").expect("home row");
+  // Left of the name, inside the sidebar's edge, on the name's line.
   assert!(
-    (fold.right() - dot.right()).abs() <= gpui::px(1.),
-    "chevron ends at {:?}, dot at {:?}",
-    fold.right(),
-    dot.right()
+    fold.left() >= home.left() - gpui::px(8.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.right() <= home.left() + gpui::px(16.),
+    "fold {fold:?}, home {home:?}"
+  );
+  assert!(
+    fold.center().y < home.center().y,
+    "fold {fold:?}, home {home:?}"
   );
 }
 
@@ -1518,8 +1488,7 @@ fn a_stacked_rows_elbow_reaches_up_to_its_parents_icon(cx: &mut TestAppContext) 
   // Rows are 28px tall and sit flush.
   assert_eq!(parent.size.height, gpui::px(28.));
   assert_eq!(child.top() - parent.bottom(), gpui::px(0.));
-  // The elbow leaves the parent's icon about as close as it meets the
-  // child's, so the two ends of the elbow look alike.
+  // The elbow's gap above matches its gap beside, within 2px, so both ends look alike.
   let above = elbow.top() - parent_icon.bottom();
   let beside = child_icon.left() - elbow.right();
   assert!(

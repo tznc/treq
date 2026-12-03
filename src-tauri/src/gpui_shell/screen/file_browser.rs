@@ -161,8 +161,8 @@ pub struct FileBrowserView {
   marks_read: u64,
   /// Bumped per file read, so a slower earlier read is dropped.
   reads: u64,
-  /// The Markdown file whose preview shows.
-  preview: Option<String>,
+  /// The Markdown file switched to its code; the others open in their preview.
+  code_view: Option<String>,
   list: ListState,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
@@ -242,7 +242,7 @@ impl FileBrowserView {
       marks: LineMarks::default(),
       marks_read: 0,
       reads: 0,
-      preview: None,
+      code_view: None,
       list: ListState::new(0, ListAlignment::Top, px(400.)),
       rows_key: Vec::new(),
       selection: None,
@@ -332,8 +332,7 @@ impl FileBrowserView {
       }
       (true, Some(at)) => {
         self.hidden_at = None;
-        // Until its first read lands (a view made ahead), that read is
-        // still on the way.
+        // Before its first read lands (a view made ahead), that read is still in flight.
         if at == self.revision && self.ready() {
           self.refresh(cx);
         }
@@ -642,8 +641,7 @@ impl FileBrowserView {
           return;
         }
         view.loading_file = false;
-        // Another file's marks never show on this one; a file read again
-        // keeps its marks until the new ones land.
+        // Another file's marks never show here. A reread file keeps its marks until new ones land.
         if !hunks || (!refreshing && view.marks_read != read) {
           view.marks = LineMarks::default();
         }
@@ -1505,8 +1503,7 @@ impl FileBrowserView {
                 if count == 1 { "" } else { "s" }
               ),
               Side::Top,
-              // Short label (['count']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
+              // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
               ui::text(div(), TextSize::Xs)
                 .flex()
                 .items_center()
@@ -1611,10 +1608,9 @@ impl FileBrowserView {
         .into_any_element();
     };
     let markdown = is_markdown(&path);
-    let previewing = markdown && self.preview.as_deref() == Some(path.as_str());
+    let previewing = markdown && self.code_view.as_deref() != Some(path.as_str());
     let body = if previewing {
-      // The preview scrolls itself, so a long README draws only the blocks
-      // on screen.
+      // The preview scrolls itself, so a long README draws only the blocks on screen.
       div()
         .selector("file-markdown-preview")
         .size_full()
@@ -1724,10 +1720,10 @@ impl FileBrowserView {
           .tab(ui::Tab::new("markdown-preview-tab", "Preview"))
           .selected(usize::from(previewing))
           .on_select(move |ix, _, cx| {
-            let preview = (ix == 1).then(|| file.clone());
+            let code_view = (ix == 0).then(|| file.clone());
             view
               .update(cx, |view, cx| {
-                view.preview = preview;
+                view.code_view = code_view;
                 cx.notify();
               })
               .ok();
@@ -1782,8 +1778,7 @@ impl FileBrowserView {
     let bg = line_fill(selected, has_comment, added, &p);
     let selecting = self.selecting;
     let accent = p.primary;
-    // Code line: the file view sets the mono font on its parent.
-    // ast-grep-ignore: gpui-sans-text-min-size
+    // Code line: its parent sets the mono font. ast-grep-ignore: gpui-sans-text-min-size
     let line = ui::text(div(), TextSize::Code)
       .selector(SharedString::from(format!("code-line-{n}")))
       .group("code-line")
