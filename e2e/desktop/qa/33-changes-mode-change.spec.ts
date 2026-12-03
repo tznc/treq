@@ -30,7 +30,7 @@ test("changes: a mode change shows its header alone", async ({ page }) => {
     name: "33-changes-mode-change-01-header-alone",
     title: "Changes tab: a chmod and an empty file next to a file with a diff",
     expectations: [
-      "README.md and empty.txt are header-only cards with no chevron, labelled 'File mode 100644 → 100755' and 'Empty file' just after the copy-path icon; notes.md keeps its chevron",
+      "README.md and empty.txt are header-only cards with no chevron, labelled 'File mode 100644 → 100755' and 'Empty file' just after the copy-path icon, in the path's muted color; notes.md keeps its chevron",
       "README.md's and empty.txt's Viewed boxes are greyed out and their names in the Changes list dimmed; notes.md's are not",
       "No 'No diff hunks' empty state anywhere",
     ],

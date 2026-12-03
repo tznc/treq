@@ -3427,11 +3427,13 @@ impl ChangesView {
             cx,
           ))
           .children(note.map(|note| {
-            div()
+            ui::text(div(), TextSize::Xs)
               .id(SharedString::from(format!("bare-note-{path}")))
               .role(gpui::Role::Label)
               .aria_label(note.to_string())
-              .child(ui::Badge::new(note.to_string(), p).tone(Tone::Neutral))
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(muted)
+              .child(note.to_string())
               .test_support()
           }))
           .children(
