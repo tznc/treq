@@ -378,7 +378,11 @@ impl WorkspaceHost for Backend {
       .and_then(|r| r.ok_or_else(|| "No GitHub remote".to_string()))
       .and_then(|r| crate::core::github_cli::close_pr(&r.full_name, number));
     match gh {
-      Ok(()) => Outcome::ok("Pull request closed", format!("#{number}")),
+      Ok(()) => {
+        // The header reads the PR from the poller's cache: read it again now.
+        crate::pr_status::global().refresh_repo_now(repo_path);
+        Outcome::ok("Pull request closed", format!("#{number}"))
+      }
       Err(err) => Outcome::failed("Close failed", err),
     }
   }
