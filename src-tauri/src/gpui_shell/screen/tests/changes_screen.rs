@@ -1708,6 +1708,40 @@ fn a_viewed_file_without_diff_lines_unmarks_when_it_changes(cx: &mut TestAppCont
 #[gpui::test]
 fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
   use gpui_testing_library::prelude::*;
+  let (mut h, _) = workspace_harness(cx, hunkless_host(), changes_route());
+  assert!(h.drawn("collapse-a.rs"));
+  assert!(!h.drawn("collapse-run.sh"));
+  let screen = a11y_screen(&mut h);
+  let card = screen.get_by_role(by::role(gpui::Role::Group).name("run.sh"));
+  // With no lines to show, the header says what changed.
+  expect(within(&card).get_by_role(by::role(gpui::Role::Label).name("File mode 100644 → 100755")))
+    .to_be_visible();
+  assert!(screen.query_by_text("No diff hunks").is_none());
+}
+
+/// A file with nothing to view can't be marked viewed, and the file list
+/// marks it as such.
+#[gpui::test]
+fn a_file_without_hunks_has_nothing_to_view(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, hunkless_host(), changes_route());
+  assert!(h.drawn("nothing-to-view-run.sh"));
+  assert!(!h.drawn("nothing-to-view-a.rs"));
+  h.click("viewed-run.sh");
+  h.click("viewed-a.rs");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(
+    !writes.iter().any(|w| w.starts_with("mark viewed run.sh")),
+    "{writes:?}"
+  );
+}
+
+/// a.rs with a hunk, and run.sh made executable with no hunks.
+fn hunkless_host() -> FakeHost {
   let mut host = changes_host();
   host.working = serde_json::from_value(serde_json::json!({
     "committed_files": [],
@@ -1723,15 +1757,7 @@ fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
     "too_large_to_render": false
   }))
   .ok();
-  let (mut h, _) = workspace_harness(cx, host, changes_route());
-  assert!(h.drawn("collapse-a.rs"));
-  assert!(!h.drawn("collapse-run.sh"));
-  let screen = a11y_screen(&mut h);
-  let card = screen.get_by_role(by::role(gpui::Role::Group).name("run.sh"));
-  // With no lines to show, the header says what changed.
-  expect(within(&card).get_by_role(by::role(gpui::Role::Label).name("File mode 100644 → 100755")))
-    .to_be_visible();
-  assert!(screen.query_by_text("No diff hunks").is_none());
+  host
 }
 
 /// The Changes header's buttons are named for what they do, so a user (and
