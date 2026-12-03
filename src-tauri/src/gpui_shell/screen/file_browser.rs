@@ -8,6 +8,7 @@
 //!
 //! [`file_browser_data`]: super::file_browser_data
 
+mod preview;
 mod review;
 
 use crate::gpui_shell::native::Toast;
@@ -107,7 +108,8 @@ pub struct Opening {
   pub revision: u64,
 }
 
-/// The Markdown preview's text, kept so find can mark matches in it.
+/// A block of the Markdown preview, its text kept so find can mark
+/// matches in it.
 struct PreviewDoc {
   state: Entity<TextViewState>,
   /// The text given to `state`, as `prepared_markdown` gives it.
@@ -198,8 +200,14 @@ pub struct FileBrowserView {
   reads: u64,
   /// The Markdown file switched to its code; the others open in their preview.
   code_view: Option<String>,
-  preview_doc: Option<PreviewDoc>,
+  /// The preview's blocks, as `blocks`.
+  preview_doc: Vec<PreviewDoc>,
   list: ListState,
+  /// A Markdown file's blocks as source line ranges, drawn in its preview,
+  /// and the lines picked when a press or drag over them started.
+  blocks: Rc<Vec<(usize, usize)>>,
+  blocks_list: ListState,
+  block_anchor: Option<(u32, u32)>,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
   /// The lines picked by dragging (`lineSelection`) and the drag's anchor.
@@ -285,8 +293,11 @@ impl FileBrowserView {
       marks_read: 0,
       reads: 0,
       code_view: None,
-      preview_doc: None,
+      preview_doc: Vec::new(),
       list: ListState::new(0, ListAlignment::Top, px(400.)),
+      blocks: Rc::default(),
+      blocks_list: ListState::new(0, ListAlignment::Top, px(400.)),
+      block_anchor: None,
       rows_key: Vec::new(),
       selection: None,
       anchor: None,
@@ -779,6 +790,7 @@ impl FileBrowserView {
     } else {
       self.list.reset(count);
     }
+    self.sync_blocks();
     self.rows_key.clear();
     self.index_matches(cx);
     cx.notify();
@@ -826,6 +838,7 @@ impl FileBrowserView {
   fn end_drag(&mut self, cx: &mut Context<Self>) {
     if self.selecting {
       self.selecting = false;
+      self.end_block_drag(cx);
       cx.notify();
     }
   }
@@ -1129,6 +1142,8 @@ impl FileBrowserView {
       self.rows_key = key;
       let count = self.list.item_count();
       self.list.remeasure_items(0..count);
+      let count = self.blocks_list.item_count();
+      self.blocks_list.remeasure_items(0..count);
     }
   }
 
@@ -1142,88 +1157,13 @@ impl FileBrowserView {
       .is_some_and(|path| is_markdown(path) && self.code_view.as_deref() != Some(path))
   }
 
-  /// Gives the preview the open file's text, made on first use.
-  fn sync_preview(&mut self, cx: &mut Context<Self>) {
-    let Some(opened) = self.opened.as_ref().filter(|_| self.previewing()) else {
-      return;
-    };
-    let text = super::code::prepared_markdown(&opened.content);
-    match &mut self.preview_doc {
-      Some(doc) if doc.text == text => {}
-      Some(doc) => {
-        doc.text = text.clone();
-        doc.state.update(cx, |state, cx| state.set_text(&text, cx));
-      }
-      None => {
-        let state = cx.new(|cx| TextViewState::markdown(&text, cx));
-        // A parse that lands changes the text the matches index.
-        let parsed = cx.observe(&state, |view: &mut Self, state, cx| {
-          let text = state.read(cx).rendered_text();
-          let stale = view
-            .preview_doc
-            .as_ref()
-            .is_some_and(|doc| doc.searched.as_ref() != Some(&text));
-          if stale && view.previewing() {
-            view.index_matches(cx);
-          }
-        });
-        self.preview_doc = Some(PreviewDoc {
-          state,
-          text,
-          searched: None,
-          matches: Vec::new(),
-          _parsed: parsed,
-        });
-      }
-    }
-  }
-
-  /// Marks the preview's matches, the current one stronger.
-  fn paint_preview(&self, cx: &mut Context<Self>) {
-    let Some(doc) = self.preview_doc.as_ref() else {
-      return;
-    };
-    let primary = theme::palette(self.dark).primary;
-    let current = self.search.current;
-    let marks: Vec<_> = doc
-      .matches
-      .iter()
-      .enumerate()
-      .map(|(i, r)| {
-        RangeHighlight::new(
-          r.clone(),
-          primary.opacity(if i == current { 0.6 } else { 0.3 }),
-        )
-      })
-      .collect();
-    doc
-      .state
-      .update(cx, |state, cx| state.set_range_highlights(marks, cx))
-      .warn_on_err("mark preview matches");
-  }
-
   /// Every match of the find query in what shows: the preview's text, or
   /// the open file's lines in line order.
   fn index_matches(&mut self, cx: &mut Context<Self>) {
     let query = self.search.applied.clone();
     if self.previewing() {
-      self.sync_preview(cx);
       self.matches.clear();
-      let total = match self.preview_doc.as_mut() {
-        Some(doc) => {
-          let text = doc.state.read(cx).rendered_text();
-          doc.matches = if query.is_empty() {
-            Vec::new()
-          } else {
-            match_ranges(text.as_str(), &query)
-          };
-          doc.searched = Some(text);
-          doc.matches.len()
-        }
-        None => 0,
-      };
-      self.search.set_total(total);
-      self.paint_preview(cx);
+      self.index_preview(cx);
       return;
     }
     self.matches = match self.opened.as_ref() {
@@ -1352,15 +1292,7 @@ impl Findable for FileBrowserView {
   /// into view.
   fn reveal_current(&mut self, cx: &mut Context<Self>) {
     if self.previewing() {
-      self.paint_preview(cx);
-      if let Some(doc) = self.preview_doc.as_ref() {
-        if let Some(range) = doc.matches.get(self.search.current).cloned() {
-          doc
-            .state
-            .update(cx, |state, cx| state.reveal_range(range, cx))
-            .warn_on_err("reveal preview match");
-        }
-      }
+      self.reveal_preview(cx);
       return;
     }
     let Some(&(line, _)) = self.matches.get(self.search.current) else {
@@ -1815,9 +1747,8 @@ impl FileBrowserView {
     let markdown = is_markdown(&path);
     let previewing = self.previewing();
     self.sync_preview(cx);
-    let preview = self.preview_doc.as_ref().map(|doc| doc.state.clone());
-    let body = if let Some(state) = preview.filter(|_| previewing) {
-      // The preview scrolls itself, so a long README draws only the blocks on screen.
+    let body = if previewing {
+      // A long README draws only the blocks on screen.
       div()
         .size_full()
         .relative()
@@ -1826,9 +1757,14 @@ impl FileBrowserView {
             .selector("file-markdown-preview")
             .size_full()
             .bg(p.background)
-            .px_8()
-            .py_6()
-            .child(super::code::markdown_from_state(&state, self.dark)),
+            .py_4()
+            .child(
+              list(
+                self.blocks_list.clone(),
+                cx.processor(|view, b: usize, _, cx| view.preview_block(b, cx)),
+              )
+              .size_full(),
+            ),
         )
         .children(self.search_bar(p, cx))
         .into_any_element()
