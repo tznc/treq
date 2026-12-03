@@ -1335,6 +1335,8 @@ impl Sidebar {
               .update(cx, |this, cx| {
                 this.menu_generation += 1;
                 this.project_menu_open = true;
+                // The tooltip draws in the window, so it would show under the menu.
+                this.tooltip = None;
                 cx.notify();
               })
               .ignore_closed();
