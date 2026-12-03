@@ -7,7 +7,7 @@ use gpui::{Entity, Modifiers, MouseButton, TestAppContext};
 use super::*;
 use crate::gpui_shell::screen::file_browser::FileBrowserView;
 
-const BASE: &str = "/repo/.treq/workspaces/login";
+pub(super) const BASE: &str = "/repo/.treq/workspaces/login";
 
 fn entry(rel: &str, is_directory: bool) -> crate::core::WorkspaceEntry {
   crate::core::WorkspaceEntry {
@@ -21,7 +21,7 @@ fn entry(rel: &str, is_directory: bool) -> crate::core::WorkspaceEntry {
   }
 }
 
-fn browser_host() -> FakeHost {
+pub(super) fn browser_host() -> FakeHost {
   let mut host = code_host();
   host.dirs = HashMap::from([
     (
@@ -59,7 +59,7 @@ fn browser_host() -> FakeHost {
   host
 }
 
-fn browser_route(open: serde_json::Value) -> ScreenSnapshot {
+pub(super) fn browser_route(open: serde_json::Value) -> ScreenSnapshot {
   let mut route = route_json(Some(7), "main");
   route["code"] = true.into();
   route["frameHeight"] = 120.into();
@@ -67,7 +67,7 @@ fn browser_route(open: serde_json::Value) -> ScreenSnapshot {
   serde_json::from_value(route).expect("file browser route")
 }
 
-fn harness(cx: &mut TestAppContext, open: serde_json::Value) -> (Harness, Arc<FakeHost>) {
+pub(super) fn harness(cx: &mut TestAppContext, open: serde_json::Value) -> (Harness, Arc<FakeHost>) {
   workspace_harness(cx, browser_host(), browser_route(open))
 }
 

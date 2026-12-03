@@ -3169,6 +3169,7 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 
 mod account_screen;
 mod allocs;
+mod browser_edit;
 mod changes_large;
 mod changes_screen;
 mod code_editor;
