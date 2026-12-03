@@ -2523,6 +2523,36 @@ pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
   p.background
 }
 
+/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
+fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
+  let heading = format!("Quoting @{author}");
+  div()
+    .selector("comment-quote")
+    .role(gpui::Role::Group)
+    .aria_label(heading.clone())
+    .test_support()
+    .border_l_2()
+    .border_color(Tone::Primary.border(p))
+    .pl_3()
+    .italic()
+    .text_color(p.muted_foreground)
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(FontWeight::MEDIUM)
+        .not_italic()
+        .mb_0p5()
+        .child(heading),
+    )
+    .child(
+      div()
+        .selector("comment-quote-text")
+        .role(gpui::Role::Paragraph)
+        .aria_label(text.to_string())
+        .test_support()
+        .child(text.to_string()),
+    )
+}
+
 #[cfg(test)]
 mod row_paint_tests {
   use super::*;
@@ -2573,34 +2603,4 @@ mod row_paint_tests {
       Some(p.selected())
     );
   }
-}
-
-/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
-fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
-  let heading = format!("Quoting @{author}");
-  div()
-    .selector("comment-quote")
-    .role(gpui::Role::Group)
-    .aria_label(heading.clone())
-    .test_support()
-    .border_l_2()
-    .border_color(Tone::Primary.border(p))
-    .pl_3()
-    .italic()
-    .text_color(p.muted_foreground)
-    .child(
-      ui::text(div(), TextSize::Sm)
-        .font_weight(FontWeight::MEDIUM)
-        .not_italic()
-        .mb_0p5()
-        .child(heading),
-    )
-    .child(
-      div()
-        .selector("comment-quote-text")
-        .role(gpui::Role::Paragraph)
-        .aria_label(text.to_string())
-        .test_support()
-        .child(text.to_string()),
-    )
 }
