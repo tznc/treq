@@ -62,6 +62,7 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     expectations: [
       "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
       "Each stack row with a pull request shows its number as a green badge (#412, #418)",
+      "Each stack row ends in a ⋯ button at its far right",
     ],
   });
 
@@ -72,13 +73,13 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     name: "03-code-stack-menu",
     title: "Stack card: the GitHub stack menu",
     expectations: [
-      "A menu under the level button: Move up (greyed, the top level), Move down and Take out of stack, a line, then Open on GitHub, Unstack on GitHub and Merge stack…",
+      "A menu under the level button: Open on GitHub, Unstack on GitHub and Merge stack…",
+      "One line per item, with no descriptions, in the plain menu style",
       "The menu is fully inside the stack card's column and draws over the rows",
     ],
   });
 
   // Merging and reordering a GitHub stack ask first; cancel both.
-  const level = page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ });
   const cancel = page.getByTestId("confirm-cancel");
   await page.getByRole("menuitem", { name: "Merge stack…" }).click();
   await expect(page.getByRole("dialog", { name: "Merge stack #7?", exact: true })).toBeVisible();
@@ -95,8 +96,19 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
   await cancel.click();
   await expect(cancel).toHaveCount(0);
 
-  await level.click();
-  await page.getByRole("menuitem", { name: "Move down" }).click();
+  // Each row's ⋯ menu moves that row's workspace: here the bottom one.
+  await page.getByRole("button", { name: "More actions for feat/event-ingest" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open pull request" })).toBeVisible();
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-stack-row-menu",
+    title: "Stack card: a row's ⋯ menu",
+    expectations: [
+      "A menu under the bottom row's ⋯ button: Open pull request, a line, Move up, Move down (greyed, the bottom), Take out of stack",
+      "One line per item, with no descriptions, in the plain menu style",
+    ],
+  });
+  await page.getByRole("menuitem", { name: "Move up" }).click();
   const reorder = page.getByRole("dialog", { name: "Reorder stack #7 on GitHub too?", exact: true });
   await expect(reorder).toBeVisible();
   await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName("Reorder");
