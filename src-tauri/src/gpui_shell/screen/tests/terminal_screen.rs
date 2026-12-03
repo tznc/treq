@@ -214,7 +214,8 @@ fn arrow_writes(cx: &mut TestAppContext, output: &str) -> Vec<String> {
   host.output(&pty, output);
   h.cx.run_until_parked();
   click_terminal(&mut h);
-  h.cx.simulate_keystrokes("cmd-left cmd-right shift-left shift-right");
+  h.cx
+    .simulate_keystrokes("cmd-left cmd-right shift-left shift-right");
   let prefix = format!("write {pty} ");
   host
     .calls()

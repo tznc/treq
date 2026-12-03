@@ -1309,14 +1309,19 @@ impl TerminalView {
       self.write("\\\r", cx);
       return;
     }
-    let app_cursor = self.with_emulator(|e| e.app_cursor()).unwrap_or(false);
+    let (app_cursor, alt_screen) = self
+      .with_emulator(|e| (e.app_cursor(), e.alt_screen()))
+      .unwrap_or_default();
+    // zsh and bash bind no Shift+← or Shift+→ and print `;2D`: at a prompt
+    // they move the cursor. Full-screen programs still see the Shift.
+    let shell_arrow = !alt_screen && matches!(k.key.as_str(), "left" | "right");
     let bytes = encode_key(
       Key {
         key: &k.key,
         key_char: k.key_char.as_deref(),
         ctrl: m.control,
         alt: m.alt,
-        shift: m.shift,
+        shift: m.shift && !shell_arrow,
         platform: m.platform,
       },
       app_cursor,
