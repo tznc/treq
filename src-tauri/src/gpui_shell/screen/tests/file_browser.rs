@@ -368,7 +368,7 @@ fn file_browser_finds_text_in_the_markdown_preview(cx: &mut TestAppContext) {
   // Back to the code, the source is searched again.
   h.click("markdown-code");
   assert_eq!(count(&mut h), (0, 2));
-  h.cx.simulate_keystrokes("cmd-a");
+  h.cx.simulate_keystrokes("cmd-f");
   h.cx.simulate_input("#");
   h.cx.executor().advance_clock(Duration::from_millis(150));
   assert_eq!(count(&mut h), (0, 1));

@@ -93,9 +93,6 @@ pub struct Opening {
   pub revision: u64,
 }
 
-/// The open file's text, split as React splits it. Both halves are shared,
-/// so drawing a row or a frame copies neither.
-#[derive(Debug, Clone, Default)]
 /// The Markdown preview's text, kept so find can mark matches in it.
 struct PreviewDoc {
   state: Entity<TextViewState>,
@@ -108,6 +105,9 @@ struct PreviewDoc {
   _parsed: Subscription,
 }
 
+/// The open file's text, split as React splits it. Both halves are shared,
+/// so drawing a row or a frame copies neither.
+#[derive(Debug, Clone, Default)]
 pub(super) struct Opened {
   pub content: SharedString,
   pub lines: Rc<Vec<String>>,
@@ -1871,7 +1871,9 @@ impl FileBrowserView {
             view
               .update(cx, |view, cx| {
                 view.code_view = code_view;
-                // Find searches what shows: the code or its preview.
+                // Find searches what shows: the code or its preview,
+                // from its first match.
+                view.search.current = 0;
                 view.index_matches(cx);
                 cx.notify();
               })
