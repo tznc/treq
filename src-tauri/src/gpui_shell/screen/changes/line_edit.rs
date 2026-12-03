@@ -51,7 +51,7 @@ impl ChangesView {
         let rows = selection(&d.hunks, t.anchor.0, t.head.0);
         (t.path.clone(), rows, t.head.0 .0)
       }
-      (None, None) => return None,
+      (None, None) => return self.picked_context_lines(),
     };
     let edit = editable_lines(&self.file_hunks(&path)?.hunks, &rows, head)?;
     Some((path, edit))

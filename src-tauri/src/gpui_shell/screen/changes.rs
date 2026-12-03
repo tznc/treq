@@ -7,6 +7,7 @@
 //!
 //! [`changes_data`]: super::changes_data
 
+mod context_pick;
 mod file_edit;
 mod keys;
 mod line_edit;
@@ -2041,7 +2042,9 @@ impl Render for ChangesView {
           view.staging.select_all(&files);
           cx.notify();
         } else if ui::is_escape(k)
-          && (view.review.selection.is_some() || view.review.text.is_some())
+          && (view.review.selection.is_some()
+            || view.review.text.is_some()
+            || view.review.context_pick.is_some())
         {
           view.clear_selection(cx);
         }
@@ -3849,21 +3852,23 @@ fn file_action(
     .child(ui::icon(icon, 12., fg))
 }
 
-/// `HunkContextLineRow`: a line read by "Show more lines".
-fn context_row(
+/// `HunkContextLineRow`: a line read by "Show more lines". `gutter` makes
+/// its numbers' column pickable.
+fn context_row<E: IntoElement>(
   selector: String,
   (old, new): (i64, i64),
   line: &str,
   language: Option<&'static str>,
   p: &Palette,
-) -> impl IntoElement {
+  gutter: impl FnOnce(Div) -> E,
+) -> Div {
   let number = |n: i64| if n > 0 { n.to_string() } else { String::new() };
   let border = p.border.opacity(0.4);
   div()
     .flex()
     // Darker than the hunk's own lines: these were read in by an expander.
     .bg(p.inset)
-    .child(
+    .child(gutter(
       div()
         .w_24()
         .flex_none()
@@ -3883,7 +3888,7 @@ fn context_row(
             .justify_end()
             .child(number(new)),
         ),
-    )
+    ))
     .child(div().w_6().flex_none())
     .child(div().w_5().flex_none())
     .child(

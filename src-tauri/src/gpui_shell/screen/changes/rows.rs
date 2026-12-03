@@ -772,14 +772,43 @@ impl ChangesView {
           .unwrap_or_default();
         let line = lines.get(i).map_or("", String::as_str);
         let numbers = context_row_numbers(&hunk.header, dir == Dir::After, lines.len(), i);
+        let new = u32::try_from(numbers.1).ok().filter(|n| *n > 0);
+        if let Some(editor) = self.line_edit_row(path, new, p, cx) {
+          return editor;
+        }
         let side = if dir == Dir::After { "after" } else { "before" };
+        let picked = new.is_some_and(|n| self.context_picked_at(path, n));
+        let (id, press) = (
+          format!("context-gutter-{path}-{h}-{side}-{i}"),
+          path.to_string(),
+        );
         context_row(
           format!("context-new-{path}-{h}-{side}-{i}"),
           numbers,
           line,
           language,
           p,
+          |gutter| {
+            gutter
+              .id(SharedString::from(id))
+              .when_some(new, |this, n| {
+                this
+                  .role(gpui::Role::Button)
+                  .aria_label(format!("Line {n} of {path}"))
+                  .cursor_pointer()
+                  .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |view, e: &gpui::MouseDownEvent, window, cx| {
+                      cx.stop_propagation();
+                      window.focus(&view.focus, cx);
+                      view.press_context(&press, n, e.modifiers.shift, cx);
+                    }),
+                  )
+              })
+              .test_support()
+          },
         )
+        .when(picked, |row| row.bg(p.selected()))
         .into_any_element()
       }
       Row::Line(_, _, l) => {

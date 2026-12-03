@@ -100,6 +100,8 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub editing: Option<String>,
   /// The lines E opened in the code editor.
   pub line_edit: Option<super::line_edit::LineEdit>,
+  /// Lines "Show more lines" read, picked by their gutter.
+  pub context_pick: Option<super::context_pick::ContextPick>,
   pub edit_text: String,
   pub(super) edit_input: Option<Input>,
   pub notes: Vec<ConflictNote>,
@@ -288,7 +290,9 @@ impl ChangesView {
   }
 
   pub(super) fn clear_selection(&mut self, cx: &mut Context<Self>) {
-    let had = self.review.selection.take().is_some() | self.review.text.take().is_some();
+    let had = self.review.selection.take().is_some()
+      | self.review.text.take().is_some()
+      | self.review.context_pick.take().is_some();
     if had {
       cx.notify();
     }
