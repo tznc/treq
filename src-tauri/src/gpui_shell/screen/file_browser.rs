@@ -1909,6 +1909,7 @@ impl FileBrowserView {
         div()
           .flex_1()
           .min_w_0()
+          .cursor_text()
           .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),

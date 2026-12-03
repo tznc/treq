@@ -182,6 +182,7 @@ fn paint_selection(layout: &TextLayout, range: Range<usize>, color: Hsla, window
   ) else {
     return;
   };
+  // Reads the laid-out row height. ast-grep-ignore: gpui-no-raw-text-size
   let (row, b) = (layout.line_height(), layout.bounds());
   let quads = if start.y == end.y {
     vec![Bounds::from_corners(start, point(end.x, end.y + row))]
