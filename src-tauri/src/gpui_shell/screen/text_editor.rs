@@ -65,6 +65,8 @@ pub struct TextEditor {
   menu_open: bool,
   /// Save's menu offers "Save as local draft".
   offers_draft: bool,
+  /// A page heading: a large title that wraps, its editor full width.
+  heading: bool,
   tips: Tooltips,
   /// Focused as a drag selects in a title, so ⌘C / Ctrl+C reaches it.
   focus: FocusHandle,
@@ -109,6 +111,7 @@ impl TextEditor {
       saving: false,
       menu_open: false,
       offers_draft: false,
+      heading: false,
       tips: Tooltips::new(popups, dark),
       focus,
       selection,
@@ -118,6 +121,12 @@ impl TextEditor {
 
   pub fn text(&self) -> &str {
     &self.text
+  }
+
+  /// Shows a title as the page's heading.
+  pub fn heading(mut self) -> Self {
+    self.heading = true;
+    self
   }
 
   pub fn offers_draft(&self) -> bool {
@@ -291,13 +300,14 @@ impl TextEditor {
     div()
       .selector(self.key.clone())
       .flex()
-      .items_center()
-      .gap_1()
+      .when(self.heading, |d| d.flex_1().items_start().gap_2())
+      .when(!self.heading, |d| d.items_center().gap_1())
       .min_w_0()
       .child(
-        heading(div(), p)
+        heading(div(), p, self.heading)
           .min_w_0()
-          .truncate()
+          .when(self.heading, |d| d.whitespace_normal())
+          .when(!self.heading, |d| d.truncate())
           .selector(self.id("text"))
           .track_focus(&self.focus)
           .on_key_down(|e: &KeyDownEvent, window, cx| {
@@ -323,7 +333,12 @@ impl TextEditor {
   }
 
   fn shown_description(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-    let shown = if looks_like_markdown(&self.text) {
+    let shown = if self.text.is_empty() {
+      ui::text(div(), TextSize::Sm)
+        .text_color(p.muted_foreground)
+        .child("No description")
+        .into_any_element()
+    } else if looks_like_markdown(&self.text) {
       div()
         .pr_8()
         .child(markdown(self.id("md"), &self.text, 14., self.dark))
@@ -361,8 +376,9 @@ impl TextEditor {
     let disabled = self.saving || (title && draft.read(cx).value().trim().is_empty());
     let input = Textarea::new(&draft);
     let input = if title {
-      heading(div(), p)
-        .w(zpx(320.))
+      heading(div(), p, self.heading)
+        .when(self.heading, |d| d.flex_1().min_w_0())
+        .when(!self.heading, |d| d.w(zpx(320.)))
         .selector(self.id("input"))
         .child(input)
     } else {
@@ -398,6 +414,7 @@ impl TextEditor {
         .items_center()
         .gap_1()
         .min_w_0()
+        .when(self.heading, |d| d.flex_1().w_full())
         .capture_action(cx.listener(|view, _: &Enter, _, cx| {
           view.save(false, cx);
           cx.stop_propagation();
@@ -432,8 +449,8 @@ impl TextEditor {
   }
 }
 
-fn heading(el: gpui::Div, p: &Palette) -> gpui::Div {
-  ui::text(el, TextSize::Sm)
+fn heading(el: gpui::Div, p: &Palette, large: bool) -> gpui::Div {
+  ui::text(el, if large { TextSize::Xl } else { TextSize::Sm })
     .font_weight(FontWeight::SEMIBOLD)
     .text_color(p.foreground)
 }
