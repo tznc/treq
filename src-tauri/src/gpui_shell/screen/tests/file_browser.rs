@@ -345,6 +345,50 @@ fn file_browser_finds_text_in_the_open_file(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn file_browser_finds_text_in_the_markdown_preview(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  let count = |h: &mut Harness| {
+    h.cx.executor().advance_clock(Duration::from_millis(150));
+    let browser = browser(h);
+    browser.read_with(&h.cx, |b, _| (b.search.current, b.search.total))
+  };
+  let screen = h.rendered();
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(Role::Tab).name("Preview")));
+  user.keyboard("{Meta>}f{/Meta}");
+  let screen = h.rendered();
+  let find = screen.get_by_role(by::role(Role::TextInput).name("Find"));
+  // The preview's text is searched, not its source: "# Login" shows as "Login".
+  screen.user().type_text(&find, "#");
+  assert_eq!(count(&mut h), (0, 0));
+  let screen = h.rendered();
+  let user = screen.user();
+  user.clear(&find);
+  user.type_text(&find, "in");
+  assert_eq!(count(&mut h), (0, 2));
+  let screen = h.rendered();
+  let user = screen.user();
+  user.keyboard("{Enter}");
+  assert_eq!(count(&mut h), (1, 2));
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Next match")));
+  assert_eq!(count(&mut h), (0, 2));
+  // Back to the code, the source is searched again, from its first match.
+  let browser_group = screen.get_by_role(by::role(Role::Group).name("File browser"));
+  user.click(&within(&browser_group).get_by_role(by::role(Role::Tab).name("Code")));
+  assert_eq!(count(&mut h), (0, 2));
+  let screen = h.rendered();
+  let user = screen.user();
+  let find = screen.get_by_role(by::role(Role::TextInput).name("Find"));
+  user.clear(&find);
+  user.type_text(&find, "#");
+  assert_eq!(count(&mut h), (0, 1));
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Close search")));
+  assert!(!h.shows(Role::TextInput, "Find"));
+}
+
+#[gpui::test]
 fn file_browser_tree_menu_copies_paths(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
   h.cx.run_until_parked();
