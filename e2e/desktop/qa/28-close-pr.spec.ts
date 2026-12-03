@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { capture } from "./capture.ts";
-import { focusMain, openWorkspace, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { focusMain, menuBox, openWorkspace, ready, settle } from "./helpers.ts";
 
 /** The `gh pr close` calls the app made. */
 function prCloses(): string[][] {
@@ -24,7 +24,7 @@ test("close-pr: the PR pill's menu closes the PR", async ({ page }) => {
   await page.getByRole("button", { name: /^View PR / }).first().click({ button: "right" });
   await settle(page, 900);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   await capture(page, {
     name: "28-close-pr-01-menu",
@@ -35,8 +35,7 @@ test("close-pr: the PR pill's menu closes the PR", async ({ page }) => {
       "The menu lists Copy GitHub link and Copy Treq link, a separator, then a red 'Close pull request' with a closed-PR icon",
     ],
   });
-  // The last row, above the menu's 4px padding, 1px border and 8px of shadow room.
-  await xPointer(page, menu.x + menu.w / 2, menu.y + menu.h - 29, 1);
+  await page.getByRole("menuitem", { name: "Close pull request" }).click();
   await expect.poll(() => prCloses().length, { timeout: 10_000 }).toBe(1);
   expect(prCloses()[0]).toEqual(["pr", "close", "401", "--repo", "lorem-ipsum/event-bus"]);
   // The pill turns Closed at once, not at the next PR poll.
