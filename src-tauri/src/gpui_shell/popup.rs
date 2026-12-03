@@ -36,6 +36,11 @@ use super::{
 
 /// A dropdown's gap below its button: `sideOffset={4}`.
 const DROPDOWN_OFFSET: f32 = 4.;
+/// Between a button and the menu it opens: tighter, so the two read as one
+/// control.
+const BUTTON_MENU_OFFSET: f32 = 2.;
+/// A popup's corners: `rounded-md`.
+const POPUP_RADIUS: gpui::Rems = gpui::Rems(0.375);
 /// Room around a popup's box for its shadow.
 const SHADOW_MARGIN: f32 = 8.;
 /// Gap between a tooltip and its element: base-ui's `sideOffset` in
@@ -558,6 +563,8 @@ enum Content {
     entries: Vec<MenuEntry>,
     /// The submenu trigger whose submenu is open.
     open_submenu: Option<usize>,
+    /// The box's corners.
+    radius: gpui::Rems,
   },
 }
 
@@ -746,13 +753,77 @@ fn entry_height(entry: &MenuEntry) -> f32 {
   }
 }
 
-/// The menu box's size: its widest row, at least `min-w-[8rem]`.
-fn menu_size(cx: &App, entries: &[MenuEntry]) -> (f32, f32) {
+/// Where a menu opens: beside the pointer, as a context menu, or under a
+/// button.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenuAnchor {
+  Pointer(Point<Pixels>),
+  Button(Bounds<Pixels>),
+}
+
+impl Default for MenuAnchor {
+  fn default() -> Self {
+    MenuAnchor::Pointer(Point::default())
+  }
+}
+
+impl MenuAnchor {
+  /// How wide the menu box must be on screen: a button's width, so the
+  /// menu does not stop partway along it.
+  fn width(self) -> f32 {
+    match self {
+      MenuAnchor::Pointer(_) => 0.,
+      MenuAnchor::Button(b) => f32::from(b.size.width),
+    }
+  }
+
+  /// The menu box's corners: a button's radius under a button, so the two
+  /// read as one control.
+  fn radius(self) -> gpui::Rems {
+    match self {
+      MenuAnchor::Pointer(_) => POPUP_RADIUS,
+      MenuAnchor::Button(_) => radius::MD,
+    }
+  }
+
+  /// The menu box's corner for a box of `size` on `screen`.
+  fn place(self, size: (f32, f32), screen: Bounds<Pixels>) -> Point<Pixels> {
+    match self {
+      // base-ui's context menu: 2px right of and 5px above the pointer.
+      MenuAnchor::Pointer(at) => place_menu(at + gpui::point(px(2.), px(-5.)), size, screen),
+      MenuAnchor::Button(b) => place_below(b, size, screen, true, BUTTON_MENU_OFFSET),
+    }
+  }
+}
+
+/// A menu box's own look: how wide it must be on screen, and its corners.
+#[derive(Debug, Clone, Copy)]
+struct MenuBox {
+  at_least: f32,
+  radius: gpui::Rems,
+}
+
+impl MenuBox {
+  /// Sized by its rows, `rounded-md`.
+  const PLAIN: Self = MenuBox {
+    at_least: 0.,
+    radius: POPUP_RADIUS,
+  };
+}
+
+/// The narrowest a menu box measured at 100% may be, to be at least
+/// `at_least` wide on screen at `zoom`; never under `min-w-[8rem]`.
+fn menu_min_width(at_least: f32, zoom: f32) -> f32 {
+  (at_least / zoom).max(MENU_MIN_WIDTH)
+}
+
+/// The menu box's size: its widest row, at least `min_width`.
+fn menu_size(cx: &App, entries: &[MenuEntry], min_width: f32) -> (f32, f32) {
   let inner = entries
     .iter()
     .map(|entry| entry_width(cx, entry))
     .fold(0., f32::max);
-  let width = (inner + MENU_PADDING * 2. + 2.).max(MENU_MIN_WIDTH).ceil();
+  let width = (inner + MENU_PADDING * 2. + 2.).max(min_width).ceil();
   let height = entries.iter().map(entry_height).sum::<f32>() + MENU_PADDING * 2. + 2.;
   (width, height)
 }
@@ -1149,6 +1220,7 @@ impl PopupView {
       items,
       self.palette,
       self.viewport,
+      MenuBox::PLAIN,
       move |size, viewport| place_submenu(trigger, size, viewport),
     );
   }
@@ -1234,6 +1306,7 @@ impl Render for PopupView {
       Content::Menu {
         entries,
         open_submenu,
+        ..
       } => Some(
         div()
           .p(zpx(MENU_PADDING))
@@ -1244,6 +1317,10 @@ impl Render for PopupView {
     };
     let composited = !own_window || composited();
     let body = body.map(|body| if composited { body } else { body.shadow_none() });
+    let rounded = match &self.content {
+      Content::Menu { radius, .. } => *radius,
+      _ => POPUP_RADIUS,
+    };
     ui::text(div(), TextSize::Sm)
       .size_full()
       .when(own_window, |this| this.p(zpx(shadow_margin())))
@@ -1256,7 +1333,7 @@ impl Render for PopupView {
             // A tooltip's box comes rounded: square it too.
             .map(|this| {
               if composited {
-                this.rounded_md()
+                this.rounded(rounded)
               } else {
                 this.rounded_none()
               }
@@ -1333,11 +1410,12 @@ fn open_in_window(
   entries: Vec<MenuEntry>,
   palette: Palette,
   viewport: Bounds<Pixels>,
+  menu_box: MenuBox,
   place: impl FnOnce((f32, f32), Bounds<Pixels>) -> Point<Pixels>,
 ) {
   // Measured at 100%; the window draws at the app's zoom.
   let zoom = super::ui::zoom_factor(cx);
-  let (width, height) = menu_size(cx, &entries);
+  let (width, height) = menu_size(cx, &entries, menu_min_width(menu_box.at_least, zoom));
   let size = (width * zoom, height * zoom);
   let frame = Bounds::new(place(size, viewport), gpui::size(px(size.0), px(size.1)));
   let view = cx.new(|_| PopupView {
@@ -1345,6 +1423,7 @@ fn open_in_window(
     content: Content::Menu {
       entries,
       open_submenu: None,
+      radius: menu_box.radius,
     },
     palette,
     owner: owner.to_string(),
@@ -1434,6 +1513,17 @@ pub fn place_dropdown(
   screen: Bounds<Pixels>,
   start: bool,
 ) -> Point<Pixels> {
+  place_below(anchor, size, screen, start, DROPDOWN_OFFSET)
+}
+
+/// A box below `anchor`, `offset` away, as [`place_dropdown`] places one.
+fn place_below(
+  anchor: Bounds<Pixels>,
+  size: (f32, f32),
+  screen: Bounds<Pixels>,
+  start: bool,
+  offset: f32,
+) -> Point<Pixels> {
   let (width, height) = size;
   let x = if start {
     f32::from(anchor.left()).min(f32::from(screen.right()) - width)
@@ -1441,9 +1531,9 @@ pub fn place_dropdown(
     f32::from(anchor.right()) - width
   }
   .max(f32::from(screen.left()));
-  let mut y = f32::from(anchor.bottom()) + DROPDOWN_OFFSET;
+  let mut y = f32::from(anchor.bottom()) + offset;
   if y + height > f32::from(screen.bottom()) {
-    y = f32::from(anchor.top()) - DROPDOWN_OFFSET - height;
+    y = f32::from(anchor.top()) - offset - height;
   }
   gpui::point(px(x), px(y))
 }
@@ -1686,7 +1776,9 @@ pub(super) fn client_bounds(window: &tauri::Window<Wry>) -> Option<Bounds<Pixels
 pub fn handle(app: &AppHandle, owner: &str, request: PopupRequest) {
   match request {
     PopupRequest::HideTooltip => hide(Slot::Tooltip),
-    PopupRequest::ShowMenu { entries, at, dark } => show_menu(app, owner, entries, at, dark),
+    PopupRequest::ShowMenu { entries, at, dark } => {
+      show_menu(app, owner, entries, MenuAnchor::Pointer(at), dark)
+    }
     PopupRequest::ShowDropdown {
       entries,
       anchor,
@@ -1738,6 +1830,7 @@ fn show_menu_at(
   owner: &str,
   entries: Vec<MenuEntry>,
   palette: Palette,
+  menu_box: MenuBox,
   place: impl FnOnce((f32, f32), Bounds<Pixels>) -> Point<Pixels> + 'static,
 ) {
   let Some(client) = tauri::Manager::get_window(app, owner)
@@ -1748,7 +1841,7 @@ fn show_menu_at(
   };
   let viewport = Bounds::new(Point::default(), client.size);
   tauri_plugin_gpui::with_app(|cx| {
-    open_in_window(cx, owner, slot, entries, palette, viewport, place)
+    open_in_window(cx, owner, slot, entries, palette, viewport, menu_box, place)
   })
   .warn_on_err("open a menu");
 }
@@ -1759,21 +1852,23 @@ pub fn show_menu(
   app: &AppHandle,
   owner: &str,
   entries: Vec<MenuEntry>,
-  at: Point<Pixels>,
+  anchor: MenuAnchor,
   dark: bool,
 ) {
   menu_opened();
   hide(Slot::Tooltip);
   hide(Slot::Submenu);
-  // base-ui's context menu: 2px right of and 5px above the pointer.
-  let at = at + gpui::point(px(2.), px(-5.));
   show_menu_at(
     app,
     Slot::Menu,
     owner,
     entries,
     theme::palette(dark),
-    move |size, screen| place_menu(at, size, screen),
+    MenuBox {
+      at_least: anchor.width(),
+      radius: anchor.radius(),
+    },
+    move |size, screen| anchor.place(size, screen),
   );
 }
 
@@ -1796,6 +1891,7 @@ pub fn show_dropdown(
     owner,
     entries,
     theme::palette(dark),
+    MenuBox::PLAIN,
     move |size, screen| place_dropdown(anchor, size, screen, start),
   );
 }
@@ -2148,6 +2244,7 @@ mod tests {
         entries,
         theme::palette(false),
         bounds(0., 0., 800., 600.),
+        MenuBox::PLAIN,
         |size, viewport| place_menu(gpui::point(px(100.), px(50.)), size, viewport),
       );
       window.refresh();

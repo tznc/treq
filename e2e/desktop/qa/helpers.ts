@@ -66,10 +66,10 @@ export function popupBox(): { x: number; y: number; w: number; h: number } | nul
 }
 
 /**
- * The open menu (context menu or dropdown), drawn in the repo window, or
- * null when none is. Measured as the popup window menus used to open in:
- * the menu's box plus its 8px of shadow room on each side, so row offsets
- * from that box still hold.
+ * The open menu (context menu or dropdown), drawn in the repo window, in
+ * its logical pixels, or null when none is. The same box `popupBox` gave
+ * for a menu's own window under Xvfb, where no compositor means no shadow
+ * room around it, so row offsets from that box still hold.
  */
 export async function menuBox(
   page: Page,
@@ -81,14 +81,7 @@ export async function menuBox(
       // The wait times out when no menu is open: that is the null answer.
       return null;
     });
-  if (!box) return null;
-  const margin = 8;
-  return {
-    x: box.x - margin,
-    y: box.y - margin,
-    w: box.width + margin * 2,
-    h: box.height + margin * 2,
-  };
+  return box && { x: box.x, y: box.y, w: box.width, h: box.height };
 }
 
 /**
