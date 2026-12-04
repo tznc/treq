@@ -64,5 +64,6 @@ Treq gives each branch its own workspace, so the review never runs in your worki
 ## Next Steps
 
 - [How to run multiple Claude Code sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): run the author and reviewer agents side by side
+- [How to use Claude Code subagents](/learn/how-to/claude-code-subagents): define a read-only reviewer that cannot edit files
 - [Fix merge conflicts from coding agents](/learn/how-to/merge-conflicts-with-coding-agents): resolve conflicts after review feedback lands
 - [Changes and reviews](/docs/concepts/changes-and-reviews): how Treq models the diff you review
