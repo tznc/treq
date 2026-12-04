@@ -2036,6 +2036,7 @@ impl FileBrowserView {
       .child(div().flex_none().w_4())
       .child(
         div()
+          .selector(SharedString::from(format!("code-body-{n}")))
           .flex_1()
           .min_w_0()
           .cursor_text()
