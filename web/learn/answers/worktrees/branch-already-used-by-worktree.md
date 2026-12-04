@@ -1,9 +1,11 @@
 ---
 sidebar_position: 1
-description: "Fix fatal: 'branch' is already used by worktree (or is already checked out at) when adding a git worktree or switching branches."
+title: "Fix \"fatal: 'branch' is already used by worktree at\" in Git"
+sidebar_label: "Fix \"fatal: branch is already used by worktree\""
+description: "fatal: 'branch' is already used by worktree at '<path>' means another worktree has it. Fix: give the new one its own branch with git worktree add -b."
 ---
 
-# Fix "fatal: branch is already used by worktree"
+# Fix "fatal: 'branch' is already used by worktree at"
 
 _Git allows each branch in only one worktree at a time. Create a new branch for the second worktree, or free the first one._
 
