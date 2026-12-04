@@ -2221,15 +2221,16 @@ impl CodeView {
         "Not stacked on GitHub".into(),
       ),
     };
+    // Styled like the Stack new workspace button beside it.
     let button = Button::new("workspace-stack-level", p)
-      .variant(Variant::Ghost)
+      .variant(Variant::Outline)
       .size(Size::Sm)
       .gap_1()
       .px_2()
       .font_weight(FontWeight::NORMAL)
       .aria_label(format!("Stack level {level} of {total}, {status}"))
       .disabled(self.stack_busy)
-      .icon(icon, 14.)
+      .icon(icon, 16.)
       .label(format!("{level}/{total}"))
       .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::Stack, cx)));
     // The header's semibold would carry into the menu's items.
