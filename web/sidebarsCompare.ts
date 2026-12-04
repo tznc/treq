@@ -22,6 +22,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Best Tools',
       items: [
+        'claude-code-gui',
         'best-parallel-agent-tools',
         'best-graphite-alternatives',
         'best-git-worktree-managers',

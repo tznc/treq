@@ -3263,8 +3263,8 @@ impl TerminalPane {
       return;
     };
     let review = matches!(column.kind, Kind::Agent { .. });
-    let (host, dark) = (self.host.clone(), self.dark);
-    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, cx));
+    let (host, dark, popups) = (self.host.clone(), self.dark, self.popups.clone());
+    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, popups, cx));
     let id = column_id.to_string();
     let subscription = cx.subscribe(&lightbox, move |pane, _, event: &LightboxEvent, cx| {
       pane.on_lightbox(&id, event.clone(), cx)

@@ -811,6 +811,7 @@ mod tests {
       changed_line_count: 0,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     }
   }
 
