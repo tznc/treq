@@ -45,11 +45,11 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
-    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
-    renamed_to, review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
-    visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost, CommitAction,
-    Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH,
-    EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, path_tip,
+    pending_label, renamed_to, review_prompt, section_label, select_all_label, split_path, stashed,
+    total_lines, visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost,
+    CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging,
+    BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
@@ -178,6 +178,8 @@ pub struct ChangesView {
   pub(super) options: Options,
   dark: bool,
   tips: Tooltips,
+  /// Files whose header path overflowed its box when last drawn.
+  overflowing_paths: HashSet<String>,
   /// `None` until the first read (`initialLoading`).
   pub(super) snapshot: Option<Snapshot>,
   loading: bool,
@@ -295,6 +297,7 @@ impl ChangesView {
       host,
       react,
       tips: Tooltips::new(popups.clone(), dark),
+      overflowing_paths: HashSet::new(),
       popups,
       parent,
       options,
@@ -3417,10 +3420,11 @@ impl ChangesView {
         .into_any_element()
     };
     // A rename keeps its new path whole; the old one gives way, cut from its start.
-    let (shown_path, label) = match old_path {
+    let arrow = if moved { "->" } else { "=>" };
+    let (shown_path, shown_text, label) = match old_path {
       Some(old) => {
-        let arrow = if moved { "->" } else { "=>" };
         let to = format!("{arrow} {}", renamed_to(old, path));
+        let text = format!("{old} {to}");
         let parts = div()
           .flex()
           .gap_1()
@@ -3434,12 +3438,47 @@ impl ChangesView {
           )
           .child(div().flex_none().whitespace_nowrap().child(to))
           .into_any_element();
-        (parts, format!("{old} {arrow} {path}"))
+        (parts, text, format!("{old} {arrow} {path}"))
       }
       None => {
         let path = path.trim_end_matches('/').to_string();
-        (path.clone().into_any_element(), path)
+        (path.clone().into_any_element(), path.clone(), path)
       }
+    };
+    let tip = path_tip(old_path, path, arrow, self.overflowing_paths.contains(path));
+    // Measures the drawn text against its box, so the tooltip shows only when some is hidden.
+    let measure = {
+      let view = cx.entity().downgrade();
+      let file = path.to_string();
+      gpui::canvas(
+        move |bounds, window, cx| {
+          let style = window.text_style();
+          let size = style.font_size.to_pixels(window.rem_size());
+          let run = style.to_run(shown_text.len());
+          let width = window
+            .text_system()
+            .shape_line(shown_text.into(), size, &[run], None)
+            .width;
+          let overflows = width > bounds.size.width + gpui::px(0.5);
+          cx.defer(move |cx| {
+            view
+              .update(cx, |view, cx| {
+                let changed = if overflows {
+                  view.overflowing_paths.insert(file)
+                } else {
+                  view.overflowing_paths.remove(&file)
+                };
+                if changed {
+                  cx.notify();
+                }
+              })
+              .ok();
+          });
+        },
+        |_, _, _, _| {},
+      )
+      .absolute()
+      .inset_0()
     };
     let copy_path = path.to_string();
     let left = div()
@@ -3457,15 +3496,31 @@ impl ChangesView {
           .items_center()
           .gap_1p5()
           .child(
-            ui::text(div(), TextSize::Code)
-              .id(SharedString::from(format!("file-path-{path}")))
-              .role(gpui::Role::Heading)
-              .aria_label(label)
-              .truncate()
-              .font_family(theme::MONO_FONT)
-              .text_color(muted)
-              .child(shown_path)
-              .test_support(),
+            self
+              .tips
+              .wrap(
+                format!("path-tip-{path}"),
+                Side::Top,
+                tip.map(|tip| TooltipContent::Text(tip.into())),
+                ui::text(div(), TextSize::Code)
+                  .id(SharedString::from(format!("file-path-{path}")))
+                  .debug_selector({
+                    let selector = format!("file-path-{path}");
+                    move || selector
+                  })
+                  .role(gpui::Role::Heading)
+                  .aria_label(label)
+                  .relative()
+                  .truncate()
+                  .font_family(theme::MONO_FONT)
+                  .text_color(muted)
+                  .child(shown_path)
+                  .child(measure)
+                  .test_support(),
+                cx,
+              )
+              .min_w_0()
+              .overflow_hidden(),
           )
           .child(self.tip(
             format!("copy-path-tip-{path}"),

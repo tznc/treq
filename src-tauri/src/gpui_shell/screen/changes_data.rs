@@ -1293,6 +1293,16 @@ pub fn renamed_to(old: &str, new: &str) -> String {
   }
 }
 
+/// A file header's full path text, for a tooltip, when the header hides
+/// some of it: a rename shortened to `…/`, or text that `overflows` its box.
+pub fn path_tip(old: Option<&str>, path: &str, arrow: &str, overflows: bool) -> Option<String> {
+  let shortened = old.is_some_and(|old| renamed_to(old, path) != path);
+  (shortened || overflows).then(|| match old {
+    Some(old) => format!("{old} {arrow} {path}"),
+    None => path.trim_end_matches('/').to_string(),
+  })
+}
+
 /// `paths` and the path each moved file among them left, so an action on
 /// a move covers both sides.
 pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
@@ -1364,6 +1374,22 @@ mod tests {
     assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
     assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
     assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
+  }
+
+  #[test]
+  fn a_path_heading_offers_its_full_text_only_when_some_is_hidden() {
+    assert_eq!(
+      path_tip(Some("src/old/x.ts"), "src/new/x.ts", "->", false).as_deref(),
+      Some("src/old/x.ts -> src/new/x.ts"),
+      "shortened to …/"
+    );
+    assert_eq!(path_tip(Some("x/a.rs"), "y/a.rs", "=>", false), None);
+    assert_eq!(
+      path_tip(Some("x/a.rs"), "y/a.rs", "=>", true).as_deref(),
+      Some("x/a.rs => y/a.rs")
+    );
+    assert_eq!(path_tip(None, "a.rs", "", false), None);
+    assert_eq!(path_tip(None, "a.rs", "", true).as_deref(), Some("a.rs"));
   }
 
   #[test]

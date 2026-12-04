@@ -46,6 +46,20 @@ test("changes moved: an unedited folder move lists as Moved", async ({ page }) =
         "alerting.ts still shows its edited diff as before",
       ],
     });
+    const long = page.getByRole("heading", {
+      name: "packages/web/src/components/EventFeed.tsx -> packages/web-app/src/components/EventFeed.tsx",
+    });
+    await long.hover();
+    await settle(page, 1500);
+    await capture(page, {
+      name: "23-changes-moved-02-full-path-tooltip",
+      title: "Hovering a cut-short path shows it whole",
+      screen: true,
+      rest: false,
+      expectations: [
+        "A tooltip over the EventFeed.tsx card reads the full `packages/web/src/components/EventFeed.tsx -> packages/web-app/src/components/EventFeed.tsx`",
+      ],
+    });
   } finally {
     renameSync(to, from);
   }

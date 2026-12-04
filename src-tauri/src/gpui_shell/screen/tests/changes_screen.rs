@@ -2623,3 +2623,56 @@ fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
   );
   assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
 }
+
+/// The tooltips that showed after resting on the element `id`.
+fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
+  use crate::gpui_shell::popup::PopupRequest;
+  h.cx.run_until_parked();
+  let at = h.cx.debug_bounds(id).expect(id).center();
+  h.cx.simulate_mouse_move(at, None, Modifiers::none());
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(1500));
+  h.cx.run_until_parked();
+  h.popups
+    .borrow()
+    .iter()
+    .filter_map(|p| match p {
+      PopupRequest::ShowTooltip {
+        content: crate::gpui_shell::popup::TooltipContent::Text(text),
+        ..
+      } => Some(text.to_string()),
+      _ => None,
+    })
+    .collect()
+}
+
+fn renamed_host() -> FakeHost {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "src/new/x.ts", "status": "R", "previous_path": "src/old/x.ts", "changed_line_count": 0, "diff_deferred": false},
+      {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 2, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -1,2 +1,3 @@", "lines": [" a", "+b", "+c"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host
+}
+
+/// A path heading cut short shows its full text on hover; one shown whole
+/// has no tooltip.
+#[gpui::test]
+fn a_shortened_path_heading_shows_its_full_text_on_hover(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, renamed_host(), changes_route());
+  assert_eq!(
+    tooltips_on_hover(&mut h, "file-path-src/new/x.ts"),
+    vec!["src/old/x.ts -> src/new/x.ts"]
+  );
+  let (mut h, _) = workspace_harness(cx, renamed_host(), changes_route());
+  assert!(tooltips_on_hover(&mut h, "file-path-a.rs").is_empty());
+}
