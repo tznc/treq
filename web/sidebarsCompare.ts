@@ -48,6 +48,9 @@ const sidebars: SidebarsConfig = {
         'cursor-alternatives',
         'opencode-alternatives',
         'github-copilot-alternatives',
+        'conductor-alternatives',
+        'herdr-alternatives',
+        'paradev-alternatives',
       ],
     },
     {
