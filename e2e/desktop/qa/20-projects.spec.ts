@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { home, ready, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -70,7 +70,7 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
 
   await button.click();
   await settle(page, 1000);
-  const menu = popupBox();
+  const menu = await menuBox(page);
   await expect(page.getByRole("button", { name: /^Project: /, expanded: true })).toBeVisible();
   await capture(page, {
     name: "20-projects-02-menu-unsaved",
@@ -121,7 +121,7 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
       "Lists '✓ Event platform', then Rename Project…, Project Instructions… and New Window…",
     ],
   });
-  const menu2 = popupBox();
+  const menu2 = await menuBox(page);
   if (!menu2) throw new Error("no project menu");
   // Rows: the project, a separator, Rename, Instructions, New Window.
   await xPointer(page, menu2.x + 60, menu2.y + menu2.h - 41, 1);
