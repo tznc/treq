@@ -2362,6 +2362,35 @@ fn a_review_thread_folds_from_a_named_button(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Paragraph, "Why two lines?"));
 }
 
+/// A folded thread counts its comments at the right end of its row.
+#[gpui::test]
+fn a_folded_review_thread_counts_its_comments_on_the_right(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  let mut thread = gh_thread("t1", 2, true);
+  let reply = thread.comments[0].clone();
+  thread.comments.push(reply);
+  host.threads = vec![thread];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(h.shows(gpui::Role::Label, "2 comments"));
+  let count = h
+    .cx
+    .debug_bounds("github-thread-comment-count")
+    .expect("count");
+  let preview = h
+    .cx
+    .debug_bounds("github-thread-collapsed-preview")
+    .expect("preview");
+  let row = h.cx.debug_bounds("github-thread-t1").expect("row");
+  assert!(
+    count.left() >= preview.right(),
+    "{count:?} left of {preview:?}"
+  );
+  assert!(
+    row.right() - count.right() < gpui::px(16.),
+    "{count:?} not right in {row:?}"
+  );
+}
+
 /// The Changes section's header is the shared section heading: a heading
 /// named by its title, with a toggle that names what it collapses.
 #[gpui::test]
