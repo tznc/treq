@@ -11,7 +11,12 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Guides',
       link: {type: 'doc', id: 'guides/index'},
-      items: ['guides/parallel-ai-coding-agents'],
+      items: [
+        'guides/parallel-ai-coding-agents',
+        'guides/codex-pricing',
+        'guides/claude-code-pricing',
+        'guides/cursor-pricing',
+      ],
     },
     {
       type: 'category',
