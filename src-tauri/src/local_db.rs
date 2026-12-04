@@ -161,7 +161,8 @@ pub struct AgentReviewComment {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct FileBrowserPendingReview {
   pub id: i64,
-  pub workspace_id: i64,
+  /// `None` for the home repository's.
+  pub workspace_id: Option<i64>,
   pub comments: String, // JSON string
   pub summary_text: Option<String>,
   pub created_at: String,
@@ -2371,49 +2372,53 @@ pub fn get_workspace_starting_prompt(
 
 // FileBrowser Pending Review Functions
 
-/// Get the FileBrowser's pending review for a workspace
+/// The FileBrowser's pending review for a workspace, or the home
+/// repository's when `workspace_id` is `None`.
 pub fn get_file_browser_review(
   repo_path: &str,
-  workspace_id: i64,
+  workspace_id: Option<i64>,
 ) -> Result<Option<FileBrowserPendingReview>, String> {
   let conn = get_connection(repo_path)?;
-  let mut stmt = conn
-    .prepare(
-      "SELECT id, workspace_id, comments, summary_text, created_at, updated_at
-             FROM file_browser_reviews
-             WHERE workspace_id = ?1",
-    )
-    .map_err(|e| format!("Failed to prepare query: {}", e))?;
-
-  let review = stmt
-    .query_row([workspace_id], |row| {
-      Ok(FileBrowserPendingReview {
-        id: row.get(0)?,
-        workspace_id: row.get(1)?,
-        comments: row.get(2)?,
-        summary_text: row.get(3)?,
-        created_at: row.get(4)?,
-        updated_at: row.get(5)?,
-      })
+  let read = |row: &Row<'_>| {
+    Ok(FileBrowserPendingReview {
+      id: row.get(0)?,
+      workspace_id,
+      comments: row.get(1)?,
+      summary_text: row.get(2)?,
+      created_at: row.get(3)?,
+      updated_at: row.get(4)?,
     })
-    .optional()
-    .map_err(|e| format!("Failed to get file browser review: {}", e))?;
-
-  Ok(review)
+  };
+  let columns = "id, comments, summary_text, created_at, updated_at";
+  match workspace_id {
+    Some(id) => conn.query_row(
+      &format!("SELECT {columns} FROM file_browser_reviews WHERE workspace_id = ?1"),
+      [id],
+      read,
+    ),
+    None => conn.query_row(
+      &format!("SELECT {columns} FROM home_file_browser_review"),
+      [],
+      read,
+    ),
+  }
+  .optional()
+  .map_err(|e| format!("Failed to get file browser review: {}", e))
 }
 
-/// Save or update the FileBrowser's pending review for a workspace
+/// Save or update the FileBrowser's pending review; `None` is the home repository's.
 pub fn save_file_browser_review(
   repo_path: &str,
-  workspace_id: i64,
+  workspace_id: Option<i64>,
   comments: &str,
   summary_text: Option<&str>,
 ) -> Result<i64, String> {
   let conn = get_connection(repo_path)?;
   let now = Utc::now().to_rfc3339();
 
-  conn.execute(
-        "INSERT OR REPLACE INTO file_browser_reviews (workspace_id, comments, summary_text, created_at, updated_at)
+  match workspace_id {
+    Some(id) => conn.execute(
+      "INSERT OR REPLACE INTO file_browser_reviews (workspace_id, comments, summary_text, created_at, updated_at)
          VALUES (
              ?1,
              ?2,
@@ -2421,22 +2426,36 @@ pub fn save_file_browser_review(
              COALESCE((SELECT created_at FROM file_browser_reviews WHERE workspace_id = ?1), ?4),
              ?4
          )",
-        params![workspace_id, comments, summary_text, now],
-    )
-    .map_err(|e| format!("Failed to save file browser review: {}", e))?;
+      params![id, comments, summary_text, now],
+    ),
+    None => conn.execute(
+      "INSERT OR REPLACE INTO home_file_browser_review (id, comments, summary_text, created_at, updated_at)
+         VALUES (
+             1,
+             ?1,
+             ?2,
+             COALESCE((SELECT created_at FROM home_file_browser_review WHERE id = 1), ?3),
+             ?3
+         )",
+      params![comments, summary_text, now],
+    ),
+  }
+  .map_err(|e| format!("Failed to save file browser review: {}", e))?;
 
   Ok(conn.last_insert_rowid())
 }
 
-/// Clear the FileBrowser's pending review for a workspace
-pub fn clear_file_browser_review(repo_path: &str, workspace_id: i64) -> Result<(), String> {
+/// Clear the FileBrowser's pending review; `None` is the home repository's.
+pub fn clear_file_browser_review(repo_path: &str, workspace_id: Option<i64>) -> Result<(), String> {
   let conn = get_connection(repo_path)?;
-  conn
-    .execute(
+  match workspace_id {
+    Some(id) => conn.execute(
       "DELETE FROM file_browser_reviews WHERE workspace_id = ?1",
-      [workspace_id],
-    )
-    .map_err(|e| format!("Failed to clear file browser review: {}", e))?;
+      [id],
+    ),
+    None => conn.execute("DELETE FROM home_file_browser_review", []),
+  }
+  .map_err(|e| format!("Failed to clear file browser review: {}", e))?;
   Ok(())
 }
 
@@ -4303,6 +4322,37 @@ mod tests {
     if let Some(initialized) = INITIALIZED_DBS.get() {
       initialized.lock_or_recover().remove(repo_path);
     }
+  }
+
+  #[test]
+  fn keeps_the_home_repositorys_file_browser_review_apart() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let repo_path = temp_dir.path().to_str().unwrap();
+    let id = add_workspace(
+      repo_path,
+      "test".to_string(),
+      format!("{}/.treq/workspaces/test", repo_path),
+      "test-branch".to_string(),
+      None,
+      None,
+      None,
+    )
+    .expect("add_workspace");
+
+    save_file_browser_review(repo_path, None, "[home]", Some("sum")).expect("save home");
+    save_file_browser_review(repo_path, Some(id), "[ws]", None).expect("save workspace");
+    save_file_browser_review(repo_path, None, "[home2]", None).expect("save home again");
+
+    let home = get_file_browser_review(repo_path, None).unwrap().expect("home review");
+    assert_eq!(home.workspace_id, None);
+    assert_eq!(home.comments, "[home2]");
+    assert_eq!(home.summary_text, None);
+    let ws = get_file_browser_review(repo_path, Some(id)).unwrap().expect("workspace review");
+    assert_eq!(ws.comments, "[ws]");
+
+    clear_file_browser_review(repo_path, None).expect("clear home");
+    assert!(get_file_browser_review(repo_path, None).unwrap().is_none());
+    assert!(get_file_browser_review(repo_path, Some(id)).unwrap().is_some());
   }
 
   #[test]

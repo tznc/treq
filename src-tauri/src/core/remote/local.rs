@@ -982,7 +982,7 @@ fn execute(request: &TreqCommandRequest) -> Result<serde_json::Value, String> {
       let id = review_workspace_id(workspace)?;
       json(match scope {
         ReviewScope::Changes => crate::core::review_drafts::clear_pending_review(repo, id),
-        ReviewScope::Files => crate::core::review_drafts::clear_file_browser_review(repo, id),
+        ReviewScope::Files => crate::core::review_drafts::clear_file_browser_review(repo, Some(id)),
       })
     }
   }
@@ -1003,7 +1003,7 @@ pub(super) fn load_review(
     ReviewScope::Changes => review_drafts::pending_review(repo, workspace_id)?
       .map(|review| Stored::parse(&review))
       .unwrap_or_default(),
-    ReviewScope::Files => review_drafts::file_browser_review(repo, workspace_id)?
+    ReviewScope::Files => review_drafts::file_browser_review(repo, Some(workspace_id))?
       .map(|review| Stored {
         comments: serde_json::from_str(&review.comments).unwrap_or_default(),
         summary: review.summary_text.unwrap_or_default(),
@@ -1024,7 +1024,7 @@ pub(super) fn save_review(
   let (comments, summary, notes) = review.to_save();
   match (scope, review.is_empty()) {
     (ReviewScope::Changes, true) => review_drafts::clear_pending_review(repo, workspace_id),
-    (ReviewScope::Files, true) => review_drafts::clear_file_browser_review(repo, workspace_id),
+    (ReviewScope::Files, true) => review_drafts::clear_file_browser_review(repo, Some(workspace_id)),
     (ReviewScope::Changes, false) => review_drafts::save_pending_review(
       repo,
       workspace_id,
@@ -1033,7 +1033,7 @@ pub(super) fn save_review(
       notes.as_deref(),
     ),
     (ReviewScope::Files, false) => {
-      review_drafts::save_file_browser_review(repo, workspace_id, &comments, summary.as_deref())
+      review_drafts::save_file_browser_review(repo, Some(workspace_id), &comments, summary.as_deref())
     }
   }
 }
