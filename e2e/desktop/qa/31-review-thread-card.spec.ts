@@ -8,7 +8,7 @@ test("review thread: replies share one card", async ({ page }) => {
   await openWorkspace(page, "feat/empty-event-message");
   await openTab(page, "Changes");
   await settle(page, 1500);
-  await page.mouse.click(326, 320); // client.ts under Committed
+  await page.getByRole("button", { name: "packages/web/src/lib/client.ts", exact: true }).click();
   await settle(page, 1500);
   await expect(page.getByLabel("2 comments")).toBeVisible();
   await capture(page, {
@@ -21,7 +21,7 @@ test("review thread: replies share one card", async ({ page }) => {
     ],
   });
   await page.getByRole("button", { name: "Show review thread" }).click();
-  await expect(page.getByRole("button", { name: "Hide review thread" })).toBeVisible();
+  await expect(page.getByLabel("2 comments")).toBeHidden();
   await settle(page, 800);
   await capture(page, {
     name: "31-review-thread-card-01-replies",
