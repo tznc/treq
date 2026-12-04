@@ -1,6 +1,5 @@
 import { ICONS } from "./icons";
 import { claudePromptUrl, codexAppUrl, treqAgentUrl } from "./links";
-import { type CodeAt, codePrompt } from "./prompt";
 
 export type Provider = "claude" | "codex" | "treq";
 
@@ -45,19 +44,6 @@ const SEND_HINT = /Mac|iPhone|iPad/.test(navigator.platform)
   ? "⌘ + Enter"
   : "Ctrl + Enter";
 
-/** Lines of a file: their prompt starts with the file, line numbers and code. */
-export function codeTarget(at: CodeAt): Target {
-  const [first, last] = [at.lines[0].line, at.lines[at.lines.length - 1].line];
-  const label = `${at.path}:${first === last ? first : `${first}-${last}`}`;
-  return {
-    repo: at.repo,
-    branch: at.ref,
-    label,
-    key: `${at.repo}@${at.ref}:${label}`,
-    prompt: (text) => codePrompt(at, text),
-  };
-}
-
 /**
  * Icon buttons per agent (beside a hovered line, or placed in the page),
  * and the composer one opens under them, laid out like the desktop app's.
@@ -69,7 +55,7 @@ export class Composer {
 
   constructor(
     private doc: Document,
-    private open_: (url: string) => void = openUrl,
+    private launch: (url: string) => void = openUrl,
     public providers: Provider[] = ["treq"],
     private memory: Memory = forget,
   ) {
@@ -82,12 +68,13 @@ export class Composer {
     if (this.composing) return;
     this.root.replaceChildren();
     if (!target || !box) return;
-    const bar = this.place(
-      this.bar(target, () => box),
-      box.top,
-      box.right,
+    this.mount(
+      this.place(
+        this.bar(target, () => box),
+        box.top,
+        box.right,
+      ),
     );
-    this.mount(bar);
   }
 
   /** Icon buttons for `target` to put in the page; each opens the composer under them. */
@@ -184,7 +171,7 @@ export class Composer {
     const submit = () => {
       const text = input.value.trim();
       if (!text && !target.optional) return;
-      this.open_(AGENTS[provider].url(target, target.prompt(text)));
+      this.launch(AGENTS[provider].url(target, target.prompt(text)));
       this.memory.set("agent", provider);
       this.memory.set(draftKey, null);
       this.close();

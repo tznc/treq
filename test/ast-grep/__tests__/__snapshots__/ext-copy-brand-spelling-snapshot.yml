@@ -1,0 +1,14 @@
+id: ext-copy-brand-spelling
+snapshots:
+  const label = "Open on Github";:
+    labels:
+    - source: '"Open on Github"'
+      style: primary
+      start: 14
+      end: 30
+  const label = `${n} Typescript files`;:
+    labels:
+    - source: '`${n} Typescript files`'
+      style: primary
+      start: 14
+      end: 37

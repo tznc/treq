@@ -1,0 +1,14 @@
+id: ext-no-console
+snapshots:
+  console.error(err);:
+    labels:
+    - source: console.error(err)
+      style: primary
+      start: 0
+      end: 18
+  console.log("hi");:
+    labels:
+    - source: console.log("hi")
+      style: primary
+      start: 0
+      end: 17

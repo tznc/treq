@@ -1,0 +1,7 @@
+id: ext-copy-brand-spelling
+valid:
+  - const label = "Open on GitHub";
+  - const id = "github-link";
+invalid:
+  - const label = "Open on Github";
+  - const label = `${n} Typescript files`;

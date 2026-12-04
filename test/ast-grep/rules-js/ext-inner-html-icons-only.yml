@@ -1,0 +1,29 @@
+id: ext-inner-html-icons-only
+language: typescript
+severity: error
+message: >
+  The browser extensions run on github.com and claude.ai: never parse
+  strings as HTML in their pages. Set innerHTML only to a bundled icon
+  (ICONS.x or ICONS[x]); build everything else with createElement and
+  textContent.
+files:
+  - "extensions/**/*.ts"
+ignores:
+  - "extensions/**/*.test.ts"
+rule:
+  any:
+    - all:
+        - pattern: $EL.$PROP = $VALUE
+        - has:
+            field: left
+            has:
+              field: property
+              regex: "^(innerHTML|outerHTML)$"
+        - not:
+            has:
+              field: right
+              any:
+                - pattern: ICONS[$_]
+                - pattern: ICONS.$_
+    - pattern: $EL.insertAdjacentHTML($$$)
+    - pattern: document.write($$$)

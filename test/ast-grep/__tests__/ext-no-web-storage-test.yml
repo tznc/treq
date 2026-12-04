@@ -1,0 +1,6 @@
+id: ext-no-web-storage
+valid:
+  - await chrome.storage.local.get(key);
+invalid:
+  - localStorage.setItem("draft", text);
+  - const s = window.sessionStorage;

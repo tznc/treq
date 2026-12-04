@@ -1,0 +1,15 @@
+id: ext-copy-brand-spelling
+language: typescript
+severity: error
+message: >
+  Spell brands the way their owners do in extension copy and prompts:
+  GitHub, GitLab, Jujutsu, JavaScript, TypeScript, macOS, iPhone.
+files:
+  - "extensions/**/*.ts"
+ignores:
+  - "extensions/**/*.test.ts"
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+  regex: \b(Github|Gitlab|Jujitsu|Javascript|Typescript|MacOS|Macos|Iphone)\b

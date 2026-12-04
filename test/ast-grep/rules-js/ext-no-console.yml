@@ -1,0 +1,12 @@
+id: ext-no-console
+language: typescript
+severity: error
+message: >
+  Do not log from the browser extensions: their console is the visited
+  page's. Handle the case, or let a test cover it.
+files:
+  - "extensions/**/*.ts"
+ignores:
+  - "extensions/**/*.test.ts"
+rule:
+  pattern: console.$METHOD($$$)

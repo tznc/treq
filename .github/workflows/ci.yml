@@ -86,6 +86,9 @@ jobs:
               - "extensions/**"
               - "src-tauri/assets/gpui-icons/**"
               - "assets/logo.imageset/**"
+              - "test/ast-grep/**"
+              - "sgconfig.yml"
+              - "biome.json"
               - ".github/workflows/ci.yml"
 
   # One job for the quick lint/format/type checks and the unit tests. Each
@@ -438,12 +441,13 @@ jobs:
         run: cargo nextest run --locked --workspace --profile ci
 
   # The browser extensions (extensions/*) run only when they change: their
-  # formatting, with the repo's Biome, and each one's tests and build.
-  extensions-format:
+  # formatting and lint, with the repo's Biome and ast-grep rules, and each
+  # one's tests and build.
+  extensions-lint:
     needs: detect-changes
     if: needs.detect-changes.outputs.extensions_changed == 'true'
     timeout-minutes: 10
-    name: extensions / format
+    name: extensions / format and lint
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -460,6 +464,10 @@ jobs:
 
       - name: check:format:extensions
         run: npm run check:format:extensions
+
+      - name: lint:extensions
+        if: ${{ !cancelled() }}
+        run: npm run lint:extensions
 
   extensions-test:
     needs: detect-changes
@@ -497,7 +505,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [detect-changes, verify, test-desktop-e2e, cargo-deny, test-rust, extensions-format, extensions-test]
+    needs: [detect-changes, verify, test-desktop-e2e, cargo-deny, test-rust, extensions-lint, extensions-test]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

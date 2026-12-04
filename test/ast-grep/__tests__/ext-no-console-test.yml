@@ -1,0 +1,6 @@
+id: ext-no-console
+valid:
+  - log.info("kept");
+invalid:
+  - console.log("hi");
+  - console.error(err);

@@ -1,0 +1,36 @@
+id: ext-inner-html-icons-only
+snapshots:
+  el.innerHTML = `<b>${name}</b>`;:
+    labels:
+    - source: el.innerHTML = `<b>${name}</b>`
+      style: primary
+      start: 0
+      end: 31
+    - source: innerHTML
+      style: secondary
+      start: 3
+      end: 12
+    - source: innerHTML
+      style: secondary
+      start: 3
+      end: 12
+  el.insertAdjacentHTML("beforeend", html);:
+    labels:
+    - source: el.insertAdjacentHTML("beforeend", html)
+      style: primary
+      start: 0
+      end: 40
+  el.outerHTML = html;:
+    labels:
+    - source: el.outerHTML = html
+      style: primary
+      start: 0
+      end: 19
+    - source: outerHTML
+      style: secondary
+      start: 3
+      end: 12
+    - source: outerHTML
+      style: secondary
+      start: 3
+      end: 12

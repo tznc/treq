@@ -1,0 +1,14 @@
+id: ext-no-web-storage
+snapshots:
+  const s = window.sessionStorage;:
+    labels:
+    - source: sessionStorage
+      style: primary
+      start: 17
+      end: 31
+  localStorage.setItem("draft", text);:
+    labels:
+    - source: localStorage
+      style: primary
+      start: 0
+      end: 12

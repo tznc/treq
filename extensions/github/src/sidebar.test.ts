@@ -61,3 +61,11 @@ describe("renderOpenIn", () => {
     expect(document.querySelector("#treq-open-in")).toBeNull();
   });
 });
+
+describe("renderOpenIn without a repository page", () => {
+  it("draws nothing", () => {
+    document.body.innerHTML = "";
+    renderOpenIn(document, null);
+    expect(document.getElementById("treq-open-in")).toBeNull();
+  });
+});

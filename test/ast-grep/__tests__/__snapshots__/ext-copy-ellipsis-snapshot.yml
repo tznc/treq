@@ -1,0 +1,14 @@
+id: ext-copy-ellipsis
+snapshots:
+  const label = "Loading...";:
+    labels:
+    - source: '"Loading..."'
+      style: primary
+      start: 14
+      end: 26
+  const label = `Ask ${name}...`;:
+    labels:
+    - source: '`Ask ${name}...`'
+      style: primary
+      start: 14
+      end: 30

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decorateMenus, menuOwner, treqSessionUrl } from "./menus";
+import { $ } from "./testing";
 
 let open: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -28,7 +29,7 @@ describe("menuOwner", () => {
     document.body.innerHTML = `<div><div id="row"><a href="/code/session_A">Fix</a>
       <a href="https://github.com/tznc/treq/pull/9">treq #9</a><button id="more">…</button></div>
       <a href="/code/session_B">Other</a></div>`;
-    expect(menuOwner(document.querySelector("#more")!)).toEqual({
+    expect(menuOwner($("#more"))).toEqual({
       session: "session_A",
       pr: { repo: "tznc/treq", number: 9 },
     });
@@ -36,7 +37,7 @@ describe("menuOwner", () => {
 
   it("has nothing for a button outside any row", () => {
     document.body.innerHTML = `<button id="b"></button>`;
-    expect(menuOwner(document.querySelector("#b")!)).toEqual({
+    expect(menuOwner($("#b"))).toEqual({
       session: null,
       pr: null,
     });

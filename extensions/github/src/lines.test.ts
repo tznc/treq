@@ -9,6 +9,7 @@ import {
   prHeadRef,
   readThread,
 } from "./lines";
+import { $ } from "./testing";
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -30,7 +31,7 @@ describe("diffContext", () => {
 
   it("takes the hovered row's new-side line and code", () => {
     document.body.innerHTML = diff(row("a", "9", "10", "let x = 1;"));
-    expect(diffContext(document.querySelector("#a .blob-code")!)).toEqual({
+    expect(diffContext($("#a .blob-code"))).toEqual({
       path: "src/a.rs",
       lines: [{ line: 10, text: " let x = 1;" }],
     });
@@ -38,9 +39,7 @@ describe("diffContext", () => {
 
   it("takes the old side of a deleted line, marking each line as the diff does", () => {
     document.body.innerHTML = diff(row("a", "11", "", "gone"));
-    expect(diffContext(document.querySelector("#a")!)?.lines).toEqual([
-      { line: 11, text: "-gone" },
-    ]);
+    expect(diffContext($("#a"))?.lines).toEqual([{ line: 11, text: "-gone" }]);
   });
 
   it("takes every selected row when the hovered one is selected", () => {
@@ -50,17 +49,17 @@ describe("diffContext", () => {
         row("c", "", "2", "c", true) +
         row("d", "3", "3", "d"),
     );
-    expect(
-      diffContext(document.querySelector("#b")!)?.lines.map((l) => l.text),
-    ).toEqual([" a", "-b", "+c"]);
-    expect(
-      diffContext(document.querySelector("#d")!)?.lines.map((l) => l.text),
-    ).toEqual([" d"]);
+    expect(diffContext($("#b"))?.lines.map((l) => l.text)).toEqual([
+      " a",
+      "-b",
+      "+c",
+    ]);
+    expect(diffContext($("#d"))?.lines.map((l) => l.text)).toEqual([" d"]);
   });
 
   it("ignores anything outside a diff", () => {
     document.body.innerHTML = `<p id="p">hi</p>`;
-    expect(diffContext(document.querySelector("#p")!)).toBeNull();
+    expect(diffContext($("#p"))).toBeNull();
   });
 });
 
@@ -194,7 +193,7 @@ describe("readThread", () => {
 
   it("reads the file, the lines it shows and each comment", () => {
     document.body.innerHTML = `<div class="review-thread-component"><a class="text-mono">src/a.rs</a></div>`;
-    const thread = document.querySelector(".review-thread-component")!;
+    const thread = $(".review-thread-component");
     expect(readThread(thread, fragment())).toEqual({
       path: "src/a.rs",
       lines: [
@@ -210,12 +209,9 @@ describe("readThread", () => {
 
   it("takes the file from the diff holding it on the Files tab", () => {
     document.body.innerHTML = `<div data-tagsearch-path="src/c.rs"><div class="review-thread-component"></div></div>`;
-    expect(
-      readThread(
-        document.querySelector(".review-thread-component")!,
-        fragment(),
-      ).path,
-    ).toBe("src/c.rs");
+    expect(readThread($(".review-thread-component"), fragment()).path).toBe(
+      "src/c.rs",
+    );
   });
 });
 
@@ -246,10 +242,7 @@ describe("readThread comment text", () => {
       "text/html",
     );
     document.body.innerHTML = `<div class="review-thread-component"><a class="text-mono">a.md</a></div>`;
-    const { comments } = readThread(
-      document.querySelector(".review-thread-component")!,
-      content,
-    );
+    const { comments } = readThread($(".review-thread-component"), content);
     expect(comments[0].body).toBe(
       "Too long.\nShorter:\nSuggested change:\n```\nnew line\n```",
     );

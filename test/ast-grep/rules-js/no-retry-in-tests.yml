@@ -8,6 +8,7 @@ message: >
 files:
   - "test/**/*.ts"
   - "test/**/*.tsx"
+  - "extensions/**/*.test.ts"
 rule:
   any:
     - pattern: it.retry($$$)

@@ -1,0 +1,8 @@
+id: ext-copy-ellipsis
+valid:
+  - const label = "Loading…";
+  - const url = "https://github.com/o/r/compare/main...feat";
+  - const all = [...items];
+invalid:
+  - const label = "Loading...";
+  - const label = `Ask ${name}...`;

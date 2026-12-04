@@ -1,0 +1,18 @@
+id: ext-copy-ellipsis
+language: typescript
+severity: error
+message: >
+  Write the ellipsis character "…", not three dots "...", in extension copy
+  and prompts, as in the desktop app's UI copy.
+files:
+  - "extensions/**/*.ts"
+ignores:
+  - "extensions/**/*.test.ts"
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+  regex: \.\.\.
+  not:
+    # A URL's "a...b" is a Git range, not copy.
+    regex: ^["'`]https?://

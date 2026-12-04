@@ -1,9 +1,13 @@
 import type { Composer, Target } from "./composer";
-import { codeSource, readThread } from "./lines";
-import { checkPrompt, prPrompt, reviewPrompt, snippetPrompt } from "./prompt";
+import { prHeadRef, readThread } from "./lines";
+import { checkPrompt, reviewPrompt } from "./prompt";
+import { OPEN_IN_ID } from "./sidebar";
+import { prTarget } from "./targets";
 
-/** Marks an element the extension already decorated. */
+/** Marks an element the extension already decorated (`data-treq`). */
 const MARK = "treq";
+/** The icon bars the decorations place in the page. */
+const PLACED = ".treq-icons--inline";
 
 /**
  * Adds agent buttons to each review thread's header (the Conversation and
@@ -29,16 +33,17 @@ export function decorateThreads(
         .then((content) => Object.assign(data, readThread(thread, content)))
         .catch(() => {});
     }
-    const target: Target = {
-      repo: pr.repo,
-      branch: pr.branch,
-      label: `review on ${data.path || "this pull request"}`,
-      key: `thread:${url ?? data.path}`,
-      optional: true,
-      prompt: (text) =>
-        reviewPrompt({ repo: pr.repo, pr: pr.pr, ...data }, text),
-    };
-    header.append(composer.icons(target));
+    header.append(
+      composer.icons({
+        repo: pr.repo,
+        branch: pr.branch,
+        label: `review on ${data.path || "this pull request"}`,
+        key: `thread:${url ?? data.path}`,
+        optional: true,
+        prompt: (text) =>
+          reviewPrompt({ repo: pr.repo, pr: pr.pr, ...data }, text),
+      }),
+    );
   }
 }
 
@@ -55,14 +60,13 @@ export function decorateFailedJob(
   branchOf: (runId: string) => Promise<string | null>,
 ): void {
   const m = /^\/[^/]+\/[^/]+\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(pathname);
+  if (!m) return;
   // The job's name heads its log; the line under it says how it ended.
   const title = doc.querySelector<HTMLElement>("#check-step-header-title");
   const header = title?.closest(".CheckRun-header");
-  if (!m || !title || !header || title.dataset[MARK] !== undefined) return;
-  if (
-    !/\bfailed\b/.test(title.closest(".CheckRun-log-title")?.textContent ?? "")
-  )
-    return;
+  const ended = title?.closest(".CheckRun-log-title")?.textContent ?? "";
+  if (!title || !header || MARK in title.dataset) return;
+  if (!/\bfailed\b/.test(ended)) return;
   title.dataset[MARK] = "";
   const [path, runId, jobId] = m;
   const check = {
@@ -89,46 +93,33 @@ export function decorateFailedJob(
   header.append(composer.icons(target));
 }
 
-/** Asks about pull request `number`: its title and description lead the prompt. */
-export function prTarget(
+/** Adds "Ask about this PR" after the Open in links, once they are drawn. */
+export function decorateAsk(
   doc: Document,
+  composer: Composer,
   repo: string,
   number: number,
-  branch: string | null,
-): Target {
-  const title =
-    /^(.*) by \S+ · Pull Request #\d+/.exec(doc.title)?.[1] ?? `#${number}`;
-  const body = doc.querySelector(".js-comment-body")?.textContent?.trim() ?? "";
-  const pr = {
-    repo,
-    number,
-    title,
-    url: `https://github.com/${repo}/pull/${number}`,
-    body,
-  };
-  return {
-    repo,
-    branch,
-    label: `${repo}#${number}`,
-    key: `pr:${repo}#${number}`,
-    prompt: (text) => prPrompt(pr, text),
-  };
+): void {
+  const links = doc.getElementById(OPEN_IN_ID);
+  if (!links || links.querySelector(".treq-ask")) return;
+  const ask = doc.createElement("button");
+  ask.type = "button";
+  ask.className = "treq-open-in__link treq-ask";
+  ask.textContent = "Ask about this PR";
+  ask.addEventListener("click", () =>
+    composer.open(
+      null,
+      prTarget(doc, repo, number, prHeadRef(doc)),
+      ask.getBoundingClientRect(),
+    ),
+  );
+  links.append(ask);
 }
 
-/** Asks about a Markdown code block (a README, an issue or a comment). */
-export function codeBlockTarget(
-  pre: Element,
-  repo: string,
-  pathname: string,
-  branch: string | null,
-): Target {
-  const source = codeSource(repo, pathname);
-  const code = pre.textContent ?? "";
-  return {
-    repo,
-    branch,
-    label: `code in ${source}`,
-    key: `code:${source}:${code.slice(0, 80)}`,
-    prompt: (text) => snippetPrompt({ source, code }, text),
-  };
+/** Removes the buttons placed in the page, so the next render draws them again. */
+export function resetDecorations(doc: Document): void {
+  for (const bar of doc.querySelectorAll(PLACED)) bar.remove();
+  for (const el of doc.querySelectorAll<HTMLElement>(`[data-${MARK}]`)) {
+    delete el.dataset[MARK];
+  }
 }

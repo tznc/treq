@@ -1,10 +1,11 @@
 import { CODEX_WEB_URL, claudeUrl, treqPrUrl, treqRepoUrl } from "./links";
 import type { Page } from "./page";
 
-const ID = "treq-open-in";
+/** The Open in links' element. */
+export const OPEN_IN_ID = "treq-open-in";
 
-function linksFor(page: Page): [string, string][] | null {
-  if (page.kind === "other") return null;
+function linksFor(page: Page | null): [string, string][] | null {
+  if (!page || page.kind === "other") return null;
   const treq =
     page.kind === "pr"
       ? treqPrUrl(page.repo, page.number)
@@ -31,21 +32,21 @@ function sidebar(
 }
 
 /**
- * Shows the "Open in" links for `page`: at the end of its sidebar, or
- * floating bottom right without one. Idempotent; re-run on every DOM change.
+ * Shows the "Open in" links for `page` (none without one): at the end of its
+ * sidebar, or floating bottom right. Idempotent; re-run on every DOM change.
  */
-export function renderOpenIn(doc: Document, page: Page): void {
+export function renderOpenIn(doc: Document, page: Page | null): void {
   const links = linksFor(page);
-  const existing = doc.getElementById(ID);
+  const existing = doc.getElementById(OPEN_IN_ID);
   const key = links ? JSON.stringify(links) : "";
   if (existing?.dataset.key === key && existing.isConnected) return;
   existing?.remove();
   if (!links) return;
 
   const section = doc.createElement("div");
-  section.id = ID;
+  section.id = OPEN_IN_ID;
   section.dataset.key = key;
-  const target = sidebar(doc, page);
+  const target = page && sidebar(doc, page);
   section.className = target
     ? `treq-open-in ${target.className}`.trim()
     : "treq-open-in treq-open-in--floating";

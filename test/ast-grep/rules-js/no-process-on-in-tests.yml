@@ -9,5 +9,6 @@ message: >
 files:
   - "test/**/*.ts"
   - "test/**/*.tsx"
+  - "extensions/**/*.test.ts"
 rule:
   pattern: process.on($$$)

@@ -1,6 +1,6 @@
 import type { Provider } from "./composer";
 
-/** Which agents besides Treq the line buttons offer. */
+/** Which agents besides Treq the agent buttons offer. */
 export type Settings = { claude: boolean; codex: boolean };
 
 /** `chrome.storage.sync`'s get-with-defaults and set. */
@@ -11,7 +11,7 @@ export type Store = {
 
 const DEFAULTS: Settings = { claude: false, codex: false };
 
-/** The line buttons to show: Treq always, after the agents turned on. */
+/** The agent buttons to show: Treq always, after the agents turned on. */
 export const providers = (s: Settings): Provider[] => [
   ...(s.claude ? (["claude"] as const) : []),
   ...(s.codex ? (["codex"] as const) : []),

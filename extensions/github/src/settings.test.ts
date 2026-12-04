@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { bindOptions, loadSettings, providers, type Store } from "./settings";
+import { $ } from "./testing";
 
 /** `chrome.storage.sync`'s get-with-defaults and set, in memory. */
 function memoryStore(
@@ -44,8 +45,7 @@ describe("bindOptions", () => {
   beforeEach(() => {
     document.body.innerHTML = `<input type="checkbox" name="claude"><input type="checkbox" name="codex">`;
   });
-  const box = (name: string) =>
-    document.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+  const box = (name: string) => $<HTMLInputElement>(`[name=${name}]`);
 
   it("shows the saved settings and saves each change", async () => {
     const store = memoryStore({ codex: true });

@@ -41,6 +41,7 @@
     "format:extensions": "biome format --write ./extensions",
     "check:format": "biome format ./test",
     "check:format:extensions": "biome format ./extensions",
+    "lint:extensions": "ast-grep scan extensions && biome lint ./extensions",
     "check": "ast-grep test",
     "check:functions": "deno check supabase/functions/*/index.ts supabase/functions/tests/*.ts",
     "test:functions": "deno test --allow-env --allow-run=bash,git --allow-write --allow-read --allow-net=example.invalid supabase/functions/tests/",

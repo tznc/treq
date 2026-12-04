@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Composer, codeTarget, type Memory, type Target } from "./composer";
+import { Composer, type Memory, type Target } from "./composer";
+import { codeTarget } from "./targets";
+import { $ } from "./testing";
 
 const at = {
   repo: "tznc/treq",
@@ -36,12 +38,9 @@ describe("Composer", () => {
   const icons = () => [
     ...document.querySelectorAll<HTMLButtonElement>(".treq-line__icons button"),
   ];
-  const input = () =>
-    document.querySelector<HTMLTextAreaElement>(".treq-composer textarea")!;
-  const send = () =>
-    document.querySelector<HTMLButtonElement>(".treq-composer__send")!;
-  const agent = () =>
-    document.querySelector<HTMLButtonElement>(".treq-composer__agent")!;
+  const input = () => $<HTMLTextAreaElement>(".treq-composer textarea");
+  const send = () => $<HTMLButtonElement>(".treq-composer__send");
+  const agent = () => $<HTMLButtonElement>(".treq-composer__agent");
   const type = (text: string) => {
     input().value = text;
     input().dispatchEvent(new Event("input"));

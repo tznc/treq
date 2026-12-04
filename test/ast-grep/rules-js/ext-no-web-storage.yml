@@ -1,0 +1,15 @@
+id: ext-no-web-storage
+language: typescript
+severity: error
+message: >
+  Keep extension state in chrome.storage (local or sync), not the visited
+  site's localStorage or sessionStorage, which the site can read and clear.
+files:
+  - "extensions/**/*.ts"
+ignores:
+  - "extensions/**/*.test.ts"
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: "^(localStorage|sessionStorage)$"
