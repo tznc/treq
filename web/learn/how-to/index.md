@@ -13,6 +13,8 @@ For guides on the Treq app itself, such as pushing, discarding changes, and sett
 
 <DocCardList items={[
   {type: 'link', href: '/learn/how-to/how-to-run-multiple-claude-code-sessions', label: 'Run Multiple Claude Code Sessions'},
+  {type: 'link', href: '/learn/how-to/claude-code-mcp', label: 'Add a Claude Code MCP Server'},
+  {type: 'link', href: '/learn/how-to/claude-code-hooks', label: 'Use Claude Code Hooks'},
   {type: 'link', href: '/learn/how-to/auto-rebase-ai-branches', label: 'Auto-Rebasing AI Workspaces'},
   {type: 'link', href: '/learn/how-to/review-ai-generated-prs', label: 'Review AI-Generated PRs'},
   {type: 'link', href: '/learn/how-to/claude-code-review', label: 'Review Code with Claude Code'},

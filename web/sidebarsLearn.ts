@@ -133,6 +133,8 @@ const sidebars: SidebarsConfig = {
       link: {type: 'doc', id: 'how-to/index'},
       items: [
         'how-to/how-to-run-multiple-claude-code-sessions',
+        'how-to/claude-code-mcp',
+        'how-to/claude-code-hooks',
         'how-to/auto-rebase-ai-branches',
         'how-to/review-ai-generated-prs',
         'how-to/merge-conflicts-with-coding-agents',
