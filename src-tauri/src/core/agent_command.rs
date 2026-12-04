@@ -473,7 +473,10 @@ pub fn prepare_auto_command(
     &files,
   )?;
   // Sourced, so it runs in the user's shell as if typed; the trap removes it.
-  let command = format!(". {}", shell_quote(&write_agent_start_script(&files.dir, &command)?));
+  let command = format!(
+    ". {}",
+    shell_quote(&write_agent_start_script(&files.dir, &command)?)
+  );
   Ok(Prepared {
     command,
     file_paths,
