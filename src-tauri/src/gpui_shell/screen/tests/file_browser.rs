@@ -273,6 +273,7 @@ fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) 
 #[gpui::test]
 fn file_browser_keeps_comments_in_the_home_repository(cx: &mut TestAppContext) {
   let mut host = code_host();
+  host.loaded.workspace = None;
   let mut a = entry("a.rs", false);
   a.path = "/repo/a.rs".into();
   host.dirs = HashMap::from([("/repo".to_string(), vec![a])]);
