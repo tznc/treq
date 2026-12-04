@@ -18,7 +18,7 @@ A **Git worktree** is a directory where Git checks out a commit so you can edit 
   definition="A working directory associated with a Git repository, containing checked-out files plus its own HEAD and index."
 />
 
-With worktrees you stop stashing unfinished work just to review a branch or patch production. Tools and coding agents running at the same time also get their own files to edit.
+With worktrees you stop stashing unfinished work just to review a branch or patch production. Tools and coding agents running at the same time also get their own files to edit. Editors manage them too: see [Git worktrees in VS Code](/learn/answers/worktrees/worktrees-in-vscode) and [Zed worktrees](/learn/answers/worktrees/zed-worktrees).
 
 ## Understanding the Concept
 
@@ -68,7 +68,7 @@ git worktree add -b hotfix/payment ../repo-hotfix origin/main
 git worktree add --detach ../repo-review origin/feature/payment
 ```
 
-**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
+**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. [How to read git worktree list output](/learn/answers/worktrees/git-worktree-list) explains each column and the `-v` reasons. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
 
 ```text
 /home/you/repo           30788e1 [main]
