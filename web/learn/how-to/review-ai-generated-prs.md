@@ -96,7 +96,7 @@ Treq can review workspace changes before a remote PR exists. Comment on changed 
 
 ## Common failure cases
 
-Rubber-stamping a large agent PR. Reviewers skim when the diff is too big. Split the work into a [stack](/learn/stacked-prs) or reject and ask for a narrower task.
+Rubber-stamping a large agent PR. Reviewers skim when the diff is too big. Split the work into a [stack](/learn/concepts/git/stacked-prs) or reject and ask for a narrower task.
 
 **Approving because CI is green.** Agents can satisfy tests they wrote. Trace behavior against the acceptance criteria.
 
