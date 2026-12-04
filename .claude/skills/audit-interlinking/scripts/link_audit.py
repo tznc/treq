@@ -354,8 +354,9 @@ def resolve_target(source: Doc, target: str, roots: dict, index_by_key: dict, ro
     Absolute /learn/... and /docs/... links are resolved against each doc's
     actual route (route_index), not a filesystem path, because a doc's route
     can be overridden by Docusaurus `slug:` frontmatter and no longer match
-    its file location. Relative links (./, ../) are resolved against the
-    filesystem since Docusaurus matches those to the source file, not slugs.
+    its file location. Relative links (./, ../, x.md) are resolved against
+    the filesystem, with any .md/.mdx extension dropped, since Docusaurus
+    matches those to the source file and then uses that file's route.
     """
     if target.startswith(("http://", "https://", "mailto:")):
         return None, False
@@ -365,7 +366,13 @@ def resolve_target(source: Doc, target: str, roots: dict, index_by_key: dict, ro
     if target.startswith("./") or target.startswith("../") or (
         not target.startswith("/") and "/" not in target[:1]
     ):
+        # Docusaurus resolves file links (./x.md, ../a/b.mdx) to the target
+        # doc's route; addressable keys are stored without the extension.
         joined = norm_path(Path(source.path.parent, target))
+        for suffix in DOC_SUFFIXES:
+            if joined.endswith(suffix):
+                joined = joined[: -len(suffix)]
+                break
         return index_by_key.get(joined), True
     for label in roots:
         prefix = "/" + label

@@ -93,6 +93,11 @@ Useful flags:
   which is how you check what it is removing.
 - `--json` for a machine-readable version of the same report.
 
+Link resolution matches the Docusaurus build: relative file links (`./x.md`,
+`../a/b.mdx#anchor`) resolve to the target file's route, absolute links to
+routes including `slug:` overrides. Tests: `uv run --with pytest python -m
+pytest .claude/skills/audit-interlinking/tests`.
+
 ## Step 2: fix broken links first
 
 These are unambiguous. For each one:
