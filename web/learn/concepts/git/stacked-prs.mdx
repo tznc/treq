@@ -1,6 +1,6 @@
 ---
 sidebar_position: 2
-description: Stacked pull requests split one large change into a chain of dependent PRs, each reviewed against the branch below it.
+description: How to stack pull requests on GitHub, with plain Git, GitHub's native stacks, stack tools, or Treq workspaces.
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -53,7 +53,9 @@ The pull requests are independently reviewable, but the branches are not indepen
 
 ## Applying It in Practice
 
-Create three layers:
+You can stack pull requests on GitHub with plain Git and the GitHub web interface. The steps below build a three-layer stack, keep it current, and merge it.
+
+**1. Create the branches in order.** Branch each layer from the one below it:
 
 ```bash
 git switch main
@@ -67,17 +69,21 @@ git switch -c auth/service
 
 git switch -c auth/api
 # edit and commit
+
+git push -u origin auth/schema auth/service auth/api
 ```
 
-Open pull requests with these base branches:
+**2. Open one pull request per layer, with the right base.** The base branch decides what the reviewer sees. Set it with the base drop-down in the GitHub interface, or with the GitHub CLI:
 
-```text
-auth/schema  -> main
-auth/service -> auth/schema
-auth/api     -> auth/service
+```bash
+gh pr create --head auth/schema  --base main
+gh pr create --head auth/service --base auth/schema
+gh pr create --head auth/api     --base auth/service
 ```
 
-After changing the bottom layer, restack from bottom to top:
+Name the stack order in each description, so a reviewer knows which pull request to read first.
+
+**3. Restack after a lower layer changes.** Review feedback on `auth/schema` leaves the branches above it on the old commits. Rebase each layer onto the one below it, bottom to top:
 
 ```bash
 git switch auth/service
@@ -89,14 +95,53 @@ git rebase auth/service
 git push --force-with-lease origin auth/service auth/api
 ```
 
-Before pushing, inspect each layer against its intended base:
+When `main` advances, run the following commands from the top branch with Git 2.38 or later. `--update-refs` moves branches that point into the rebased range, except those checked out in another worktree. Check `git worktree list` first.
+
+```bash
+git switch auth/api
+git rebase --update-refs main
+git push --force-with-lease origin auth/schema auth/service auth/api
+```
+
+[Rebase a Whole Stack With --update-refs](/learn/answers/rebasing-and-stacks/git-rebase-update-refs) covers the one-command form in detail. Before pushing, inspect each layer against its intended base:
 
 ```bash
 git log --oneline auth/schema..auth/service
 git diff auth/schema...auth/service
 ```
 
-After the bottom pull request merges, retarget the next pull request to `main` if the hosting platform or stack tool does not do it. The exact diff can change when the platform squash-merges or rebases the lower layer because the merged commits have different identities. Restacking the remaining branches onto updated `main` restores a clear chain.
+**4. Merge the bottom pull request.** Merge `auth/schema` into `main`. If you delete the branch on GitHub, check that the `auth/service` pull request now targets `main`. If you keep the remote branch, change the PR base yourself. Keep your local `auth/schema` branch for step 5.
+
+**5. Rebase the rest onto `main`.** A squash or rebase merge gives the merged commits new IDs on `main`, so `auth/service` still carries the old copies. Drop them with `--onto`:
+
+```bash
+git fetch origin
+git switch auth/service
+git rebase --onto origin/main auth/schema
+git push --force-with-lease
+```
+
+Then restack `auth/api` onto `auth/service` as in step 3. [Rebase a Stacked Branch After a Squash Merge](/learn/answers/rebasing-and-stacks/rebase-stack-after-squash-merge) walks through why the plain rebase replays the parent's commits. Repeat steps 4 and 5 until the stack is gone.
+
+## GitHub's Built-in Stack Support
+
+GitHub made [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) generally available on all github.com plans in October 2026. GitHub tracks the stack as a unit. Merging a pull request merges every pull request below it, and GitHub retargets and rebases the ones above. The `gh stack` extension for the GitHub CLI creates branches in order, rebases them, and submits the whole stack with `gh stack submit`:
+
+```bash
+gh extension install github/gh-stack
+```
+
+All branches must live in the same repository, so stacks across forks are not supported. GitHub Enterprise Server support has not shipped yet. [Treq vs GitHub Stacked PRs](/compare/treq-vs-github-stacked-prs) compares the native feature with stacking done locally.
+
+## Tooling Options
+
+The plain Git steps work, but the bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. No tool picks sound layer boundaries or resolves semantic conflicts for you.
+
+## How Treq Handles Stacks
+
+In Treq, a stack is a chain of [workspaces](/docs/concepts/workspaces). A workspace can target another workspace's branch instead of the default branch. When a lower workspace changes, Treq rebases the workspaces above it onto the new target, so you skip the manual restack in step 3.
+
+Treq also follows GitHub as it polls pull-request status. When a pull request moves to a new base, its workspace moves to that base. When the pull request below merges, the workspace above moves onto the merged workspace's own target, which covers steps 4 and 5. Fix conflicts from the lowest workspace upward, because each layer feeds the ones above it.
 
 ## Engineering Considerations
 
@@ -104,7 +149,7 @@ Use a stack when the feature has ordered layers with clear review boundaries. Sc
 
 Do not create a stack for a small change or split code at arbitrary file boundaries. That mistake is common with [AI-generated features](/learn/stacked-prs), where the whole diff arrives at once and gets split after the fact. Reviewers should be able to explain what one layer does without reading all later layers.
 
-Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. [Stack-aware tools](/learn/graphite-alternative) can automate branch bookkeeping and pull-request retargeting, but they cannot choose sound boundaries or resolve semantic conflicts.
+Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. Stack tools reduce the bookkeeping, as the section above describes.
 
 Merge order matters. Land layers from the root upward. If a project uses squash merge, expect the lower layer's commit identity to change on `main` and restack the remaining branches.
 
@@ -129,4 +174,5 @@ Avoid dependencies on branches owned by another team unless both teams agree on 
 - [Merge vs Rebase](./merge-vs-rebase.mdx): understand the rewrite and integration choices behind restacking
 - [Cherry-pick vs Rebase](./cherry-pick-vs-rebase.mdx): choose the correct operation for dependent commits
 - [Stacked PR Workflow](/learn/workflows/git/stacked-pr): create and maintain a stack step by step
+- [Rebasing and Stacks answers](/learn/answers/rebasing-and-stacks): short fixes for common stack rebase problems
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): separate independent work from dependent layers
