@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
       label: 'Head-to-Head',
       items: [
         'orca-vs-superset',
+        'orca-vs-herdr',
         'conductor-vs-superset',
         'vibe-kanban-vs-claude-squad',
         'graphite-vs-gitbutler',
@@ -51,6 +52,7 @@ const sidebars: SidebarsConfig = {
         'conductor-alternatives',
         'herdr-alternatives',
         'paradev-alternatives',
+        'devin-alternatives',
       ],
     },
     {
