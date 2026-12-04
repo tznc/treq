@@ -1887,7 +1887,12 @@ fn undo_target_operation(
     }
     let parents = block_on(operation.parents())
       .map_err(|e| JjError::IoError(format!("Failed to load operation parents: {}", e)))?;
-    let [parent] = <[Operation; 1]>::try_from(parents).map_err(|_| changed())?;
+    let [parent] = <[Operation; 1]>::try_from(parents).map_err(|parents| {
+      JjError::IoError(format!(
+        "Cannot undo: the repository has changed since this action ({} parent operations)",
+        parents.len()
+      ))
+    })?;
     operation = parent;
   }
   Ok(operation)
@@ -4300,9 +4305,9 @@ fn resolve_target_branch_symbol(
   workspace_path: &str,
   target_branch: &str,
 ) -> Result<String, JjError> {
-  resolve_local_target_branch_revision(loaded, workspace_path, target_branch).map_err(|_| {
+  resolve_local_target_branch_revision(loaded, workspace_path, target_branch).map_err(|e| {
     JjError::IoError(format!(
-      "Target branch '{}' could not be resolved",
+      "Target branch '{}' could not be resolved: {e}",
       target_branch
     ))
   })
@@ -4829,6 +4834,8 @@ mod commit_diff;
 pub use commit_diff::*;
 mod merge_commits;
 pub use merge_commits::*;
+mod trial_merge;
+pub use trial_merge::*;
 
 #[cfg(test)]
 mod tests {
@@ -5369,6 +5376,34 @@ mod tests {
     let tip = advance_origin_main(&origin);
     jj_git_fetch(home.path().to_str().unwrap()).expect("fetch");
     assert_eq!(git(home.path(), &["rev-parse", "refs/heads/main"]), tip);
+  }
+
+  #[test]
+  fn fetch_moves_a_clean_home_along_with_its_checked_out_branch() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    assert_eq!(read_git_head_branch(home_path).unwrap(), "main");
+    let tip = advance_origin_main(&origin);
+    jj_git_fetch(home_path).expect("fetch");
+    assert_eq!(read_git_head_branch(home_path).unwrap(), "main");
+    assert_eq!(git(home.path(), &["rev-parse", "HEAD"]), tip);
+    assert!(home.path().join("next-1.txt").exists(), "files follow main");
+  }
+
+  #[test]
+  fn fetch_leaves_a_home_with_uncommitted_changes_where_it_is() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    let base = git(home.path(), &["rev-parse", "HEAD"]);
+    fs::write(home.path().join("base.txt"), "edited\n").expect("write");
+    advance_origin_main(&origin);
+    jj_git_fetch(home_path).expect("fetch");
+    assert_eq!(git(home.path(), &["rev-parse", "HEAD"]), base);
+    assert!(!home.path().join("next-1.txt").exists());
+    assert_eq!(
+      fs::read_to_string(home.path().join("base.txt")).unwrap(),
+      "edited\n"
+    );
   }
 
   #[test]

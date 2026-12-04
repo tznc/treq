@@ -38,6 +38,7 @@ pub fn write_agent_cli_files(
 ) -> Result<AgentCliFiles, String> {
   let dir = std::env::temp_dir().join(format!("{FILE_PREFIX}{}", uuid::Uuid::new_v4()));
   create_private_dir(&dir).map_err(|e| format!("Failed to create agent temp dir: {e}"))?;
+  let dir = resolve_symlinks(dir);
 
   let skill_dir = write_treq_skill_pack(&dir)?;
   let mut skill_write_warnings = Vec::new();
@@ -52,9 +53,15 @@ pub fn write_agent_cli_files(
     None => (None, None),
   };
 
+  // Agents may read the workspace copy without a permission prompt.
+  let skill_md = claude_skill_path
+    .as_ref()
+    .or(agents_skill_path.as_ref())
+    .map(|path| Path::new(path).join("SKILL.md"))
+    .unwrap_or_else(|| skill_dir.join("skills/treq/SKILL.md"));
   let prompt_with_skill = format!(
-    "{prompt} The bundled Treq skill file is at {}/skills/treq/SKILL.md.",
-    skill_dir.to_string_lossy()
+    "{prompt} The Treq skill file is at {}.",
+    skill_md.to_string_lossy()
   );
   let prompt_path = dir.join("prompt.txt");
   write_private(&prompt_path, &prompt_with_skill)
@@ -113,6 +120,17 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
   #[cfg(unix)]
   std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
   builder.create(path)
+}
+
+/// Resolves symlinks in the temp dir path: macOS TMPDIR is /var/folders/...,
+/// a symlink to /private/var/..., and agents check access against the resolved
+/// path. Skipped on Windows, where canonicalize returns a `\\?\` path.
+fn resolve_symlinks(dir: PathBuf) -> PathBuf {
+  #[cfg(unix)]
+  if let Ok(resolved) = dir.canonicalize() {
+    return resolved;
+  }
+  dir
 }
 
 /// Delete temp files previously created by [`write_agent_cli_files`].
@@ -269,8 +287,7 @@ mod tests {
 
     let settings_path = files.settings_path.expect("settings path");
     let settings = fs::read_to_string(&settings_path).expect("read settings");
-    // skill_dir may contain backslashes (Windows), which JSON escapes as `\\`;
-    // compare against the JSON-encoded form rather than the raw path string.
+    // JSON escapes Windows backslashes in skill_dir, so compare against its JSON-encoded form.
     let skill_dir_json = serde_json::to_string(&files.skill_dir).expect("encode skill_dir");
     assert!(settings.contains(skill_dir_json.trim_matches('"')));
     assert!(settings.contains("/ws"));
@@ -337,10 +354,7 @@ mod tests {
 
   #[test]
   fn cleanup_refuses_paths_outside_temp_prefix() {
-    // Must exist on every platform: canonicalize() only rejects paths that don't
-    // resolve; /etc/passwd doesn't exist on Windows, so it would be silently
-    // skipped instead of exercising the temp-prefix check. The running test
-    // binary always exists and is never under the treq-agent temp prefix.
+    // The test binary exists on every OS, unlike /etc/passwd, so the temp-prefix check really runs.
     let outside_path = std::env::current_exe()
       .expect("current_exe")
       .to_string_lossy()
@@ -408,6 +422,34 @@ mod tests {
   }
 
   #[test]
+  fn prompt_points_at_project_skill_inside_cwd_when_installed() {
+    let cwd = tempfile::TempDir::new().expect("cwd");
+    let files = write_agent_cli_files("prompt", None, cwd.path().to_str()).expect("write");
+    let prompt = fs::read_to_string(&files.prompt_path).expect("read prompt");
+    let skill_md = cwd.path().join(".claude/skills/treq/SKILL.md");
+    assert!(prompt.contains(&*skill_md.to_string_lossy()));
+    assert!(!prompt.contains(&files.skill_dir));
+    cleanup_agent_cli_files(&[
+      files.dir,
+      files.agents_skill_path.unwrap(),
+      files.claude_skill_path.unwrap(),
+    ])
+    .expect("cleanup");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn temp_dir_paths_are_canonical() {
+    // macOS TMPDIR is /var/folders/..., a symlink to /private/var/...; agents
+    // resolve it, so allow rules on the unresolved path would not match.
+    let files = write_agent_cli_files("prompt", None, None).expect("write");
+    let canonical = Path::new(&files.dir).canonicalize().expect("canonicalize");
+    assert_eq!(Path::new(&files.dir), canonical);
+    assert!(Path::new(&files.skill_dir).starts_with(&canonical));
+    cleanup_agent_cli_files(&[files.dir]).expect("cleanup");
+  }
+
+  #[test]
   fn does_not_overwrite_existing_user_project_skills() {
     let cwd = tempfile::TempDir::new().expect("cwd");
     let agents_dir = cwd.path().join(".agents/skills/treq");
@@ -432,9 +474,7 @@ mod tests {
     cleanup_agent_cli_files(&[files.prompt_path, files.skill_dir]).expect("cleanup");
   }
 
-  // Windows' read-only directory attribute doesn't block creating files inside
-  // the directory (unlike Unix's write-permission bit), so this test's simulated
-  // permission denial is a no-op there and the skip path never triggers.
+  // Windows' read-only dir attribute doesn't block creating files, so this can't simulate denial.
   #[cfg(not(windows))]
   #[test]
   fn skips_project_skills_when_cwd_is_not_writable() {
@@ -447,8 +487,7 @@ mod tests {
     let result = write_agent_cli_files("prompt", None, cwd_path.to_str());
 
     let mut perms = fs::metadata(&cwd_path).expect("metadata").permissions();
-    // Restore write access so the tempdir can clean itself up; this is test
-    // teardown, not a security-relevant permission change.
+    // Restore write access so the tempdir can clean up. This is teardown, not a security change.
     #[expect(
       clippy::permissions_set_readonly_false,
       reason = "test teardown restores write access so the tempdir can clean up"

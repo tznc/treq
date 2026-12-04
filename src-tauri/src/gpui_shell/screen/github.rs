@@ -19,6 +19,7 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::component::{input::Input, GlobalState};
 use tauri_plugin_gpui::gpui::{
@@ -473,8 +474,7 @@ impl GithubView {
         generation: self.detail.generation + 1,
         ..Detail::default()
       };
-      // What was read last (or read ahead by the pointer) shows while the
-      // read below replaces it.
+      // The last read, or one the pointer read ahead, shows while the read below replaces it.
       if let Some(key) = detail {
         let at = (key.repo, key.number);
         match key.tab {
@@ -1227,7 +1227,7 @@ impl Render for GithubView {
     let detail = show_detail.then(|| self.detail_panel(&p, window, cx));
     let dialogs = self.dialogs(&p, window, cx);
     div()
-      .debug_selector(|| "github-panel".into())
+      .selector("github-panel")
       .size_full()
       .flex()
       .bg(p.background)
@@ -1407,8 +1407,7 @@ impl GithubView {
         cx,
       );
       div()
-        .id("github-search")
-        .debug_selector(|| "github-search".into())
+        .selector("github-search")
         .flex_1()
         .min_w(zpx(160.))
         .max_w(zpx(320.))
@@ -1559,8 +1558,7 @@ impl GithubView {
     ];
     let mut cells: Vec<gpui::AnyElement> = Vec::new();
     for (field, label, value, options) in selects {
-      // Keep a choice the loaded PRs no longer have, so the select still
-      // shows what hides the list.
+      // A choice the loaded PRs lack stays, so the select still shows what hides the list.
       let mut shown: Vec<SelectOption> = vec![SelectOption {
         value: String::new(),
         label: "Any".into(),

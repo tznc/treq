@@ -797,7 +797,7 @@ pub(crate) fn parse_remote_command_request(
       label: require_target("session label")?,
       since: require_value("event number")?
         .parse()
-        .map_err(|_| "msg-poll needs a whole number of events".to_string())?,
+        .map_err(|e| format!("msg-poll needs a whole number of events: {e}"))?,
     }),
     ("pty-remote", "stop") => Ok(TreqCommandRequest::PtyStop {
       backend: pty_backend(matches)?,
@@ -1102,7 +1102,7 @@ pub(super) fn parse_gateway_args(matches: &Matches) -> Result<GatewayArgs, Strin
         .ok_or_else(|| format!("invalid_arguments: --allow {v} is not host:port"))?;
       let port = port
         .parse()
-        .map_err(|_| format!("invalid_arguments: --allow {v} has a bad port"))?;
+        .map_err(|e| format!("invalid_arguments: --allow {v} has a bad port: {e}"))?;
       Ok((host.to_string(), port))
     })
     .collect::<Result<_, String>>()?;
@@ -1160,8 +1160,7 @@ pub(super) fn fd_has_input(fd: std::os::unix::io::RawFd, timeout: Duration) -> b
     revents: 0,
   };
   let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-  // SAFETY: `poll_fd` is a live, initialised `pollfd` and the count is 1, so
-  // `poll` reads and writes only that one struct.
+  // SAFETY: `poll_fd` is a live, initialised `pollfd` and count 1 limits `poll` to that struct.
   let ready = unsafe { libc::poll(&mut poll_fd, 1, timeout_ms) };
   ready > 0 && poll_fd.revents & (libc::POLLIN | libc::POLLHUP) != 0
 }
@@ -1266,6 +1265,7 @@ pub(super) fn dispatch_agent_request(
   prompt: &str,
   mode: &str,
   agent: &str,
+  profile: Option<&str>,
   request_id: &str,
 ) -> Result<(), String> {
   let now = agent_dispatch::now_millis();
@@ -1287,6 +1287,7 @@ pub(super) fn dispatch_agent_request(
     prompt: prompt.to_string(),
     mode: mode.to_string(),
     agent: agent.to_string(),
+    profile: profile.map(str::to_string),
   };
   let response = agent_dispatch::send_dispatch_request(
     &instance.endpoint,

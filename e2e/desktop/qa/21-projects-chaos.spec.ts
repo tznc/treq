@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { port } from "../env.ts";
 import { capture } from "./capture.ts";
-import { focusMain, home, noteMiss, popupBox, ready, row, settle, xPointer } from "./helpers.ts";
+import { focusMain, home, noteMiss, ready, row, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -86,7 +86,7 @@ async function openMenu(page: Page) {
   focusMain();
   await projectButton(page).click();
   await settle(page, 700);
-  return popupBox();
+  return menuBox(page);
 }
 
 /** Clicks a menu row: offset from the top (>0) or from the bottom (<0). */

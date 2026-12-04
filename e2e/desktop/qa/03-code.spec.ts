@@ -8,7 +8,7 @@
 // seed deterministic).
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, mod, openTab, openWorkspace, settle, xPointer } from "./helpers.ts";
+import { home, mod, openTab, openWorkspace, palette, settle, xPointer } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 
@@ -125,25 +125,50 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
+  // Markdown opens in its preview.
+  await expect(page.getByRole("tab", { name: "Preview", selected: true })).toBeVisible();
+  await capture(page, {
+    name: "03-code-file-view-preview",
+    title: "File view: README.md opens in its Markdown preview",
+    expectations: [
+      "Tree on the left (packages expanded to api/web), README.md highlighted",
+      "Rendered Markdown (headings, no line numbers); Preview selected in the Code/Preview toggle",
+    ],
+  });
+
+  // Cmd+F searches the rendered preview: "ingest" shows twice in it.
+  await page.keyboard.press(`${mod}+f`);
+  const find = page.getByRole("textbox", { name: "Find" });
+  await expect(find).toBeVisible();
+  await page.keyboard.type("ingest");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-file-view-preview-find",
+    title: "File view: find in the Markdown preview",
+    expectations: [
+      "Find bar top right of the preview reads '1 of 2'",
+      "Both 'ingest' words in the rendered text are highlighted, the first stronger",
+    ],
+  });
+  await page.keyboard.press("Enter");
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-file-view-preview-find-next",
+    title: "File view: next match in the Markdown preview",
+    expectations: [
+      "Find bar reads '2 of 2'",
+      "The 'ingest' in the Packages list is now the stronger highlight",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 1000);
   await capture(page, {
     name: "03-code-file-view-markdown",
     title: "File view: README.md as code",
-    expectations: [
-      "Tree on the left (packages expanded to api/web), README.md highlighted",
-      "Line numbers, Markdown highlighting, 'Modified … ago', Code/Preview toggle",
-    ],
-  });
-  const preview = page.getByRole("button", { name: "Preview" });
-  if ((await preview.count()) > 0) {
-    await preview.click();
-  } else {
-    await page.mouse.click(1310, 164);
-  }
-  await settle(page, 1000);
-  await capture(page, {
-    name: "03-code-file-view-preview",
-    title: "File view: README.md Markdown preview",
-    expectations: ["Rendered Markdown; Preview segment selected in the toggle"],
+    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
   });
 
   await page.keyboard.press(`${mod}+p`);
@@ -240,6 +265,19 @@ test("code: workspace title in the header, edited inline", async ({ page }) => {
     ],
   });
 
+  await edit.hover();
+  await settle(page, 1500);
+  await capture(page, {
+    name: "03-code-title-edit-tooltip",
+    title: "Header: hovering the title's edit pencil",
+    screen: true,
+    rest: false,
+    expectations: [
+      "A tooltip reading \"Edit title\" shows just below the pencil",
+      "The pencil shows its ghost hover background",
+    ],
+  });
+
   await edit.click();
   const input = page.getByRole("textbox", { name: "Workspace title" });
   await expect(input).toBeVisible();
@@ -253,6 +291,53 @@ test("code: workspace title in the header, edited inline", async ({ page }) => {
   });
   await page.keyboard.press("Escape");
   await expect(input).toHaveCount(0);
+  await home(page);
+});
+
+test("code: part of the header title selects and copies", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Code");
+  await overview(page);
+  await settle(page, 1500);
+  const edit = page.getByRole("button", { name: "Edit workspace title" });
+  await edit.click();
+  const input = page.getByRole("textbox", { name: "Workspace title" });
+  const title = await input.inputValue();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+
+  // From just left of the pencil, leftwards over the title's tail.
+  const pencil = await edit.boundingBox();
+  if (!pencil) throw new Error("no pencil");
+  const y = pencil.y + pencil.height / 2;
+  await page.mouse.move(pencil.x - 6, y);
+  await page.mouse.down();
+  for (let dx = 20; dx <= 80; dx += 20) await page.mouse.move(pencil.x - 6 - dx, y);
+  await page.mouse.up();
+  await settle(page, 300);
+  await capture(page, {
+    name: "03-code-title-selected",
+    title: "Header: the title's tail selected by a drag",
+    expectations: [
+      "The last few characters of the header title have a selection highlight; the rest of it does not",
+      "The title is not in edit mode: no text box, Cancel or Save",
+    ],
+  });
+
+  await page.keyboard.press(`${mod}+c`);
+  await palette(page);
+  await page.keyboard.press(`${mod}+v`);
+  const search = page.getByRole("textbox", { name: "Type a command or search…" });
+  const pasted = await search.inputValue();
+  await capture(page, {
+    name: "03-code-title-pasted",
+    title: "The copied part pasted into the palette",
+    expectations: ["The palette's search box holds only the selected tail of the workspace title"],
+  });
+  expect(pasted.length).toBeGreaterThan(0);
+  expect(pasted.length).toBeLessThan(title.length);
+  expect(title.endsWith(pasted)).toBe(true);
+  await page.keyboard.press("Escape");
   await home(page);
 });
 

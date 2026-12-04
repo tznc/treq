@@ -15,10 +15,10 @@ use super::*;
 use crate::core::review::{selected_range, selected_row, selected_text, word_at, TextPoint};
 use crate::gpui_shell::screen::{
   changes_review::{
-    commented_text, comments_under, compose_suggestion_comment, count_label, is_outdated,
-    line_has_comment, line_location, number_and_side, outdated_label, outdated_markdown,
-    parse_suggestion, pending_for_line, pending_for_selection, review_markdown, stale_names,
-    suggestion_lines, ConflictNote, LineComment, Pending, Side, Stored, FILE_HUNK,
+    commented_text, comments_under, count_label, is_outdated, line_has_comment, line_location,
+    number_and_side, outdated_label, outdated_markdown, parse_suggestion, pending_for_line,
+    pending_for_selection, review_markdown, stale_names, suggestion_block, suggestion_lines,
+    ConflictNote, LineComment, Pending, Side, Stored, FILE_HUNK,
   },
   commits_data::{selection, LineRef},
 };
@@ -68,7 +68,6 @@ enum Field {
   Edit,
   Note,
   Summary,
-  Suggestion,
 }
 
 #[derive(Default)]
@@ -97,10 +96,6 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub draft: Option<Pending>,
   pub draft_text: String,
   pub(super) draft_input: Option<Input>,
-  /// "Suggest change"'s lines, as edited; the comment takes them as a
-  /// suggestion block when it is added.
-  pub suggestion_text: Option<String>,
-  pub(super) suggestion_input: Option<Input>,
   /// The comment, or the conflict's note, being edited.
   pub editing: Option<String>,
   pub edit_text: String,
@@ -116,8 +111,6 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub use_idle: bool,
   pub sending: bool,
   pub discard_dialog: bool,
-  /// `hasUserAddedComments`.
-  pub user_added: bool,
   /// Files that changed since the review started, and the read parked
   /// until Reload.
   pub stale: Vec<String>,
@@ -167,7 +160,6 @@ impl ChangesView {
             view.review.comments = stored.comments;
             view.review.summary = stored.summary;
             view.review.notes = stored.notes;
-            view.review.user_added = true;
           }
         }
         Ok(None) => {}
@@ -179,7 +171,8 @@ impl ChangesView {
 
   /// `isInReviewMode`: a refreshed file list waits behind the stale banner.
   pub(super) fn in_review(&self) -> bool {
-    self.review.user_added
+    !self.review.comments.is_empty()
+      || !self.review.notes.is_empty()
       || self.review.draft.is_some()
       || self.review.finish_open
       || !self.review.summary.trim().is_empty()
@@ -500,15 +493,10 @@ impl ChangesView {
   }
 
   fn submit_draft(&mut self, cx: &mut Context<Self>) {
-    let text = compose_suggestion_comment(
-      &self.review.draft_text,
-      self.review.suggestion_text.as_deref(),
-    );
+    let text = self.review.draft_text.trim().to_string();
     if text.is_empty() {
       return;
     }
-    self.review.suggestion_text = None;
-    self.review.suggestion_input = None;
     if self.read_only() {
       if let Some(draft) = self.review.draft.clone() {
         self.submit_pr_draft(draft, text, cx);
@@ -522,7 +510,6 @@ impl ChangesView {
       .review
       .comments
       .push(draft.comment(&text, new_id(), now()));
-    self.review.user_added = true;
     self.review.draft_input = None;
     self.review.draft_text.clear();
     self.review.selection = None;
@@ -531,22 +518,28 @@ impl ChangesView {
     cx.notify();
   }
 
-  /// "Suggest change": opens a code editor with the commented lines, to edit
-  /// into what they should read; pressed again, drops the suggestion.
+  /// "Suggest change": the commented lines as a ```` ```suggestion ```` block
+  /// at the comment's cursor, on a line of its own, to edit into what they
+  /// should read (GitHub's way).
   fn suggest_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    if self.review.suggestion_text.take().is_some() {
-      self.review.suggestion_input = None;
-      if let Some(input) = &self.review.draft_input {
-        input.state.update(cx, |s, cx| s.focus(window, cx));
-      }
-      cx.notify();
-      return;
-    }
-    let Some(lines) = self.review.draft.as_ref().and_then(suggestion_lines) else {
+    let (Some(block), Some(state)) = (
+      self.review.draft.as_ref().and_then(suggestion_block),
+      self.review.draft_input.as_ref().map(|i| i.state.clone()),
+    ) else {
       return;
     };
-    self.review.suggestion_text = Some(lines);
-    self.input_for(Field::Suggestion, window, cx);
+    state.update(cx, |s, cx| {
+      let value = s.value();
+      let before = value.get(..s.cursor()).unwrap_or_default();
+      let lead = if before.is_empty() || before.ends_with('\n') {
+        ""
+      } else {
+        "\n"
+      };
+      s.insert(format!("{lead}{block}"), window, cx);
+      s.focus(window, cx);
+    });
+    self.review.draft_text = state.read(cx).value().to_string();
     cx.notify();
   }
 
@@ -598,8 +591,6 @@ impl ChangesView {
     self.review.draft = None;
     self.review.draft_input = None;
     self.review.draft_text.clear();
-    self.review.suggestion_text = None;
-    self.review.suggestion_input = None;
     cx.notify();
   }
 
@@ -858,7 +849,9 @@ impl ChangesView {
       })
       .cloned()
       .collect();
+    // Same working-copy diffs: the rest of the read (the committed side) shows.
     if paths.is_empty() {
+      self.apply(snapshot, cx);
       return;
     }
     let token = snapshot.token.clone();
@@ -893,6 +886,8 @@ impl ChangesView {
         if changed {
           view.review.parked = Some(snapshot);
           cx.notify();
+        } else {
+          view.apply(snapshot, cx);
         }
       },
       cx,
@@ -914,15 +909,30 @@ impl ChangesView {
     if !std::mem::take(&mut self.review.prune) {
       return;
     }
-    let listed: HashSet<String> = self.files().iter().map(|f| f.path.clone()).collect();
+    // Committed files take comments too, on the diff their card shows.
+    let listed: HashSet<String> = self
+      .files()
+      .iter()
+      .map(|f| f.path.clone())
+      .chain(
+        self
+          .snapshot
+          .iter()
+          .flat_map(|s| s.committed.iter().map(|f| f.path.clone())),
+      )
+      .collect();
     let before = self.review.comments.len();
-    let hunks = self.hunks.clone();
+    let hunks: HashMap<String, FileHunks> = listed
+      .iter()
+      .filter_map(|p| Some((p.clone(), self.file_hunks(p)?)))
+      .collect();
+    // A file with no diff read (Committed hidden) keeps its comments.
     self.review.comments.retain(|c| {
       listed.contains(&c.file_path)
         && (c.is_file()
           || hunks
             .get(&c.file_path)
-            .is_some_and(|d| d.hunks.iter().any(|h| h.id == c.hunk_id)))
+            .is_none_or(|d| d.hunks.iter().any(|h| h.id == c.hunk_id)))
     });
     let dropped = before - self.review.comments.len();
     if dropped > 0 {
@@ -1052,25 +1062,20 @@ impl ChangesView {
         "Add a summary comment (optional)…",
         3,
       ),
-      Field::Suggestion => {
-        let lines = self.review.suggestion_text.as_ref()?;
-        (
-          &self.review.suggestion_input,
-          lines.clone(),
-          "Suggested lines",
-          lines.lines().count().max(1),
-        )
-      }
       _ => return None,
     };
     if let Some(input) = slot {
       return Some(input.state.clone());
     }
     let state = cx.new(|cx| {
-      TextareaState::new(window, cx)
-        .rows(rows)
-        .placeholder(placeholder)
-        .default_value(text)
+      let state = TextareaState::new(window, cx);
+      // The comment grows to show a suggestion block, as GitHub's does.
+      let state = if field == Field::Draft {
+        state.auto_grow(rows, 12)
+      } else {
+        state.rows(rows)
+      };
+      state.placeholder(placeholder).default_value(text)
     });
     let changes = cx.subscribe(&state, move |view, state, event: &InputEvent, cx| {
       if let InputEvent::Change = event {
@@ -1083,7 +1088,6 @@ impl ChangesView {
             view.review.summary = value;
             view.save_review(cx);
           }
-          Field::Suggestion => view.review.suggestion_text = Some(value),
         }
         cx.notify();
       }
@@ -1100,24 +1104,14 @@ impl ChangesView {
       Field::Edit => self.review.edit_input = Some(input),
       Field::Note => self.review.note_input = Some(input),
       Field::Summary => self.review.summary_input = Some(input),
-      Field::Suggestion => self.review.suggestion_input = Some(input),
     }
     Some(state)
   }
 
   /// Builds the boxes that are open, so render can draw them.
   pub(super) fn ensure_review_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    for field in [
-      Field::Draft,
-      Field::Edit,
-      Field::Note,
-      Field::Summary,
-      Field::Suggestion,
-    ] {
+    for field in [Field::Draft, Field::Edit, Field::Note, Field::Summary] {
       self.input_for(field, window, cx);
-    }
-    if self.review.suggestion_text.is_none() {
-      self.review.suggestion_input = None;
     }
     if !self.review.finish_open {
       self.review.summary_input = None;
@@ -1402,13 +1396,18 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> Vec<gpui::AnyElement> {
     let mut out = Vec::new();
-    let under = comments_under(
+    let (number, side) = number_and_side(numbers, l);
+    let key = (path.to_string(), hunks[h].id.clone(), number, side);
+    // A saved quote sits under the thread it quotes, which `line_threads` draws.
+    let (quotes, under): (Vec<_>, Vec<_>) = comments_under(
       &self.review.comments,
       path,
       &hunks[h],
-      number_and_side(numbers, l),
+      (number, side),
       &|c| self.is_outdated_in(c, hunks),
-    );
+    )
+    .into_iter()
+    .partition(|c| self.quotes_a_thread(c, &key));
     if !under.is_empty() {
       let mut list = div()
         .id(SharedString::from(format!("line-comments-{path}-{h}-{l}")))
@@ -1431,20 +1430,21 @@ impl ChangesView {
       }
       out.push(list.test_support().into_any_element());
     }
-    out.extend(self.line_threads(path, hunks, h, l, numbers, p, cx));
+    out.extend(self.line_threads(path, hunks, h, l, numbers, &quotes, p, cx));
     let here = self
       .review
       .draft
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
-    if here {
+    // A quote's box sits under the thread it quotes, which `line_threads` drew.
+    if here && self.quoted_thread(path, Some(&key)).is_none() {
       out.push(self.comment_input(p, cx).into_any_element());
     }
     out
   }
 
   /// A comment, or its edit box (`inline-comment-card`, `file-comment-card`).
-  fn comment_card(
+  pub(super) fn comment_card(
     &self,
     id: &str,
     text: &str,
@@ -1502,6 +1502,7 @@ impl ChangesView {
               .flex_col()
               .gap_1p5()
               .children(self.agent_tag(id, p))
+              .children(self.quote_header(id, p))
               .child(self.comment_body(id, text, p, cx)),
           )
           .child(
@@ -1533,6 +1534,36 @@ impl ChangesView {
     self
       .tip(format!("edit-comment-tip-{id}"), "Click to edit", card, cx)
       .into_any_element()
+  }
+
+  /// A saved quote's pending label and the text it quotes.
+  fn quote_header(&self, id: &str, p: &Palette) -> Option<impl IntoElement> {
+    let c = self.review.comments.iter().find(|c| c.id == id)?;
+    let author = c.github_author.as_deref()?;
+    let label = "Pending review comment";
+    Some(
+      div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap_1p5()
+        .child(
+          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+          ui::text(div(), TextSize::Xs)
+            .selector("pending-comment-label")
+            .role(gpui::Role::Label)
+            .aria_label(label)
+            .px_1p5()
+            .py_0p5()
+            .rounded(radius::SM)
+            .bg(Tone::GitMerged.color(p).opacity(0.1))
+            .text_color(Tone::GitMerged.text(p))
+            .font_weight(FontWeight::MEDIUM)
+            .child(label)
+            .test_support(),
+        )
+        .child(quote_block(author, &c.line_content.join(" "), p)),
+    )
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
@@ -1678,8 +1709,7 @@ impl ChangesView {
 
   /// `CommentInput`.
   pub(super) fn comment_input(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-    let suggesting = self.review.suggestion_text.is_some();
-    let empty = self.review.draft_text.trim().is_empty() && !suggesting;
+    let empty = self.review.draft_text.trim().is_empty();
     let label = self.review.draft.as_ref().and_then(|d| d.label());
     let can_suggest = self
       .review
@@ -1717,19 +1747,7 @@ impl ChangesView {
         Some(
           div()
             .mb_2()
-            .border_l_2()
-            .border_color(Tone::Primary.border(p))
-            .pl_3()
-            .italic()
-            .text_color(p.muted_foreground)
-            .child(
-              ui::text(div(), TextSize::Sm)
-                .font_weight(FontWeight::MEDIUM)
-                .not_italic()
-                .mb_0p5()
-                .child(format!("Quoting @{}", quote.author)),
-            )
-            .child(d.line_content.join(" ")),
+            .child(quote_block(&quote.author, &d.line_content.join(" "), p)),
         )
       }))
       .children(self.review.draft_input.as_ref().map(|i| {
@@ -1737,7 +1755,7 @@ impl ChangesView {
           .mb_2()
           .child(ui::text(Textarea::new(&i.state), TextSize::Sm))
       }))
-      .children(self.suggestion_editor(p))
+      .children(self.suggestion_preview(p))
       .child(
         div()
           .flex()
@@ -1749,11 +1767,7 @@ impl ChangesView {
                 Button::new("suggest-change", p)
                   .variant(Variant::Ghost)
                   .icon(theme::ICON_FILE_DIFF, 14.)
-                  .label(if suggesting {
-                    "Remove suggestion"
-                  } else {
-                    "Suggest change"
-                  })
+                  .label("Suggest change")
                   .on_click(cx.listener(|view, _, window, cx| view.suggest_change(window, cx))),
               )
               .child(div().flex_1())
@@ -1773,12 +1787,13 @@ impl ChangesView {
       )
   }
 
-  /// "Suggest change"'s editor: the lines in a code field, and below it a
-  /// preview of what changes against the lines as they are.
-  fn suggestion_editor(&self, p: &Palette) -> Option<impl IntoElement> {
-    let input = self.review.suggestion_input.as_ref()?;
-    let suggested = self.review.suggestion_text.as_deref()?;
-    let original = commented_text(&self.review.draft.as_ref()?.line_content);
+  /// The comment's ```` ```suggestion ```` block, read from its text and
+  /// previewed against the lines as they are.
+  fn suggestion_preview(&self, p: &Palette) -> Option<impl IntoElement> {
+    let draft = self.review.draft.as_ref()?;
+    suggestion_lines(draft)?;
+    let suggested = parse_suggestion(&self.review.draft_text)?.suggested;
+    let original = commented_text(&draft.line_content);
     let line = |marker: &'static str, text: String, tone: Tone| {
       div()
         .flex()
@@ -1797,7 +1812,6 @@ impl ChangesView {
       .border_1()
       .border_color(p.border)
       .overflow_hidden()
-      .font_family(theme::MONO_FONT)
       .children(
         original
           .into_iter()
@@ -1810,9 +1824,6 @@ impl ChangesView {
       );
     Some(
       div()
-        .selector("suggestion-editor")
-        .role(gpui::Role::Group)
-        .aria_label("Suggested change")
         .mb_2()
         .flex()
         .flex_col()
@@ -1821,25 +1832,13 @@ impl ChangesView {
           // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .text_color(p.muted_foreground)
-            .child("Suggested change"),
-        )
-        .child(
-          div()
-            .rounded(radius::SM)
-            .border_1()
-            .border_color(p.border)
-            .bg(p.background)
-            .font_family(theme::MONO_FONT)
-            .child(ui::text(Textarea::new(&input.state), TextSize::Code)),
-        )
-        .child(
-          // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .text_color(p.muted_foreground)
             .child("Preview"),
         )
-        .child(ui::text(preview, TextSize::Code).test_support())
-        .test_support(),
+        .child(
+          ui::text(preview, TextSize::Code)
+            .font_family(theme::MONO_FONT)
+            .test_support(),
+        ),
     )
   }
 
@@ -2296,7 +2295,7 @@ impl ChangesView {
     let total = self.review.comments.len() + self.review.notes.len();
     let sending = self.review.sending;
     let width = 320.;
-    let at = point(anchor.right() - px(width), anchor.bottom() + px(4.));
+    let at = point(anchor.right(), anchor.bottom() + px(4.));
     let checkbox = {
       let checked = self.review.use_idle;
       div()
@@ -2442,7 +2441,15 @@ impl ChangesView {
               ),
           ),
       );
-    Some(deferred(anchored().position(at).child(panel.test_support())).with_priority(1))
+    Some(
+      deferred(
+        anchored()
+          .anchor(gpui::Anchor::TopRight)
+          .position(at)
+          .child(panel.test_support()),
+      )
+      .with_priority(1),
+    )
   }
 
   /// `ReviewActionBar` C: "Discard review?".
@@ -2514,6 +2521,36 @@ pub(super) fn row_fill(
 /// highlight stops at the row and does not wash over the comments.
 pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
   p.background
+}
+
+/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
+fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
+  let heading = format!("Quoting @{author}");
+  div()
+    .selector("comment-quote")
+    .role(gpui::Role::Group)
+    .aria_label(heading.clone())
+    .test_support()
+    .border_l_2()
+    .border_color(Tone::Primary.border(p))
+    .pl_3()
+    .italic()
+    .text_color(p.muted_foreground)
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(FontWeight::MEDIUM)
+        .not_italic()
+        .mb_0p5()
+        .child(heading),
+    )
+    .child(
+      div()
+        .selector("comment-quote-text")
+        .role(gpui::Role::Paragraph)
+        .aria_label(text.to_string())
+        .test_support()
+        .child(text.to_string()),
+    )
 }
 
 #[cfg(test)]

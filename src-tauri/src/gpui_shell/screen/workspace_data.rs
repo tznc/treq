@@ -9,7 +9,7 @@ use super::{
   checklist::ToolsHost,
   workspace::{
     Checks, CommitsLabel, CreatePr, Disabled, Header, HomeTarget, Linear, Loc, Merge, Pill,
-    PrState, Rebase, Sync, Tab, TabRow, Target, Tone, Tooltip, ViewPr,
+    PrState, Rebase, Rebased, Sync, Tab, TabRow, Target, Tone, Tooltip, ViewPr,
   },
 };
 use crate::{
@@ -47,6 +47,10 @@ pub struct Route {
   pub workspace_id: Option<i64>,
   /// The home repository's checked-out branch (`mainRepoBranch`).
   pub home_branch: String,
+  /// The home row's label in the sidebar: its branch, or the commit a
+  /// detached HEAD is on. `None` until read.
+  #[serde(default)]
+  pub home_ref: Option<String>,
   pub tab: Tab,
   /// The target branch is being changed (`rebasing`).
   pub retargeting: bool,
@@ -164,6 +168,8 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn rebase_home(&self, repo_path: &str, branch: &str) -> Outcome;
   /// Fetches, then resets the workspace's branch to `origin`.
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
+  /// Closes PR `number` of the repository's GitHub remote, unmerged.
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome;
   fn notify(&self, event: NativeEvent);
 }
 
@@ -230,9 +236,7 @@ impl WorkspaceHost for Backend {
     }
     let repo = route.repo_path.as_str();
     let warn = |what: &str, err: String| log::warn!("workspace header: {what}: {err}");
-    // The reads are independent but for the counts, which need the
-    // workspace: run them side by side, so the header waits for the
-    // slowest rather than for all of them in turn.
+    // Reads run in parallel so the header waits for the slowest. Counts alone need the workspace.
     std::thread::scope(|scope| {
       let status = scope.spawn(|| {
         core::workspace_status(repo, route.workspace_id)
@@ -366,6 +370,20 @@ impl WorkspaceHost for Backend {
         format!("Dropped {}", plural(dropped, "local commit")),
       ),
       Err(err) => Outcome::failed("Reset failed", err),
+    }
+  }
+
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome {
+    let gh = crate::core::github_cli::remote(repo_path)
+      .and_then(|r| r.ok_or_else(|| "No GitHub remote".to_string()))
+      .and_then(|r| crate::core::github_cli::close_pr(&r.full_name, number));
+    match gh {
+      Ok(()) => {
+        // The header reads the PR from the poller's cache: read it again now.
+        crate::pr_status::global().refresh_repo_now(repo_path);
+        Outcome::ok("Pull request closed", format!("#{number}"))
+      }
+      Err(err) => Outcome::failed("Close failed", err),
     }
   }
 
@@ -544,6 +562,7 @@ pub enum Pending {
   Sync,
   HomeRebase,
   Reset,
+  ClosePr,
 }
 
 /// The workspace row's `metadata` JSON.
@@ -552,6 +571,8 @@ struct Metadata {
   linear_issue_key: Option<String>,
   linear_issue_url: Option<String>,
   linear_issue_title: Option<String>,
+  /// When auto-rebase last moved the branch onto its target (RFC 3339).
+  last_rebased_at: Option<String>,
 }
 
 fn plural(n: usize, word: &str) -> String {
@@ -612,8 +633,7 @@ pub fn workspace_view(
   let pr_info = pr.pr.clone().flatten();
   let pr_loaded = pr.pr.is_some();
   let has_remote = loaded.remote.is_some();
-  // The badge counts the list the Commits tab draws, so the two can't drift
-  // apart when history is rewritten between two reads.
+  // The badge counts the Commits tab's list, so a rewrite between reads can't make them disagree.
   let commits_ahead = match loaded.commits.as_ref() {
     Some(log) => log
       .commits
@@ -653,8 +673,7 @@ pub fn workspace_view(
   let has_commits = has_workspace_commits || commits_ahead > 0;
   const NO_COMMITS: &str =
     "Make a commit before creating a pull request. Uncommitted working-copy changes don't count.";
-  // An open or merged PR already covers the branch; a closed one may be
-  // replaced.
+  // An open or merged PR already covers the branch, but a closed one may be replaced.
   let create_pr = (on_feature
     && has_remote
     && pr_loaded
@@ -738,8 +757,12 @@ pub fn workspace_view(
     })
   });
 
+  let label = match (workspace, &route.home_ref) {
+    (None, Some(home_ref)) if !home_ref.is_empty() => home_ref.clone(),
+    _ => branch.clone(),
+  };
   let header = Header {
-    branch: branch.clone(),
+    branch: label,
     title: workspace.map(super::code_data::display_title),
     home: workspace.is_none(),
     linear: match (&metadata.linear_issue_key, &metadata.linear_issue_url) {
@@ -783,9 +806,19 @@ pub fn workspace_view(
         draft: p.is_draft,
       }),
     create_pr,
-    sync: (!not_on_remote && (ahead > 0 || behind > 0)).then_some(Sync {
+    sync: Some(Sync {
       ahead: ahead as u32,
       behind: behind as u32,
+      not_on_remote,
+      rebased: workspace
+        .zip(metadata.last_rebased_at.clone())
+        .map(|(w, at)| Rebased {
+          target: w
+            .target_branch
+            .clone()
+            .unwrap_or_else(|| route.default_target().to_string()),
+          at,
+        }),
       disabled: busy,
       spinning: matches!(pending, Pending::Sync | Pending::Reset),
     }),
@@ -943,8 +976,7 @@ mod remote_header_tests {
         "WorkspaceDiff"
       ]
     );
-    // Counts overlapping reads rather than timing them: a loaded CI runner
-    // took 167 ms for reads that do run side by side.
+    // Counts overlap, not time: a loaded CI runner took 167 ms for reads that did run in parallel.
     let most = transport
       .most_reading
       .load(std::sync::atomic::Ordering::SeqCst);

@@ -1,5 +1,5 @@
 // Sent review comments: a Changes-tab review sent to an agent leaves its
-// comments on the diff, marked with a send icon, until resolved.
+// comments on the diff, marked with a robot icon, until resolved.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { openTab, openWorkspace, settle } from "./helpers.ts";
@@ -30,9 +30,9 @@ test("sent review comments stay on the diff until resolved", async ({ page }) =>
     name: "26-sent-review-01-card",
     title: "A sent review comment stays on its line",
     expectations: [
-      "Under the commented line a card shows a paper-plane icon and 'Sent to agent' in blue",
+      "Under the commented line a card shows a robot icon and 'Sent to agent' in blue",
       "The card holds the comment text 'Log the level in upper case' and the file:line label",
-      "Its only action is Resolve: no Send to agent, no Delete",
+      "Its only action is Resolve: no Send to agent, no Delete; the whole card is sans, not mono",
     ],
   });
 
@@ -43,9 +43,9 @@ test("sent review comments stay on the diff until resolved", async ({ page }) =>
   await settle(page, 600);
   await capture(page, {
     name: "26-sent-review-02-resolved",
-    title: "A resolved sent comment folds to one line",
+    title: "A resolved sent comment folds like a review thread",
     expectations: [
-      "Under the commented line a one-line row shows a chevron, a paper-plane, 'Resolved' and the comment text, all muted",
+      "Under the commented line a one-line bordered row, like a folded review thread: a chevron, a robot icon with 'Sent to agent', a 'Resolved' badge and the comment text",
       "No Resolve button and no full card",
     ],
   });
@@ -57,7 +57,8 @@ test("sent review comments stay on the diff until resolved", async ({ page }) =>
     name: "26-sent-review-03-unfolded",
     title: "Clicking the folded row shows the comment again",
     expectations: [
-      "The full sent card shows its text again, with 'Hide resolved comment' instead of Resolve",
+      "Above the card, one row holds a pill with a down chevron and '1 comment' that folds it, a 'Resolved' badge, then the robot icon and 'Sent to agent'",
+      "The full sent card below shows the file:line label and its text, with no 'Sent to agent' tag and no buttons inside it",
     ],
   });
 });

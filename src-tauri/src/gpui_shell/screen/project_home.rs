@@ -13,6 +13,7 @@ use std::{
   collections::{HashMap, HashSet},
   sync::Arc,
 };
+use treq_ui::SelectorExt as _;
 
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use gpui_kit::base::TestSupportExt as _;
@@ -317,11 +318,7 @@ impl ProjectHomeView {
       format!("Open {}", repo.label)
     };
     div()
-      .id(("project-home-card", i))
-      .debug_selector({
-        let id = format!("project-home-card-{i}");
-        move || id
-      })
+      .selector(format!("project-home-card-{i}"))
       .role(gpui::Role::Button)
       .aria_label(SharedString::from(name))
       .test_support()
@@ -377,8 +374,7 @@ impl ProjectHomeView {
           }))
           .when(count > 6, |this| {
             this.child(
-              // Short label (['count']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
+              // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
               ui::text(div(), TextSize::Xs)
                 .text_color(p.muted_foreground)
                 .child(format!("+{} more", count - 6)),
@@ -443,11 +439,7 @@ impl ProjectHomeView {
       }
       groups.push(
         div()
-          .id(("project-home-changes", i))
-          .debug_selector({
-            let id = format!("project-home-changes-{i}");
-            move || id
-          })
+          .selector(format!("project-home-changes-{i}"))
           .flex()
           .flex_col()
           .rounded_lg()
@@ -474,8 +466,7 @@ impl ProjectHomeView {
               .hover(|s| s.bg(p.hover()))
               .child(repo_title(repo, p))
               .child(
-                // Short label (['count']): 11px is fine.
-                // ast-grep-ignore: gpui-text-xs-short-label-only
+                // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
                 ui::text(div(), TextSize::Xs)
                   .ml_auto()
                   .text_color(p.muted_foreground)
@@ -495,8 +486,7 @@ impl ProjectHomeView {
               .px_3()
               .py_1()
               .child(
-                // Short label (['status letter']): 11px is fine.
-                // ast-grep-ignore: gpui-text-xs-short-label-only
+                // Short label (status letter). ast-grep-ignore: gpui-text-xs-short-label-only
                 ui::text(div(), TextSize::Xs)
                   .w(zpx(14.))
                   .font_weight(FontWeight::SEMIBOLD)
@@ -513,8 +503,7 @@ impl ProjectHomeView {
               // jj leaves the count at 0 when it defers the diff: say nothing.
               .when(file.lines > 0, |this| {
                 this.child(
-                  // Short label (['line count']): 11px is fine.
-                  // ast-grep-ignore: gpui-text-xs-short-label-only
+                  // Short label (line count). ast-grep-ignore: gpui-text-xs-short-label-only
                   ui::text(div(), TextSize::Xs)
                     .ml_auto()
                     .text_color(p.muted_foreground)
@@ -601,16 +590,14 @@ impl ProjectHomeView {
                   .gap_2()
                   .mt_0p5()
                   .child(
-                    // Short label (['timestamp']): 11px is fine.
-                    // ast-grep-ignore: gpui-text-xs-short-label-only
+                    // Short label (timestamp). ast-grep-ignore: gpui-text-xs-short-label-only
                     ui::text(div(), TextSize::Xs)
                       .text_color(p.muted_foreground)
                       .child(time::relative(&c.timestamp)),
                   )
                   .when(c.insertions > 0 || c.deletions > 0, |this| {
                     this.child(
-                      // Short label (['diff counts']): 11px is fine.
-                      // ast-grep-ignore: gpui-text-xs-short-label-only
+                      // Short label (diff counts). ast-grep-ignore: gpui-text-xs-short-label-only
                       ui::text(div(), TextSize::Xs)
                         .ml_auto()
                         .flex()
@@ -678,8 +665,7 @@ impl ProjectHomeView {
           .gap_6()
           .pt_3()
           .child(
-            // Short label (['field label']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (field label). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .w(label_w)
               .flex_none()
@@ -706,8 +692,7 @@ impl ProjectHomeView {
       })
       .collect();
     div()
-      .id("project-home-commits")
-      .debug_selector(|| "project-home-commits".into())
+      .selector("project-home-commits")
       .overflow_x_scroll()
       .child(
         div()
@@ -751,8 +736,7 @@ fn stats_block(repo: &RepoCard, stats: &RepoStats, p: &theme::Palette) -> impl I
       .rounded_md()
       .bg(p.muted.opacity(0.5))
       .child(
-        // Short label (['stat label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (stat label). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .text_color(p.muted_foreground)
           .child(label),
@@ -784,8 +768,7 @@ fn stats_block(repo: &RepoCard, stats: &RepoStats, p: &theme::Palette) -> impl I
         .gap_2()
         .child(activity_chart(activity, p.primary, p.border))
         .child(
-          // Short label (['count']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .flex_none()
             .text_color(p.muted_foreground)
@@ -802,7 +785,7 @@ fn stats_block(repo: &RepoCard, stats: &RepoStats, p: &theme::Palette) -> impl I
 fn activity_chart(counts: Vec<u32>, line: gpui::Hsla, base: gpui::Hsla) -> impl IntoElement {
   let max = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
   div()
-    .debug_selector(|| "project-home-activity".into())
+    .selector("project-home-activity")
     .flex_1()
     .h(zpx(36.))
     .child(
@@ -891,8 +874,7 @@ impl Render for ProjectHomeView {
       HomeTab::Commits => self.commits_tab(&p),
     };
     div()
-      .id("project-home")
-      .debug_selector(|| "project-home".into())
+      .selector("project-home")
       .size_full()
       .overflow_y_scroll()
       .bg(p.background)

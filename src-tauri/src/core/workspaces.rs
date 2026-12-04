@@ -146,6 +146,9 @@ pub struct WorkspaceStatus {
   pub dag_nodes: Vec<WorkspaceNode>,
   pub conflicted_workspace_ids: Vec<i64>,
   pub commits_ahead_of_target: Vec<WorkspaceCommit>,
+  /// How the stack would merge with the target's current tip; `None` when unknown.
+  #[serde(default)]
+  pub target_merge: Option<jj::JjTargetMergeStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -454,12 +457,15 @@ pub fn parse_hunk_spec(raw: &str) -> Result<HunkSpec, String> {
   let (start, end) = range
     .split_once('-')
     .ok_or_else(|| format!("Invalid hunk spec '{}': expected start-end", raw))?;
-  let start_line = start
-    .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': start line is not a number", raw))?;
+  let start_line = start.parse::<usize>().map_err(|e| {
+    format!(
+      "Invalid hunk spec '{}': start line is not a number: {e}",
+      raw
+    )
+  })?;
   let end_line = end
     .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': end line is not a number", raw))?;
+    .map_err(|e| format!("Invalid hunk spec '{}': end line is not a number: {e}", raw))?;
   if start_line == 0 || end_line == 0 {
     return Err(format!(
       "Invalid hunk spec '{}': line numbers must be >= 1",
@@ -1765,6 +1771,7 @@ pub fn workspace_status(
       dag_nodes: Vec::new(),
       conflicted_workspace_ids: Vec::new(),
       commits_ahead_of_target: Vec::new(),
+      target_merge: None,
     });
   };
 
@@ -1845,6 +1852,11 @@ pub fn workspace_status(
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
     || !conflicted_files.is_empty();
 
+  // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
+  let target_merge = (!conflict_target.is_empty())
+    .then(|| jj::jj_trial_merge_with_target(workspace_path_str, &conflict_target).ok())
+    .flatten();
+
   let commits_ahead_count = commits_ahead_of_target.len();
 
   let remote_sync = if current_workspace.not_on_remote {
@@ -1886,6 +1898,7 @@ pub fn workspace_status(
     dag_nodes,
     conflicted_workspace_ids,
     commits_ahead_of_target,
+    target_merge,
   })
 }
 
@@ -2641,6 +2654,27 @@ mod tests {
     crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
 
     super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
+  }
+
+  #[test]
+  fn workspace_cli_patch_covers_commits_and_working_copy() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/patch", None, None, None, None, None)
+      .expect("create workspace");
+    let ws_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&ws.workspace_path);
+    fs::write(ws_dir.join("committed.txt"), "one\n").expect("write committed file");
+    super::commit_workspace(&repo_path, ws.id, "add committed file").expect("commit");
+    fs::write(ws_dir.join("dirty.txt"), "two\n").expect("write dirty file");
+
+    let diff = super::workspace_cli_patch(&repo_path, ws.id).expect("patch");
+
+    let mut paths: Vec<&str> = diff.hunks_by_file.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["committed.txt", "dirty.txt"]);
   }
 
   #[test]
@@ -4986,11 +5020,41 @@ fn resolve_workspace_diff_conflict_marker_style(repo_path: &str) -> Result<Strin
   }
 }
 
-fn workspace_diff_with_conflict_style(
+/// The workspace's whole change for `treq diff`: its commits and working
+/// copy, from the fork point with its target to `@`, one diff per file.
+pub fn workspace_cli_patch(
   repo_path: &str,
   workspace_id: i64,
-  conflict_marker_style: &str,
 ) -> Result<jj::JjRevisionDiff, String> {
+  let Some(range) = load_workspace_diff_range(repo_path, workspace_id)? else {
+    return Ok(jj::empty_revision_diff());
+  };
+  let mut diff = range
+    .repo
+    .merge_diff_between_revisions(
+      &range.base_revision,
+      "@",
+      super::DEFAULT_CONFLICT_MARKER_STYLE,
+    )
+    .map_err(|e| format!("Failed to get workspace diff: {}", e))?;
+  diff.conflicted_files = range.working_copy.conflicted;
+  Ok(diff)
+}
+
+/// A workspace loaded for a diff: its repo, a working-copy snapshot, and
+/// the fork point and tip the diff spans.
+struct WorkspaceDiffRange {
+  repo: jj::WorkspaceRepo,
+  working_copy: jj::WorkingCopyChanges,
+  base_revision: String,
+  tip_revision: String,
+}
+
+/// `None` when the workspace folder is gone.
+fn load_workspace_diff_range(
+  repo_path: &str,
+  workspace_id: i64,
+) -> Result<Option<WorkspaceDiffRange>, String> {
   let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)
     .map_err(|e| format!("Failed to get workspace: {}", e))?
     .ok_or_else(|| format!("Workspace not found: {}", workspace_id))?;
@@ -5002,8 +5066,8 @@ fn workspace_diff_with_conflict_style(
   let workspace_dir_str = workspace_dir
     .to_str()
     .ok_or("Failed to convert workspace path to string")?;
-  if let Some(empty) = jj::revision_diff_if_workspace_missing(&workspace_dir) {
-    return Ok(empty);
+  if !workspace_dir.exists() {
+    return Ok(None);
   }
   // One load, lock and snapshot: the revision queries below see what the uncommitted files saw.
   let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(workspace_dir_str)
@@ -5015,6 +5079,28 @@ fn workspace_diff_with_conflict_style(
     base_revision
   } else {
     jj::fork_point_revset(&base_revision, &tip_revision)
+  };
+  Ok(Some(WorkspaceDiffRange {
+    repo,
+    working_copy,
+    base_revision,
+    tip_revision,
+  }))
+}
+
+fn workspace_diff_with_conflict_style(
+  repo_path: &str,
+  workspace_id: i64,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
+  let Some(WorkspaceDiffRange {
+    repo,
+    working_copy,
+    base_revision,
+    tip_revision,
+  }) = load_workspace_diff_range(repo_path, workspace_id)?
+  else {
+    return Ok(jj::empty_revision_diff());
   };
 
   let mut diff = repo
