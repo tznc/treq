@@ -8,7 +8,7 @@ description: Claude Code vs Gemini CLI compared, including Google's June 2026 mo
 
 _Gemini CLI now serves enterprise and paid API users. Individuals on Google plans use Antigravity CLI, so that is the tool to compare with Claude Code._
 
-Claude Code is Anthropic's terminal [coding agent](/learn/concepts/ai-engineering/coding-agents). Gemini CLI was Google's. On May 19, 2026, Google announced that Gemini CLI would stop serving free users and Google AI Pro and Ultra subscribers on June 18, 2026. Those users moved to Antigravity CLI, a new agent built on the same core as the Antigravity desktop app. This page compares all three. Facts were checked against each tool's own docs, repository and announcements in November 2026.
+Claude Code is Anthropic's terminal [coding agent](/learn/concepts/ai-engineering/coding-agents). Gemini CLI was Google's. On May 19, 2026, Google announced that Gemini CLI would stop serving free users and Google AI Pro and Ultra subscribers on June 18, 2026. Those users moved to Antigravity CLI, a new agent built on the same core as the Antigravity desktop app. This page compares all three. Facts were checked against each tool's own docs, repository and announcements in November 2026. Model availability was rechecked on December 4, 2026.
 
 ## What Changed With Gemini CLI
 
@@ -24,7 +24,7 @@ Antigravity CLI runs as `agy`. Google says Agent Skills, hooks, subagents and ex
 | --- | --- | --- | --- |
 | License | Proprietary | Apache 2.0 | No source published |
 | Who can use it | Claude Pro, Max, Ultra, Team, Enterprise or Console accounts | Gemini Code Assist Standard or Enterprise, paid Gemini API keys, Vertex AI | Personal Google accounts on Free, Pro or Ultra plans, Gemini Enterprise, Gemini API keys |
-| Models | Claude models | Gemini models, not tuned for Gemini 4 | Gemini models, plus some partner models depending on plan |
+| Models | Claude models | Gemini models, not tuned for Gemini 4 | Gemini 4 models, plus Claude Sonnet 5.5 and Opus 5.5 on paid plans |
 | Sandbox | Off by default. Seatbelt on macOS, bubblewrap on Linux and WSL2 | Turned on with `--sandbox` or a setting. Seatbelt, Docker or Podman, a Windows sandbox, gVisor or LXC | Turned on with `--sandbox` or a setting, required for `auto` mode. `sandbox-exec` on macOS, namespaces on Linux, Windows 11 24H2+ |
 | Permission modes | Manual, `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions` | `default`, `auto_edit`, `plan`, and `yolo` from the command line | `default`, `accept-edits`, `auto`, `plan` |
 | MCP | Yes | Yes, in `settings.json` | Yes, local and remote, in `mcp_config.json` |
@@ -43,7 +43,9 @@ Antigravity CLI signs in with a personal Google account on a Free, Pro or Ultra 
 
 ## Models
 
-Claude Code runs Claude models only. Gemini CLI runs Gemini models. Antigravity offers Gemini models and some partner models, including Claude and GPT-OSS models, depending on your plan. Google lists some of those partner models for removal on November 18, 2026, so check `agy models` for what your account can use.
+Claude Code runs Claude models only and defaults to Claude Opus 5.5. Gemini CLI runs Gemini models. Antigravity offers Gemini 4 Hydrogen on every plan, and adds Gemini 4 Carbon, Gemini 4 Neon, Claude Sonnet 5.5 and Claude Opus 5.5 on Google AI Pro and Ultra. Gemini Enterprise also keeps Gemini 4 Argon and older Gemini models.
+
+Google deprecated Gemini 4 Argon on December 1, 2026, and Gemini API requests to it route to Gemini 4 Carbon from December 15. Run `agy models` to see what your account can use.
 
 ## Sandboxing and Permissions
 
@@ -59,7 +61,7 @@ Claude Code's sandbox limits writes to the working directory and sends network t
 
 - **Choose Claude Code** if you want Claude models, detailed allow and deny rules, and the same agent in your IDE, desktop app and browser.
 - **Choose Gemini CLI** if your company already pays for Gemini Code Assist or Vertex AI, or you need open source code you can audit.
-- **Choose Antigravity CLI** if you are an individual on a Google AI plan or want Gemini 4 models in the terminal.
+- **Choose Antigravity CLI** if you are an individual on a Google AI plan or want Gemini 4 Carbon, Neon or Hydrogen in the terminal.
 
 If you are migrating from Gemini CLI, move workspace skills from `.gemini/skills/` to `.agents/skills/`, and move MCP servers into `mcp_config.json`. Google's migration guide covers the rest.
 
@@ -67,9 +69,19 @@ If you are migrating from Gemini CLI, move workspace skills from `.gemini/skills
 
 Each of these agents works best on one task in one checkout. To run more than one, give each agent its own [git worktree](/learn/concepts/git/git-worktrees) and review each result before you merge it. [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) walks through that setup. Treq runs Claude, Gemini and other agents in isolated, stacked workspaces.
 
+## Sources
+
+Model facts checked December 4, 2026:
+
+- Claude Code: [model configuration](https://code.claude.com/docs/en/model-config)
+- Antigravity: [models](https://antigravity.google/docs/models)
+- Google: [Gemini models](https://aistudio.google.com/docs/models) and [changelog](https://aistudio.google.com/docs/changelog)
+- Gemini CLI: [repository](https://github.com/google-gemini/gemini-cli)
+
 ## Next Steps
 
 - [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
 - [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx): Anthropic's and OpenAI's agents side by side
 - [Cursor vs Claude Code](./cursor-vs-claude-code.mdx): an IDE agent against a terminal agent
+- [Claude vs Gemini for Coding](./claude-vs-gemini-for-coding.mdx): the models behind each agent, compared on price and limits
 - [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): checks to run before you merge agent code
