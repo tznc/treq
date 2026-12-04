@@ -59,6 +59,12 @@ table file_browser_reviews
   column workspace_id|INTEGER|1|NULL|0
   fk workspaces|workspace_id|id|NO ACTION|CASCADE
   index idx_file_browser_reviews_workspace|0|workspace_id
+table home_file_browser_review
+  column comments|TEXT|1|NULL|0
+  column created_at|TEXT|1|NULL|0
+  column id|INTEGER|0|NULL|1
+  column summary_text|TEXT|0|NULL|0
+  column updated_at|TEXT|1|NULL|0
 table instance_registry
   column endpoint|TEXT|1|NULL|0
   column instance_id|TEXT|1|NULL|1
