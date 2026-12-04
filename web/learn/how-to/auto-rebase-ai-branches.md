@@ -100,7 +100,7 @@ Pending working-copy edits can block or complicate synchronization. Commit, move
 
 ## Related
 
-- [What Are Stacked PRs in AI-Assisted Development](/learn/stacked-prs)
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs)
 - [How to Fix Merge Conflicts Created by Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents)
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase)
 - [What is Git Rerere?](/learn/concepts/git/git-rerere)
