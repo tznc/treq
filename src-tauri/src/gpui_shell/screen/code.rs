@@ -1145,12 +1145,12 @@ fn markdown_view(id: impl Into<SharedString>, text: &str, dark: bool, scrollable
     ..TextViewStyle::default()
   }
   .paragraph_gap(rems(1.25 * body / 16.))
-  .code_scale(code / body)
-  .table_scale(1.)
   .code_block(gpui::StyleRefinement::default().text_size(zpx(code)));
   ui::text(div(), TextSize::Sm).child(
     TextView::markdown(id, prepared_markdown(text))
       .style(style)
+      .code_scale(code / body)
+      .table_scale(1.)
       .selectable(true)
       .scrollable(scrollable)
       .on_link_click(|url, event, _, cx| {
