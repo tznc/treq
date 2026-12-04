@@ -41,6 +41,11 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Alternatives',
+      items: ['claude-code-alternatives', 'codex-alternatives'],
+    },
+    {
+      type: 'category',
       label: 'Models',
       items: [
         'best-llms-for-coding-agents',
