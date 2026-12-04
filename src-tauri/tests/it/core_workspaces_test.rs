@@ -2297,3 +2297,30 @@ fn reset_to_remote_without_an_upstream_fails_and_changes_nothing() {
   assert!(err.contains("origin/feat/never-pushed"), "got {err}");
   assert!(Path::new(&path).join("a.txt").exists());
 }
+
+#[test]
+fn test_apply_workspace_target_branch_records_the_target_when_up_to_date() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat/up-to-date",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .unwrap();
+  treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, ws.id, "stale")
+    .unwrap();
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  let expected = treq_lib::jj::jj_get_commit_id(&repo.repo_path, &target).unwrap();
+  let stored = treq_lib::local_db::get_workspace_last_rebased_commit(&repo.repo_path, ws.id)
+    .unwrap()
+    .unwrap();
+  assert_eq!(stored, expected);
+}
