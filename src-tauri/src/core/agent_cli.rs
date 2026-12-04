@@ -102,6 +102,16 @@ pub fn write_agent_task_file(dir: &str, task: &str) -> Result<String, String> {
   Ok(path_to_string(&path))
 }
 
+/// Writes the agent's full start command into the launch's temp `dir`, so the
+/// terminal types only a short `.` line: paths, profile env and flags would
+/// otherwise push it past the canonical-mode cap (see [`write_agent_task_file`]).
+pub fn write_agent_start_script(dir: &str, command: &str) -> Result<String, String> {
+  let path = Path::new(dir).join("start.sh");
+  write_private(&path, &format!("{command}\n"))
+    .map_err(|e| format!("Failed to write agent start script: {e}"))?;
+  Ok(path_to_string(&path))
+}
+
 /// Writes a new file only its owner can read (0600 on Unix): prompts can
 /// carry diffs and secrets, and the temp dir is shared.
 fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {

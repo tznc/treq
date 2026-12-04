@@ -1,14 +1,14 @@
 ---
 sidebar_position: 26
 title: Claude vs Gemini for Coding (2026)
-description: Claude vs Gemini for coding in 2026. Claude Fable 5.2 and Opus 5.5 compared with Gemini 4 Carbon, Argon and Hydrogen on price and limits.
+description: Claude vs Gemini for coding in 2026. Claude Fable 5.2 and Opus 5.5 compared with Gemini 4 Carbon, Neon and Hydrogen on price and limits.
 ---
 
 # Claude vs Gemini for Coding
 
-_From December 1, 2026, Gemini 4 Carbon and Argon cost the same per token as Claude Opus 5.5. Claude Fable 5.2 costs twice that, and Gemini's introductory price halves it until November 30._
+_Gemini 4 Carbon now costs the same per token as Claude Opus 5.5 and half as much as Claude Fable 5.2. Google's introductory price ended November 30, 2026, and Gemini 4 Neon is the new mid-price option._
 
-Anthropic and Google both sell a top model for the hardest agent work and cheaper tiers for everyday coding. This page compares them on the properties that drive an agent's cost and behavior: price, caching, context and output limits, and thinking settings. Figures were checked against each provider's official model and pricing pages in November 2026 and will change. Benchmark scores are left out because each vendor reports them with its own agent setup and settings.
+Anthropic and Google both sell a top model for the hardest agent work and cheaper tiers for everyday coding. This page compares them on the properties that drive an agent's cost and behavior: price, caching, context and output limits, and thinking settings. Figures were checked against each provider's official model and pricing pages on December 4, 2026, and will change. Benchmark scores are left out because each vendor reports them with its own agent setup and settings.
 
 ## Flagships: Claude Fable 5.2 vs Gemini 4 Carbon
 
@@ -16,29 +16,29 @@ Anthropic and Google both sell a top model for the hardest agent work and cheape
 | --- | --- | --- |
 | Released | Nov 9, 2026 | Nov 10, 2026 |
 | API model ID | `claude-fable-5-2` | `gemini-4-carbon` |
-| Input per 1M tokens | $8 | $2 through Nov 30, then $4 |
-| Output per 1M tokens | $40 | $10 through Nov 30, then $20 |
-| Cached input per 1M tokens | $0.20 | $0.10 through Nov 30, then $0.20 |
+| Input per 1M tokens | $8 | $4 |
+| Output per 1M tokens | $40 | $20 |
+| Cached input per 1M tokens | $0.20 | $0.20 |
 | Caching | Explicit, 5-minute or 1-hour | Implicit only |
 | Context window | 1M tokens | 1,048,576 tokens, shared by input and output |
 | Max output | 128K tokens | 65,536 by default, up to the full window with long decode |
 | Input types | Text, image, PDF | Text, image, audio, video, PDF |
 | Thinking control | Effort `low` to `max`, default `high` | Thinking level `low`, `medium`, `high`, default `medium` |
 
-Gemini 4 Carbon and Argon are paid-tier only. Google publishes the same per-token price for both. The difference is how many thinking tokens each spends per turn. Carbon spends more to explore and verify, so the same task costs more and takes longer on Carbon than on Argon.
+Gemini 4 Carbon is paid-tier only. Google deprecated Gemini 4 Argon on December 1, 2026. From December 15, it leaves Google AI Studio and requests to `gemini-4-argon` route to Carbon at Carbon's rates. Google warns that Carbon can spend more thinking tokens than Argon on complex tasks, which raises output spend and latency per request.
 
 ## Everyday Tiers
 
-| | Claude Opus 5.5 | Claude Sonnet 5.5 | Gemini 4 Argon | Gemini 4 Hydrogen |
+| | Claude Opus 5.5 | Claude Sonnet 5.5 | Gemini 4 Neon | Gemini 4 Hydrogen |
 | --- | --- | --- | --- | --- |
-| Released | Sep 22, 2026 | Sep 28, 2026 | Oct 13, 2026 | Nov 12, 2026 |
-| Input per 1M tokens | $4 | $2 | $2, then $4 | $1.50 |
-| Output per 1M tokens | $20 | $10 | $10, then $20 | $7.50 |
-| Cached input per 1M tokens | $0.20 | $0.10 | $0.10, then $0.20 | $0.075 |
+| Released | Sep 22, 2026 | Sep 28, 2026 | Nov 18, 2026 | Nov 12, 2026 |
+| Input per 1M tokens | $4 | $2 | $3 | $1.50 |
+| Output per 1M tokens | $20 | $10 | $15 | $7.50 |
+| Cached input per 1M tokens | $0.20 | $0.10 | $0.15 | $0.075 |
 | Max output | 128K | 128K | 64K, up to 1M | 64K, up to 1M |
-| Default effort or thinking level | `medium` | `high` | `medium` | `high` |
+| Default effort or thinking level | `medium` | `high` | `high` | `high` |
 
-Gemini 4 Hydrogen has a free tier, and Google's terms state that free-tier data is used to improve its products. Paid-tier data is not. Hydrogen also adds an `xhigh` thinking level. For the cheapest Claude tier, Claude Haiku 5.5 costs $0.10 input and $0.50 output for prompts up to 100,000 tokens.
+Google describes Gemini 4 Neon as frontier-level intelligence with fast task completion across complex software engineering. It is paid-tier only. Gemini 4 Hydrogen has a free tier, and Google's terms state that free-tier data is used to improve its products. Paid-tier data is not. Neon and Hydrogen both add an `xhigh` thinking level. For the cheapest Claude tier, Claude Haiku 5.5 costs $0.10 input and $0.50 output for prompts up to 100,000 tokens.
 
 ## What One Agent Request Costs
 
@@ -48,12 +48,12 @@ The arithmetic below uses list prices for one request with 200,000 input tokens,
 | --- | --- |
 | Claude Fable 5.2 | about $0.36 |
 | Claude Opus 5.5 | about $0.20 |
-| Gemini 4 Carbon or Argon, from Dec 1 | about $0.20 |
-| Gemini 4 Carbon or Argon, through Nov 30 | about $0.10 |
+| Gemini 4 Carbon | about $0.20 |
+| Gemini 4 Neon | about $0.15 |
 | Claude Sonnet 5.5 | about $0.10 |
 | Gemini 4 Hydrogen | about $0.07 |
 
-This is the cost of one request, not one task. Google states that Gemini output prices include thinking tokens, and Carbon spends more of them than Argon per turn. Models also differ in step count and tokenizer. Measure cost per finished task on your own repository before you draw a conclusion.
+This is the cost of one request, not one task. Google states that Gemini output prices include thinking tokens, and Carbon can spend more of them per turn on complex tasks. Models also differ in step count and tokenizer. Measure cost per finished task on your own repository before you draw a conclusion.
 
 ## Caching and Long Context
 
@@ -67,15 +67,23 @@ Claude models cap a response at 128K tokens. Gemini 4 models stop at 65,536 toke
 
 ## Where You Can Run Them
 
-Claude Code runs Claude models. Google makes Gemini 4 Hydrogen the default model for the Antigravity agent in Gemini Managed Agents. GitHub Copilot lists Claude Fable 5.2, Opus 5.5, Sonnet 5.5 and all three Gemini 4 models as generally available, so a Copilot team can test both vendors in one tool.
+Claude Code runs Claude models. Google makes Gemini 4 Hydrogen the default model for the Antigravity agent in Gemini Managed Agents. GitHub Copilot lists Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Gemini 4 Carbon, Neon and Hydrogen as generally available, so a Copilot team can test both vendors in one tool.
 
 Claude models run on the Claude API, Amazon Bedrock, Google Cloud and Microsoft Foundry. Google documents Gemini 4 models on the Gemini API and in Google AI Studio.
 
 ## How to Choose
 
-The choice depends on your inputs and your budget. If your agent reads screen recordings, audio or video, Gemini accepts them and Claude does not. If you want control over what stays cached across a long session, Claude's explicit cache gives it to you. On price, Gemini 4 Argon and Claude Opus 5.5 match from December, and Claude Sonnet 5.5 and Gemini 4 Hydrogen are the cheaper everyday options.
+The choice depends on your inputs and your budget. If your agent reads screen recordings, audio or video, Gemini accepts them and Claude does not. If you want control over what stays cached across a long session, Claude's explicit cache gives it to you. On price, Gemini 4 Carbon and Claude Opus 5.5 match, Gemini 4 Neon sits between Opus 5.5 and Sonnet 5.5, and Claude Sonnet 5.5 and Gemini 4 Hydrogen are the cheaper everyday options.
 
 Run each candidate on 20 to 50 closed issues from your own repository, each with a failing test. Set effort or thinking level explicitly, then compare pass rate and cost per passing task.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Anthropic: [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) and [pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+- Google: [Gemini models](https://aistudio.google.com/docs/models), [Gemini pricing](https://aistudio.google.com/docs/pricing), [thinking levels](https://aistudio.google.com/docs/thinking) and [changelog](https://aistudio.google.com/docs/changelog)
+- GitHub Copilot: [supported models](https://docs.github.com/en/copilot/reference/ai-models/supported-models)
 
 ## Related Concepts
 
