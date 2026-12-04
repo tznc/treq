@@ -26,6 +26,9 @@ use gpui::{MouseDownEvent, MouseMoveEvent, Point, Task, TextLayout};
 
 /// How long edits wait before the review is written (`useDebounce(…, 500)`).
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// The line-number gutter's width (w_24): where its right border sits. Keep
+/// in step with `diff_line`.
+const GUTTER_WIDTH: Pixels = px(96.);
 
 /// A diff line as drawn: its file, place and bounds.
 pub(in crate::gpui_shell::screen) type DrawnLine = (String, LineRef, Bounds<Pixels>);
@@ -1259,7 +1262,7 @@ impl ChangesView {
             Some(n) => format!("Line {n} of {path}"),
             None => format!("Removed line {} of {path}", old.unwrap_or_default()),
           })
-          .w_24()
+          .w(zpx(112.))
           .flex_none()
           .flex()
           .items_center()
@@ -1300,13 +1303,13 @@ impl ChangesView {
           ),
       )
       .child(
+        // Zero wide: the + centers on the gutter's edge, as on GitHub.
         div()
-          .w_6()
+          .w_0()
           .flex_none()
           .flex()
           .items_center()
-          .justify_end()
-          .pr_0p5()
+          .justify_center()
           .when(!conflicted, |this| {
             this.child(
               self.tip(
@@ -1324,13 +1327,18 @@ impl ChangesView {
                     new.or(old).unwrap_or_default()
                   ))
                   .test_support()
-                  .p_px()
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
                   .rounded(radius::SM)
                   .bg(p.primary)
                   .cursor_pointer()
                   .opacity(0.)
                   .group_hover("diff-line", |s| s.opacity(1.))
-                  .child(ui::icon(theme::ICON_PLUS, 10., p.primary_foreground))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
                   .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                   .on_click(cx.listener(move |view, _, _, cx| {
                     cx.stop_propagation();
@@ -1344,6 +1352,7 @@ impl ChangesView {
       .child(
         div()
           .w_5()
+          .ml_3()
           .flex_none()
           .flex()
           .justify_center()
@@ -1438,7 +1447,13 @@ impl ChangesView {
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
     // A quote's box sits under the thread it quotes, which `line_threads` drew.
     if here && self.quoted_thread(path, Some(&key)).is_none() {
-      out.push(self.comment_input(p, cx).into_any_element());
+      // Less the card's own mx_2, so its edge meets the gutter's border.
+      out.push(
+        div()
+          .pl(GUTTER_WIDTH - px(8.))
+          .child(self.comment_input(p, cx))
+          .into_any_element(),
+      );
     }
     out
   }
