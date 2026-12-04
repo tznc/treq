@@ -2383,6 +2383,7 @@ fn a_review_thread_folds_from_a_named_button(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, true)];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
+  click_named(&mut h, gpui::Role::Switch, "Show resolved comments");
   let screen = a11y_screen(&mut h);
   let show = screen.get_by_role(by::role(gpui::Role::Button).name("Show review thread"));
   screen.user().click(&show);
