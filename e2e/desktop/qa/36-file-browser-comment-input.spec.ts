@@ -18,11 +18,9 @@ async function openReadmeCode(page: Page) {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
-  const code = page.getByTestId("markdown-code");
-  if (await code.isVisible().catch(() => false)) {
-    await code.click();
-    await settle(page, 800);
-  }
+  // Markdown opens in Preview: switch to Code for line numbers.
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 800);
 }
 
 test("file browser: the comment box is not highlighted", async ({ page }) => {
