@@ -19,7 +19,7 @@ Run two or more Claude Code sessions on the same repository, each on its own bra
 
 ## CLI-first setup with git worktrees
 
-Fetch current `main`, then create one worktree per task:
+Fetch current `main`, then create one [worktree](/learn/concepts/git/git-worktrees) per task:
 
 ```bash
 git fetch origin
@@ -71,7 +71,7 @@ See [Agent Sessions](/docs/concepts/agent-sessions) and [Workspaces](/docs/conce
 
 **Both sessions share the home checkout.** Symptoms include interleaved edits, unexpected `git status`, and agents fighting over the same file. Fix by moving each session into its own worktree before continuing.
 
-**Same branch checked out twice.** Git blocks a second worktree on the same local branch. Use unique branch names per session.
+**Same branch checked out twice.** Git blocks a second worktree on the same local branch with [`fatal: branch is already used by worktree`](/learn/answers/worktrees/branch-already-used-by-worktree). Use unique branch names per session.
 
 **Stale base after the other PR merges.** Rebase the remaining worktree:
 

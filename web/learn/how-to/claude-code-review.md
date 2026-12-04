@@ -24,7 +24,7 @@ The managed service is a research preview for Team and Enterprise plans. To run 
 
 ## Review in a separate worktree
 
-For a pull request, create a worktree so the review can switch branches and run tests without changing your working files. Replace `123` with the pull request number.
+For a pull request, create a [worktree](/learn/concepts/git/git-worktrees) so the review can switch branches and run tests without changing your working files. Replace `123` with the pull request number.
 
 ```bash
 git fetch origin pull/123/head:pr-123

@@ -129,7 +129,7 @@ git worktree add -b agent/auth-timeout ../repo-auth-timeout origin/main
 cd ../repo-auth-timeout && claude
 ```
 
-Shared repository state still needs care. Every agent sees the same branches, so pick unique branch names. Each worktree also needs its own `node_modules`, build output, and env files. [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai) covers setup and cleanup in detail, and [running parallel AI coding agents](/learn/guides/parallel-ai-coding-agents) covers coordinating several at once. To compare tools that create and clean up worktrees for you, see the [best Git worktree managers](/compare/best-git-worktree-managers).
+Shared repository state still needs care. Every agent sees the same branches, so pick unique branch names. Each worktree also needs its own `node_modules`, build output, and env files. [Run coding agents in Git worktrees](/learn/git-worktrees-for-ai) covers agent setup and cleanup in detail, and [running parallel AI coding agents](/learn/guides/parallel-ai-coding-agents) covers coordinating several at once. To compare tools that create and clean up worktrees for you, see the [best Git worktree managers](/compare/best-git-worktree-managers).
 
 Treq uses its own managed [workspaces](/docs/concepts/workspaces) instead of Git worktrees. Each workspace has its own working copy under `.treq/workspaces`, and Treq rebases workspace branches when their targets move.
 

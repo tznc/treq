@@ -16,7 +16,7 @@ Parallel coding agents let you assign independent tasks to separate agent proces
 
 Most developers start with several terminal tabs in one working directory. That works until two agents touch the same file, or until one agent leaves the tree half-finished while another starts a second task. Isolation fixes the shared-checkout collision. Review capacity is still the limit on how much parallel work you should start.
 
-Git worktrees remove the shared-checkout collision. They also create a second bottleneck. Each worktree still needs manual rebasing when `main` moves, and conflict resolution when parallel work touches related code. Handing that rebase work to an AI agent is tempting and often wrong. Agents resolve conflict markers by guessing, and a plausible merge can still drop behavior or keep both sides of an incompatible change.
+[Git worktrees](/learn/concepts/git/git-worktrees) remove the shared-checkout collision. They also create a second bottleneck. Each worktree still needs manual rebasing when `main` moves, and conflict resolution when parallel work touches related code. Handing that rebase work to an AI agent is tempting and often wrong. Agents resolve conflict markers by guessing, and a plausible merge can still drop behavior or keep both sides of an incompatible change.
 
 ## Understanding the Concept
 
