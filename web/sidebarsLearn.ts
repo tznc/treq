@@ -16,6 +16,9 @@ const sidebars: SidebarsConfig = {
         'guides/codex-pricing',
         'guides/claude-code-pricing',
         'guides/cursor-pricing',
+        'guides/windsurf-pricing',
+        'guides/devin-pricing',
+        'guides/graphite-pricing',
       ],
     },
     {
