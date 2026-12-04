@@ -28,7 +28,7 @@ use treq_ui::SelectorExt as _;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{
   input::{Escape, Textarea, TextareaState},
-  text::{TextView, TextViewStyle},
+  text::{TextView, TextViewState, TextViewStyle},
 };
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
@@ -1126,18 +1126,7 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
 /// `MarkdownContent`'s prose, at the type scale step nearest `size` (`Lg`
 /// for `prose`, `Sm` for `prose-sm`); the step sets the line height.
 pub(super) fn markdown(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
-  markdown_view(id, text, size, dark, false)
-}
-
-/// [`markdown`] that fills its parent and scrolls itself, drawing only the
-/// blocks on screen: for a whole document.
-pub(super) fn scrolling_markdown(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-) -> Div {
-  markdown_view(id, text, size, dark, true).size_full()
+  markdown_view(id, text, size, dark)
 }
 
 fn markdown_text_size(size: f32) -> TextSize {
@@ -1152,14 +1141,24 @@ fn markdown_text_size(size: f32) -> TextSize {
   }
 }
 
-fn markdown_view(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-  scrollable: bool,
-) -> Div {
+fn markdown_view(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
   let id: SharedString = id.into();
+  styled_markdown(
+    TextView::markdown(id, prepared_markdown(text)),
+    size,
+    dark,
+    false,
+  )
+}
+
+/// [`markdown`] that fills its parent and scrolls itself, drawing only the
+/// blocks on screen: for a whole document. Drawn from `state`, which holds
+/// the text as [`prepared_markdown`] gives it, so ranges of it can be marked.
+pub(super) fn markdown_from_state(state: &Entity<TextViewState>, size: f32, dark: bool) -> Div {
+  styled_markdown(TextView::new(state), size, dark, true).size_full()
+}
+
+fn styled_markdown(view: TextView, size: f32, dark: bool, scrollable: bool) -> Div {
   let text_size = markdown_text_size(size);
   let size = text_size.metrics().0;
   let style = TextViewStyle {
@@ -1174,7 +1173,7 @@ fn markdown_view(
     _ => base,
   });
   ui::text(div(), text_size).child(
-    TextView::markdown(id, prepared_markdown(text))
+    view
       .style(style)
       .selectable(true)
       .scrollable(scrollable)
@@ -1212,7 +1211,7 @@ thread_local! {
 /// shortcodes show as emoji, as on GitHub. Kept by source, since every frame
 /// draws it again: a long README cost a regex pass, `emojify` and a copy per
 /// frame, and the same string lets `TextView` skip comparing the text.
-fn prepared_markdown(text: &str) -> SharedString {
+pub(super) fn prepared_markdown(text: &str) -> SharedString {
   if let Some(hit) = PREPARED.with(|p| p.borrow().get(text).cloned()) {
     return hit;
   }

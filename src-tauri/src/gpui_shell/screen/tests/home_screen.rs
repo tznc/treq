@@ -148,6 +148,20 @@ fn workspace_header_github_buttons_copy_their_link(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  h.right_click("workspace-view-pr");
+  h.pick("Close pull request");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty());
+  let writes = host.writes();
+  assert_eq!(
+    writes[..2],
+    ["close pr 42", "notify toast Pull request closed",]
+  );
+}
+
+#[gpui::test]
 fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
   h.click("workspace-sync");

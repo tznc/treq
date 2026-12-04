@@ -386,6 +386,15 @@ if (group === "pr" && command === "edit") {
   }
   process.exit(0);
 }
+// `gh pr close`: later calls see the PR closed, as GitHub would.
+if (group === "pr" && command === "close") {
+  const number = args[2];
+  if (prEditsFile) {
+    const edit = { ...prEdits[number], state: "CLOSED" };
+    writeFileSync(prEditsFile, JSON.stringify({ ...prEdits, [number]: edit }));
+  }
+  process.exit(0);
+}
 if (group === "pr" && command === "view") {
   const key = has("--") ? branch : args[2];
   const pr = prs.find((p) => p.headRefName === key || String(p.number) === key);

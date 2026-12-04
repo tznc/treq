@@ -4839,6 +4839,8 @@ mod commit_diff;
 pub use commit_diff::*;
 mod merge_commits;
 pub use merge_commits::*;
+mod trial_merge;
+pub use trial_merge::*;
 
 #[cfg(test)]
 mod tests {

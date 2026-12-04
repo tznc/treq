@@ -52,7 +52,7 @@ test("agent accounts: profile modes", async ({ page }) => {
     await settle(page, 800);
   }
 
-  const name = page.getByRole("textbox", { name: "deep" });
+  const name = page.getByRole("textbox", { name: "Name, or blank for default" });
   await name.scrollIntoViewIfNeeded();
   await name.fill("deep");
   await page.getByRole("textbox", { name: "Model, such as opus" }).fill("opus");
@@ -78,6 +78,42 @@ test("agent accounts: profile modes", async ({ page }) => {
       "Under 'Modes', a row 'Claude · work · deep' summarizes opus, high effort and Plan, with Edit and Remove",
       "A 'Default mode for Claude · work' select sits above the modes",
       "The mode form is empty again: profile, name, model, effort, permission and instructions, then Save mode",
+    ],
+  });
+});
+
+test("agent accounts: a blank mode name saves the default mode", async ({ page }) => {
+  await ready(page);
+  if ((await page.getByRole("button", { name: "Back", exact: true }).count()) === 0) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  await page.getByRole("tab", { name: "Application" }).click();
+  await settle(page, 1200);
+  const profile = page.getByRole("textbox", { name: "work" });
+  await profile.scrollIntoViewIfNeeded();
+  if ((await page.getByRole("button", { name: "Remove", exact: true }).count()) === 0) {
+    await profile.fill("work");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await settle(page, 800);
+  }
+
+  const modes = await page.getByRole("button", { name: "Edit", exact: true }).count();
+  const model = page.getByRole("textbox", { name: "Model, such as opus" });
+  await model.scrollIntoViewIfNeeded();
+  await model.fill("sonnet");
+  await page.getByRole("button", { name: "Save mode", exact: true }).click();
+  await settle(page, 900);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(modes + 1);
+  await page.getByRole("button", { name: "Save mode", exact: true }).scrollIntoViewIfNeeded();
+  await settle(page, 500);
+
+  await capture(page, {
+    name: "25-agent-accounts-03-blank-mode-name",
+    title: "Settings: a blank mode name",
+    expectations: [
+      "A mode row ending in '· default (default)' summarizes sonnet",
+      "The mode name field shows the placeholder 'Name, or blank for default'",
+      "No red validation error shows under Save mode",
     ],
   });
 });

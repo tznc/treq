@@ -63,6 +63,7 @@ mod open_workspaces;
 mod open_workspaces_data;
 mod reactions;
 pub(in crate::gpui_shell) mod rows;
+mod selectable_code;
 pub(super) use onboarding::open_repo_at;
 mod onboarding_remote;
 mod pr_review;

@@ -2,7 +2,7 @@
 // and Settings → Code Review's "Tune with agent" button.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { focusMain, openTab, openWorkspace, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { focusMain, openTab, openWorkspace, ready, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -21,7 +21,7 @@ test("review history: Logs → Reviews", async ({ page }) => {
   // A native menu, out of Playwright's reach: its rows are Checks, Agent,
   // Reviews, App setup and System, of equal height.
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no source menu");
   await xPointer(page, menu.x + menu.w / 2, menu.y + (menu.h * 2.5) / 5, 1);
   await settle(page, 1200);

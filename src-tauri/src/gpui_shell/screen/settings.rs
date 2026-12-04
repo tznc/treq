@@ -2791,9 +2791,13 @@ impl SettingsView {
       window,
       cx,
     );
-    let name = self
-      .controls
-      .input("app.modeName", &draft.name, "deep", window, cx);
+    let name = self.controls.input(
+      "app.modeName",
+      &draft.name,
+      "Name, or blank for default",
+      window,
+      cx,
+    );
     let model = self.controls.input(
       "app.modeModel",
       &draft.model,
