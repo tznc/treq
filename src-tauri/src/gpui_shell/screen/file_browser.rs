@@ -1767,7 +1767,7 @@ impl FileBrowserView {
             .bg(p.background)
             .px_8()
             .py_6()
-            .child(super::code::markdown_from_state(&state, 14., self.dark)),
+            .child(super::code::markdown_from_state(&state, self.dark)),
         )
         .children(self.search_bar(p, cx))
         .into_any_element()

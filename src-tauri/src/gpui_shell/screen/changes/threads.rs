@@ -609,7 +609,6 @@ impl ChangesView {
       super::super::code::markdown(
         format!("github-comment-{}{key}", comment.id),
         text,
-        TextSize::Sm.metrics().0,
         self.dark,
       )
     };
