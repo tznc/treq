@@ -537,10 +537,10 @@ fn file_browser_drag_down_the_line_numbers_selects_lines(cx: &mut TestAppContext
 fn file_browser_selects_and_copies_code_across_lines(cx: &mut TestAppContext) {
   let (mut h, _) = harness(cx, serde_json::json!({}));
   h.click("file-tree-a.rs");
-  let gutter = bounds_of(&mut h, "code-gutter-1");
+  let code = bounds_of(&mut h, "code-body-1");
   let first = bounds_of(&mut h, "code-line-1");
   let second = bounds_of(&mut h, "code-line-2");
-  let from = gpui::point(gutter.right() + gpui::px(1.), first.center().y);
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
   let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
   drag(&mut h, from, &[], to);
   let screen = h.rendered();
@@ -557,10 +557,10 @@ fn file_browser_selects_code_across_lines_after_picking_lines(cx: &mut TestAppCo
   let (one, two) = (at(&mut h, 1), at(&mut h, 2));
   drag(&mut h, one, &[], two);
   assert_eq!(line_selection(&mut h), Some((1, 2)));
-  let gutter = bounds_of(&mut h, "code-gutter-1");
+  let code = bounds_of(&mut h, "code-body-1");
   let first = bounds_of(&mut h, "code-line-1");
   let second = bounds_of(&mut h, "code-line-2");
-  let from = gpui::point(gutter.right() + gpui::px(1.), first.center().y);
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
   let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
   drag(&mut h, from, &[], to);
   let screen = h.rendered();
@@ -575,10 +575,10 @@ fn file_browser_copies_blank_lines_in_a_selection(cx: &mut TestAppContext) {
     .insert(format!("{BASE}/a.rs"), "a\n\nc".into());
   let (mut h, _) = workspace_harness(cx, host, browser_route(serde_json::json!({})));
   h.click("file-tree-a.rs");
-  let gutter = bounds_of(&mut h, "code-gutter-1");
+  let code = bounds_of(&mut h, "code-body-1");
   let first = bounds_of(&mut h, "code-line-1");
   let third = bounds_of(&mut h, "code-line-3");
-  let from = gpui::point(gutter.right() + gpui::px(1.), first.center().y);
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
   let to = gpui::point(third.right() - gpui::px(2.), third.center().y);
   drag(&mut h, from, &[], to);
   let screen = h.rendered();
