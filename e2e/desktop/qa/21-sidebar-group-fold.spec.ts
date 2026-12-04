@@ -14,8 +14,8 @@ test("sidebar group fold: leading chevron", async ({ page }) => {
     title: "Repo groups, open",
     expectations: [
       "A down chevron sits left of each repository name, on the name's line",
-      "A blue bar at the sidebar's edge spans event-bus, the focused group",
-      "docs-site has no bar",
+      "A light blue bar at the sidebar's edge spans only event-bus, the focused group",
+      "Each repository name is followed by its workspace count",
     ],
     clip,
   });
@@ -27,7 +27,7 @@ test("sidebar group fold: leading chevron", async ({ page }) => {
     name: "21-sidebar-group-fold-02-shut",
     title: "docs-site folded",
     expectations: [
-      "docs-site shows a right chevron left of its name",
+      "docs-site shows a right chevron left of its name, and still its count",
       "event-bus stays open, its blue edge bar unbroken",
     ],
     clip,

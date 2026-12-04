@@ -1552,3 +1552,38 @@ fn the_edge_bar_spans_its_group_at_the_sidebars_edge(cx: &mut TestAppContext) {
     );
   }
 }
+
+#[test]
+fn a_group_counts_its_workspaces_once_they_load() {
+  let mut s = two_repos();
+  s.repos[1].workspaces.push(row(8, "lib-fix", 0));
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Folded, it still says how many it hides.
+  s.repos[1].collapsed = true;
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Still loading: no count to give yet.
+  s.repos[1].workspaces.clear();
+  s.repos[1].loading = true;
+  assert_eq!(workspace_count(&s.repos[1]), None);
+}
+
+#[gpui::test]
+fn a_group_header_shows_its_count_after_the_name(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, two_repos());
+  let count = h.bounds("count-lib").expect("workspace count");
+  let fold = h.bounds("group-lib").expect("fold chevron");
+  let home = h.bounds("home-lib").expect("header row");
+  assert!(
+    count.left() > fold.right(),
+    "count {count:?}, fold {fold:?}"
+  );
+  assert!(
+    count.right() <= home.right(),
+    "count {count:?}, header {home:?}"
+  );
+  // On the name's line, level with the chevron.
+  assert!(
+    (count.center().y - fold.center().y).abs() <= px(2.),
+    "count {count:?}, fold {fold:?}"
+  );
+}
