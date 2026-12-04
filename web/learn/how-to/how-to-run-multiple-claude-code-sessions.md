@@ -61,6 +61,8 @@ git push -u origin agent/payments-retry
 
 Open a pull request, review it, and only then start another large task for the same reviewer.
 
+If you would rather manage sessions in windows than terminal tabs, [Claude Code GUI options](/compare/claude-code-gui) compares the desktop apps that create the worktrees for you.
+
 ## Setup with Treq workspaces
 
 In Treq, create one workspace per task from the dashboard. Each workspace gets a directory under `.treq/workspaces/` and its own bookmark. Start a Claude Code session from the workspace so the process inherits that working directory.
