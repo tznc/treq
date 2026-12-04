@@ -83,9 +83,7 @@ test("home-sidebar: home view, rows, menus and multi-select", async ({ page }) =
   await openWorkspace(page, "feat/keyvalues-cache");
   await row(page, "feat/alerting-logs").click({ modifiers: ["Control"] });
   await settle(page, 800);
-  await expect(
-    page.getByRole("button", { name: "feat/alerting-logs", exact: true, selected: true }),
-  ).toBeVisible();
+  await expect(row(page, "feat/alerting-logs", { selected: true })).toBeVisible();
   await capture(page, {
     name: "02-sidebar-multi-select-bulk-archive",
     title: "Two workspaces multi-selected, bulk archive bar",

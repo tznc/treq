@@ -10,7 +10,7 @@ const OTHER = "feat/alerting-logs";
 test.describe.configure({ mode: "serial" });
 
 const selectedRow = (page: Page, branch: string) =>
-  page.getByRole("button", { name: branch, exact: true, selected: true });
+  row(page, branch, { selected: true });
 
 test("terminal label: name and diff counts navigate", async ({ page }) => {
   await openWorkspace(page, OTHER);
