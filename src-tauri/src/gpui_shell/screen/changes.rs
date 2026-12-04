@@ -3461,18 +3461,20 @@ impl ChangesView {
             .width;
           let overflows = width > bounds.size.width + gpui::px(0.5);
           cx.defer(move |cx| {
-            view
-              .update(cx, |view, cx| {
-                let changed = if overflows {
-                  view.overflowing_paths.insert(file)
-                } else {
-                  view.overflowing_paths.remove(&file)
-                };
-                if changed {
-                  cx.notify();
-                }
-              })
-              .ok();
+            let updated = view.update(cx, |view, cx| {
+              let changed = if overflows {
+                view.overflowing_paths.insert(file)
+              } else {
+                view.overflowing_paths.remove(&file)
+              };
+              if changed {
+                cx.notify();
+              }
+            });
+            // The view closed before the deferred update ran: nothing left to mark.
+            if let Err(err) = updated {
+              log::debug!("Path overflow not recorded: {err}");
+            }
           });
         },
         |_, _, _, _| {},
@@ -3503,11 +3505,7 @@ impl ChangesView {
                 Side::Top,
                 tip.map(|tip| TooltipContent::Text(tip.into())),
                 ui::text(div(), TextSize::Code)
-                  .id(SharedString::from(format!("file-path-{path}")))
-                  .debug_selector({
-                    let selector = format!("file-path-{path}");
-                    move || selector
-                  })
+                  .selector(SharedString::from(format!("file-path-{path}")))
                   .role(gpui::Role::Heading)
                   .aria_label(label)
                   .relative()
@@ -3515,8 +3513,7 @@ impl ChangesView {
                   .font_family(theme::MONO_FONT)
                   .text_color(muted)
                   .child(shown_path)
-                  .child(measure)
-                  .test_support(),
+                  .child(measure),
                 cx,
               )
               .min_w_0()
