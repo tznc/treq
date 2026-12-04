@@ -87,17 +87,17 @@ fn place<'a>(
   None
 }
 
-/// Open agent comments, and resolved sent ones, by the last line of their range and side, as
-/// indices into `comments`.
-pub fn agent_by_line(comments: &[AgentReviewComment]) -> HashMap<(String, u32, Side), Vec<usize>> {
+/// Open agent comments, and resolved ones when `show_resolved`, by the last
+/// line of their range and side, as indices into `comments`.
+pub fn agent_by_line(
+  comments: &[AgentReviewComment],
+  show_resolved: bool,
+) -> HashMap<(String, u32, Side), Vec<usize>> {
   let mut out: HashMap<_, Vec<_>> = HashMap::new();
   for (i, c) in comments
     .iter()
     .enumerate()
-    // A resolved comment the user sent stays, folded.
-    .filter(|(_, c)| {
-      c.status != "resolved" || c.source == crate::core::agent_review::SENT_REVIEW_SOURCE
-    })
+    .filter(|(_, c)| show_resolved || c.status != "resolved")
   {
     let side = if c.side.as_deref() == Some("old") {
       Side::Old
@@ -460,22 +460,25 @@ mod tests {
 
   #[test]
   fn agent_comments_sit_on_their_last_line_unless_resolved() {
-    let by_line = agent_by_line(&[
+    let comments = [
       agent("a.rs", 1, 3, None, "open"),
       agent("a.rs", 2, 2, Some("old"), "open"),
       agent("a.rs", 4, 4, None, "resolved"),
-    ]);
+    ];
+    let by_line = agent_by_line(&comments, false);
     assert!(by_line.contains_key(&("a.rs".into(), 3, Side::New)));
     assert!(by_line.contains_key(&("a.rs".into(), 2, Side::Old)));
     assert_eq!(by_line.len(), 2);
+    assert_eq!(agent_by_line(&comments, true).len(), 3);
   }
 
   #[test]
-  fn resolved_sent_review_comments_stay_on_their_line() {
+  fn resolved_sent_review_comments_hide_unless_shown() {
     let mut sent = agent("a.rs", 4, 4, None, "resolved");
     sent.source = crate::core::agent_review::SENT_REVIEW_SOURCE.into();
-    let by_line = agent_by_line(&[sent]);
-    assert!(by_line.contains_key(&("a.rs".into(), 4, Side::New)));
+    let sent = [sent];
+    assert!(agent_by_line(&sent, false).is_empty());
+    assert!(agent_by_line(&sent, true).contains_key(&("a.rs".into(), 4, Side::New)));
   }
 
   #[test]

@@ -100,6 +100,8 @@ test("changes: diff, inline comment add/edit, review bar", async ({ page }) => {
   });
   await page.mouse.click(326, 320); // client.ts under Committed
   await settle(page, 1500);
+  await page.getByRole("switch", { name: "Show resolved comments" }).click();
+  await settle(page, 800);
   await capture(page, {
     name: "05-changes-diff",
     title: "Changes tab: a committed file's diff",

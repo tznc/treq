@@ -38,6 +38,7 @@ test("sent review comments stay on the diff until resolved", async ({ page }) =>
 
   await resolve.click();
   await expect(resolve).toHaveCount(0, { timeout: 10_000 });
+  await page.getByRole("switch", { name: "Show resolved comments" }).click();
   const folded = page.getByRole("button", { name: "Show resolved comment" });
   await expect(folded).toBeVisible();
   await settle(page, 600);

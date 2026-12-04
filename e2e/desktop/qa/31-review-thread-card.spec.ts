@@ -10,10 +10,22 @@ test("review thread: replies share one card", async ({ page }) => {
   await settle(page, 1500);
   await page.mouse.click(326, 320); // client.ts under Committed
   await settle(page, 1500);
+  await expect(page.getByRole("button", { name: "Show review thread" })).toHaveCount(0);
+  await capture(page, {
+    name: "31-review-thread-card-00-resolved-hidden",
+    title: "Resolved threads hidden by default",
+    expectations: [
+      "The review bar shows a 'Show resolved comments' switch, off",
+      "No resolved thread row sits on client.ts line 7",
+    ],
+  });
+  await page.getByRole("switch", { name: "Show resolved comments" }).click();
+  await settle(page, 800);
   await capture(page, {
     name: "31-review-thread-card-00-collapsed",
     title: "Resolved review thread, folded",
     expectations: [
+      "The 'Show resolved comments' switch is on",
       "The resolved thread folds to one row on line 7: avatar, @octocat, Resolved, a preview",
       "The folded row keeps the thread's card border and sits within the diff width",
     ],

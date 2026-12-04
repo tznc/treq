@@ -3087,6 +3087,7 @@ impl ChangesView {
         .bg(p.muted.opacity(0.8))
         .border_b_1()
         .border_color(p.border)
+        .children(self.show_resolved_toggle(p, cx))
         .children(self.agent_count(p))
         .child(self.start_review_button(p, cx))
         .into_any_element()

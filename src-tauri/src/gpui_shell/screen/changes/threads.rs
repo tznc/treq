@@ -44,8 +44,10 @@ pub(in crate::gpui_shell::screen) struct Threads {
   collapsed: HashSet<String>,
   seen: HashSet<String>,
   pub(in crate::gpui_shell::screen) agent: Vec<AgentReviewComment>,
-  /// Resolved sent comments unfolded.
+  /// Resolved agent and sent comments unfolded.
   expanded: HashSet<String>,
+  /// Whether resolved threads and comments are drawn at all.
+  show_resolved: bool,
   /// Agent comments with an action running.
   busy: HashSet<String>,
   placed: Placed,
@@ -53,8 +55,9 @@ pub(in crate::gpui_shell::screen) struct Threads {
   agent_lines: HashMap<(String, u32, Side), Vec<usize>>,
   /// Bumped when `github` or `agent` reads back changed.
   pub(in crate::gpui_shell::screen) revision: u64,
-  /// The rows' and the threads' revisions `placed` was derived from.
-  placed_for: Option<(u64, u64)>,
+  /// The rows' and the threads' revisions, and `show_resolved`, `placed`
+  /// was derived from.
+  placed_for: Option<(u64, u64, bool)>,
   poll: Option<Task<()>>,
   /// The review comment whose reaction picker is open.
   reaction_picker: Option<String>,
@@ -168,7 +171,8 @@ impl ChangesView {
   /// Anchors the threads and comments on the diff as it is now.
   pub(super) fn place_threads(&mut self) {
     // The rows' revision follows the hunks and the snapshot.
-    let key = (self.diff.revision, self.threads.revision);
+    let show = self.threads.show_resolved;
+    let key = (self.diff.revision, self.threads.revision, show);
     if self.threads.placed_for == Some(key) {
       return;
     }
@@ -200,8 +204,18 @@ impl ChangesView {
       .as_ref()
       .map(|s| on(&s.committed_hunks, &paths))
       .unwrap_or_default();
-    self.threads.placed = place_threads(&self.threads.github, &[&working, &committed]);
-    self.threads.agent_lines = agent_by_line(&self.threads.agent);
+    let mut placed = place_threads(&self.threads.github, &[&working, &committed]);
+    if !show {
+      let github = &self.threads.github;
+      let open = |v: &mut Vec<usize>| {
+        v.retain(|&i| !github[i].is_resolved);
+        !v.is_empty()
+      };
+      placed.by_line.retain(|_, v| open(v));
+      placed.unplaced.retain(|_, v| open(v));
+    }
+    self.threads.placed = placed;
+    self.threads.agent_lines = agent_by_line(&self.threads.agent, show);
   }
 
   /// Resolve, Delete or Apply, then a fresh read.
@@ -248,6 +262,32 @@ impl ChangesView {
       serde_json::to_value(comment).unwrap_or_default(),
       cx,
     );
+  }
+
+  fn toggle_show_resolved(&mut self, cx: &mut Context<Self>) {
+    self.threads.show_resolved = !self.threads.show_resolved;
+    cx.notify();
+  }
+
+  /// The "Show resolved comments" switch, offered while a GitHub thread or
+  /// a local comment is resolved.
+  pub(super) fn show_resolved_toggle(
+    &self,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<impl IntoElement> {
+    let t = &self.threads;
+    let any =
+      t.github.iter().any(|t| t.is_resolved) || t.agent.iter().any(|c| c.status == "resolved");
+    any.then(|| {
+      ui::Checkbox::new("show-resolved-comments", p)
+        .switch()
+        .checked(t.show_resolved)
+        .label("Show resolved comments")
+        .gap_1()
+        .text_color(p.muted_foreground)
+        .on_click(cx.listener(|view, _, _, cx| view.toggle_show_resolved(cx)))
+    })
   }
 
   fn toggle_sent(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -719,7 +759,7 @@ impl ChangesView {
     // A comment from a review the user sent to an agent, not the agent's.
     let sent = comment.source == crate::core::agent_review::SENT_REVIEW_SOURCE;
     let resolved = comment.status == "resolved";
-    if sent && resolved && !self.threads.expanded.contains(&comment.id) {
+    if resolved && !self.threads.expanded.contains(&comment.id) {
       return self.resolved_sent_card(comment, None, p, cx);
     }
     let (tone, label) = if sent {
@@ -854,14 +894,14 @@ impl ChangesView {
         )
       });
     if resolved {
-      // A resolved sent comment, unfolded: no actions, only its fold toggle.
+      // A resolved comment, unfolded: no actions, only its fold toggle.
       let card = card.test_support().into_any_element();
       return self.resolved_sent_card(comment, Some(card), p, cx);
     }
     card.child(actions).test_support().into_any_element()
   }
 
-  /// A resolved sent comment, folded like a review thread: a row with its
+  /// A resolved agent or sent comment, folded like a review thread: a row with its
   /// text's preview, or `card` under a separate toggle that folds it again.
   fn resolved_sent_card(
     &self,
@@ -871,6 +911,7 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> AnyElement {
     let collapsed = card.is_none();
+    let sent = comment.source == crate::core::agent_review::SENT_REVIEW_SOURCE;
     let id = comment.id.clone();
     let mut toggle = fold_toggle(
       format!("sent-review-toggle-{id}"),
@@ -881,13 +922,16 @@ impl ChangesView {
     )
     .on_click(cx.listener(move |view, _, _, cx| view.toggle_sent(&id, cx)));
     toggle = if collapsed {
-      toggle.child(sent_tag(p)).child(resolved_badge(p)).child(
-        ui::text(div(), TextSize::Sm)
-          .min_w_0()
-          .truncate()
-          .text_color(p.muted_foreground.opacity(0.7))
-          .child(preview(&comment.comment_text)),
-      )
+      toggle
+        .children(sent.then(|| sent_tag(p)))
+        .child(resolved_badge(p))
+        .child(
+          ui::text(div(), TextSize::Sm)
+            .min_w_0()
+            .truncate()
+            .text_color(p.muted_foreground.opacity(0.7))
+            .child(preview(&comment.comment_text)),
+        )
     } else {
       toggle.child(
         // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
@@ -904,7 +948,9 @@ impl ChangesView {
           .gap_2()
           .child(toggle.test_support())
           .when(!collapsed, |row| {
-            row.child(resolved_badge(p)).child(sent_tag(p))
+            row
+              .child(resolved_badge(p))
+              .children(sent.then(|| sent_tag(p)))
           }),
       )
       .children(card.map(|card| div().w_full().child(card)))

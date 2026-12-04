@@ -73,6 +73,8 @@ test("comment-reactions: review thread", async ({ page }) => {
   await settle(page, 1500);
   await page.getByRole("button", { name: "packages/web/src/lib/client.ts", exact: true }).click();
   await settle(page, 1500);
+  await page.getByRole("switch", { name: "Show resolved comments" }).click();
+  await settle(page, 800);
   await capture(page, {
     name: "16-reactions-04-review-thread-collapsed",
     title: "Collapsed review threads in the Changes tab",

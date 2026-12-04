@@ -1733,11 +1733,38 @@ fn changes_tab_shows_review_threads_on_their_line(cx: &mut TestAppContext) {
     "{:?}",
     host.calls()
   );
-  // Line 2 is in the diff; line 40 is not, so it sits above the file.
   assert!(h.shows(gpui::Role::Group, "Comment by octo"));
+  // The resolved one is hidden until asked for, then starts folded; line
+  // 40 is not in the diff, so it sits above the file.
+  assert!(!h.shows(gpui::Role::Group, "Outdated threads on a.rs"));
+  click_named(&mut h, gpui::Role::Switch, "Show resolved comments");
   assert!(h.shows(gpui::Role::Group, "Outdated threads on a.rs"));
-  // The resolved one starts folded.
   assert!(h.shows(gpui::Role::Paragraph, "Folded away"));
+}
+
+#[gpui::test]
+fn changes_tab_offers_show_resolved_only_with_a_resolved_comment(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(!h.shows(gpui::Role::Switch, "Show resolved comments"));
+}
+
+#[gpui::test]
+fn changes_tab_shows_resolved_agent_comments_on_request(cx: &mut TestAppContext) {
+  use gpui::Role;
+  let host = changes_host();
+  let mut resolved = agent_comment(None);
+  resolved.status = "resolved".into();
+  *host.agent.lock().unwrap() = vec![resolved];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(!h.shows(Role::Button, "Show resolved comment"));
+  click_named(&mut h, Role::Switch, "Show resolved comments");
+  assert!(h.shows(Role::Button, "Show resolved comment"));
+  click_named(&mut h, Role::Button, "Show resolved comment");
+  assert!(h.shows(Role::Group, "Agent comment on a.rs line 2"));
+  click_named(&mut h, Role::Switch, "Show resolved comments");
+  assert!(!h.shows(Role::Group, "Agent comment on a.rs line 2"));
 }
 
 #[gpui::test]
@@ -2009,7 +2036,9 @@ fn changes_tab_marks_a_sent_review_comment_and_folds_it_once_resolved(cx: &mut T
   assert!(host
     .writes()
     .contains(&"resolve agent comment ag".to_string()));
-  // Resolved, it stays on its line, folded to one row.
+  // Resolved, it hides until asked for, then sits on its line, folded.
+  assert!(!h.shows(Role::Button, "Show resolved comment"));
+  click_named(&mut h, Role::Switch, "Show resolved comments");
   assert!(h.shows(Role::Button, "Show resolved comment"));
   assert!(!h.shows(Role::Group, "Sent comment on a.rs line 2"));
   click_named(&mut h, Role::Button, "Show resolved comment");
@@ -2030,6 +2059,7 @@ fn a_resolved_sent_comment_folds_from_a_toggle_above_its_card(cx: &mut TestAppCo
   sent.status = "resolved".into();
   *host.agent.lock().unwrap() = vec![sent];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
+  click_named(&mut h, Role::Switch, "Show resolved comments");
   click_named(&mut h, Role::Button, "Show resolved comment");
   let screen = a11y_screen(&mut h);
   let hide = screen.get_by_role(
