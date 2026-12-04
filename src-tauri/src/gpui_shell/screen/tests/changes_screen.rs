@@ -1649,6 +1649,19 @@ fn changes_tab_discards_the_review_once_confirmed(cx: &mut TestAppContext) {
   assert!(!has_comment(&mut h, "^Comments on a.rs line \\d+$"));
 }
 
+/// The draft card starts where the line's text starts, not at the gutter.
+#[gpui::test]
+fn line_comment_card_aligns_with_the_code_text(cx: &mut TestAppContext) {
+  let (mut h, _host) = workspace_harness(cx, changes_host(), changes_route());
+  hover_line(&mut h, "diff-line-a.rs-0-1");
+  h.click("add-comment-a.rs-0-1");
+  h.cx.run_until_parked();
+  let code = h.cx.debug_bounds("code-a.rs-0-1").expect("code").origin.x;
+  let card = h.cx.debug_bounds("comment-input").expect("card").origin.x;
+  // The code cell pads its text by px_2.
+  assert_eq!(card, code + gpui::px(8.));
+}
+
 #[gpui::test]
 fn changes_tab_comments_a_dragged_selection(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());

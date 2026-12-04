@@ -26,6 +26,9 @@ use gpui::{MouseDownEvent, MouseMoveEvent, Point, Task, TextLayout};
 
 /// How long edits wait before the review is written (`useDebounce(…, 500)`).
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// Where a diff line's text starts: gutter (w_24) + comment slot (w_6) +
+/// marker (w_5) + the code cell's px_2. Keep in step with `diff_line`.
+const CODE_TEXT_INSET: Pixels = px(148.);
 
 /// A diff line as drawn: its file, place and bounds.
 pub(in crate::gpui_shell::screen) type DrawnLine = (String, LineRef, Bounds<Pixels>);
@@ -1438,7 +1441,13 @@ impl ChangesView {
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
     // A quote's box sits under the thread it quotes, which `line_threads` drew.
     if here && self.quoted_thread(path, Some(&key)).is_none() {
-      out.push(self.comment_input(p, cx).into_any_element());
+      // The card's own mx_2 makes up the code cell's px_2.
+      out.push(
+        div()
+          .pl(CODE_TEXT_INSET - px(8.))
+          .child(self.comment_input(p, cx))
+          .into_any_element(),
+      );
     }
     out
   }
