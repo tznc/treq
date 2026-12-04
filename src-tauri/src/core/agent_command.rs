@@ -2,7 +2,9 @@
 //! system prompt, filesystem settings and skills, wrapped so its temp files
 //! are removed and Treq hears when it exits.
 
-use super::agent_cli::{write_agent_cli_files, write_agent_task_file, AgentCliFiles};
+use super::agent_cli::{
+  write_agent_cli_files, write_agent_start_script, write_agent_task_file, AgentCliFiles,
+};
 use super::remote::shell_quote;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -470,6 +472,11 @@ pub fn prepare_auto_command(
     },
     &files,
   )?;
+  // Sourced, so it runs in the user's shell as if typed; the trap removes it.
+  let command = format!(
+    ". {}",
+    shell_quote(&write_agent_start_script(&files.dir, &command)?)
+  );
   Ok(Prepared {
     command,
     file_paths,
@@ -512,6 +519,16 @@ mod tests {
         Err(_) => vec![p.clone()],
       })
       .collect()
+  }
+
+  /// The full command the typed line sources from the launch's temp dir.
+  fn script(prepared: &Prepared) -> String {
+    let path = Path::new(&prepared.file_paths[0]).join("start.sh");
+    assert_eq!(
+      prepared.command,
+      format!(". {}", shell_quote(path.to_str().unwrap()))
+    );
+    std::fs::read_to_string(path).unwrap()
   }
 
   fn opts(agent: &str) -> AutoCommand<'_> {
@@ -1086,8 +1103,9 @@ mod tests {
       },
     )
     .unwrap();
-    assert!(prepared.command.contains(TASK_ARG));
-    assert!(!prepared.command.contains("hi'"));
+    let command = script(&prepared);
+    assert!(command.contains(TASK_ARG));
+    assert!(!command.contains("hi'"));
     let files = launch_files(&prepared);
     let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
     let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
@@ -1153,24 +1171,22 @@ mod tests {
         "{agent}: {}",
         prepared.command
       );
+      let command = script(&prepared);
       let files = launch_files(&prepared);
       let task_file = files
         .iter()
         .find(|p| std::fs::read_to_string(p).ok().as_deref() == Some(task.as_str()))
         .unwrap_or_else(|| panic!("{agent}: no file holds the task"));
       assert!(
-        prepared.command.contains(&format!(
+        command.contains(&format!(
           "treq_task=$(cat -- {}; printf .); ",
           shell_quote(task_file)
         )),
-        "{agent}: {}",
-        prepared.command
+        "{agent}: {command}"
       );
-      assert!(prepared.command.contains(TASK_ARG), "{agent}");
-      assert!(prepared
-        .command
-        .contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
-      assert!(prepared.command.contains(&shell_quote(task_file)));
+      assert!(command.contains(TASK_ARG), "{agent}");
+      assert!(command.contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
+      assert!(command.contains(&shell_quote(task_file)));
       #[cfg(unix)]
       for (path, expected) in [(task_file, 0o600), (&prepared.file_paths[0], 0o700)] {
         use std::os::unix::fs::PermissionsExt;
@@ -1179,6 +1195,44 @@ mod tests {
       }
       super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
     }
+  }
+
+  /// Long workspace paths, a profile's config dir and the treq bin dir all
+  /// ride in the command; none of them may push the typed line past 1024.
+  #[test]
+  fn keeps_the_typed_command_short_with_long_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("w".repeat(200)).join("x".repeat(200));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let env = [("CLAUDE_CONFIG_DIR".to_string(), "c".repeat(300))];
+    let bin = "b".repeat(300);
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: workspace.to_str(),
+        repo_path: dir.path().to_str().unwrap(),
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+      },
+      &AutoCommand {
+        pending_prompt: Some("fix the bug"),
+        treq_bin_dir: Some(&bin),
+        env: &env,
+        model: Some("opus"),
+        effort: Some("medium"),
+        ..opts("claude")
+      },
+    )
+    .unwrap();
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+    assert!(
+      prepared.command.len() < 256,
+      "{}: {}",
+      prepared.command.len(),
+      prepared.command
+    );
   }
 
   /// The typed `trap` names each temp path, and macOS's `$TMPDIR` is long, so
@@ -1202,7 +1256,8 @@ mod tests {
       },
     )
     .unwrap();
-    let temp = std::env::temp_dir();
+    // Launch paths resolve symlinks: macOS's `/var` is `/private/var`.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
     let in_temp = prepared
       .file_paths
       .iter()

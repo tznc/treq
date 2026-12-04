@@ -22,7 +22,7 @@ This article explains how coding agents work, where they are useful, and what de
 
 ## Understanding the Concept
 
-A coding agent combines a language model with tools such as code search, a file editor, a shell, a test runner, and sometimes external services. The model chooses a tool, examines the result, and then decides what to do next.
+A coding agent combines a language model with tools such as code search, a file editor, a shell, a test runner, and sometimes external services connected through [MCP servers](/learn/how-to/claude-code-mcp). The model chooses a tool, examines the result, and then decides what to do next.
 
 <DefinitionCard
   term="Agent Loop"
@@ -94,3 +94,4 @@ Limit each agent's permissions to what its task requires. A documentation task s
 - [What is Agent Orchestration?](./agent-orchestration.mdx): coordinate several agents working on separate tasks
 - [What are Git Worktrees?](/learn/concepts/git/git-worktrees): isolate parallel changes in separate working directories
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): use a coding agent to implement a feature from start to review
+- [Claude Code Best Practices and Tips](/learn/how-to/claude-code-best-practices): give one agent the context and checks it needs

@@ -61,14 +61,33 @@ Project instructions do not carry over the same way. OpenCode V2 reads `AGENTS.m
 
 `opencode run "prompt"` submits a prompt without the interface, for scripts and CI jobs. OpenCode runs a shared background server that every local client connects to, and `--server` points a client at another one. `claude -p "prompt"` is Claude Code's equivalent, and Anthropic ships GitHub Actions and GitLab CI/CD integrations for it.
 
-## Which One Suits You
+## When to Pick Which
 
-- **Choose OpenCode** if you want open source code, many model providers, local models, or one agent across several subscriptions.
-- **Choose Claude Code** if you work mostly with Claude models and want prompts and an optional sandbox by default, plus IDE, desktop and browser surfaces.
+Which model do you need to run, and where do you want to run the agent?
+
+| If you need | Pick | Why |
+| --- | --- | --- |
+| Models from several providers, or local models | OpenCode | It connects to any provider in the models.dev catalog and to OpenAI-compatible endpoints |
+| Source code you can read, fork and patch | OpenCode | It is MIT licensed |
+| To reuse a ChatGPT or GitHub Copilot subscription | OpenCode | It signs in with both |
+| Only Claude models, from the vendor that trains them | Claude Code | Anthropic builds the agent and the models together |
+| Prompts before edits and an OS sandbox | Claude Code | It asks by default and can confine shell commands |
+| An agent inside VS Code or JetBrains | Claude Code | It ships extensions for both |
+| A fixed monthly bill | Either | Claude plans start at $20 per month, OpenCode Go at $10 |
+
+Many teams use both. A shared `AGENTS.md` and `SKILL.md` folders let one repository serve either agent.
+
+## OpenCode Alternatives
+
+Aider and Goose also support multiple model providers. Both clients use the Apache 2.0 license. Cline is an Apache 2.0 agent for many providers that runs inside VS Code and JetBrains. See [Claude Code vs Cline](./claude-code-vs-cline.mdx). If you connect a paid model API, your provider bills you for usage. [Compare coding agent CLIs](./best-coding-agent-clis.mdx).
+
+If you want an editor instead of a terminal, [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) covers an editor with many models built in. For a vendor agent with an open source client, [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) covers Codex CLI, which is Apache 2.0. [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx) covers Google's agents.
+
+If you pick OpenCode for local models, [Best Open-Weight Coding Models](./best-open-weight-coding-models.mdx) lists the models to run and their licenses.
 
 ## Running Several Agents at Once
 
-Because OpenCode runs any model, you can give the same task to one agent per model and keep the best result. That only works when each agent has its own checkout. [Git Worktrees for AI](/learn/git-worktrees-for-ai) covers the manual setup, and [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs) covers checking the results. Treq gives each agent an isolated workspace and stacks dependent ones.
+To compare models, give each agent the same task in a separate working copy. [Set up Git worktrees manually](/learn/git-worktrees-for-ai), then [review the resulting changes](/learn/how-to/review-ai-generated-prs). In Treq, run each agent in its own [workspace](/docs/concepts/workspaces). You can stack changes when one depends on another.
 
 ## Next Steps
 

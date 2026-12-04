@@ -22,6 +22,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Best Tools',
       items: [
+        'claude-code-gui',
         'best-parallel-agent-tools',
         'best-graphite-alternatives',
         'best-git-worktree-managers',
@@ -55,6 +56,8 @@ const sidebars: SidebarsConfig = {
       items: [
         'best-coding-agent-clis',
         'claude-code-vs-codex-cli',
+        'codex-vs-cursor',
+        'claude-code-vs-cline',
         'claude-code-vs-gemini-cli',
         'opencode-vs-claude-code',
         'cursor-vs-claude-code',
