@@ -144,6 +144,8 @@ const sidebars: SidebarsConfig = {
         'how-to/review-ai-generated-prs',
         'how-to/merge-conflicts-with-coding-agents',
         'how-to/recover-deleted-git-branch',
+        'how-to/squash-git-commits',
+        'how-to/github-merge-queue',
       ],
     },
   ],
