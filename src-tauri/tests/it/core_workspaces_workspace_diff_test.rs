@@ -841,3 +841,114 @@ fn test_workspace_diff_dirty_committed_file_diffs_fork_point_to_working_copy() {
     "deleted in the working copy"
   );
 }
+
+fn ws_dir(repo: &TestRepo, ws: &Workspace) -> String {
+  repo
+    .workspaces_dir()
+    .join(&ws.workspace_path)
+    .to_str()
+    .unwrap()
+    .to_string()
+}
+
+fn jj(dir: &str, args: &[&str]) -> String {
+  TestRepo::run_jj_cli(dir, args).unwrap()
+}
+
+fn commit_id_of(dir: &str, revision: &str) -> String {
+  jj(
+    dir,
+    &[
+      "log",
+      "--no-graph",
+      "-r",
+      revision,
+      "-T",
+      "commit_id.short(12)",
+    ],
+  )
+}
+
+fn new_workspace(repo: &TestRepo, branch: &str) -> Workspace {
+  treq_lib::core::create_workspace(&repo.repo_path, branch, None, None, None, None, None).unwrap()
+}
+
+#[test]
+fn test_diff_ignores_stored_base_that_was_rewritten_and_hidden() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let ws = new_workspace(&repo, "feat/stale-hidden");
+  let dir = ws_dir(&repo, &ws);
+  workspace_write_file(&repo, &ws, "mine.txt", "mine");
+  treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "mine").unwrap();
+  let old = commit_id_of(&dir, &ws.branch_name);
+  treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, ws.id, &old).unwrap();
+
+  // Rewritten outside treq: the stored commit becomes hidden.
+  jj(
+    &dir,
+    &["describe", "-r", &ws.branch_name, "-m", "mine, reworded"],
+  );
+  repo.commit_file("upstream.txt", "up", "upstream").unwrap();
+  jj(&dir, &["git", "import"]);
+  jj(
+    &dir,
+    &["rebase", "-b", &ws.branch_name, "-d", repo.default_branch()],
+  );
+
+  assert_eq!(workspace_diff_paths(&repo, &ws), vec!["mine.txt"]);
+}
+
+#[test]
+fn test_diff_ignores_stored_base_that_is_not_an_ancestor_of_the_branch() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let ws = new_workspace(&repo, "feat/stale-sibling");
+  let dir = ws_dir(&repo, &ws);
+  let fork = commit_id_of(&dir, repo.default_branch());
+  // A visible commit off the old base, on another line.
+  jj(&dir, &["new", &fork, "-m", "side"]);
+  workspace_write_file(&repo, &ws, "side.txt", "side");
+  jj(&dir, &["bookmark", "set", "side", "-r", "@"]);
+  let side = commit_id_of(&dir, "side");
+  jj(&dir, &["new", &ws.branch_name]);
+
+  repo.commit_file("upstream.txt", "up", "upstream").unwrap();
+  workspace_write_file(&repo, &ws, "mine.txt", "mine");
+  treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "mine").unwrap();
+  jj(
+    &dir,
+    &["rebase", "-b", &ws.branch_name, "-d", repo.default_branch()],
+  );
+  treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, ws.id, &side).unwrap();
+
+  assert_eq!(workspace_diff_paths(&repo, &ws), vec!["mine.txt"]);
+}
+
+#[test]
+fn test_diff_ignores_stored_base_with_multiple_fork_points() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let ws = new_workspace(&repo, "feat/stale-criss-cross");
+  let dir = ws_dir(&repo, &ws);
+  let main = repo.default_branch().to_string();
+  jj(&dir, &["new", &main, "-m", "a"]);
+  workspace_write_file(&repo, &ws, "a.txt", "a");
+  let a = commit_id_of(&dir, "@");
+  jj(&dir, &["new", &main, "-m", "b"]);
+  workspace_write_file(&repo, &ws, "b.txt", "b");
+  let b = commit_id_of(&dir, "@");
+  // Two merges of the same parents: their fork point is both `a` and `b`.
+  jj(&dir, &["new", &a, &b, "-m", "other merge"]);
+  jj(&dir, &["bookmark", "set", "other", "-r", "@"]);
+  let other = commit_id_of(&dir, "other");
+  jj(&dir, &["new", &a, &b, "-m", "mine"]);
+  workspace_write_file(&repo, &ws, "mine.txt", "mine");
+  jj(&dir, &["bookmark", "set", &ws.branch_name, "-r", "@"]);
+  jj(&dir, &["new", &ws.branch_name]);
+  treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, ws.id, &other).unwrap();
+
+  let mut paths = workspace_diff_paths(&repo, &ws);
+  paths.sort();
+  assert_eq!(paths, vec!["a.txt", "b.txt", "mine.txt"]);
+}
