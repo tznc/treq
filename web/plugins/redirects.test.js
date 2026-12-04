@@ -45,6 +45,12 @@ test('moved worktree vs clone guide redirects to the concept page', () => {
   expect(rules).toContainEqual(['/learn/how-to/git-worktrees-vs-clones-for-agents/', '/learn/concepts/git/git-worktrees-vs-clones/', '301']);
 });
 
+test('retired AI-assisted stacked PRs page redirects to the concept page', () => {
+  for (const from of ['/learn/stacked-prs/', '/learn/stacked-prs']) {
+    expect(rules).toContainEqual([from, '/learn/concepts/git/stacked-prs/', '301']);
+  }
+});
+
 test.each(moved)('%s -> %s (%s) targets a live page and shadows none', (from, to) => {
   expect(routes.has(to)).toBe(true);
   expect(routes.has(from.endsWith('/') ? from : `${from}/`)).toBe(false);
