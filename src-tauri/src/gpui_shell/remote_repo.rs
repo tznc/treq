@@ -1224,7 +1224,12 @@ pub(crate) mod tests {
       self.most_reading.fetch_max(now, SeqCst);
       let latency = *self.latency.lock().unwrap();
       std::thread::sleep(latency);
-      drop(self.held.1.wait_while(self.held.0.lock().unwrap(), |held| *held));
+      drop(
+        self
+          .held
+          .1
+          .wait_while(self.held.0.lock().unwrap(), |held| *held),
+      );
       self.reading.fetch_sub(1, SeqCst);
       self
         .answers
