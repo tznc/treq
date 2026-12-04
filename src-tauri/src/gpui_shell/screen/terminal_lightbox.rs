@@ -36,7 +36,9 @@ use super::{
   },
 };
 use crate::gpui_shell::{
+  popup::{PopupSink, Side, TooltipContent},
   theme::{self, Palette},
+  tooltips::{HasTooltips, Tooltips},
   ui::{self, Button, TextSize, Variant},
 };
 
@@ -121,6 +123,7 @@ pub struct Lightbox {
   next_id: u64,
   focus: FocusHandle,
   focus_root: bool,
+  tooltips: Tooltips,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -207,6 +210,12 @@ const LONG_TEXT: usize = 300;
 
 impl EventEmitter<LightboxEvent> for Lightbox {}
 
+impl HasTooltips for Lightbox {
+  fn tooltips(&mut self) -> &mut Tooltips {
+    &mut self.tooltips
+  }
+}
+
 impl Lightbox {
   pub fn new(
     host: Host,
@@ -214,6 +223,7 @@ impl Lightbox {
     index: usize,
     can_review: bool,
     dark: bool,
+    popups: PopupSink,
     cx: &mut Context<Self>,
   ) -> Self {
     let mut this = Self {
@@ -251,6 +261,7 @@ impl Lightbox {
       next_id: 0,
       focus: cx.focus_handle(),
       focus_root: true,
+      tooltips: Tooltips::new(popups, dark),
       _subscriptions: Vec::new(),
     };
     this.set_assets(assets, cx);
@@ -432,7 +443,23 @@ impl Lightbox {
     cx.notify();
   }
 
+  /// Copies a text attachment's text; an image has none, so its path.
   fn copy(&mut self, cx: &mut Context<Self>) {
+    let Some(asset) = self.current() else {
+      return;
+    };
+    if asset.is_image() {
+      return self.copy_path(cx);
+    }
+    let text = match self.texts.get(&asset.path) {
+      Some(lines) => lines.join("\n"),
+      None => self.host.read_send_asset(&asset.path).unwrap_or_default(),
+    };
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    cx.emit(LightboxEvent::Toast(Toast::success("Text copied")));
+  }
+
+  fn copy_path(&mut self, cx: &mut Context<Self>) {
     let Some(asset) = self.current() else {
       return;
     };
@@ -950,6 +977,7 @@ impl Lightbox {
         )
         .child(div().mx_0p5().h_4().w_px().bg(chrome(0.2)));
     }
+    let copy_name = if image { "Copy path" } else { "Copy text" };
     let pill = content(
       pill
         .child(ui::copy_feedback::copyable("treq-send-copy-feedback", {
@@ -958,7 +986,7 @@ impl Lightbox {
             let success = theme::palette(true).success;
             let icon =
               ui::copy_feedback::copy_icon("treq-send-copy", copied, 16., chrome(1.), success);
-            tool_with("treq-send-copy", "Copy path", icon, false)
+            tool_with("treq-send-copy", copy_name, icon, false)
               .on_click(copy)
               .into_any_element()
           }
@@ -1599,6 +1627,7 @@ impl Lightbox {
 impl Render for Lightbox {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.ensure_inputs(window, cx);
+    self.tooltips.sync(cx);
     if std::mem::take(&mut self.focus_root) {
       window.focus(&self.focus, cx);
     }
@@ -1621,13 +1650,35 @@ impl Render for Lightbox {
       .items_center()
       .gap_1p5()
       .children(current.as_ref().map(|asset| {
-        ui::text(div(), TextSize::Sm)
+        let title = ui::text(div(), TextSize::Sm)
           .selector("treq-send-preview-title")
-          .max_w_full()
+          .role(gpui::Role::Button)
+          .aria_label("Copy path")
           .truncate()
+          .px_4()
+          .py_2()
+          .rounded_full()
+          .border_1()
+          .border_color(chrome(0.15))
+          .bg(scrim(0.4))
+          .shadow_lg()
+          .cursor_pointer()
           .text_color(chrome(0.8))
-          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-          .child(asset.title.clone())
+          .hover(|s| {
+            s.text_color(chrome(1.))
+              .bg(theme::palette(true).hover_on_dark())
+          })
+          .on_click(cx.listener(|view, _, _, cx| view.copy_path(cx)))
+          .child(asset.title.clone());
+        let tip = Some(TooltipContent::Text("Click to copy path".into()));
+        content(
+          div().max_w_full().child(
+            self
+              .tooltips
+              .wrap("treq-send-preview-title", Side::Top, tip, title, cx)
+              .max_w_full(),
+          ),
+        )
       }))
       .child(self.controls(compact, cx));
     let slide = current.as_ref().map(|asset| {
