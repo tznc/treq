@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Treq Enhancements for GitHub",
   "version": "0.1.0",
-  "description": "Open GitHub repositories, pull requests and code lines in Claude, Codex or Treq.",
+  "description": "Start Treq, Claude or Codex agents from GitHub code, reviews, checks and pull requests.",
   "permissions": ["storage"],
   "options_ui": { "page": "options.html", "open_in_tab": false },
   "content_scripts": [

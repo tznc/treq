@@ -4,7 +4,7 @@ import {
   claudeUrl,
   CODEX_WEB_URL,
   codexAppUrl,
-  treqKickoffUrl,
+  treqAgentUrl,
   treqPrUrl,
   treqRepoUrl,
 } from "./links";
@@ -28,7 +28,7 @@ describe("links", () => {
   });
 });
 
-describe("kickoff links", () => {
+describe("agent links", () => {
   it("prefills a prompt in Claude Code on the web and the Codex app", () => {
     expect(claudePromptUrl("tznc/treq", "fix a b")).toBe(
       "https://claude.ai/code?repositories=tznc%2Ftreq&prompt=fix%20a%20b",
@@ -37,8 +37,11 @@ describe("kickoff links", () => {
   });
 
   it("starts an agent in Treq on a branch of a GitHub repository", () => {
-    expect(treqKickoffUrl("tznc/treq", "claude/x", "fix")).toBe(
-      "treq://agent/kickoff?repo=tznc%2Ftreq&branch=claude%2Fx&prompt=fix",
+    expect(treqAgentUrl("tznc/treq", "claude/x", "fix")).toBe(
+      "treq://agent/start?repo=tznc%2Ftreq&branch=claude%2Fx&prompt=fix",
+    );
+    expect(treqAgentUrl("tznc/treq", null, "fix")).toBe(
+      "treq://agent/start?repo=tznc%2Ftreq&prompt=fix",
     );
   });
 });

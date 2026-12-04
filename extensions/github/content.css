@@ -161,3 +161,33 @@
   cursor: default;
   opacity: 0.5;
 }
+
+/* Icon buttons placed in the page: review thread headers, failed jobs. */
+.treq-line__icons.treq-icons--inline {
+  position: static;
+  display: inline-flex;
+  flex: none;
+  margin: 0 0 0 8px;
+  vertical-align: middle;
+}
+
+button.treq-composer__agent {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button.treq-composer__agent:hover {
+  border-color: var(--borderColor-default, #d0d7de);
+}
+
+button.treq-open-in__link {
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

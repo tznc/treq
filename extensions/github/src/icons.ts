@@ -5,7 +5,7 @@ import send from "../../../src-tauri/assets/gpui-icons/send.svg";
 import treq from "../../../assets/logo.imageset/logo-square.svg";
 
 /** An SVG file without its XML prolog, to inline in HTML. */
-const inline = (svg: string) => svg.slice(svg.indexOf("<svg"));
+const inline = (svg: string) => svg.slice(svg.indexOf("<svg")).trim();
 
 export const ICONS = {
   claude: inline(claude),

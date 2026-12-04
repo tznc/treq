@@ -1,17 +1,36 @@
-import type { CodeLine } from "./prompt";
+import type { CodeLine, Comment } from "./prompt";
 
+/** A classic diff row's line (its new side, else its old) and marked code. */
 const rowLine = (row: Element): CodeLine | null => {
-  const numbers = row.querySelectorAll("td[data-line-number]");
-  const line = numbers[numbers.length - 1]?.getAttribute("data-line-number");
+  const numbers = [...row.querySelectorAll("td[data-line-number]")]
+    .map((td) => td.getAttribute("data-line-number"))
+    .filter((n) => n && /^\d+$/.test(n));
+  const line = numbers[numbers.length - 1];
   const code = row.querySelector(".blob-code-inner");
   const text = `${code?.getAttribute("data-code-marker") ?? ""}${code?.textContent ?? ""}`;
   return line ? { line: Number(line), text: text.replace(/\n$/, "") } : null;
 };
 
+/** A React diff row's line (its new side, else its old) and marked code. */
+const reactRowLine = (row: Element): CodeLine | null => {
+  const numbers = [...row.querySelectorAll("td.diff-line-number code")]
+    .map((c) => c.textContent?.trim() ?? "")
+    .filter((n) => /^\d+$/.test(n));
+  const cells = [...row.querySelectorAll(".diff-text")];
+  const cell = cells.filter((c) => c.textContent?.trim()).pop() ?? cells[0];
+  const marker = cell?.querySelector(".diff-text-marker")?.textContent || " ";
+  const code = cell?.querySelector(".diff-text-inner")?.textContent ?? "";
+  const line = numbers[numbers.length - 1];
+  return line ? { line: Number(line), text: `${marker}${code}` } : null;
+};
+
+const present = (l: CodeLine | null): l is CodeLine => l !== null;
+
 /**
  * The file and lines of the diff row holding `target` (each row's new side,
  * else its old, its code after its ` `, `+` or `-` marker): every selected
- * row when it is one of them, else its own.
+ * row when it is one of them, else its own. Reads GitHub's classic diffs
+ * and its React ones (commit pages, the new Files changed).
  */
 export function diffContext(
   target: Element,
@@ -19,15 +38,97 @@ export function diffContext(
   const file = target.closest("[data-tagsearch-path]");
   const row = target.closest("tr");
   const path = file?.getAttribute("data-tagsearch-path");
-  if (!file || !row || !path || !rowLine(row)) return null;
-  const selected = [...file.querySelectorAll("tr")].filter((r) =>
-    r.querySelector("td.selected-line"),
-  );
-  const rows = selected.includes(row) ? selected : [row];
+  if (file && row && path && rowLine(row)) {
+    const selected = [...file.querySelectorAll("tr")].filter((r) =>
+      r.querySelector("td.selected-line"),
+    );
+    const rows = selected.includes(row) ? selected : [row];
+    return { path, lines: rows.map(rowLine).filter(present) };
+  }
+  const reactRow = target.closest("tr.diff-line-row");
+  const table = reactRow?.closest('table[aria-label^="Diff for: "]');
+  if (!reactRow || !table || !reactRowLine(reactRow)) return null;
+  const selected = [
+    ...table.querySelectorAll('tr.diff-line-row[data-row-selected="true"]'),
+  ];
+  const rows = selected.includes(reactRow) ? selected : [reactRow];
   return {
-    path,
-    lines: rows.map(rowLine).filter((l): l is CodeLine => l !== null),
+    path: (table.getAttribute("aria-label") ?? "").slice("Diff for: ".length),
+    lines: rows.map(reactRowLine).filter(present),
   };
+}
+
+/** The ref a pull request (its head), commit or comparison (its head) shows. */
+export function diffRef(doc: Document, pathname: string): string | null {
+  const [, , , kind, ...rest] = pathname.split("/");
+  if (kind === "pull") return prHeadRef(doc);
+  if (kind === "commit") return rest[0] || null;
+  if (kind !== "compare") return null;
+  const head =
+    decodeURIComponent(rest.join("/"))
+      .split(/\.{2,3}/)
+      .pop() ?? "";
+  return head.slice(head.indexOf(":") + 1) || null;
+}
+
+/**
+ * A review thread's file, the diff lines it shows (ending at the commented
+ * one) and its comments. `content` holds them when GitHub defers them.
+ */
+export function readThread(
+  thread: Element,
+  content: ParentNode = thread,
+): { path: string; lines: CodeLine[]; comments: Comment[] } {
+  const path =
+    thread.querySelector("a.text-mono")?.textContent?.trim() ||
+    thread
+      .closest("[data-tagsearch-path]")
+      ?.getAttribute("data-tagsearch-path") ||
+    "";
+  const lines = [...content.querySelectorAll("tr")]
+    .map(rowLine)
+    .filter(present);
+  const comments = [...content.querySelectorAll(".comment-body")].map(
+    (body) => ({
+      author:
+        body
+          .closest(".review-comment, .timeline-comment, .js-comment")
+          ?.querySelector(".author")
+          ?.textContent?.trim() ?? "",
+      body: commentText(body),
+    }),
+  );
+  return { path, lines, comments };
+}
+
+/**
+ * A comment's text: a line per paragraph, its suggested change (the lines
+ * it adds) as code, and no blank lines.
+ */
+function commentText(body: Element): string {
+  const copy = body.cloneNode(true) as Element;
+  for (const blob of copy.querySelectorAll(".js-suggested-changes-blob")) {
+    const added = [...blob.querySelectorAll(".blob-code-addition")]
+      .map((c) => c.textContent?.trim() ?? "")
+      .join("\n");
+    blob.replaceWith(`\nSuggested change:\n\`\`\`\n${added}\n\`\`\`\n`);
+  }
+  for (const block of copy.querySelectorAll("p, li, pre, br, div")) {
+    block.append("\n");
+  }
+  return (copy.textContent ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Where a code block on `pathname` is, for a prompt about it. */
+export function codeSource(repo: string, pathname: string): string {
+  const [, , , kind, id, ...rest] = pathname.split("/");
+  if ((kind === "issues" || kind === "pull") && id) return `${repo}#${id}`;
+  if (kind === "blob" && rest.length) return `${repo} ${rest.join("/")}`;
+  return `${repo} README`;
 }
 
 /**

@@ -23,10 +23,13 @@ export const claudePromptUrl = (repo: string, prompt: string): string =>
 export const codexAppUrl = (prompt: string): string =>
   `codex://new?prompt=${enc(prompt)}`;
 
-/** Starts an agent with `prompt` in Treq, on `branch` of GitHub repository `repo`. */
-export const treqKickoffUrl = (
+/**
+ * Starts an agent with `prompt` in Treq, in the window open on GitHub
+ * repository `repo`: on `branch`'s workspace, else its home repository.
+ */
+export const treqAgentUrl = (
   repo: string,
-  branch: string,
+  branch: string | null,
   prompt: string,
 ): string =>
-  `treq://agent/kickoff?repo=${enc(repo)}&branch=${enc(branch)}&prompt=${enc(prompt)}`;
+  `treq://agent/start?repo=${enc(repo)}${branch ? `&branch=${enc(branch)}` : ""}&prompt=${enc(prompt)}`;

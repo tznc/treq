@@ -3,8 +3,11 @@ import {
   blobContext,
   blobFile,
   blobLine,
+  codeSource,
   diffContext,
+  diffRef,
   prHeadRef,
+  readThread,
 } from "./lines";
 
 beforeEach(() => {
@@ -124,5 +127,131 @@ describe("prHeadRef", () => {
     document.body.innerHTML = `<span class="commit-ref css-truncate">main</span>
       <span class="commit-ref css-truncate"> claude/x </span>`;
     expect(prHeadRef(document)).toBe("claude/x");
+  });
+});
+
+describe("diffContext on React diffs (commits, the new Files changed)", () => {
+  const row = (
+    old: string,
+    now: string,
+    marker: string,
+    code: string,
+    selected = false,
+  ) =>
+    `<tr class="diff-line-row" data-row-selected="${selected}">
+      <td class="diff-line-number"><code>${old}</code></td><td class="diff-line-number"><code>${now}</code></td>
+      <td class="diff-text-cell"><code class="diff-text"><span class="diff-text-marker">${marker}</span><div class="diff-text-inner">${code}</div></code></td></tr>`;
+  const table = (rows: string) =>
+    `<table aria-label="Diff for: src/b.ts"><tbody>${rows}</tbody></table>`;
+
+  it("reads the hovered row's file, line, marker and code", () => {
+    document.body.innerHTML = table(
+      row("1", "1", " ", "a") + row("", "2", "+", "b"),
+    );
+    const added = document.querySelectorAll(".diff-text-inner")[1];
+    expect(diffContext(added)).toEqual({
+      path: "src/b.ts",
+      lines: [{ line: 2, text: "+b" }],
+    });
+  });
+
+  it("takes the selected rows when the hovered one is selected", () => {
+    document.body.innerHTML = table(
+      row("1", "1", " ", "a", true) +
+        row("2", "", "-", "b", true) +
+        row("3", "2", " ", "c"),
+    );
+    const [first, , last] = document.querySelectorAll(".diff-text-inner");
+    expect(diffContext(first)?.lines.map((l) => l.text)).toEqual([" a", "-b"]);
+    expect(diffContext(last)?.lines.map((l) => l.text)).toEqual([" c"]);
+  });
+});
+
+describe("diffRef", () => {
+  it("reads the ref a pull request, commit or comparison shows", () => {
+    document.body.innerHTML = `<span class="commit-ref css-truncate">main</span><span class="commit-ref css-truncate">feat/x</span>`;
+    expect(diffRef(document, "/tznc/treq/pull/7/files")).toBe("feat/x");
+    expect(diffRef(document, "/tznc/treq/commit/abc123")).toBe("abc123");
+    expect(diffRef(document, "/tznc/treq/compare/main...claude/x")).toBe(
+      "claude/x",
+    );
+    expect(diffRef(document, "/tznc/treq/compare/main...fork:feat%2Fy")).toBe(
+      "feat/y",
+    );
+    expect(diffRef(document, "/tznc/treq/issues/3")).toBeNull();
+  });
+});
+
+describe("readThread", () => {
+  const fragment = () =>
+    new DOMParser().parseFromString(
+      `<table><tr><td data-line-number="3"></td><td><span class="blob-code-inner" data-code-marker=" ">let a;</span></td></tr>
+       <tr><td data-line-number="4"></td><td><span class="blob-code-inner" data-code-marker="+">let b;</span></td></tr></table>
+       <div class="review-comment"><a class="author">ana</a><div class="comment-body"> Rename b. </div></div>
+       <div class="review-comment"><a class="author">bo</a><div class="comment-body">Agreed.</div></div>`,
+      "text/html",
+    );
+
+  it("reads the file, the lines it shows and each comment", () => {
+    document.body.innerHTML = `<div class="review-thread-component"><a class="text-mono">src/a.rs</a></div>`;
+    const thread = document.querySelector(".review-thread-component")!;
+    expect(readThread(thread, fragment())).toEqual({
+      path: "src/a.rs",
+      lines: [
+        { line: 3, text: " let a;" },
+        { line: 4, text: "+let b;" },
+      ],
+      comments: [
+        { author: "ana", body: "Rename b." },
+        { author: "bo", body: "Agreed." },
+      ],
+    });
+  });
+
+  it("takes the file from the diff holding it on the Files tab", () => {
+    document.body.innerHTML = `<div data-tagsearch-path="src/c.rs"><div class="review-thread-component"></div></div>`;
+    expect(
+      readThread(
+        document.querySelector(".review-thread-component")!,
+        fragment(),
+      ).path,
+    ).toBe("src/c.rs");
+  });
+});
+
+describe("codeSource", () => {
+  it("names where a code block is", () => {
+    expect(codeSource("tznc/treq", "/tznc/treq/issues/12")).toBe(
+      "tznc/treq#12",
+    );
+    expect(codeSource("tznc/treq", "/tznc/treq/pull/7/files")).toBe(
+      "tznc/treq#7",
+    );
+    expect(codeSource("tznc/treq", "/tznc/treq/blob/main/docs/a.md")).toBe(
+      "tznc/treq docs/a.md",
+    );
+    expect(codeSource("tznc/treq", "/tznc/treq")).toBe("tznc/treq README");
+  });
+});
+
+describe("readThread comment text", () => {
+  it("keeps paragraphs and shows a suggested change as code", () => {
+    const content = new DOMParser().parseFromString(
+      `<div class="review-comment"><a class="author">ana</a><div class="comment-body">
+        <p>Too long.</p>   <p>Shorter:</p>
+        <div class="js-suggested-changes-blob"><div>   Suggested change   </div><table>
+          <tr><td class="blob-num">·</td><td class="blob-code-inner blob-code-deletion">old line</td></tr>
+          <tr><td class="blob-num">·</td><td class="blob-code-inner blob-code-addition">new line</td></tr>
+        </table></div></div></div>`,
+      "text/html",
+    );
+    document.body.innerHTML = `<div class="review-thread-component"><a class="text-mono">a.md</a></div>`;
+    const { comments } = readThread(
+      document.querySelector(".review-thread-component")!,
+      content,
+    );
+    expect(comments[0].body).toBe(
+      "Too long.\nShorter:\nSuggested change:\n```\nnew line\n```",
+    );
   });
 });
