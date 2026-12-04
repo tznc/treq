@@ -43,7 +43,13 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Alternatives',
-      items: ['claude-code-alternatives', 'codex-alternatives'],
+      items: [
+        'claude-code-alternatives',
+        'codex-alternatives',
+        'cursor-alternatives',
+        'opencode-alternatives',
+        'github-copilot-alternatives',
+      ],
     },
     {
       type: 'category',

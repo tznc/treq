@@ -1,0 +1,81 @@
+---
+sidebar_position: 43
+title: Best OpenCode Alternatives (2026)
+description: OpenCode alternatives compared on license, models and permission defaults, from Codex CLI, Goose and Aider to Claude Code and Copilot CLI.
+---
+
+# Best OpenCode Alternatives
+
+_OpenCode is open source and runs almost any model. Most people who leave it want stricter safety defaults or a vendor's own agent, not fewer models._
+
+OpenCode is an MIT-licensed [coding agent](/learn/concepts/ai-engineering/coding-agents) with a terminal UI, desktop and mobile apps and an SDK. It connects to more than 200 providers through models.dev, including local models. It also allows every action by default and runs shell commands with your user's full access. That default is the most common reason to look elsewhere. Every price and product fact below was checked on the vendor's own site as of December 4, 2026. Sources are listed at the end.
+
+## Decision Table
+
+| Tool | License | Price | Models | Default safety | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| OpenCode | MIT | Free with your own provider. OpenCode Go from $10 per month | 200+ providers, ChatGPT and Copilot sign-in, local models | Allows everything except `.env` reads. No OS sandbox | You want the widest model choice |
+| Codex CLI | Apache 2.0 | Every ChatGPT plan, including Free, or an API key | OpenAI models | Sandbox on by default | You want open source with safe defaults |
+| Goose | Apache 2.0 | Free with your own provider | 85+ providers, local models | Not checked for this page | You want a desktop app and a CLI under a foundation |
+| Aider | Apache 2.0 | Free with your own provider | Almost any model, including local | Not checked for this page | You want every edit as a git commit |
+| Claude Code | Proprietary | Claude Pro, $20 per month billed monthly | Claude only, Opus 5.5 by default | Optional sandbox, off by default | You mostly use Claude models |
+| GitHub Copilot CLI | Proprietary | Copilot Free. Pro at $10 per month | Claude, GPT, Gemini and others, or your own endpoint | Not checked for this page | Your team buys Copilot |
+| Zed | GPL-3.0 | Free with your own keys | Your own keys, or external agents including OpenCode | Not checked for this page | You want an editor that hosts agents |
+
+## Treq Runs Other Agents Alongside OpenCode's Replacements
+
+[Treq](/) is a free, open source desktop app that runs coding agents in separate [workspaces](/docs/concepts/workspaces). It does not start OpenCode today. The [agent sessions](/docs/concepts/agent-sessions) page lists Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. If you are moving from OpenCode to one of those, Treq gives each agent its own working copy, so you can try two of them on the same task.
+
+## 1. Codex CLI
+
+Codex CLI is the closest match for people who chose OpenCode for its open source license. It is Apache 2.0 and sandboxes commands by default, with Seatbelt on macOS, bubblewrap on Linux and WSL2, and a native Windows sandbox. It runs OpenAI models. GPT-6.2 Astra and Sol are the recommended ones. Every ChatGPT plan includes it: Free, Go at $8, Plus at $20 and Pro from $100 per month. See [Codex Alternatives](./codex-alternatives.mdx).
+
+You give up model choice. If you signed in to OpenCode with ChatGPT Plus or Pro, you already pay for Codex.
+
+## 2. Goose
+
+Goose is an Apache 2.0 agent with a native desktop app for macOS, Linux and Windows and a CLI. It connects to more than 85 providers, including Anthropic, OpenAI, Gemini, OpenRouter and Amazon Bedrock, and it loads local models without a separate model server. It is part of the Agentic AI Foundation at the Linux Foundation. Goose keeps OpenCode's model freedom and adds a governance model outside a single company.
+
+## 3. Aider
+
+Aider is an Apache 2.0 terminal agent that connects to almost any model, including local ones. It commits each change to git with a generated message. Every agent step becomes a commit you can inspect or revert, which gives you a safety net that OpenCode's defaults do not.
+
+## 4. Claude Code
+
+Claude Code runs Claude models only, Opus 5.5 by default, and comes with Claude Pro at $20 per month, Max at $100 and Ultra at $200. Interactive sessions on recent versions start in `auto` mode, and Manual mode asks before edits and shell commands. Its OS sandbox is off until you enable it, with Seatbelt on macOS and bubblewrap on Linux and WSL2. If most of your OpenCode sessions already used Claude, this is the vendor's own agent for the same models. See [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx).
+
+## 5. GitHub Copilot CLI
+
+Copilot CLI comes with Copilot Free, Pro at $10, Pro+ at $39 and Max at $100 per user per month. One plan reaches Claude, GPT and Gemini models. Like OpenCode, it takes your own OpenAI-compatible, Azure or Anthropic endpoint, so local models through Ollama or vLLM still work.
+
+## 6. Zed
+
+Zed is an open source editor licensed mainly under GPL-3.0. Its free plan allows unlimited use with your own keys or external agents. Zed lists OpenCode among the agents it can host, so you can keep OpenCode and gain an editor around it.
+
+## How to Choose
+
+- **You want safer defaults and open source.** Codex CLI.
+- **You want to keep any-model freedom.** Goose or Aider.
+- **You mostly used Claude through OpenCode.** Claude Code.
+- **Your company pays for Copilot.** Copilot CLI, which also accepts your own endpoint.
+- **You like OpenCode and want an editor.** Zed, running OpenCode as an external agent.
+
+To keep OpenCode, set deny rules or run it in a container or a [cloud sandbox](./sandbox-providers-for-coding-agents.mdx). [Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares every terminal agent on these defaults.
+
+## Sources
+
+Checked December 4, 2026:
+
+- OpenCode: [home page](https://opencode.ai), [permissions](https://opencode.ai/docs/permissions/)
+- Codex: [pricing](https://learn.chatgpt.com/docs/pricing), [models](https://learn.chatgpt.com/docs/models), [sandboxing](https://learn.chatgpt.com/docs/sandboxing), [repository](https://github.com/openai/codex)
+- Goose: [repository](https://github.com/block/goose)
+- Aider: [repository](https://github.com/Aider-AI/aider)
+- Claude Code: [pricing](https://claude.com/pricing), [model configuration](https://code.claude.com/docs/en/model-config), [permission modes](https://code.claude.com/docs/en/permission-modes), [sandboxing](https://code.claude.com/docs/en/sandboxing)
+- GitHub Copilot: [plans](https://github.com/features/copilot/plans), [about Copilot CLI](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)
+- Zed: [pricing](https://zed.dev/pricing), [external agents](https://zed.dev/docs/ai/external-agents), [repository](https://github.com/zed-industries/zed)
+
+## Next Steps
+
+- [Best Open-Weight Coding Models](./best-open-weight-coding-models.mdx): models to run behind any of these agents
+- [Claude Code Alternatives](./claude-code-alternatives.mdx): the same choice, starting from Anthropic's agent
+- [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): checks before agent code merges
