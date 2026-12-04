@@ -976,6 +976,8 @@ pub enum Body {
   /// Changed lines past [`LARGE_FILE_LINES`].
   Large(usize),
   Hunks,
+  /// A Markdown file's hunks drawn as Markdown.
+  Preview,
 }
 
 /// The inputs to [`body`].
@@ -990,6 +992,8 @@ pub struct BodyInput<'a> {
   pub generated: bool,
   /// "Load diff" was clicked on the generated file.
   pub loaded_generated: bool,
+  /// The Markdown file shows its hunks drawn as Markdown.
+  pub preview: bool,
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
@@ -1030,7 +1034,66 @@ pub fn body(input: &BodyInput) -> Body {
   if a + d > LARGE_FILE_LINES && !input.expanded_large {
     return Body::Large(a + d);
   }
+  if input.preview {
+    return Body::Preview;
+  }
   Body::Hunks
+}
+
+/// What a run of a hunk's lines did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+  Context,
+  Added,
+  Removed,
+}
+
+/// A hunk's lines as runs of Markdown, by what they did. Each run is drawn
+/// on its own, so a code fence a run leaves open is closed there and opened
+/// again in the next.
+pub fn markdown_runs(lines: &[String]) -> Vec<(Run, String)> {
+  let mut runs: Vec<(Run, String)> = Vec::new();
+  let mut fence: Option<&str> = None;
+  for line in lines {
+    let (run, text) = if let Some(text) = line.strip_prefix('+') {
+      (Run::Added, text)
+    } else if let Some(text) = line.strip_prefix('-') {
+      (Run::Removed, text)
+    } else if line.starts_with('\\') {
+      // "\ No newline at end of file"
+      continue;
+    } else {
+      (Run::Context, line.strip_prefix(' ').unwrap_or(line))
+    };
+    match runs.last_mut() {
+      Some((last, body)) if *last == run => {
+        body.push('\n');
+        body.push_str(text);
+      }
+      last => {
+        let mut body = String::new();
+        if let (Some(mark), Some((_, prev))) = (fence, last) {
+          prev.push('\n');
+          prev.push_str(mark);
+          body.push_str(mark);
+          body.push('\n');
+        }
+        body.push_str(text);
+        runs.push((run, body));
+      }
+    }
+    let trimmed = text.trim_start();
+    for mark in ["```", "~~~"] {
+      if trimmed.starts_with(mark) {
+        fence = match fence {
+          Some(open) if open == mark => None,
+          None => Some(mark),
+          open => open,
+        };
+      }
+    }
+  }
+  runs
 }
 
 /// Lines of every loaded working-copy diff, for the large-changeset gate.
@@ -1492,6 +1555,7 @@ mod tests {
       expanded_large: false,
       generated: false,
       loaded_generated: false,
+      preview: false,
     };
     assert_eq!(body(&input("a.png", Some(&loaded))), Body::Collapsed);
     assert_eq!(body(&input("a.rs", None)), Body::Loading);
@@ -1509,6 +1573,76 @@ mod tests {
   }
 
   #[test]
+  fn body_previews_markdown_hunks_once_they_are_read() {
+    let loaded = FileHunks {
+      hunks: vec![hunk("@@ -1 +1 @@", &["+a"])].into(),
+      ..FileHunks::default()
+    };
+    let big = FileHunks {
+      hunks: vec![hunk("@@ -1 +1,251 @@", &["+a"; 251])].into(),
+      ..FileHunks::default()
+    };
+    let input = |status, data, preview| BodyInput {
+      path: "README.md",
+      status,
+      renamed: false,
+      data,
+      collapsed: false,
+      comment_activity: false,
+      expanded_large: false,
+      generated: false,
+      loaded_generated: false,
+      preview,
+    };
+    assert_eq!(body(&input("M", Some(&loaded), false)), Body::Hunks);
+    assert_eq!(body(&input("M", None, true)), Body::Loading);
+    assert_eq!(body(&input("M", Some(&loaded), true)), Body::Preview);
+    assert_eq!(body(&input("M", Some(&big), true)), Body::Large(251));
+    assert_eq!(body(&input("D", Some(&loaded), true)), Body::Deleted);
+  }
+
+  #[test]
+  fn markdown_runs_group_a_hunk_by_change() {
+    let lines: Vec<String> = [
+      " # Title",
+      "-old",
+      "+new",
+      "+more",
+      " tail",
+      "\\ No newline at end of file",
+    ]
+    .iter()
+    .map(|l| l.to_string())
+    .collect();
+    assert_eq!(
+      markdown_runs(&lines),
+      vec![
+        (Run::Context, "# Title".to_string()),
+        (Run::Removed, "old".to_string()),
+        (Run::Added, "new\nmore".to_string()),
+        (Run::Context, "tail".to_string()),
+      ]
+    );
+  }
+
+  #[test]
+  fn markdown_runs_close_a_code_fence_split_between_runs() {
+    let lines: Vec<String> = [" ```rust", "-let a = 1;", "+let a = 2;", " ```"]
+      .iter()
+      .map(|l| l.to_string())
+      .collect();
+    assert_eq!(
+      markdown_runs(&lines),
+      vec![
+        (Run::Context, "```rust\n```".to_string()),
+        (Run::Removed, "```\nlet a = 1;\n```".to_string()),
+        (Run::Added, "```\nlet a = 2;\n```".to_string()),
+        (Run::Context, "```\n```".to_string()),
+      ]
+    );
+  }
+
+  #[test]
   fn body_waits_for_load_diff_on_a_generated_file() {
     let generated = BodyInput {
       path: "Cargo.lock",
@@ -1520,6 +1654,7 @@ mod tests {
       expanded_large: false,
       generated: true,
       loaded_generated: false,
+      preview: false,
     };
     assert_eq!(body(&generated), Body::Generated);
     let loaded = BodyInput {
