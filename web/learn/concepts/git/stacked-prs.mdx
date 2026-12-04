@@ -151,7 +151,7 @@ Do not create a stack for a small change or split code at arbitrary file boundar
 
 Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. Stack tools reduce the bookkeeping, as the section above describes.
 
-Merge order matters. Land layers from the root upward. If a project uses squash merge, expect the lower layer's commit identity to change on `main` and restack the remaining branches.
+Merge order matters. Land layers from the root upward. A [GitHub merge queue](/learn/how-to/github-merge-queue) keeps that order and removes every layer above one that fails. If a project uses squash merge, expect the lower layer's commit identity to change on `main` and restack the remaining branches.
 
 ## Scaling and Operations
 
