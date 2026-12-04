@@ -12,7 +12,11 @@ test("sidebar group fold: leading chevron", async ({ page }) => {
   await capture(page, {
     name: "21-sidebar-group-fold-01-open",
     title: "Repo groups, open",
-    expectations: ["A down chevron sits left of each repository name, on the name's line"],
+    expectations: [
+      "A down chevron sits left of each repository name, on the name's line",
+      "A blue bar at the sidebar's edge spans event-bus, the focused group",
+      "docs-site has no bar",
+    ],
     clip,
   });
   const fold = page.getByRole("button", { name: "Collapse docs-site" });
@@ -22,7 +26,10 @@ test("sidebar group fold: leading chevron", async ({ page }) => {
   await capture(page, {
     name: "21-sidebar-group-fold-02-shut",
     title: "docs-site folded",
-    expectations: ["docs-site shows a right chevron left of its name", "event-bus stays open"],
+    expectations: [
+      "docs-site shows a right chevron left of its name",
+      "event-bus stays open, its blue edge bar unbroken",
+    ],
     clip,
   });
 
