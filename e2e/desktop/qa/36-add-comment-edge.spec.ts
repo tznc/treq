@@ -15,7 +15,7 @@ async function openWorkspace(page: Page, title: string) {
   await settle(page, 800);
 }
 
-const GUTTER = /^(Removed )?[Ll]ine \d+/;
+const GUTTER = /^(Line|Removed line) \d+/;
 
 /// Hovers the row of `plus`, then checks its center is on a gutter's right edge.
 async function straddles(page: Page, plus: Locator, name: string, title: string) {
