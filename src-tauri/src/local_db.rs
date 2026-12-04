@@ -2717,7 +2717,7 @@ mod tests {
     );
 
     save_pending_review(&scope, 4, "[]", Some("[]"), Some("pending draft"), None).unwrap();
-    save_file_browser_review(&scope, 4, "[]", Some("browser draft")).unwrap();
+    save_file_browser_review(&scope, Some(4), "[]", Some("browser draft")).unwrap();
 
     assert_eq!(
       get_pending_review(&scope, 4)
@@ -2728,7 +2728,7 @@ mod tests {
       Some("pending draft")
     );
     assert_eq!(
-      get_file_browser_review(&scope, 4)
+      get_file_browser_review(&scope, Some(4))
         .unwrap()
         .unwrap()
         .summary_text
