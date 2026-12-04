@@ -1672,9 +1672,19 @@ impl Render for Lightbox {
           .role(gpui::Role::Button)
           .aria_label("Copy path")
           .truncate()
+          .px_4()
+          .py_2()
+          .rounded_full()
+          .border_1()
+          .border_color(chrome(0.15))
+          .bg(scrim(0.4))
+          .shadow_lg()
           .cursor_pointer()
           .text_color(chrome(0.8))
-          .hover(|s| s.text_color(chrome(1.)))
+          .hover(|s| {
+            s.text_color(chrome(1.))
+              .bg(theme::palette(true).hover_on_dark())
+          })
           .on_click(cx.listener(|view, _, _, cx| view.copy_path(cx)))
           .child(asset.title.clone());
         let tip = Some(TooltipContent::Text("Click to copy path".into()));

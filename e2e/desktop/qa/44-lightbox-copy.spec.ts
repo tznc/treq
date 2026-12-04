@@ -36,6 +36,7 @@ test("lightbox copy: text from the button, path from the title", async ({ page }
     rest: false,
     expectations: [
       "A tooltip reading 'Click to copy path' shows above the file name notes.txt",
+      "The file name sits in its own rounded pill, styled like the actions pill",
       "The actions pill holds copy, reveal and close buttons",
     ],
   });
