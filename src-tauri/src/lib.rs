@@ -259,9 +259,9 @@ enum DeepLinkKind {
   PrOpen,
   /// `treq://repo/open?repo=owner/repo`: show a repository's window.
   RepoOpen,
-  /// `treq://agent/kickoff?repo=owner/repo&branch=b&prompt=p`: start an agent
-  /// from a browser, which knows the GitHub repository but not its checkout.
-  AgentKickoff,
+  /// `treq://agent/start?repo=owner/repo&prompt=p`: start an agent from a
+  /// browser, which knows the GitHub repository but not its checkout.
+  GithubAgent,
   /// `treq://claude/session?id=session_…`: run a Claude Code on the web
   /// session as a terminal agent.
   ClaudeSession,
@@ -273,7 +273,10 @@ enum DeepLinkKind {
 #[cfg(desktop)]
 fn classify_deep_link(url: &str) -> DeepLinkKind {
   if url.starts_with("treq://agent/start?") {
-    return DeepLinkKind::Agent;
+    return match crate::core::pr_link::parse_github_agent_link(url) {
+      Some(_) => DeepLinkKind::GithubAgent,
+      None => DeepLinkKind::Agent,
+    };
   }
   match url::Url::parse(url) {
     Ok(parsed)
@@ -303,13 +306,6 @@ fn classify_deep_link(url: &str) -> DeepLinkKind {
         && parsed.path() == "/open" =>
     {
       DeepLinkKind::RepoOpen
-    }
-    Ok(parsed)
-      if parsed.scheme() == "treq"
-        && parsed.host_str() == Some("agent")
-        && parsed.path() == "/kickoff" =>
-    {
-      DeepLinkKind::AgentKickoff
     }
     Ok(parsed)
       if parsed.scheme() == "treq"
@@ -449,14 +445,14 @@ fn repo_open_deep_link(app: &AppHandle, url: &str) {
   }
 }
 
-/// `treq://agent/kickoff?repo=owner/repo&branch=b&prompt=p`: the window open
+/// `treq://agent/start?repo=owner/repo[&branch=b]&prompt=p`: the window open
 /// on that GitHub repository starts the agent; with none, the last focused
 /// window says so.
 #[cfg(feature = "gui")]
 #[cfg(desktop)]
-fn agent_kickoff_deep_link(app: &AppHandle, url: &str) {
-  let Some(link) = crate::core::pr_link::parse_agent_kickoff_link(url) else {
-    log::info!("agent kickoff deep link ignored (malformed)");
+fn github_agent_deep_link(app: &AppHandle, url: &str) {
+  let Some(link) = crate::core::pr_link::parse_github_agent_link(url) else {
+    log::info!("github agent deep link ignored (malformed)");
     return;
   };
   let found = window_label_for_github_repo(app, &link.repo);
@@ -466,7 +462,7 @@ fn agent_kickoff_deep_link(app: &AppHandle, url: &str) {
     paths.get(label).cloned()
   });
   let Some(label) = found.or_else(|| resolve_menu_target_label(app)) else {
-    log::info!("agent kickoff deep link ignored (no window)");
+    log::info!("github agent deep link ignored (no window)");
     return;
   };
   if let Some(window) = app.get_window(&label) {
@@ -475,7 +471,7 @@ fn agent_kickoff_deep_link(app: &AppHandle, url: &str) {
     window.set_focus().ignore_closed();
   }
   #[cfg(feature = "gpui-shell")]
-  gpui_shell::launch::agent_kickoff(app, label, repo_path, link);
+  gpui_shell::launch::github_agent(app, label, repo_path, link);
   #[cfg(not(feature = "gpui-shell"))]
   let _ = (repo_path, link);
 }
@@ -1089,7 +1085,7 @@ pub fn run() {
               DeepLinkKind::SkillInstall => skill_install_deep_link(&handle, &url),
               DeepLinkKind::PrOpen => pr_open_deep_link(&handle, &url),
               DeepLinkKind::RepoOpen => repo_open_deep_link(&handle, &url),
-              DeepLinkKind::AgentKickoff => agent_kickoff_deep_link(&handle, &url),
+              DeepLinkKind::GithubAgent => github_agent_deep_link(&handle, &url),
               DeepLinkKind::ClaudeSession => claude_session_deep_link(&handle, &url),
               DeepLinkKind::Unknown => log::info!("deep link ignored (unrecognized url)"),
             }
@@ -1528,11 +1524,11 @@ mod tests {
   }
 
   #[test]
-  fn classifies_agent_kickoff_link_as_agent_kickoff() {
-    let url = "treq://agent/kickoff?repo=tznc%2Ftreq&branch=main&prompt=why";
+  fn classifies_a_github_agent_start_link_as_github_agent() {
+    let url = "treq://agent/start?repo=tznc%2Ftreq&branch=main&prompt=why";
     assert_eq!(
       super::classify_deep_link(url),
-      super::DeepLinkKind::AgentKickoff
+      super::DeepLinkKind::GithubAgent
     );
   }
 
@@ -1553,6 +1549,7 @@ mod tests {
       "https://treq.dev/auth/callback?token=abc",
       "treq://settings",
       "treq://skill/uninstall?id=anthropic%2Fpdf",
+      "treq://agent/kickoff?repo=tznc%2Ftreq&branch=main&prompt=why",
       "not a url",
     ] {
       assert_eq!(

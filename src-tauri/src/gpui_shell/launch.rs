@@ -313,24 +313,24 @@ pub(super) fn start_deep_link(host: &dyn WindowHost, request: &AgentDeepLinkRequ
   }
 }
 
-/// A `treq://agent/kickoff` link for window `label`, open on `repo_path`
-/// (`None`: no window has the link's repository open).
-pub fn agent_kickoff(
+/// A `treq://agent/start` link from GitHub for window `label`, open on
+/// `repo_path` (`None`: no window has the link's repository open).
+pub fn github_agent(
   app: &AppHandle,
   label: String,
   repo_path: Option<String>,
-  link: crate::core::pr_link::KickoffLink,
+  link: crate::core::pr_link::GithubAgentLink,
 ) {
   let backend = Backend::new(app.clone(), label);
-  std::thread::spawn(move || start_kickoff(&backend, repo_path.as_deref(), &link));
+  std::thread::spawn(move || start_github_agent(&backend, repo_path.as_deref(), &link));
 }
 
-/// Starts a kickoff link's agent in `repo` on the workspace of its branch,
+/// Starts a GitHub link's agent in `repo` on the workspace of its branch,
 /// else in the home repository; toasts without the repository. Blocks.
-pub(super) fn start_kickoff(
+pub(super) fn start_github_agent(
   host: &dyn WindowHost,
   repo: Option<&str>,
-  link: &crate::core::pr_link::KickoffLink,
+  link: &crate::core::pr_link::GithubAgentLink,
 ) {
   let Some(repo) = repo else {
     host.show_toast(Toast::error("Repository not open").description(format!(
@@ -342,7 +342,11 @@ pub(super) fn start_kickoff(
   let workspaces = host.workspaces(repo).unwrap_or_default();
   let request = LaunchRequest {
     repo_path: repo.to_string(),
-    workspace_id: launch::find_workspace_by_branch(&workspaces, &link.branch).map(|w| w.id),
+    workspace_id: link
+      .branch
+      .as_deref()
+      .and_then(|branch| launch::find_workspace_by_branch(&workspaces, branch))
+      .map(|w| w.id),
     prompt: Some(link.prompt.clone()),
     ..Default::default()
   };

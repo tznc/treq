@@ -1,8 +1,9 @@
 //! Links to a pull request in Treq: `treq://pr/open?repo={owner}/{repo}&number={n}`.
 //! treq.dev/open/pr/{owner}/{repo}/{n} redirects to it in the browser.
 //! `treq://repo/open?repo={owner}/{repo}` shows the repository's window, and
-//! `treq://agent/kickoff?repo={owner}/{repo}&branch={b}&prompt={p}` starts an
+//! `treq://agent/start?repo={owner}/{repo}[&branch={b}]&prompt={p}` starts an
 //! agent in it: the links a browser can make, knowing only the GitHub names.
+//! (The desktop's own `agent/start` links name a local checkout instead.)
 //! `treq://claude/session?id={session}[&repo={owner}/{repo}&pr={n}]` runs a
 //! Claude Code on the web session as a terminal agent.
 
@@ -31,23 +32,24 @@ pub fn parse_repo_open_link(url: &str) -> Option<String> {
   github_repo(&treq_link(url, "repo", "/open")?)
 }
 
-/// What a `treq://agent/kickoff` link asks: an agent with `prompt` on
-/// `branch` of GitHub repository `repo`, wherever a window has it open.
+/// What a `treq://agent/start` link from a browser asks: an agent with
+/// `prompt` on `branch` (else the home repository) of GitHub repository
+/// `repo`, wherever a window has it open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KickoffLink {
+pub struct GithubAgentLink {
   pub repo: String,
-  pub branch: String,
+  pub branch: Option<String>,
   pub prompt: String,
 }
 
-/// The agent a `treq://agent/kickoff` link asks for, or `None` for any other
-/// link.
-pub fn parse_agent_kickoff_link(url: &str) -> Option<KickoffLink> {
-  let parsed = treq_link(url, "agent", "/kickoff")?;
+/// The agent a `treq://agent/start` link naming a GitHub `owner/repo` asks
+/// for, or `None` for any other link, a local checkout's among them.
+pub fn parse_github_agent_link(url: &str) -> Option<GithubAgentLink> {
+  let parsed = treq_link(url, "agent", "/start")?;
   let filled = |name: &str| param(&parsed, name).filter(|v| !v.trim().is_empty());
-  Some(KickoffLink {
+  Some(GithubAgentLink {
     repo: github_repo(&parsed)?,
-    branch: filled("branch")?,
+    branch: filled("branch"),
     prompt: filled("prompt")?,
   })
 }
@@ -240,25 +242,34 @@ mod tests {
   }
 
   #[test]
-  fn reads_an_agent_kickoff_link() {
+  fn reads_a_github_agent_start_link() {
     assert_eq!(
-      parse_agent_kickoff_link(
-        "treq://agent/kickoff?repo=tznc%2Ftreq&branch=claude%2Fx&prompt=src%2Fa.rs%3A4%0A%0Awhy%3F"
+      parse_github_agent_link(
+        "treq://agent/start?repo=tznc%2Ftreq&branch=claude%2Fx&prompt=src%2Fa.rs%3A4%0A%0Awhy%3F"
       ),
-      Some(KickoffLink {
+      Some(GithubAgentLink {
         repo: "tznc/treq".into(),
-        branch: "claude/x".into(),
+        branch: Some("claude/x".into()),
         prompt: "src/a.rs:4\n\nwhy?".into(),
       })
     );
+    assert_eq!(
+      parse_github_agent_link("treq://agent/start?repo=tznc%2Ftreq&prompt=why"),
+      Some(GithubAgentLink {
+        repo: "tznc/treq".into(),
+        branch: None,
+        prompt: "why".into(),
+      })
+    );
     for url in [
-      "treq://agent/kickoff?repo=tznc%2Ftreq&branch=main",
-      "treq://agent/kickoff?repo=tznc%2Ftreq&prompt=why",
-      "treq://agent/kickoff?repo=tznc%2Ftreq&branch=main&prompt=%20",
-      "treq://agent/kickoff?repo=tznc&branch=main&prompt=why",
-      "treq://agent/start?repo=tznc%2Ftreq&branch=main&prompt=why",
+      "treq://agent/start?repo=tznc%2Ftreq&branch=main",
+      "treq://agent/start?repo=tznc%2Ftreq&branch=main&prompt=%20",
+      "treq://agent/start?repo=tznc&branch=main&prompt=why",
+      // A local checkout: the desktop's own agent/start link.
+      "treq://agent/start?repo=%2Ftmp%2Frepo&branch=main&prompt=why&mode=edit&agent=codex&request_id=1",
+      "treq://agent/kickoff?repo=tznc%2Ftreq&branch=main&prompt=why",
     ] {
-      assert_eq!(parse_agent_kickoff_link(url), None, "{url}");
+      assert_eq!(parse_github_agent_link(url), None, "{url}");
     }
   }
 
