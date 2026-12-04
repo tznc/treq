@@ -24,7 +24,7 @@ By the end, your project will contain:
 
 You need VS Code 1.98 or later, an Anthropic account with Claude Code access, and a local Git repo. The repo must have a working TypeScript test command.
 
-The VS Code extension includes Claude Code for its chat panel. Install the standalone command-line tool only if you also want to run `claude` in a terminal.
+The VS Code extension includes Claude Code for its chat panel. Install the standalone command-line tool only if you also want to run `claude` in a terminal. Anthropic also ships a desktop app and a web UI, which [Claude Code GUI options](/compare/claude-code-gui) compares with third-party apps.
 
 ## Install the VS Code Extension
 

@@ -1,0 +1,107 @@
+---
+sidebar_position: 19
+title: "Claude Code GUI: Desktop App, UI and Alternatives (2026)"
+description: "Claude Code GUI options compared: Anthropic's desktop app, IDE extensions and web UI, plus Treq, Conductor, Paradev, Orca and other apps."
+---
+
+# Claude Code GUI: Desktop App, UI and Alternatives
+
+_Claude Code started in the terminal. Anthropic now ships its own desktop app, editor extensions and a web UI, and several third-party apps wrap the CLI in windows of their own._
+
+A Claude Code GUI is any graphical interface that drives the Claude Code agent instead of a bare terminal prompt. Anthropic's options give you one agent session per window or tab, with visual diffs. Third-party apps add what Anthropic leaves out, such as stacked branches or several agent vendors side by side. Facts below were checked against each vendor's own site, docs or repository as of December 4, 2026.
+
+## What People Mean by a Claude Code GUI
+
+People who search for a Claude Code UI usually want one of three things:
+
+- **A window instead of a terminal.** Chat with the agent and read its replies without learning terminal shortcuts.
+- **Visual diff review.** See what the agent changed file by file and comment on lines before anything is committed.
+- **Several sessions at once.** Run [parallel coding agents](/learn/parallel-coding-agents) on one repository and switch between them without juggling terminal tabs.
+
+Anthropic's desktop app covers all three for Claude alone. The third-party apps below are worth a look when you also run other agents, or when your tasks depend on each other.
+
+## At a Glance
+
+| Option | Made by | Form | Platforms | Price |
+| --- | --- | --- | --- | --- |
+| Claude desktop app, Code tab | Anthropic | Desktop app | macOS, Windows, Linux beta | Included with a paid Claude plan |
+| VS Code and JetBrains extensions | Anthropic | Editor panel | Wherever the editor runs | Included with Claude Code access |
+| Claude Code on the web | Anthropic | Browser and mobile app | Desktop browsers, iOS, Android | Uses your Claude plan |
+| Treq | Treq | Desktop app | macOS, Windows, Linux | Free, Apache 2.0. Pro $15 per user per month |
+| Conductor | Conductor | Desktop app | macOS | Not listed on its site |
+| Paradev, formerly Superset | Paradev | Desktop app | macOS, Linux AppImage | Free. Pro $20, Team $60, Ultra $200 per user per month |
+| Orca | Stably | Desktop app with mobile companion | macOS, Windows, Linux | Free, MIT |
+| emdash | Emdash | Desktop app | macOS, Windows, Linux | Free, open source |
+| Claude Squad | smtg-ai | Terminal UI | Installs with Homebrew or a script | Free, AGPL-3.0 |
+| Nimbalyst | Nimbalyst | Desktop app | macOS, Windows, Linux | Individual free. Teams beta free for now |
+
+## The Claude Code Desktop App
+
+The Claude desktop app has a **Code** tab, which is Claude Code with a graphical interface. It bundles Claude Code, so you do not install the CLI separately. Builds exist for macOS on Intel and Apple Silicon, Windows on x64 and ARM64, and Ubuntu or Debian as a beta. The app needs a [paid Claude plan](https://claude.com/pricing). [Claude Code pricing](/learn/guides/claude-code-pricing) covers what each plan includes.
+
+What the Code tab adds over the terminal, per the [desktop docs](https://code.claude.com/docs/en/desktop):
+
+- **Parallel sessions.** Each session has its own chat history and project folder. You can open sessions side by side in split view.
+- **Worktree toggle.** In a Git repository, a session can run in its own [git worktree](/learn/concepts/git/git-worktrees), stored under `.claude/worktrees/` by default.
+- **Diff view.** Review changes file by file, comment on lines, and submit the comments together.
+- **Pull request status.** The app shows CI status and can turn on GitHub auto-merge. Both need the GitHub CLI.
+- **Cloud sessions.** Sessions can run on Anthropic's machines and keep going after you close the app. They count toward your plan's usage with no separate compute charge.
+
+Run `/desktop` in a terminal session to continue it in the app. The desktop app runs Claude only, and it does not track how one session's branch depends on another's.
+
+## Claude Code in VS Code and JetBrains
+
+If you live in an editor, the extensions are the lightest Claude Code UI. The [VS Code extension](https://code.claude.com/docs/en/vs-code) adds inline diffs, @-mentions, plan review and conversation history in an editor panel. It also installs in Cursor, which renamed itself Grok Build on November 30, 2026. The [JetBrains plugin](https://code.claude.com/docs/en/jetbrains) works in IntelliJ IDEA, PyCharm, WebStorm and other JetBrains IDEs, and needs the Claude Code CLI installed separately. [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code) walks through the VS Code extension end to end.
+
+## Claude Code on the Web
+
+[Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) runs at claude.ai/code with no local setup. Sessions run in the cloud, so you can start a long task, work on repositories you have not cloned, and run several tasks in parallel. The Claude apps for iOS and Android show the same sessions. `claude --teleport` pulls a web session into your terminal.
+
+## Third-Party Claude Code GUIs
+
+The apps in the sections below start the Claude Code CLI for you, give each session its own working copy, and add a review screen. Most also run Codex and other agents.
+
+## Treq
+
+[Treq](/) is the app this site documents, so weigh this entry with that in mind. It is a free, Apache 2.0 desktop app for macOS, Windows and Linux. Each task gets its own [workspace](/docs/concepts/workspaces), and Claude Code is the default agent. Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI also run there, as [Agent Sessions](/docs/concepts/agent-sessions) lists.
+
+Treq runs the agent in an integrated terminal, so you still talk to Claude Code as you would in a shell. The graphical parts are around it: a dashboard of workspaces, PR-style diffs with line comments you send back to the agent, and stacks. When a lower workspace changes, Treq rebases the workspaces above it. [Pro](/pricing) costs $15 per user per month and adds the Treq GitHub App and Linear.
+
+## Conductor
+
+Conductor runs Claude Code, Codex and Cursor agents in isolated workspaces on a Mac. It announced on November 4, 2026 that it was joining Meta. On November 13 it posted that [Conductor isn't shutting down](https://conductor.build/changelog/0.94.2-conductor-is-back). See [Treq vs Conductor](./treq-vs-conductor.mdx).
+
+## Paradev, Formerly Superset
+
+[Paradev](https://paradev.com) is an MIT-licensed desktop app that runs any CLI agent, Claude Code included, in one Git worktree per task. It runs on macOS and as a Linux AppImage, with no Windows build. Paradev does not proxy model calls, so you bring your own Claude subscription or API key. See [Treq vs Paradev](./treq-vs-superset.mdx).
+
+## Orca
+
+[Orca](https://github.com/stablyai/orca) is MIT-licensed and runs on macOS, Windows and Linux, with iOS and Android apps for checking on agents. It works with any CLI agent, splits tasks into worktrees, and adds a built-in browser, SSH hosts and per-worktree cloud VMs. See [Treq vs Orca](./treq-vs-orca.mdx).
+
+## emdash
+
+[emdash](https://emdash.com) offers an open source desktop app for macOS, Windows and Linux that runs Claude Code, Codex, Cursor, OpenCode and other agents. Newer development has moved to Emdash 2.0, a cloud product in early access. See [Treq vs emdash](./treq-vs-emdash.mdx).
+
+## Claude Squad
+
+[Claude Squad](https://github.com/smtg-ai/claude-squad) is a terminal UI, not a window app. It runs each Claude Code, Codex or Gemini session in tmux and its own worktree, and you drive it with single-key commands. Pick it if you want a session manager but not a desktop app. See [Treq vs Claude Squad](./treq-vs-claude-squad.mdx).
+
+## Nimbalyst and Vibe Kanban
+
+[Nimbalyst](https://nimbalyst.com) replaced Crystal, which its maintainers deprecated in February 2026. It runs Claude Code, Codex, OpenCode and Copilot sessions with worktrees, a tracker and visual editing for documents and diagrams. [Vibe Kanban](https://vibekanban.com) puts agent sessions on a kanban board and starts with `npx vibe-kanban`. Its company is sunsetting it, and the project continues as community-maintained open source. See [Treq vs Vibe Kanban](./treq-vs-vibe-kanban.mdx).
+
+## How to Choose
+
+- **You use only Claude and want a window.** Start with the Claude desktop app. It is already in your plan.
+- **You work in an editor all day.** Use the VS Code or JetBrains extension.
+- **You want to start tasks from a phone or without a local clone.** Use Claude Code on the web.
+- **You run Claude Code next to Codex or other agents.** Pick a third-party app such as Paradev, Orca or emdash.
+- **Your agent tasks build on each other.** Pick Treq, which stacks workspaces and rebases the ones above when a lower one changes.
+
+## Next Steps
+
+- [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): the same setup with plain worktrees and terminals
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field, including tools for other agents
+- [Cursor vs Claude Code](./cursor-vs-claude-code.mdx): an editor with a built-in agent against Claude Code
+- [Claude Code Review](/learn/how-to/claude-code-review): review what the agent wrote before it merges
