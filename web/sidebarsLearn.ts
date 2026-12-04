@@ -47,6 +47,7 @@ const sidebars: SidebarsConfig = {
             'concepts/git/git-reflog',
             'concepts/git/zdiff3',
             'concepts/git/git-rerere',
+            'concepts/git/git-cherry-pick',
             'concepts/git/cherry-pick-vs-rebase',
             'concepts/git/force-with-lease',
             'concepts/git/stacked-prs',
