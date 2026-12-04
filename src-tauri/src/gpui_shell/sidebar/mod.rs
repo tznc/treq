@@ -6,22 +6,18 @@
 use crate::gpui_shell::ui::{self, zpx, A11yDisabledExt as _, TextSize, Tone};
 use crate::result_ext::ResultExt;
 use gpui_kit::base::ObservedElement;
-use std::{
-  cell::{Cell, RefCell},
-  rc::Rc,
-  time::Duration,
-};
+use std::{cell::Cell, rc::Rc, time::Duration};
 use treq_ui::SelectorExt as _;
 
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, svg, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point,
-  Role, SharedString, StyleRefinement, Transformation, Window,
+  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Role,
+  SharedString, StyleRefinement, Transformation, Window,
 };
 
 use super::{
-  popup::{PopupRequest, PopupSink, Side, TooltipContent},
+  popup::{MenuAnchor, Side, TooltipContent},
   screen::prefetch,
   theme::{self, Palette},
   title_bar,
@@ -342,11 +338,8 @@ pub type ActionSink = Rc<dyn Fn(SidebarAction, &mut App)>;
 pub struct Sidebar {
   snapshot: SidebarSnapshot,
   sink: ActionSink,
-  popups: PopupSink,
-  /// The element whose tooltip popup is open.
-  tooltip_sent: Rc<RefCell<Option<SharedString>>>,
   /// Where the last right-click was, for placing its menu.
-  menu_anchor: Rc<Cell<Point<Pixels>>>,
+  menu_anchor: Rc<Cell<MenuAnchor>>,
   /// The project button's last painted bounds, for its menu's anchor.
   project_button_bounds: Rc<Cell<gpui::Bounds<Pixels>>>,
   /// The project menu is open, so the button's chevron points up.
@@ -429,15 +422,13 @@ fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
 }
 
 impl Sidebar {
-  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink, popups: PopupSink) -> Self {
+  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
     let items = items(&snapshot);
     Self {
       list: ListState::new(items.len(), ListAlignment::Top, px(200.)),
       items,
       snapshot,
       sink,
-      popups,
-      tooltip_sent: Rc::default(),
       menu_anchor: Rc::default(),
       project_button_bounds: Rc::default(),
       project_menu_open: false,
@@ -484,7 +475,7 @@ impl Sidebar {
   }
 
   /// Where the last right-click was, in the window's coordinates.
-  pub fn menu_anchor(&self) -> Point<Pixels> {
+  pub fn menu_anchor(&self) -> MenuAnchor {
     self.menu_anchor.get()
   }
 
@@ -601,7 +592,7 @@ impl Sidebar {
     let anchor = self.menu_anchor.clone();
     move |event, _, cx| {
       cx.stop_propagation();
-      anchor.set(event.position);
+      anchor.set(MenuAnchor::Pointer(event.position));
       sidebar
         .update(cx, |this, cx| {
           if this.tooltip.take().is_some() {
@@ -662,6 +653,13 @@ impl Sidebar {
       cx.background_executor().timer(TOOLTIP_DELAY).await;
       this
         .update(cx, |this, cx| {
+          // An open menu's popup window would cover the tooltip.
+          if crate::gpui_shell::popup::menu_open() {
+            if this.tooltip.as_ref().is_some_and(|(k, _)| *k == key) {
+              this.tooltip = None;
+            }
+            return;
+          }
           if let Some((k, shown)) = this.tooltip.as_mut() {
             if *k == key && !*shown {
               *shown = true;
@@ -678,50 +676,16 @@ impl Sidebar {
     matches!(&self.tooltip, Some((k, true)) if k.as_ref() == key)
   }
 
-  /// A layer over the element whose tooltip shows, which opens the tooltip
-  /// popup beside the element once its bounds are known.
-  /// Reports the bounds of its parent, `border` px wide borders included,
-  /// as the anchor of the tooltip `key`.
+  /// The tooltip `content` on `side` of the element it is a child of,
+  /// `border` px wide borders included.
   fn tooltip_anchor(
     &self,
-    key: SharedString,
     side: Side,
     content: TooltipContent,
     border: f32,
+    cx: &App,
   ) -> impl IntoElement {
-    let sent = self.tooltip_sent.clone();
-    let popups = self.popups.clone();
-    let dark = self.snapshot.dark;
-    gpui::canvas(
-      move |anchor, _, cx| {
-        if sent.borrow().as_ref() != Some(&key) {
-          *sent.borrow_mut() = Some(key);
-          popups(
-            PopupRequest::ShowTooltip {
-              anchor,
-              side,
-              content,
-              dark,
-            },
-            cx,
-          );
-        }
-      },
-      |_, _, _, _| {},
-    )
-    .absolute()
-    .top(zpx(-border))
-    .left(zpx(-border))
-    .right(zpx(-border))
-    .bottom(zpx(-border))
-  }
-
-  /// Closes the tooltip popup once no tooltip shows.
-  fn sync_tooltip_popup(&self, cx: &mut App) {
-    let shown = matches!(self.tooltip, Some((_, true)));
-    if !shown && self.tooltip_sent.borrow_mut().take().is_some() {
-      (self.popups)(PopupRequest::HideTooltip, cx);
-    }
+    crate::gpui_shell::tooltips::overlay(side, &content, self.snapshot.dark, border, cx)
   }
 }
 
@@ -783,7 +747,6 @@ fn icon(path: &'static str, size: f32, color: Hsla) -> gpui::Svg {
 
 impl Render for Sidebar {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    self.sync_tooltip_popup(cx);
     let snapshot = &self.snapshot;
     let palette = theme::palette(snapshot.dark);
     let width = self.width();
@@ -1045,12 +1008,7 @@ impl Sidebar {
           .when(!disabled, |this| this.on_click(self.on_action(action))),
       )
       .when(self.tooltip_shown(id), |this| {
-        this.child(self.tooltip_anchor(
-          id.into(),
-          Side::Bottom,
-          TooltipContent::Text(tip.into()),
-          0.,
-        ))
+        this.child(self.tooltip_anchor(Side::Bottom, TooltipContent::Text(tip.into()), 0., cx))
       })
   }
 
@@ -1107,7 +1065,7 @@ impl Sidebar {
         }),
       )
       .when(self.tooltip_shown(&id), |this| {
-        this.child(self.tooltip_anchor(id.clone(), side, TooltipContent::Text(tip.into()), 0.))
+        this.child(self.tooltip_anchor(side, TooltipContent::Text(tip.into()), 0., cx))
       })
       // Swallow clicks on a disabled button too, so the row is not selected.
       .on_click(if disabled {
@@ -1190,13 +1148,25 @@ impl Sidebar {
         .min_w_0()
         .child(
           div()
+            .relative()
             .flex()
             .items_center()
-            .gap_1()
             .min_w_0()
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(div().min_w_0().truncate().child(name.clone()))
-            .children(fold),
+            // The chevron hangs in the gutter left of the name, so the text keeps its place.
+            .when_some(fold, |this, fold| {
+              this.child(
+                div()
+                  .absolute()
+                  .left(zpx(-20.))
+                  .top_0()
+                  .bottom_0()
+                  .flex()
+                  .items_center()
+                  .child(fold),
+              )
+            }),
         )
         .when_some(
           repo.home_ref.clone().filter(|_| !repo.missing),
@@ -1243,7 +1213,7 @@ impl Sidebar {
       .relative()
       .gap_1p5()
       .mx_2()
-      // A group header spans its rows to align its chevron with their status dots.
+      // A group header spans its rows, its chevron in the gutter left of the name.
       .when(group_header, |this| this.mx_0().pl_4())
       .rounded_md()
       .text_color(palette.sidebar_foreground)
@@ -1266,12 +1236,11 @@ impl Sidebar {
         repo.active && self.hovered_row.as_ref() == Some(&key),
         |this| this.child(self.row_actions("home", None, palette, cx)),
       )
-      .on_hover(cx.listener({
-        let key = key.clone();
-        move |this, hovered: &bool, _, cx| this.hover_row_tooltip(key.clone(), *hovered, cx)
+      .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        this.hover_row_tooltip(key.clone(), *hovered, cx)
       }))
       .when(shown, |this| {
-        this.overlay(self.tooltip_anchor(key.clone(), Side::Right, tip, 0.))
+        this.overlay(self.tooltip_anchor(Side::Right, tip, 0., cx))
       })
       .on_click(self.on_action(SidebarAction::SelectHome {
         repo_path: repo.path.clone(),
@@ -1354,7 +1323,7 @@ impl Sidebar {
               .when(!saved, |this| this.text_color(palette.muted_foreground))
               .child(name),
           )
-          .child(div().selector("project-chevron").flex().flex_none().child(
+          .child(
             icon(theme::ICON_CHEVRON_DOWN, 14., palette.muted_foreground).with_animation(
               // A new id each time the menu opens or closes starts the turn.
               ("project-chevron", generation * 2 + u64::from(open)),
@@ -1365,36 +1334,36 @@ impl Sidebar {
                 )))
               },
             ),
-          ))
+          )
           .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             this.hover_tooltip(key.clone(), *hovered, cx)
           }))
-          // Where the button is, so its menu opens under it.
-          .child({
+          .on_click({
             let bounds = bounds.clone();
-            gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-              .absolute()
-              .top_0()
-              .left_0()
-              .size_full()
-          })
-          .on_click(move |_, _, cx| {
-            let b = bounds.get();
-            anchor.set(gpui::point(b.left(), b.bottom() + gpui::px(4.)));
-            this
-              .update(cx, |this, cx| {
-                this.menu_generation += 1;
-                this.project_menu_open = true;
-                cx.notify();
-              })
-              .ignore_closed();
-            sink(SidebarAction::ProjectMenu, cx);
+            move |_, _, cx| {
+              anchor.set(MenuAnchor::Button(bounds.get()));
+              this
+                .update(cx, |this, cx| {
+                  this.menu_generation += 1;
+                  this.project_menu_open = true;
+                  cx.notify();
+                })
+                .ignore_closed();
+              sink(SidebarAction::ProjectMenu, cx);
+            }
           }),
+      )
+      // The button's outer edge, so its menu opens under it at its width.
+      .child(
+        gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+          .absolute()
+          .top_0()
+          .left_0()
+          .size_full(),
       )
       .when(self.tooltip_shown("project-button"), |this| {
         this.child(
           self.tooltip_anchor(
-            "project-button".into(),
             Side::Bottom,
             TooltipContent::Text(
               if self.snapshot.project.is_some() {
@@ -1405,6 +1374,7 @@ impl Sidebar {
               .into(),
             ),
             0.,
+            cx,
           ),
         )
       })
@@ -1412,7 +1382,7 @@ impl Sidebar {
 
   /// A repository's group header in a window with several: the
   /// repository's home row (its clone and checked-out branch), with a fold
-  /// chevron after the name.
+  /// chevron left of the name.
   fn group_header(
     &self,
     repo: &RepoSection,
@@ -1723,7 +1693,7 @@ impl Sidebar {
         }
       }))
       .when(self.tooltip_shown(&key), |this| {
-        this.overlay(self.tooltip_anchor(key.clone(), Side::Right, tip, 0.))
+        this.overlay(self.tooltip_anchor(Side::Right, tip, 0., cx))
       })
       .when(!row.archiving && repo_active, |this| {
         this.on_click(self.on_row_click(id))

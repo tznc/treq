@@ -59,6 +59,16 @@ fn commits_tab_lists_commits_and_opens_their_diffs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn commits_tab_shows_each_commits_author(cx: &mut TestAppContext) {
+  let (mut h, _host) = workspace_harness(cx, commits_host(), commits_route());
+  let authors = h
+    .rendered()
+    .query_all_by_role(gpui_testing_library::by::role(gpui::Role::Label).name("Zn"))
+    .len();
+  assert_eq!(authors, 2);
+}
+
+#[gpui::test]
 fn commits_tab_rewrites_commits_in_the_home_repo(cx: &mut TestAppContext) {
   let mut route = route_json(None, "main");
   route["code"] = true.into();

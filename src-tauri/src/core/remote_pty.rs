@@ -237,6 +237,7 @@ fn profile_export(agent: RemoteAgentId, profile: Option<&str>) -> Option<String>
   let id = match agent {
     RemoteAgentId::Claude => "claude",
     RemoteAgentId::Codex => "codex",
+    RemoteAgentId::Gemini => "gemini",
     _ => return None,
   };
   let profile = AgentProfile {
@@ -246,7 +247,7 @@ fn profile_export(agent: RemoteAgentId, profile: Option<&str>) -> Option<String>
   let var = agent_profiles::config_dir_var(id)?;
   let dir = agent_profiles::config_dir(std::path::Path::new(".treq"), &profile);
   Some(format!(
-    "export {var}=\"$HOME\"/{}; ",
+    "export {var}=\"$HOME\"/{}; mkdir -p \"${var}\"; ",
     crate::core::remote::shell_quote(&dir.to_string_lossy())
   ))
 }
@@ -880,10 +881,31 @@ mod tests {
         home.path().display()
       )
     );
+    // Codex refuses to start when its CODEX_HOME is missing.
+    assert!(home
+      .path()
+      .join(".treq/agent-profiles/claude/work")
+      .is_dir());
     assert_eq!(run(None), "\n");
     // A name that isn't a valid profile never reaches the command line.
     assert_eq!(run(Some("$(touch pwned)")), "\n");
     assert!(!home.path().join("pwned").exists());
+  }
+
+  #[test]
+  fn gemini_launch_exports_gemini_cli_home() {
+    let spec = PtyLaunchSpec::Agent {
+      agent: RemoteAgentId::Gemini,
+      args: Vec::new(),
+      profile: Some("work".into()),
+    };
+    let program = build_launch_program(&spec);
+    assert!(
+      program.contains(
+        "export GEMINI_CLI_HOME=\"$HOME\"/'\\''.treq/agent-profiles/gemini/work'\\''; mkdir -p \"$GEMINI_CLI_HOME\"; exec"
+      ),
+      "{program}"
+    );
   }
 
   #[test]
