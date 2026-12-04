@@ -380,20 +380,12 @@ impl Lightbox {
       .child(super::code::markdown(
         format!("treq-send-md-{}-{b}", asset.id),
         &resolve_relative_links(&text, &dir),
-        14.,
         self.dark,
       ));
-    // In the Preview the box sits in the margin beside its first block, so the text never moves.
-    let writing_here = self.composer.is_some()
-      && self
-        .pending
-        .is_some_and(|p| block_at_or_before(&self.blocks, p.start) == Some(b));
-    let composer = writing_here.then(|| self.composer_box(palette, false, cx));
     let blocks = &self.blocks;
     self.annotated(
       row.into_any_element(),
       |c| block_at_or_before(blocks, c.start) == Some(b),
-      composer,
       palette,
     )
   }
@@ -1193,8 +1185,17 @@ impl Lightbox {
       None => Vec::new(),
     };
     if self.rendered() {
-      // Comments and the comment box sit in the margin (`annotated`).
-      rows.extend((0..self.blocks.len()).map(|b| (self.index, TextRow::Block(b))));
+      // Comments sit in the margin (`annotated`); the comment box under the last block picked.
+      let under = self
+        .pending
+        .filter(|_| self.composer.is_some())
+        .and_then(|p| block_at_or_before(&self.blocks, p.end));
+      for b in 0..self.blocks.len() {
+        rows.push((self.index, TextRow::Block(b)));
+        if under == Some(b) {
+          rows.push((self.index, TextRow::Composer));
+        }
+      }
     } else if let Some(asset) = self.current().filter(|a| !a.is_image()) {
       let count = self.texts.get(&asset.path).map_or(1, |t| t.len());
       for n in 1..=count {
@@ -1267,20 +1268,15 @@ impl Lightbox {
               }),
           )
           .test_support();
-        self.annotated(row.into_any_element(), |c| c.start == n, None, &palette)
+        self.annotated(row.into_any_element(), |c| c.start == n, &palette)
       }
-      TextRow::Composer => self.composer_box(&palette, true, cx),
+      TextRow::Composer => self.composer_box(&palette, cx),
     }
   }
 
-  /// The box a comment is written in: under the lines in the Markdown
-  /// tab, or a card in the comments column in the Preview.
-  fn composer_box(
-    &self,
-    palette: &Palette,
-    inline: bool,
-    cx: &mut Context<Self>,
-  ) -> gpui::AnyElement {
+  /// The box a comment is written in, under the lines or blocks picked,
+  /// as code review draws it.
+  fn composer_box(&self, palette: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
     let Some(composer) = &self.composer else {
       return div().into_any_element();
     };
@@ -1290,20 +1286,10 @@ impl Lightbox {
       .role(gpui::Role::Group)
       .aria_label("New comment")
       .bg(palette.background)
-      .map(|this| {
-        if inline {
-          this.border_t_1().border_color(palette.border).px_4().py_3()
-        } else {
-          // A card in the comments column, like the comments in it.
-          this
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(palette.border)
-            .shadow_md()
-            .px_3()
-            .py_2()
-        }
-      })
+      .border_t_1()
+      .border_color(palette.border)
+      .px_4()
+      .py_3()
       .font_family(theme::SANS_FONT)
       .child(
         ui::text(div(), TextSize::Sm)
@@ -1354,11 +1340,9 @@ impl Lightbox {
       .into_any_element()
   }
 
-  /// Whether the comments column shows: once the text has a comment, or
-  /// while one is written in it in the Preview.
+  /// Whether the comments column shows: once the text has a comment.
   fn margin_shown(&self) -> bool {
-    let writing = self.rendered() && self.composer.is_some() && self.pending.is_some();
-    !self.current_lines().is_empty() || writing
+    !self.current_lines().is_empty()
   }
 
   /// A row of the text beside its margin, which holds the comments that
@@ -1367,20 +1351,18 @@ impl Lightbox {
     &self,
     content: gpui::AnyElement,
     starts_here: impl Fn(&LineComment) -> bool,
-    composer: Option<gpui::AnyElement>,
     palette: &Palette,
   ) -> gpui::AnyElement {
-    // The text takes the whole width until a comment exists or is being written.
+    // The text takes the whole width until a comment exists.
     if !self.margin_shown() {
       return content;
     }
-    let mut cards: Vec<_> = self
+    let cards: Vec<_> = self
       .current_lines()
       .iter()
       .filter(|c| starts_here(c))
       .map(|c| comment_card(c, palette))
       .collect();
-    cards.extend(composer);
     div()
       .flex()
       .w_full()
@@ -1496,7 +1478,7 @@ impl Lightbox {
           .min_h_0()
           .flex_shrink(1.)
           .when(rendered, |this| this.py_4().font_family(theme::SANS_FONT))
-          // Room below the last block for overhanging cards, writing or not, so text never moves.
+          // Room below the last block for overhanging cards.
           .when(rendered && self.margin_shown(), |this| {
             this.pb(zpx(MARGIN_OVERHANG))
           })

@@ -584,3 +584,55 @@ fn file_browser_copies_blank_lines_in_a_selection(cx: &mut TestAppContext) {
   let screen = h.rendered();
   assert_eq!(screen.user().copy().as_deref(), Some("a\n\nc"));
 }
+
+/// Drags the file tree's edge to `x` from the tree's left.
+fn drag_tree_edge(h: &mut Harness, x: f32) {
+  let left = bounds_of(h, "file-tree-panel").left();
+  let handle = bounds_of(h, "file-tree-resize-handle").center();
+  let to = gpui::point(left + gpui::px(x), handle.y);
+  let via = handle + (to - handle) * 0.5;
+  drag(h, handle, &[via], to);
+}
+
+#[gpui::test]
+fn file_browser_tree_resizes_by_its_edge_within_bounds(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  let width = |h: &mut Harness| f32::from(bounds_of(h, "file-tree-panel").size.width);
+  assert_eq!(width(&mut h), 288.);
+  drag_tree_edge(&mut h, 388.);
+  assert_eq!(width(&mut h), 388.);
+
+  drag_tree_edge(&mut h, 5.);
+  assert_eq!(width(&mut h), 160.);
+}
+
+#[gpui::test]
+fn file_browser_tree_edge_double_click_resets_the_width(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  drag_tree_edge(&mut h, 388.);
+  assert_eq!(
+    f32::from(bounds_of(&mut h, "file-tree-panel").size.width),
+    388.
+  );
+  let handle = bounds_of(&mut h, "file-tree-resize-handle").center();
+  for clicks in 1..=2 {
+    h.cx.simulate_event(gpui::MouseDownEvent {
+      position: handle,
+      button: MouseButton::Left,
+      modifiers: Modifiers::none(),
+      click_count: clicks,
+      first_mouse: false,
+    });
+    h.cx.simulate_event(gpui::MouseUpEvent {
+      position: handle,
+      button: MouseButton::Left,
+      modifiers: Modifiers::none(),
+      click_count: clicks,
+    });
+  }
+  h.cx.run_until_parked();
+  assert_eq!(
+    f32::from(bounds_of(&mut h, "file-tree-panel").size.width),
+    288.
+  );
+}

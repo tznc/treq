@@ -1,12 +1,12 @@
 ---
 sidebar_position: 7
 slug: /git-worktrees-for-ai
-description: A practical guide to using git worktrees for Claude Code, Codex, and other coding agents without merge conflicts or context switching.
+description: Run Claude Code, Codex, and other coding agents in parallel, one git worktree per agent. Setup, branch names, dependencies, secrets, and cleanup.
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
 
-# Git Worktrees for AI Coding Agents
+# Run Coding Agents in Git Worktrees
 
 _Give each coding agent its own checkout so parallel tasks stop colliding in one working tree._
 
@@ -16,11 +16,9 @@ Coding agents edit real files. If two agents share one checkout, they share one 
 
 A **Git worktree** gives each agent a separate directory while still sharing the repository object database. You keep one clone's history and get several working copies. That is the right default isolation for local agents under the same trust boundary.
 
-This guide covers worktree basics for agent workflows, setup patterns, limitations, and when worktrees are the wrong tool.
+This guide covers what changes when the writer in each worktree is a coding agent. That means one worktree per task, launching the agent, dependencies and secrets, cleanup, and when worktrees are the wrong tool. For the worktree model and every `git worktree` subcommand, see [What are Git Worktrees?](./git-worktrees.mdx).
 
 ## Understanding the Concept
-
-A worktree is a working directory attached to a Git repository. The main worktree is the directory you cloned. Linked worktrees are additional directories created with `git worktree add`.
 
 <DefinitionCard
   term="Agent Worktree"
@@ -35,7 +33,7 @@ Agents need isolation because they write continuously and often run long command
 ~/code/app-search-index    linked worktree (Codex)
 ```
 
-The directories share commits and refs. A commit created in one worktree is immediately visible from the others. Local branch names are also shared, which is why Git blocks checking out the same branch in two worktrees by default.
+All agent worktrees share one set of commits and refs. A commit one agent makes is visible to the others at once. Two agents that ask for the same branch hit [`fatal: branch is already used by worktree`](/learn/answers/worktrees/branch-already-used-by-worktree), because Git checks out a local branch in only one worktree.
 
 Worktrees are not clones and not sandboxes. They do not isolate credentials, hooks, or repository configuration. They also do not copy `.gitignore`d files into the new directory. Dependencies are not installed for you. Setup scripts still need a manual run. Local services such as databases, caches, and listening ports are not isolated either, so two worktrees can fight over the same resource on the host.
 
@@ -63,19 +61,11 @@ claude   # or: codex, cursor-agent
 
 Tell the agent to stay inside the worktree. After it finishes, inspect the diff from that directory, push the branch, and open a pull request. Keep your main worktree for review and integration.
 
-Common setup patterns:
+To read or test an agent's pull request yourself, check it out in a detached worktree. [Worktree or clone to review a pull request?](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr) shows the commands.
 
-| Pattern | When to use |
-| --- | --- |
-| One worktree per task | Default for parallel local agents |
-| Detached worktree for review | Inspect a remote branch without creating a branch |
-| Stacked branches across worktrees | Dependent layers that must review separately |
+After the branch merges, remove the agent's worktree and then its branch:
 
 ```bash
-# read-only inspection
-git worktree add --detach ../app-review origin/feature/payment
-
-# cleanup after merge
 git worktree remove ../app-auth-timeout
 git branch -d agent/auth-timeout
 ```
@@ -84,7 +74,7 @@ git branch -d agent/auth-timeout
 
 Worktrees fail in predictable ways.
 
-**Same branch in two places.** Git rejects a second checkout of a local branch. Give every agent a unique branch name to avoid this issue.
+**Same branch in two places.** Give every agent a unique branch name, so no two agents ask for the same one.
 
 **Shared refs surprise you.** Deleting a branch, fetching, or running maintenance affects the whole repository. Coordinate these operations carefully to avoid gotchas when working on dependent branches.
 
@@ -107,7 +97,7 @@ Name worktrees after the task, not after the agent product. Prefer names with wo
 ../app-task-search-index
 ```
 
-Automate creation and cleanup. Orphaned directories left behind by killed agent processes leave stale worktree records. Repair those with:
+Automate creation and cleanup. Orphaned directories left behind by killed agent processes leave stale worktree records. If a tool locked the worktree first, [remove the locked worktree](/learn/answers/worktrees/remove-locked-worktree). Repair the rest with:
 
 ```bash
 git worktree prune
@@ -125,7 +115,7 @@ Create a workspace per task, start the agent session there, and merge only after
 
 ## Next Steps
 
-- [What are Git Worktrees?](/learn/concepts/git/git-worktrees): core worktree model and lifecycle
+- [Git Worktree Answers](/learn/answers/worktrees): fixes for common worktree errors
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones): choose the isolation level
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): run parallel Claude Code sessions
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents): full parallel-agent workflow
