@@ -46,7 +46,7 @@ use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
     diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
-    review_prompt, section_label, select_all_label, short_rename, split_path, stashed, total_lines,
+    renamed_to, review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
     visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost, CommitAction,
     Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH,
     EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
@@ -3416,17 +3416,29 @@ impl ChangesView {
         }))
         .into_any_element()
     };
+    // A rename keeps its new path whole; the old one gives way, cut from its start.
     let (shown_path, label) = match old_path {
       Some(old) => {
         let arrow = if moved { "->" } else { "=>" };
-        (
-          short_rename(old, path, arrow),
-          format!("{old} {arrow} {path}"),
-        )
+        let to = format!("{arrow} {}", renamed_to(old, path));
+        let parts = div()
+          .flex()
+          .gap_1()
+          .child(
+            div()
+              .min_w_0()
+              .overflow_hidden()
+              .whitespace_nowrap()
+              .text_ellipsis_start()
+              .child(old.to_string()),
+          )
+          .child(div().flex_none().whitespace_nowrap().child(to))
+          .into_any_element();
+        (parts, format!("{old} {arrow} {path}"))
       }
       None => {
         let path = path.trim_end_matches('/').to_string();
-        (path.clone(), path)
+        (path.clone().into_any_element(), path)
       }
     };
     let copy_path = path.to_string();

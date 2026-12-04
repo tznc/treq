@@ -1279,19 +1279,17 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
-/// `old <arrow> new`, with the folders `new` shares with `old` shown as `…/`.
-pub fn short_rename(old: &str, new: &str, arrow: &str) -> String {
+/// A rename's new path, with the folders it shares with `old` shown as `…/`.
+pub fn renamed_to(old: &str, new: &str) -> String {
   let shared: usize = old
     .split_inclusive('/')
     .zip(new.split_inclusive('/'))
     .take_while(|(a, b)| a == b && a.ends_with('/'))
     .map(|(a, _)| a.len())
     .sum();
-  let tail = new.get(shared..).unwrap_or(new);
-  if shared == 0 {
-    format!("{old} {arrow} {new}")
-  } else {
-    format!("{old} {arrow} …/{tail}")
+  match new.get(shared..) {
+    Some(tail) if shared > 0 => format!("…/{tail}"),
+    _ => new.to_string(),
   }
 }
 
@@ -1357,22 +1355,15 @@ mod tests {
   #[test]
   fn a_rename_shortens_the_folders_both_paths_share() {
     assert_eq!(
-      short_rename(
+      renamed_to(
         "pulumi/o11y-access/Pulumi.yaml",
-        "pulumi/o11y-team/Pulumi.yaml",
-        "->"
+        "pulumi/o11y-team/Pulumi.yaml"
       ),
-      "pulumi/o11y-access/Pulumi.yaml -> …/o11y-team/Pulumi.yaml"
+      "…/o11y-team/Pulumi.yaml"
     );
-    assert_eq!(
-      short_rename("a/b/old.rs", "a/b/new.rs", "=>"),
-      "a/b/old.rs => …/new.rs"
-    );
-    assert_eq!(short_rename("x/a.rs", "y/a.rs", "->"), "x/a.rs -> y/a.rs");
-    assert_eq!(
-      short_rename("ab/c.rs", "abc/c.rs", "->"),
-      "ab/c.rs -> abc/c.rs"
-    );
+    assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
+    assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
+    assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
   }
 
   #[test]
