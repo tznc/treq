@@ -27,7 +27,7 @@ A **parallel coding agent** is one agent process assigned to one task, one branc
   definition="A coding agent process that owns one task inside an isolated working directory and branch, so concurrent agents cannot overwrite each other's files."
 />
 
-Locally, that usually means one Git worktree per agent session. Claude Code in the desktop app or terminal, Cursor Agent in the IDE, and Codex in its desktop app each need a directory to edit. Point each session at its own worktree and branch so their file writes do not collide. You can keep several of those sessions open at once and switch between them while reviews catch up.
+Locally, that usually means one Git worktree per agent session. Claude Code in the desktop app or terminal, [Cursor Agent in the IDE](/learn/answers/worktrees/cursor-worktrees), and [Codex in its desktop app](/learn/answers/worktrees/codex-worktrees) each need a directory to edit. Point each session at its own worktree and branch so their file writes do not collide. You can keep several of those sessions open at once and switch between them while reviews catch up.
 
 Cloud-based web agents do the same isolation off your laptop. The product checks out the repository into a container or remote VM for each run. Each agent gets a fresh working copy, runs there, and opens a pull request when it finishes. You do not manage local worktrees for those jobs, but you still manage branch bases, review queue, and merge order.
 
@@ -122,7 +122,7 @@ Treq applies the same isolation model with managed workspaces under `.treq/works
 
 ## Next Steps
 
-- [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai): set up isolation for Claude Code, Codex, and similar tools
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai): set up isolation for Claude Code, Codex, and similar tools
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): practical session setup
 - [Human in the Loop AI Code Review](/learn/ai-code-review): keep a person responsible for merge
 - [What is Agent Orchestration?](/learn/concepts/ai-engineering/agent-orchestration): coordinate several agents on a larger piece of work
