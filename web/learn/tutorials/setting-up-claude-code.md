@@ -153,4 +153,6 @@ Permission modes control when Claude stops for approval. Use Plan while the appr
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): define a bounded feature task.
 - [Human-in-the-Loop Review Workflow](/learn/workflows/git/human-in-the-loop-review): choose review checkpoints.
 - [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): understand how agents plan and act.
+- [Claude Code Hooks](/learn/how-to/claude-code-hooks): enforce rules such as running tests before Claude finishes.
+- [Claude Code MCP Servers](/learn/how-to/claude-code-mcp): connect Claude to your issue tracker and other tools.
 - [Claude Code for VS Code](https://code.claude.com/docs/en/vs-code): read the current extension reference.
