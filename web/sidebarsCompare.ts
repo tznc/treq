@@ -58,6 +58,8 @@ const sidebars: SidebarsConfig = {
         'claude-code-vs-codex-cli',
         'codex-vs-cursor',
         'claude-code-vs-cline',
+        'codex-vs-opencode',
+        'opencode-vs-cursor',
         'claude-code-vs-gemini-cli',
         'opencode-vs-claude-code',
         'cursor-vs-claude-code',
