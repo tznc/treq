@@ -1,0 +1,90 @@
+---
+sidebar_position: 5
+slug: /guides/cursor-pricing
+title: "Cursor pricing: Grok Build plans, limits and team costs"
+description: Cursor pricing after the Grok Build rename. Plans from $8 to $200, the weekly usage pool, team seats, legacy Cursor plans and parallel agent costs.
+---
+
+# Cursor pricing: Grok Build plans, limits and team costs
+
+_Cursor is now Grok Build. New customers buy one of the X Subscription plans, and existing Cursor subscribers keep their old plans until they switch._
+
+Cursor renamed itself Grok Build on November 30, 2026. The editor became the Grok Build desktop app, and cursor.com/pricing now redirects to [grok.com/pricing](https://grok.com/pricing). The same subscription covers Grok Build, the Grok chat apps and the Grok API, and all of them draw on one weekly usage pool. Prices below are as of December 4, 2026, from the [rename announcement](https://grok.com/news/cursor-is-now-grok-build) and the [Grok Build pricing docs](https://docs.grok.com/build/agents-window/models-and-pricing). Check those pages before you buy.
+
+## Individual Plans
+
+| Plan | Monthly | Annual | Included usage |
+| --- | --- | --- | --- |
+| Free | $0 | $0 | Limited agent requests |
+| Plus | $8 | $80 | Base pool, 1x |
+| Premium | $30 | $300 | 4x Plus |
+| Super | $100 | $1,000 | 15x Plus |
+| Ultra | $200 | $2,000 | 50x Plus |
+
+Source: [Pricing and plans](https://docs.grok.com/build/agents-window/help/account-and-billing/pricing). Prices exclude tax.
+
+**Plus** runs only Grok Build's own models: Grok 4.7, 4.6 and 4.5, and Composer 2.5, at fixed settings. It has no cloud agents, automations, Bugbot code review or third-party models. **Premium** adds all of those. **Super** adds priority model access at peak times, and **Ultra** adds the earliest access to new models and products.
+
+## How the Weekly Pool Works
+
+Every paid plan includes one weekly pool of usage for Grok Build's own models. The editor agent, the Grok Build terminal UI, cloud agents, Grok Bot and the Grok apps all draw from it. Different models use the pool at different rates. The pool refreshes weekly and unused usage does not roll over. The Grok API bills separately and does not touch the pool.
+
+When the pool runs out, you can wait for the reset, upgrade, or keep working on prepaid credit. Credit pays for Grok Build's models beyond the pool at these rates per million tokens:
+
+| Model | Input | Cache read | Output |
+| --- | --- | --- | --- |
+| Composer 2.5 | $0.50 | $0.20 | $2.50 |
+| Grok 4.7, 4.6, 4.5 | $2 | $0.50 | $6 |
+| Grok 4.7 Fast | $4 | $1 | $12 |
+
+You can turn on Auto Top-up to refill credit below a threshold, and set a monthly limit on paid usage. A top-up expires 365 days after purchase, per the [usage limits page](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits).
+
+## Third-Party Models
+
+Claude, GPT and Gemini models need Premium or above. They never draw from the pool. Every request bills at the model's API list price from prepaid credit, starting with the first one. Examples per million input and output tokens: Claude Opus 5.5 at $4 and $20, Claude Sonnet 5.5 at $2 and $10, GPT-6.2 Sol at $2 and $10, Gemini 3.1 Pro at $2 and $12.
+
+Subagents can run a third-party model while the model picker still shows Auto, Grok or Composer. Those requests bill as third-party usage, so check a subagent's model before a long run.
+
+## Teams and Enterprise
+
+Teams bills per seat. Each seat is Premium at $30, Super at $100 or Ultra at $200 per user per month, with the same weekly pool as the individual plan. You can mix tiers on one team. Plus is not offered for teams. Free seats have no team allowance, so the holder falls back to a personal plan.
+
+Pools belong to a seat and do not transfer. Third-party models bill at list price plus the **Grok Build Token Rate** of $0.25 per million tokens, from one prepaid balance the whole team shares. Admins set a monthly limit for the team and per member. Enterprise has custom pricing and adds pooled usage, SCIM and invoicing. Source: [Team pricing](https://docs.grok.com/build/agents-window/account/teams/pricing).
+
+## Legacy Cursor Plans
+
+Cursor's old plans are closed to new customers. Existing subscribers keep them until they switch or cancel.
+
+| Legacy plan | Price | Comparable new plan |
+| --- | --- | --- |
+| Hobby | Free | Free |
+| Pro | $20 per month | Premium |
+| Pro+ | $60 per month | Super |
+| Ultra | $200 per month | Ultra |
+| Teams Standard | $40 per user per month | Premium seat |
+| Teams Premium | $120 per user per month | Super seat |
+
+Legacy plans have two monthly pools, one for Cursor's own models and one for other models, plus on-demand usage billed after the pools run out. Max Mode bills at the model's API rate plus 20%. Moving to a new plan is optional but permanent. Grok Build cancels the old subscription with a prorated refund, and you pick a new plan.
+
+## What Parallel Agents Cost
+
+Every agent you run on one account draws from the same weekly pool. Four agents in parallel use the pool about four times as fast as one, and the pool does not grow when you start more.
+
+Cloud agents need Premium or above. Grok Build publishes no separate cloud agent price. They draw from the same pool, then from credit. Parallel runs on third-party models cost the full API price per token from the first request, with no allowance to absorb them. If you run Claude models in several agents at once, compare that with a flat [Claude Code plan](./claude-code-pricing.mdx).
+
+You can also run the Cursor Agent CLI in [Treq workspaces](./parallel-ai-coding-agents.mdx), one per task. The rename announcement says its `agent` command keeps working. Treq starts your installed CLI with the account you already use, so usage counts against your own pool.
+
+## Which Plan Fits
+
+- **Trying Grok Build with its own models:** Plus at $8.
+- **Daily use, or you want Claude and GPT models:** Premium at $30. Budget prepaid credit for the third-party models.
+- **Several agents most days:** Super at $100, which gives 15 times the Plus pool.
+- **A team:** Teams with Premium seats for most people and Super or Ultra seats for the heavy users.
+- **You already pay for legacy Pro or Pro+:** Stay until you need a feature only the new plans have, since the move cannot be undone.
+
+## Next Steps
+
+- [Cursor vs Claude Code](/compare/cursor-vs-claude-code): how the two tools compare on price, models and parallel agents
+- [Codex pricing](./codex-pricing.mdx): what OpenAI's coding agent costs on ChatGPT plans and the API
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one
+- [Git Worktrees for AI Agents](/learn/git-worktrees-for-ai): why each agent needs its own working directory
