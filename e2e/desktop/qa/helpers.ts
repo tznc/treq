@@ -3,14 +3,27 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
 import { mod } from "../fixture.ts";
+import { prs } from "../landing/fake-gh-prs.mjs";
 
 export { mod };
 
 const scale = Number(process.env.GDK_SCALE ?? "2");
 
-/** A sidebar row: a workspace (by branch) or a home row (by repo name). */
-export function row(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
+/** The fixture PR title a workspace on `branch` takes as its name. */
+const prTitles = new Map<string, string>(prs.map((pr) => [pr.headRefName, pr.title]));
+
+/**
+ * A sidebar row: a workspace (by branch) or a home row (by repo name). A
+ * workspace on a fixture PR's branch is named by the PR's title once PR
+ * sync runs, so either name matches.
+ */
+export function row(page: Page, name: string, options: { selected?: boolean } = {}) {
+  const byName = page.getByRole("button", { name, exact: true, ...options });
+  const title = prTitles.get(name);
+  return title
+    ? // A commit row can share the PR's title; the sidebar row comes first.
+      byName.or(page.getByRole("button", { name: title, exact: true, ...options })).first()
+    : byName;
 }
 
 /** The window is up on the demo repository, at the QA window size. */
@@ -101,9 +114,7 @@ export async function home(page: Page): Promise<void> {
 export async function openWorkspace(page: Page, branch: string): Promise<void> {
   await ready(page);
   await row(page, branch).click();
-  await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
-  ).toBeVisible();
+  await expect(row(page, branch, { selected: true })).toBeVisible();
   await page.waitForTimeout(800);
 }
 
