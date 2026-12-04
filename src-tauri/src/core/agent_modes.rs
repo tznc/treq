@@ -101,11 +101,18 @@ fn set(value: Option<String>) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
+/// The name a mode saved with a blank name gets.
+pub const DEFAULT_MODE: &str = "default";
+
 /// `all` with `mode` saved for the profile: added, or replacing the mode
 /// of the same name. Names follow profile names; empty fields are unset.
+/// A blank name saves [`DEFAULT_MODE`], which becomes the profile's default
+/// when it has none.
 pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes, String> {
+  let blank = mode.name.trim().is_empty();
+  let name = if blank { DEFAULT_MODE } else { &mode.name };
   let mode = Mode {
-    name: validate_name(&mode.name)?,
+    name: validate_name(name)?,
     model: set(mode.model),
     effort: set(mode.effort),
     permission_mode: set(mode.permission_mode),
@@ -117,6 +124,9 @@ pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes
     }
   }
   with_profile(all, agent, profile, |p| {
+    if blank && p.default.is_none() {
+      p.default = Some(mode.name.clone());
+    }
     match p.modes.iter_mut().find(|m| m.name == mode.name) {
       Some(existing) => *existing = mode,
       None => p.modes.push(mode),
@@ -278,6 +288,18 @@ mod tests {
     assert_eq!(names("work"), ["deep", "fast"]);
     assert_eq!(names("personal"), ["fast"]);
     assert!(modes_for(&all, "codex", "work").is_empty());
+  }
+
+  #[test]
+  fn a_blank_name_saves_the_default_mode() {
+    let all = save(&Vec::new(), "claude", "work", mode("  ")).unwrap();
+    assert_eq!(modes_for(&all, "claude", "work"), [mode("default")]);
+    assert_eq!(resolve(&all, "claude", "work", None), Some(mode("default")));
+    // An existing default is kept.
+    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
+    let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
+    let all = save(&all, "claude", "work", mode("")).unwrap();
+    assert_eq!(resolve(&all, "claude", "work", None), Some(deep()));
   }
 
   #[test]

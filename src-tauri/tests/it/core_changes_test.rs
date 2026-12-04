@@ -1157,3 +1157,39 @@ fn adding_a_workspace_diff_comment_quotes_its_lines() {
 
   assert_eq!(quoted.as_deref(), Some("b\nc"));
 }
+
+/// A merge working copy (`jj new @ main`) lists only its own edits, as
+/// `jj diff` does: what the second parent brings is not uncommitted.
+#[test]
+fn test_merge_working_copy_lists_changes_against_all_parents() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let workspace = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat/merge-wc",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("Failed to create workspace");
+  let workspace_path = repo.workspaces_dir().join(&workspace.workspace_path);
+  let ws = workspace_path.to_str().unwrap();
+
+  TestRepo::write_workspace_file(ws, "branch.txt", "branch\n").unwrap();
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "branch commit").unwrap();
+  let branch_tip = get_change_id(ws, "@-").unwrap();
+
+  repo.create_file("main_only.txt", "main\n").unwrap();
+  treq_lib::jj::jj_commit(&repo.repo_path, "main commit").unwrap();
+  let main_tip = get_change_id(&repo.repo_path, "@-").unwrap();
+
+  TestRepo::jj_new(ws, &[&branch_tip, &main_tip]).unwrap();
+  let files = treq_lib::core::list_changed_files(&repo.repo_path, Some(workspace.id)).unwrap();
+  assert!(files.is_empty(), "clean merge lists nothing: {files:?}");
+
+  TestRepo::write_workspace_file(ws, "edit.txt", "edit\n").unwrap();
+  let files = treq_lib::core::list_changed_files(&repo.repo_path, Some(workspace.id)).unwrap();
+  let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+  assert_eq!(paths, vec!["edit.txt"]);
+}

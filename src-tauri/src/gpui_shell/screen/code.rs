@@ -28,7 +28,7 @@ use treq_ui::SelectorExt as _;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{
   input::{Escape, Textarea, TextareaState},
-  text::{TextView, TextViewStyle},
+  text::{TextView, TextViewState, TextViewStyle},
 };
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
@@ -1126,17 +1126,18 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
 /// `MarkdownContent`'s prose on the app's type scale: body at `Sm`, code at
 /// `Code`, so it reads like the UI around it and follows its zoom.
 pub(super) fn markdown(id: impl Into<SharedString>, text: &str, dark: bool) -> Div {
-  markdown_view(id, text, dark, false)
+  let id: SharedString = id.into();
+  styled_markdown(TextView::markdown(id, prepared_markdown(text)), dark, false)
 }
 
 /// [`markdown`] that fills its parent and scrolls itself, drawing only the
-/// blocks on screen: for a whole document.
-pub(super) fn scrolling_markdown(id: impl Into<SharedString>, text: &str, dark: bool) -> Div {
-  markdown_view(id, text, dark, true).size_full()
+/// blocks on screen: for a whole document. Drawn from `state`, which holds
+/// the text as [`prepared_markdown`] gives it, so ranges of it can be marked.
+pub(super) fn markdown_from_state(state: &Entity<TextViewState>, dark: bool) -> Div {
+  styled_markdown(TextView::new(state), dark, true).size_full()
 }
 
-fn markdown_view(id: impl Into<SharedString>, text: &str, dark: bool, scrollable: bool) -> Div {
-  let id: SharedString = id.into();
+fn styled_markdown(view: TextView, dark: bool, scrollable: bool) -> Div {
   let body = TextSize::Sm.metrics().0;
   // Mono parent. ast-grep-ignore: gpui-sans-text-min-size
   let code = TextSize::Code.metrics().0;
@@ -1147,7 +1148,7 @@ fn markdown_view(id: impl Into<SharedString>, text: &str, dark: bool, scrollable
   .paragraph_gap(rems(1.25 * body / 16.))
   .code_block(gpui::StyleRefinement::default().text_size(zpx(code)));
   ui::text(div(), TextSize::Sm).child(
-    TextView::markdown(id, prepared_markdown(text))
+    view
       .style(style)
       .code_scale(code / body)
       .table_scale(1.)
@@ -1187,7 +1188,7 @@ thread_local! {
 /// shortcodes show as emoji, as on GitHub. Kept by source, since every frame
 /// draws it again: a long README cost a regex pass, `emojify` and a copy per
 /// frame, and the same string lets `TextView` skip comparing the text.
-fn prepared_markdown(text: &str) -> SharedString {
+pub(super) fn prepared_markdown(text: &str) -> SharedString {
   if let Some(hit) = PREPARED.with(|p| p.borrow().get(text).cloned()) {
     return hit;
   }

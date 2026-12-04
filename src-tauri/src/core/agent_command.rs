@@ -360,6 +360,10 @@ pub fn build_auto_command(
         .as_deref()
         .ok_or("Claude auto-command requires a settings file path")?;
       command.push_str(&format!(" --settings {}", shell_quote(settings)));
+      if files.claude_skill_path.is_none() {
+        // No workspace copy: let Claude load and read the bundled one.
+        command.push_str(&format!(" --add-dir {}", shell_quote(&files.skill_dir)));
+      }
       command.push_str(&format!(
         " --append-system-prompt-file {}",
         shell_quote(&files.prompt_path)
@@ -372,7 +376,8 @@ pub fn build_auto_command(
   let exports: String = options
     .env
     .iter()
-    .map(|(key, value)| format!("export {key}={}; ", shell_quote(value)))
+    // Each value is a profile's config dir; Codex won't start without it.
+    .map(|(key, value)| format!("export {key}={}; mkdir -p \"${key}\"; ", shell_quote(value)))
     .collect();
   command = format!(
     "( trap \"rm -rf {}\" EXIT; {exports}{}{command} ); {NOTIFY_ON_AGENT_EXIT}",
@@ -608,7 +613,8 @@ mod tests {
       &files(),
     )
     .unwrap();
-    let export = "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; claude ";
+    let export =
+      "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; mkdir -p \"$CLAUDE_CONFIG_DIR\"; claude ";
     assert!(command.contains(export), "{command}");
     // Inside the subshell, so the terminal's own shell keeps its config.
     assert!(command.find(" EXIT; ").unwrap() < command.find(export).unwrap());
@@ -932,6 +938,21 @@ mod tests {
   }
 
   #[test]
+  fn adds_bundled_skill_dir_for_claude_only_without_project_skill() {
+    let fallback = build_auto_command(&opts("claude"), &files()).unwrap();
+    assert!(fallback.contains(" --add-dir '/tmp/treq-agent-1/skills'"));
+    let installed = build_auto_command(
+      &opts("claude"),
+      &AgentCliFiles {
+        claude_skill_path: Some("/ws/.claude/skills/treq".into()),
+        ..files()
+      },
+    )
+    .unwrap();
+    assert!(!installed.contains("--add-dir"));
+  }
+
+  #[test]
   fn points_claude_at_its_settings_and_prompt_files() {
     let files = AgentCliFiles {
       claude_skill_path: Some("/ws/.claude/skills/treq".into()),
@@ -1181,7 +1202,8 @@ mod tests {
       },
     )
     .unwrap();
-    let temp = std::env::temp_dir();
+    // Launch paths resolve symlinks: macOS's `/var` is `/private/var`.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
     let in_temp = prepared
       .file_paths
       .iter()

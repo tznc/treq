@@ -21,7 +21,7 @@ pub(super) const CARD_MAX_W: f32 = 820.;
 use crate::{
   github::{GhReviewComment, GhReviewThread},
   gpui_shell::screen::{
-    changes_review::{count_label, number_and_side, Pending, Quote, Side},
+    changes_review::{count_label, number_and_side, LineComment, Pending, Quote, Side},
     changes_threads::{
       agent_by_line, comment_date, github_suggestion_original, original_text, place_threads,
       preview, suggestion_diff, suggestion_span, LineKey, Placed, RowKind,
@@ -297,6 +297,43 @@ impl ChangesView {
     );
   }
 
+  /// Whether a saved local review comment quotes the GitHub comment at `url`.
+  fn quoted_in_review(&self, url: &str) -> bool {
+    self
+      .review
+      .comments
+      .iter()
+      .any(|c| c.github_comment_url.as_deref() == Some(url))
+  }
+
+  /// Whether `c` quotes a comment of one of the threads on `key`'s line.
+  pub(super) fn quotes_a_thread(&self, c: &LineComment, key: &LineKey) -> bool {
+    (self.threads.placed.by_line.get(key).into_iter().flatten())
+      .filter_map(|&i| self.threads.github.get(i))
+      .any(|t| quotes(c, t))
+  }
+
+  /// The saved quotes of `thread` among `comments`, drawn as its replies.
+  fn quote_cards(
+    &self,
+    thread: &GhReviewThread,
+    comments: &[&LineComment],
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Vec<AnyElement> {
+    comments
+      .iter()
+      .filter(|c| quotes(c, thread))
+      .map(|c| {
+        // Sans like the line's own comment list; the thread list sits in the mono diff.
+        div()
+          .font_family(theme::SANS_FONT)
+          .child(self.comment_card(&c.id, &c.text, "inline-comment-card", p, cx))
+          .into_any_element()
+      })
+      .collect()
+  }
+
   /// The thread on `key`'s line, or above `path` when `key` is `None`,
   /// whose comment the open comment box quotes.
   pub(super) fn quoted_thread(&self, path: &str, key: Option<&LineKey>) -> Option<&str> {
@@ -360,6 +397,7 @@ impl ChangesView {
     h: usize,
     l: usize,
     numbers: (Option<u32>, Option<u32>),
+    quotes: &[&LineComment],
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> Vec<AnyElement> {
@@ -406,6 +444,7 @@ impl ChangesView {
       for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
         let anchor = Some((hunk.id.clone(), (h, l)));
         list = list.child(self.thread_card(t, path, anchor, number, side, p, cx));
+        list = list.children(self.quote_cards(t, quotes, p, cx));
         if quoted == Some(t.id.as_str()) {
           list = list.child(self.comment_input(p, cx));
         }
@@ -443,9 +482,14 @@ impl ChangesView {
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.hunk_id.is_empty());
     let quoted = self.quoted_thread(path, None).filter(|_| drafting);
+    // Quotes saved from these threads have no hunk, so only here draws them.
+    let saved: Vec<&LineComment> = (self.review.comments.iter())
+      .filter(|c| c.file_path == path && c.hunk_id.is_empty())
+      .collect();
     for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
       let line = t.line.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
       section = section.child(self.thread_card(t, path, None, line, Side::New, p, cx));
+      section = section.children(self.quote_cards(t, &saved, p, cx));
       if quoted == Some(t.id.as_str()) {
         section = section.child(self.comment_input(p, cx));
       }
@@ -628,7 +672,8 @@ impl ChangesView {
               .text_color(p.muted_foreground)
               .child(comment_date(&comment.created_at, this_year)),
           )
-          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p))),
+          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p)))
+          .children(self.quoted_in_review(&comment.url).then(|| quoted_badge(p))),
       )
       .child(self.github_comment_body(comment, lines, p))
       .child(
@@ -952,6 +997,31 @@ fn sent_tag(p: &Palette) -> impl IntoElement {
 }
 
 /// A resolved comment's "Resolved" badge.
+/// Whether local comment `c` quotes a comment of `thread`.
+fn quotes(c: &LineComment, thread: &GhReviewThread) -> bool {
+  let url = c.github_comment_url.as_deref();
+  url.is_some() && thread.comments.iter().any(|g| Some(g.url.as_str()) == url)
+}
+
+/// Marks a GitHub comment that a local review comment quotes.
+fn quoted_badge(p: &Palette) -> impl IntoElement {
+  let label = "Quoted in your review";
+  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+  ui::text(div(), TextSize::Xs)
+    .selector("github-comment-quoted")
+    .role(gpui::Role::Label)
+    .aria_label(label)
+    .flex_none()
+    .px_1p5()
+    .py_0p5()
+    .rounded(radius::SM)
+    .bg(violet(p, 0.1))
+    .text_color(Tone::GitMerged.text(p))
+    .font_weight(FontWeight::MEDIUM)
+    .child(label)
+    .test_support()
+}
+
 fn resolved_badge(p: &Palette) -> impl IntoElement {
   let grey = p.muted_foreground;
   // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only

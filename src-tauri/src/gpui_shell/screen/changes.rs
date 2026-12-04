@@ -129,14 +129,16 @@ enum SideRow {
     error: bool,
     pending: bool,
   },
-  /// Where the uncommitted groups would be, when nothing is uncommitted.
-  NothingToCommit,
   /// By index into the list's files in [`SideData`].
   File(List, usize),
-  CommittedHeader,
+  /// `flush` under the Changes group's placeholder, which brings its own
+  /// gap.
+  CommittedHeader {
+    flush: bool,
+  },
   /// By index into [`SideData::committed`].
   Committed(usize),
-  /// Nothing changed, nothing committed.
+  /// The Changes group's placeholder, when nothing is uncommitted.
   Empty,
 }
 
@@ -1051,10 +1053,7 @@ impl ChangesView {
         }
         !hash.is_empty()
           && read.is_none_or(|read| read.contains(*path))
-          && self
-            .file_hunks(path)
-            .filter(|d| !d.loading && !d.hunks.is_empty())
-            .is_some_and(|d| hunks_hash(&d.hunks) != **hash)
+          && self.modified(path, hash)
       })
       .map(|(p, _)| p.clone())
       .collect();
@@ -1067,6 +1066,28 @@ impl ChangesView {
         cx,
       );
     }
+  }
+
+  /// Whether `path`'s diff differs from the one hashed to `hash`. A file
+  /// can be marked from its working-copy or its branch diff, so it is
+  /// modified only once its working-copy hunks are read and neither diff
+  /// hashes the same; before that the branch diff alone would differ.
+  fn modified(&self, path: &str, hash: &str) -> bool {
+    let loaded = |d: &&FileHunks| !d.loading && !d.hunks.is_empty();
+    let working = self.hunks.get(path).filter(|d| !d.loading);
+    let uncommitted = self
+      .snapshot
+      .as_ref()
+      .is_some_and(|s| s.files.iter().any(|f| f.path == path));
+    if uncommitted && working.is_none() {
+      return false;
+    }
+    let branch = self
+      .snapshot
+      .as_ref()
+      .and_then(|s| s.committed_hunks.get(path));
+    let diffs: Vec<&FileHunks> = working.into_iter().chain(branch).filter(loaded).collect();
+    !diffs.is_empty() && diffs.iter().all(|d| hunks_hash(&d.hunks) != hash)
   }
 
   // Sidebar.
@@ -1472,6 +1493,21 @@ impl ChangesView {
 
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
   fn toggle_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
+    let on = !self.viewed.contains_key(path);
+    self.set_viewed(&[path.to_string()], on, cx);
+  }
+
+  /// Marks `paths` viewed (`on`) or not; those already so are left be.
+  fn set_viewed(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
+    for path in paths {
+      if self.viewed.contains_key(path) != on {
+        self.flip_viewed(path, cx);
+      }
+    }
+    cx.notify();
+  }
+
+  fn flip_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
     let workspace = self.parent.working_directory();
     let path = path.to_string();
     // A pull request's viewed files are kept only while the screen shows.
@@ -1480,7 +1516,6 @@ impl ChangesView {
         self.viewed.insert(path.clone(), String::new());
         self.collapsed_files.insert(path);
       }
-      cx.notify();
       return;
     }
     if self.viewed.remove(&path).is_some() {
@@ -1509,7 +1544,6 @@ impl ChangesView {
         cx,
       );
     }
-    cx.notify();
   }
 
   /// `handleExpandContext`: twenty more lines above or below a hunk.
@@ -1740,6 +1774,24 @@ impl ChangesView {
         items: open,
       },
     ];
+    let marked = self.staging.viewed_targets(path);
+    let on = !marked.iter().all(|p| self.viewed.contains_key(p));
+    let label = match (marked.len(), on) {
+      (1, true) => "Mark as viewed".to_string(),
+      (1, false) => "Mark as not viewed".to_string(),
+      (n, true) => format!("Mark {n} files as viewed"),
+      (n, false) => format!("Mark {n} files as not viewed"),
+    };
+    items.push(NativeMenuItem::Separator);
+    items.push({
+      let entity = entity.clone();
+      NativeMenuItem::item(label, move |cx| {
+        entity
+          .update(cx, |view, cx| view.set_viewed(&marked, on, cx))
+          .ignore_closed();
+      })
+      .icon(MenuIcon::Check)
+    });
     let source = self
       .parent
       .workspace
@@ -2079,14 +2131,11 @@ impl ChangesView {
       error: self.message_error.is_some(),
       pending: self.pending.is_some(),
     };
-    if listed.is_empty() && (committed == 0 || committed_hidden) && data.conflicted.is_empty() {
-      rows.push(SideRow::Empty);
-    } else if listed.is_empty() {
-      // The filter button shares the "Nothing to commit" row.
-      if rows == [SideRow::Filter] {
-        rows.clear();
+    if listed.is_empty() {
+      rows.push(SideRow::Header(List::Changes));
+      if !self.collapsed_sections.contains(&Section::Changes) {
+        rows.push(SideRow::Empty);
       }
-      rows.push(SideRow::NothingToCommit);
     } else {
       if !data.staged.is_empty() {
         rows.push(SideRow::Header(List::Selected));
@@ -2104,7 +2153,8 @@ impl ChangesView {
       }
     }
     if committed > 0 {
-      rows.push(SideRow::CommittedHeader);
+      let flush = rows.last() == Some(&SideRow::Empty);
+      rows.push(SideRow::CommittedHeader { flush });
       if !self.committed_collapsed && !committed_hidden {
         data.committed = self.visible_committed_at();
         rows.extend((0..data.committed.len()).map(SideRow::Committed));
@@ -2142,18 +2192,6 @@ impl ChangesView {
           .justify_center()
           .child(ui::spinner("changes-sidebar-spin", 24., p.muted_foreground)),
       )
-    } else if self.side.get(self.side.len().wrapping_sub(1)) == Some(&SideRow::Empty) {
-      // Nothing to scroll: the empty state fills what the rows leave.
-      #[expect(
-        clippy::needless_collect,
-        reason = "the rows borrow self, which side_row needs mutably"
-      )]
-      let rows: Vec<SideRow> = (0..self.side.len())
-        .filter_map(|ix| self.side.get(ix).copied())
-        .collect();
-      scroll
-        .overflow_y_scroll()
-        .children(rows.into_iter().map(|row| self.side_row(row, p, cx)))
     } else {
       // Only the rows on screen are built, however many files changed.
       scroll.child(
@@ -2289,34 +2327,13 @@ impl ChangesView {
           .into_any_element()
       }
       SideRow::CommitBox { .. } => self.commit_box(p, cx).into_any_element(),
-      SideRow::NothingToCommit => div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(
-          ui::text(div(), TextSize::Sm)
-            .selector("changes-nothing-to-commit")
-            .role(gpui::Role::Status)
-            .aria_label("Nothing to commit")
-            .test_support()
-            .py_2()
-            .text_color(p.muted_foreground)
-            .child("Nothing to commit"),
-        )
-        .children(self.filter_row(p, cx))
+      SideRow::CommittedHeader { flush } => self
+        .committed_header(p, cx)
+        .when(flush, |this| this.pt_0())
         .into_any_element(),
-      SideRow::CommittedHeader => {
-        // Flush under "Nothing to commit": no gap above the header.
-        let d = &self.side_data;
-        let flush = d.staged.is_empty() && d.unstaged.is_empty() && d.conflicted.is_empty();
-        self
-          .committed_header(p, cx)
-          .when(flush, |this| this.pt_0())
-          .into_any_element()
-      }
       SideRow::Committed(i) => self.committed_row(i, p, cx).into_any_element(),
       SideRow::Empty => div()
-        .size_full()
+        .w_full()
         .flex()
         .items_center()
         .justify_center()

@@ -70,5 +70,6 @@ mod jj_import_git_refs_test;
 mod jj_lib_vs_cli_test;
 mod jj_missing_path_proptest;
 mod jj_restore_test;
+mod jj_trial_merge_test;
 mod pty_tests;
 mod rebase_guard_test;

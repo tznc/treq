@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { capture } from "./capture.ts";
-import { focusMain, home, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { focusMain, home, ready, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -90,7 +90,7 @@ async function pickView(page: Page, row: number) {
   await page.getByRole("button", { name: /^View: / }).click();
   await settle(page, 800);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no view menu");
   await xPointer(page, menu.x + 60, menu.y + 20 + row * 32, 1);
   await settle(page, 600);
