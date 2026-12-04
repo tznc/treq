@@ -4,6 +4,9 @@ Run: uv run --with pytest python -m pytest .claude/skills/audit-interlinking/tes
 """
 
 import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -98,3 +101,31 @@ def test_inbound_counts_follow_file_links(site):
     assert inbound["/learn"] == 1  # docs/intro
     orphans = {d.route for d in site["orphans"]}
     assert orphans == {"/learn/concepts/links"}
+
+
+def test_compare_plugin_links_resolve(tmp_path):
+    learn, compare = tmp_path / "learn", tmp_path / "compare"
+    write(learn, "intro.md", "# Intro\n\n[CLIs](/compare/best-clis/)\n")
+    write(
+        compare,
+        "best-clis.mdx",
+        "# Best CLIs\n\n[vs](./cursor-vs-claude.mdx)\n[intro](../learn/intro.md)\n",
+    )
+    write(compare, "cursor-vs-claude.mdx", "# Cursor vs Claude\n\n[best](/compare/best-clis)\n")
+    roots = {"learn": learn, "compare": compare}
+    result = la.analyze(la.load_docs(roots), roots, 2, 8, 4)
+    assert result["broken"] == []
+    assert outbound(result, "/compare/best-clis") == {
+        "./cursor-vs-claude.mdx": "/compare/cursor-vs-claude",
+        "../learn/intro.md": "/learn/intro",
+    }
+    assert outbound(result, "/learn/intro") == {"/compare/best-clis/": "/compare/best-clis"}
+
+
+def test_default_roots_include_compare_plugin():
+    # web/docusaurus.config.ts registers the learn, compare and classic docs
+    # plugins; the default scan must cover all three.
+    out = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True, check=True)
+    scanned = next(line for line in out.stdout.splitlines() if line.startswith("Scanned"))
+    for d in ("learn", "docs", "compare"):
+        assert f"web/{d}" in scanned

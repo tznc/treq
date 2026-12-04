@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Interlinking auditor for treq content docs.
 
-No third-party dependencies. Walks the content roots (default `web/learn` and
-`web/docs`), builds the internal link graph, and reports:
+No third-party dependencies. Walks the content roots (default `web/learn`,
+`web/docs` and `web/compare`), builds the internal link graph, and reports:
 
   - broken internal links (target does not resolve to a real doc)
   - orphan docs (no other doc links to them), excluding DocCardList
@@ -672,7 +672,7 @@ def main():
     parser.add_argument(
         "--root", action="append", dest="roots",
         help="Content root to scan, format label=path (e.g. learn=web/learn). "
-        "Repeatable. Defaults to web/learn and web/docs from the repo root.",
+        "Repeatable. Defaults to web/learn, web/docs and web/compare from the repo root.",
     )
     parser.add_argument("--min-body-links", type=int, default=2)
     parser.add_argument(
@@ -708,6 +708,7 @@ def main():
         roots = {
             "learn": repo_root / "web" / "learn",
             "docs": repo_root / "web" / "docs",
+            "compare": repo_root / "web" / "compare",
         }
 
     missing = [str(p) for p in roots.values() if not p.is_dir()]

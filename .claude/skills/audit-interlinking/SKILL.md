@@ -1,7 +1,7 @@
 ---
 name: audit-interlinking
 description: >-
-  Audit and fix internal links across web/learn and web/docs: broken or
+  Audit and fix internal links across web/learn, web/docs and web/compare: broken or
   irrelevant links, and orphaned or under-linked articles. Use when asked to
   audit or improve interlinking or SEO link structure, or to link a set of
   articles together.
@@ -82,7 +82,7 @@ python3 .claude/skills/audit-interlinking/scripts/link_audit.py
 Useful flags:
 
 - `--root learn=web/learn --root docs=web/docs --root blog=web/blog` to widen
-  or narrow the scan. Repeatable, defaults to `web/learn` and `web/docs`.
+  or narrow the scan. Repeatable, defaults to `web/learn`, `web/docs` and `web/compare`.
 - `--min-body-links N` to change the thin-doc threshold (default 2, counted
   before any `## Next Steps` / `## Related` heading).
 - `--top-keywords N` to change how many of a doc's top TF-IDF terms get
