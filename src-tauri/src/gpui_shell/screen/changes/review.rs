@@ -1259,7 +1259,7 @@ impl ChangesView {
             Some(n) => format!("Line {n} of {path}"),
             None => format!("Removed line {} of {path}", old.unwrap_or_default()),
           })
-          .w_24()
+          .w(zpx(112.))
           .flex_none()
           .flex()
           .items_center()
@@ -1300,13 +1300,13 @@ impl ChangesView {
           ),
       )
       .child(
+        // Zero wide: the + centers on the gutter's edge, as on GitHub.
         div()
-          .w_6()
+          .w_0()
           .flex_none()
           .flex()
           .items_center()
-          .justify_end()
-          .pr_0p5()
+          .justify_center()
           .when(!conflicted, |this| {
             this.child(
               self.tip(
@@ -1324,13 +1324,18 @@ impl ChangesView {
                     new.or(old).unwrap_or_default()
                   ))
                   .test_support()
-                  .p_px()
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
                   .rounded(radius::SM)
                   .bg(p.primary)
                   .cursor_pointer()
                   .opacity(0.)
                   .group_hover("diff-line", |s| s.opacity(1.))
-                  .child(ui::icon(theme::ICON_PLUS, 10., p.primary_foreground))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
                   .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                   .on_click(cx.listener(move |view, _, _, cx| {
                     cx.stop_propagation();
@@ -1344,6 +1349,7 @@ impl ChangesView {
       .child(
         div()
           .w_5()
+          .ml_3()
           .flex_none()
           .flex()
           .justify_center()

@@ -2039,7 +2039,7 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          .pr_1()
+          .pr_2()
           .cursor_pointer()
           .on_mouse_down(
             MouseButton::Left,
@@ -2055,49 +2055,53 @@ impl FileBrowserView {
               .text_color(p.muted_foreground.opacity(0.5))
               .child(n.to_string()),
           )
-          .child(
-            // Its own column, so pressing the number starts a drag.
-            div()
-              .flex_none()
-              .size_5()
-              .flex()
-              .items_center()
-              .justify_center()
-              .when(!selecting, |this| {
-                this.child(
-                  self.tip(
-                    format!("add-comment-tip-{n}"),
-                    "Add comment",
-                    Side::Top,
-                    div()
-                      .selector(SharedString::from(format!("add-comment-{n}")))
-                      .role(gpui::Role::Button)
-                      .aria_label("Add comment")
-                      .size_5()
-                      .flex()
-                      .items_center()
-                      .justify_center()
-                      .rounded(radius::SM)
-                      .bg(accent)
-                      .cursor_pointer()
-                      .opacity(0.)
-                      .group_hover("code-line", |s| s.opacity(1.))
-                      .hover(move |s| s.bg(p.primary_hover()))
-                      .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
-                      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                      .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.add_comment(Some(n), cx);
-                      })),
-                    cx,
-                  ),
-                )
-              }),
-          )
           .test_support(),
       )
       .child(
+        // Zero wide, beside the gutter: the + centers on the gutter's edge,
+        // as on GitHub, and pressing the number still starts a drag.
         div()
+          .w_0()
+          .flex_none()
+          .flex()
+          .justify_center()
+          .when(!selecting, |this| {
+            this.child(
+              self.tip(
+                format!("add-comment-tip-{n}"),
+                "Add comment",
+                Side::Top,
+                div()
+                  .selector(SharedString::from(format!("add-comment-{n}")))
+                  .role(gpui::Role::Button)
+                  .aria_label("Add comment")
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(radius::SM)
+                  .bg(accent)
+                  .cursor_pointer()
+                  .opacity(0.)
+                  .group_hover("code-line", |s| s.opacity(1.))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
+                  .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                  .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.add_comment(Some(n), cx);
+                  })),
+                cx,
+              ),
+            )
+          }),
+      )
+      // Keeps the code clear of the +'s right half.
+      .child(div().flex_none().w_4())
+      .child(
+        div()
+          .selector(SharedString::from(format!("code-body-{n}")))
           .flex_1()
           .min_w_0()
           .cursor_text()
