@@ -43,7 +43,7 @@ Start with the commands you already trust. Install, lint, typecheck, and unit te
 
 Keep each gate narrow and deterministic. A test that fails one run in ten teaches you to ignore the gate. Set a time limit on every step, so a hung process fails instead of blocking the workspace.
 
-Then decide what a failure does. The simplest rule is that a red gate sends the change back to the agent with the failing output. The agent needs the log, not a summary, because the log holds the file and line that failed.
+Then decide what a failure does. The simplest rule is that a red gate sends the change back to the agent with the failing output. The agent needs the log, not a summary, because the log holds the file and line that failed. In Claude Code, a `Stop` [hook](/learn/how-to/claude-code-hooks) can run the gate each time the agent tries to finish and hand it the failing output.
 
 When agents work in [parallel](/learn/parallel-coding-agents), each one needs its own gate run against its own files. A shared checkout produces results that belong to no one change.
 
