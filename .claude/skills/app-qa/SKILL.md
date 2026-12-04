@@ -52,6 +52,14 @@ only recorded in test builds.
   `Screen`, act with `screen.user()` (`click`, `type`, `keyboard`), assert with
   `expect(...)`. These go through GPUI's real pointer and keyboard dispatch, so
   never call a view's handler directly to drive a scenario.
+- Required for new or changed UI unit tests: find every element with
+  gpui-testing-library queries (`get_by_role`, `get_by_text`, `query_by_*`)
+  and interact only through `screen.user()` (`click`, `hover`, `type`,
+  `keyboard`). Don't use the `Harness` shortcuts (`h.click(selector)`,
+  `simulate_mouse_move` at `debug_bounds`) in new tests. If an element can't
+  be found by role and name, give it `.role(...)`, `.aria_label(...)` and
+  `.test_support()` (see "Making elements findable"). The `Harness` and
+  `FakeHost` still set up state and check what the host received.
 - Fuzz with property tests in the same suites: generate random action
   sequences (clicks on visible controls by role, typed text with unicode and
   very long strings, Esc/Enter/Tab/arrows and the app's shortcuts) and check

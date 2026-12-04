@@ -13,7 +13,7 @@ Use this when you started work in the wrong workspace, want to split changes int
 
 In the source workspace's Changes tab, select changed files (use `Cmd/Ctrl+Click` for multiple or `Shift+Click` for ranges). Right-click and choose **Move to Workspace**, or click **Move**. Pick the destination workspace and confirm.
 
-Only uncommitted changes move. [Committed changes](/docs/concepts/commit-management) belong on a different path, such as [cherry-pick](/learn/concepts/git/cherry-pick-vs-rebase) or moving a commit from the Commits tab.
+Only uncommitted changes move. [Committed changes](/docs/concepts/commit-management) belong on a different path, such as [cherry-pick](/learn/concepts/git/git-cherry-pick) or moving a commit from the Commits tab.
 
 ## Recovery
 
