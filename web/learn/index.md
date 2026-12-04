@@ -24,4 +24,11 @@ These guides answer specific workflow questions:
 - [Fix Merge Conflicts from Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 
+Browse by section:
+
+- [Git and Version Control](/learn/concepts/git): Git's data model, worktrees, rebasing and stacked pull requests
+- [Workflows](/learn/workflows): step-by-step processes for agent-written features, bug fixes, review and stacked PRs
+- [Tutorials](/learn/tutorials): one complete task, from tool setup to a reviewed change
+- [Answers](/learn/answers): short fixes for exact Git errors and questions, grouped into [worktree answers](/learn/answers/worktrees), [rebasing and stack answers](/learn/answers/rebasing-and-stacks) and [coding agents and Git answers](/learn/answers/agents-and-git)
+
 For the Treq product, see the [Product Documentation overview](/docs/).
