@@ -26,6 +26,8 @@ const sidebars: SidebarsConfig = {
             'concepts/ai-engineering/ai-assisted-software-engineering/index',
             'concepts/ai-engineering/human-in-the-loop-development',
             'concepts/ai-engineering/coding-agents',
+            'concepts/ai-engineering/ai-pair-programming',
+            'concepts/ai-engineering/ai-software-engineer',
             'concepts/ai-engineering/ai-code-review',
             'concepts/ai-engineering/human-in-the-loop-ai-code-review',
             'concepts/ai-engineering/parallel-coding-agents',
