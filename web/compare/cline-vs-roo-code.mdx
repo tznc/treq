@@ -1,0 +1,79 @@
+---
+sidebar_position: 46
+title: Cline vs Roo Code (2026)
+description: Cline vs Roo Code in 2026. Roo Code shut down on May 15, 2026. Compare what Cline, Zoo Code and Roomote offer instead.
+---
+
+# Cline vs Roo Code
+
+_Roo Code shut down on May 15, 2026. Cline, the project Roo Code forked from, is still maintained, and Zoo Code continues Roo Code's modes._
+
+Roo Code and Cline were two VS Code [coding agents](/learn/concepts/ai-engineering/coding-agents) with a shared history. Roo Code began as a fork of Cline and added modes such as Architect, Ask and Debug. Its team stopped work on the extension to build Roomote, a self-hosted agent. This page compares Cline with Roo Code as it was at shutdown, and with the two projects that replace it. Facts were checked against each project's repository and docs as of December 4, 2026.
+
+## What Happened to Roo Code
+
+The Roo Code repository was archived on May 15, 2026 and is now read-only. Its notice says "The Roo Code Extension was shut down on May 15th." The last release is v3.54.0. The notice points users to Zoo Code, a fork started by the Roo Code community, and to Cline.
+
+The roocode.com domain now redirects to roomote.dev. Roomote is a different product. It is an Apache 2.0, self-hosted agent that takes requests from Slack, Teams, Discord or Telegram and opens pull requests. It runs OpenCode as its agent, so it does not replace an agent in your editor.
+
+## Decision Table
+
+| | Cline | Roo Code | Zoo Code |
+| --- | --- | --- | --- |
+| Status | Maintained | Shut down May 15, 2026. Repository archived | Maintained by a community team |
+| License | Apache 2.0 | Apache 2.0 | Apache 2.0 |
+| Origin | Original project | Fork of Cline | Continuation of Roo Code |
+| Modes | Plan and Act | Code, Architect, Ask, Debug and custom modes | Builds on Roo Code |
+| Where it runs | VS Code, Cursor, Windsurf, JetBrains IDEs, Zed, a CLI, a desktop app, cloud agents | Editor extension | Editor extension |
+| Paid option | ClinePass at $9.99 per month, or pay-as-you-go credits | None now | Not documented |
+
+## At a Glance
+
+| | Cline | Roo Code at shutdown |
+| --- | --- | --- |
+| Models | Anthropic, OpenAI, Google, OpenRouter, Bedrock, Vertex and others, any OpenAI-compatible API, local models through Ollama or LM Studio | No model updates since shutdown |
+| Approvals | Asks before each edit and command until you turn on Auto Approve. YOLO mode approves everything | Frozen at the last release |
+| Undo | Checkpoints in a shadow git repository after each tool use | Frozen at the last release |
+| MCP | Yes | Yes |
+| Parallel work | Kanban board with a worktree per card | Not documented |
+| Headless and CI | `cline --json`, piped input | Not documented |
+
+## Moving Off Roo Code
+
+An archived extension gets no fixes. New models, provider API changes and security issues will not reach it. Pick a replacement by what you used Roo Code for.
+
+If you relied on custom modes, try Zoo Code first. Its team includes former Roo Code contributors, and it publishes a Roo to Zoo migration guide. Its latest release is v3.98.2.
+
+If you used Roo Code as a general agent, move to Cline. Plan mode covers what Architect and Ask did: it reads the codebase and discusses the approach without editing files. Act mode then carries out the plan. Cline also runs outside VS Code, in JetBrains IDEs, the terminal and a desktop app.
+
+## Cline Today
+
+Cline is free. You pay a model provider, buy ClinePass at $9.99 per month for open coding models, or run on a Claude or ChatGPT plan through its Claude Code and OpenAI Codex providers. The extension asks before each edit and command until you turn on Auto Approve. After each tool use, it saves a checkpoint to a shadow git repository, so you can restore files, the conversation, or both.
+
+[Claude Code vs Cline](./claude-code-vs-cline.mdx) and [OpenCode vs Cline](./opencode-vs-cline.mdx) cover Cline's approvals and checkpoints in more depth.
+
+## When to Pick Which
+
+- **Pick Cline** if you want the maintained original, Plan and Act modes, checkpoints, or an agent that also runs in the terminal and JetBrains.
+- **Pick Zoo Code** if your team built custom modes in Roo Code and wants to keep them.
+- **Pick Roomote** if you want a self-hosted agent that answers chat requests with pull requests, not an editor agent.
+- **Do not stay on Roo Code.** It receives no updates.
+
+## Alternatives
+
+- **Kilo Code:** an MIT-licensed agent for VS Code, JetBrains and the terminal, with Code, Plan, Ask and Debug agents.
+- **OpenCode:** an MIT-licensed terminal agent that runs almost any model. See [OpenCode Alternatives](./opencode-alternatives.mdx).
+- **Claude Code:** Anthropic's agent for Claude models. See [Claude Code Alternatives](./claude-code-alternatives.mdx).
+
+## Sources
+
+Checked December 4, 2026:
+
+- [Roo Code repository](https://github.com/RooCodeInc/Roo-Code) and [releases](https://github.com/RooCodeInc/Roo-Code/releases), [Roomote](https://roomote.dev/), [Zoo Code repository](https://github.com/Zoo-Code-Org/Zoo-Code), [Kilo Code repository](https://github.com/Kilo-Org/kilocode)
+- [Cline repository](https://github.com/cline/cline), [Cline overview](https://docs.cline.bot/cline-overview), [Cline pricing](https://cline.bot/pricing), [ClinePass](https://docs.cline.bot/getting-started/clinepass), [Auto Approve](https://docs.cline.bot/features/auto-approve), [Checkpoints](https://docs.cline.bot/core-workflows/checkpoints), [Rules](https://docs.cline.bot/customization/cline-rules), [CLI overview](https://docs.cline.bot/usage/cli-overview)
+
+## Next Steps
+
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
+- [Cursor (now Grok Build) vs Cline](./cursor-vs-cline.mdx): an editor with an agent built in, against Cline
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges
