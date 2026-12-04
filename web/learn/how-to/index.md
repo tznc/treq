@@ -22,4 +22,6 @@ For guides on the Treq app itself, such as pushing, discarding changes, and sett
   {type: 'link', href: '/learn/how-to/claude-code-review', label: 'Review Code with Claude Code'},
   {type: 'link', href: '/learn/how-to/merge-conflicts-with-coding-agents', label: 'Fix Merge Conflicts from Coding Agents'},
   {type: 'link', href: '/learn/how-to/recover-deleted-git-branch', label: 'Recover a Deleted Git Branch'},
+  {type: 'link', href: '/learn/how-to/squash-git-commits', label: 'Git Squash Commits'},
+  {type: 'link', href: '/learn/how-to/github-merge-queue', label: 'Set Up a GitHub Merge Queue'},
 ]} />
