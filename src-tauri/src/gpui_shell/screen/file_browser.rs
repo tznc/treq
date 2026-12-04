@@ -2188,9 +2188,10 @@ fn line_fill(selected: bool, commented: bool, added: bool, p: &Palette) -> Optio
   }
 }
 
-/// Behind a line's comments: the amber of the lines they are on.
+/// Behind a line's comments: the plain background, so the line's highlight
+/// stops at the line and does not wash over the comments.
 pub(super) fn comment_section_fill(p: &Palette) -> Hsla {
-  p.commented()
+  p.background
 }
 
 #[cfg(test)]
@@ -2207,5 +2208,13 @@ mod line_fill_tests {
       Some(ui::Tone::DiffAdded.tint(&p))
     );
     assert_eq!(line_fill(false, false, false, &p), None);
+  }
+
+  #[test]
+  fn comment_section_is_not_highlighted() {
+    for dark in [true, false] {
+      let p = theme::palette(dark);
+      assert_eq!(comment_section_fill(&p), p.background);
+    }
   }
 }
