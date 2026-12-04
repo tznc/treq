@@ -1024,7 +1024,9 @@ pub(super) fn save_review(
   let (comments, summary, notes) = review.to_save();
   match (scope, review.is_empty()) {
     (ReviewScope::Changes, true) => review_drafts::clear_pending_review(repo, workspace_id),
-    (ReviewScope::Files, true) => review_drafts::clear_file_browser_review(repo, Some(workspace_id)),
+    (ReviewScope::Files, true) => {
+      review_drafts::clear_file_browser_review(repo, Some(workspace_id))
+    }
     (ReviewScope::Changes, false) => review_drafts::save_pending_review(
       repo,
       workspace_id,
@@ -1032,9 +1034,12 @@ pub(super) fn save_review(
       summary.as_deref(),
       notes.as_deref(),
     ),
-    (ReviewScope::Files, false) => {
-      review_drafts::save_file_browser_review(repo, Some(workspace_id), &comments, summary.as_deref())
-    }
+    (ReviewScope::Files, false) => review_drafts::save_file_browser_review(
+      repo,
+      Some(workspace_id),
+      &comments,
+      summary.as_deref(),
+    ),
   }
 }
 

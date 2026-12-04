@@ -4343,16 +4343,22 @@ mod tests {
     save_file_browser_review(repo_path, Some(id), "[ws]", None).expect("save workspace");
     save_file_browser_review(repo_path, None, "[home2]", None).expect("save home again");
 
-    let home = get_file_browser_review(repo_path, None).unwrap().expect("home review");
+    let home = get_file_browser_review(repo_path, None)
+      .unwrap()
+      .expect("home review");
     assert_eq!(home.workspace_id, None);
     assert_eq!(home.comments, "[home2]");
     assert_eq!(home.summary_text, None);
-    let ws = get_file_browser_review(repo_path, Some(id)).unwrap().expect("workspace review");
+    let ws = get_file_browser_review(repo_path, Some(id))
+      .unwrap()
+      .expect("workspace review");
     assert_eq!(ws.comments, "[ws]");
 
     clear_file_browser_review(repo_path, None).expect("clear home");
     assert!(get_file_browser_review(repo_path, None).unwrap().is_none());
-    assert!(get_file_browser_review(repo_path, Some(id)).unwrap().is_some());
+    assert!(get_file_browser_review(repo_path, Some(id))
+      .unwrap()
+      .is_some());
   }
 
   #[test]

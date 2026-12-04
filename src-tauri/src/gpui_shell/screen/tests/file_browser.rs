@@ -266,7 +266,9 @@ fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) 
   );
   assert!(markdown.contains("Say who"), "{markdown}");
   assert!(!h.shows(gpui::Role::Status, "1 comment pending"));
-  assert!(host.calls().contains(&"clear browser review Some(7)".to_string()));
+  assert!(host
+    .calls()
+    .contains(&"clear browser review Some(7)".to_string()));
 }
 
 /// The home repository has no workspace, yet keeps its comments too.
