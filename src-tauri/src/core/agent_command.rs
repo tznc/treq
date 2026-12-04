@@ -1202,7 +1202,8 @@ mod tests {
       },
     )
     .unwrap();
-    let temp = std::env::temp_dir();
+    // Launch paths resolve symlinks: macOS's `/var` is `/private/var`.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
     let in_temp = prepared
       .file_paths
       .iter()
