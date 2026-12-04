@@ -111,11 +111,19 @@ function file(page: Page, path: string) {
   return page.getByRole("button", { name: path, exact: true });
 }
 
-function row(page: Page, branch: string) {
+function row(page: Page, branch: string | RegExp) {
   return page.getByRole("button", { name: branch, exact: true });
 }
 
-async function openWorkspace(page: Page, branch: string): Promise<void> {
+/** `branch` with the random suffix a new branch gets. */
+function suffixed(branch: string): RegExp {
+  return new RegExp(`^${branch}-[0-9a-z]{6}$`);
+}
+
+async function openWorkspace(
+  page: Page,
+  branch: string | RegExp,
+): Promise<void> {
   await row(page, branch).click();
   await expect(
     page.getByRole("button", { name: branch, exact: true, selected: true }),
@@ -293,10 +301,11 @@ async function capture(page: Page): Promise<void> {
       .click();
     await page.getByLabel("Workspaces", { exact: true }).fill(branch);
     await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
-    await expect(row(page, branch)).toBeVisible({ timeout: 20_000 });
+    // A new branch gets a random suffix: `feat/agent-one-<6 chars>`.
+    await expect(row(page, suffixed(branch))).toBeVisible({ timeout: 20_000 });
     await rest(page);
   }
-  await openWorkspace(page, "feat/agent-one");
+  await openWorkspace(page, suffixed("feat/agent-one"));
   await shot(page, "spawn-after.png", SIDEBAR);
 
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.
