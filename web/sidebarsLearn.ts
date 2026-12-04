@@ -16,6 +16,9 @@ const sidebars: SidebarsConfig = {
         'guides/codex-pricing',
         'guides/claude-code-pricing',
         'guides/cursor-pricing',
+        'guides/windsurf-pricing',
+        'guides/devin-pricing',
+        'guides/graphite-pricing',
       ],
     },
     {
@@ -140,6 +143,8 @@ const sidebars: SidebarsConfig = {
         'how-to/how-to-run-multiple-claude-code-sessions',
         'how-to/claude-code-mcp',
         'how-to/claude-code-hooks',
+        'how-to/claude-code-subagents',
+        'how-to/claude-code-best-practices',
         'how-to/auto-rebase-ai-branches',
         'how-to/review-ai-generated-prs',
         'how-to/merge-conflicts-with-coding-agents',

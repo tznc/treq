@@ -41,7 +41,7 @@ Pick by the problem after isolation:
 
 ## 2. Claude Code Worktrees
 
-Claude Code can start a session in its own worktree with the `--worktree` flag, and its desktop app has a Worktree toggle. It needs no extra install. It covers isolation only, with no stacking or cross-agent review, and runs Claude only.
+Claude Code can start a session in its own worktree with the `--worktree` flag, and its [desktop app](./claude-code-gui.mdx) has a Worktree toggle. It needs no extra install. It covers isolation only, with no stacking or cross-agent review, and runs Claude only.
 
 ## 3. Conductor
 
@@ -81,7 +81,7 @@ Herdr is an Apache 2.0 terminal runtime for agents. It shows which agents are bl
 
 ## Doing It Yourself
 
-You can run agents in plain worktrees with `git worktree add` and one terminal per agent. That works for two or three independent tasks. It stops working when tasks depend on each other, because nothing rebases the dependent worktrees for you. [Git Worktrees for AI](/learn/git-worktrees-for-ai) covers the manual setup.
+You can run agents in plain worktrees with `git worktree add` and one terminal per agent. That works for two or three independent tasks. It stops working when tasks depend on each other, because nothing rebases the dependent worktrees for you. [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai) covers the manual setup.
 
 ## Next Steps
 

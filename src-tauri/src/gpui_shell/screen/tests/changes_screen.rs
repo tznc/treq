@@ -2331,6 +2331,62 @@ fn a_viewed_file_without_diff_lines_unmarks_when_it_changes(cx: &mut TestAppCont
   );
 }
 
+/// A file whose diff holds no hunks (a mode change) is its header alone,
+/// saying what changed, with no empty state below it.
+#[gpui::test]
+fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = workspace_harness(cx, hunkless_host(), changes_route());
+  let screen = a11y_screen(&mut h);
+  let card = screen.get_by_role(by::role(gpui::Role::Group).name("run.sh"));
+  // With no lines to show, the header says what changed.
+  expect(within(&card).get_by_role(by::role(gpui::Role::Label).name("File mode 100644 → 100755")))
+    .to_be_visible();
+  assert!(screen.query_by_text("No diff hunks").is_none());
+}
+
+/// A file with nothing to view can't be marked viewed.
+#[gpui::test]
+fn a_file_without_hunks_cannot_be_marked_viewed(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = workspace_harness(cx, hunkless_host(), changes_route());
+  for path in ["run.sh", "a.rs"] {
+    let screen = a11y_screen(&mut h);
+    let viewed = screen.get_by_role(by::role(gpui::Role::CheckBox).name(format!("Viewed {path}")));
+    screen.user().click(&viewed);
+    h.cx.run_until_parked();
+  }
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(
+    !writes.iter().any(|w| w.starts_with("mark viewed run.sh")),
+    "{writes:?}"
+  );
+}
+
+/// a.rs with a hunk, and run.sh made executable with no hunks.
+fn hunkless_host() -> FakeHost {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false},
+      {"path": "run.sh", "status": "M", "previous_path": null, "changed_line_count": 0, "diff_deferred": false,
+       "mode_change": ["100644", "100755"]}
+    ],
+    "hunks_by_file": [
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-a", "+b"], "patch": ""}]},
+      {"path": "run.sh", "hunks": []}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host
+}
+
 /// The Changes header's buttons are named for what they do, so a user (and
 /// the QA specs) find discard all by its name rather than by place.
 #[gpui::test]
