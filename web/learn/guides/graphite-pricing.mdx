@@ -1,0 +1,42 @@
+---
+sidebar_position: 8
+slug: /guides/graphite-pricing
+title: "Graphite pricing: Hobby, Starter, Team and Enterprise"
+description: Graphite pricing per plan. Hobby is free, Starter is $20 and Team is $40 per user per month billed yearly, and what each adds for stacked PRs and AI review.
+---
+
+# Graphite pricing: Hobby, Starter, Team and Enterprise
+
+_Graphite charges per user. The stacking CLI is free, and the paid plans add organization repositories, unlimited AI review and a merge queue._
+
+Graphite is a code review platform for GitHub built around [stacked PRs](/learn/concepts/git/stacked-prs). Its `gt` CLI creates and restacks branches, and its web app adds a PR inbox, AI review and a merge queue. Prices below are from the [Graphite pricing page](https://graphite.com/pricing) as of December 4, 2026.
+
+## Plans
+
+| Plan | Price | Adds |
+| --- | --- | --- |
+| Hobby | Free | Personal account repositories, the stacking CLI, the VS Code extension and MCP. Limited Graphite Chat and AI reviews |
+| Starter | $20 per user per month, billed yearly | All repositories in your GitHub organization, Slack notifications and team insights. Chat and AI reviews stay limited |
+| Team | $40 per user per month, billed yearly | Unlimited Graphite Chat and AI reviews, AI review customization, automations and a merge queue |
+| Enterprise | Custom | Advanced merge queue settings, access controls, SAML, audit logs, GitHub Enterprise Server support and SLAs |
+
+Yearly billing is 20% off the monthly price. The pricing page lists only the yearly prices, so monthly billing costs more per seat. Team offers a free trial.
+
+## Which Plan You Need
+
+- **Solo, on your own repositories:** Hobby covers the stacking workflow.
+- **A team on a GitHub organization:** Starter is the cheapest plan that reaches organization repositories.
+- **You want AI review on every PR, or a merge queue:** Team. Starter limits AI reviews and has no merge queue.
+- **GitHub Enterprise Server, SAML or audit logs:** Enterprise.
+
+## What It Costs With Coding Agents
+
+Graphite prices per user seat, and the pricing page lists no separate charge for agents. Agent work still shows up as PRs, and Hobby and Starter limit AI reviews. A team whose agents open many small stacked PRs needs Team if it wants AI review on all of them.
+
+Graphite's review and merge queue work on pull requests once they reach GitHub. Treq stacks agent work locally before any PR exists, and its desktop app is free. [Treq vs Graphite](/compare/treq-vs-graphite-for-ai-teams) compares the two, and [Best Graphite Alternatives](/compare/best-graphite-alternatives) covers free options such as GitHub's native stacked PRs.
+
+## Next Steps
+
+- [Graphite vs GitButler](/compare/graphite-vs-gitbutler): a hosted review platform against a local Git client
+- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): how to build and land a stack
+- [Treq as a Graphite Alternative](/learn/graphite-alternative): stacks for coding agents

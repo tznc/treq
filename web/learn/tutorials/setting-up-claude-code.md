@@ -107,6 +107,8 @@ Open a source file and click the Spark icon in the editor toolbar. The first tim
 
 The extension bundles its own copy of Claude Code for the chat panel. It does not put `claude` on your shell `PATH`, so install the standalone CLI as well if you want to run `claude` in a terminal.
 
+Anthropic also ships a desktop app and a web UI. [Claude Code GUI options](/compare/claude-code-gui) compares them with third-party apps.
+
 ## Add Project Instructions
 
 Claude Code reads `CLAUDE.md` files at the start of every session. A project file lives at `./CLAUDE.md` or `./.claude/CLAUDE.md` and goes into version control. Personal instructions for every project go in `~/.claude/CLAUDE.md`.
