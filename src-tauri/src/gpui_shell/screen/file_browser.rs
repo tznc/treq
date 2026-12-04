@@ -1940,7 +1940,6 @@ impl FileBrowserView {
       // against, and that must be the code view, not one line.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
-      .when(bg.is_none(), |this| this.hover(move |s| s.bg(p.hover())))
       .on_mouse_move(cx.listener(move |view, _, _, cx| view.drag_line(n, cx)))
       .when(added, |this| {
         this.child(
