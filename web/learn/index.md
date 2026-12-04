@@ -13,7 +13,7 @@ These guides define the category:
 - [Parallel Coding Agents](/learn/parallel-coding-agents)
 - [Human in the Loop AI Code Review](/learn/ai-code-review)
 - [Git Worktrees for AI](/learn/git-worktrees-for-ai)
-- [Stacked PRs for AI Development](/learn/stacked-prs)
+- [Stacked PRs](/learn/concepts/git/stacked-prs)
 - [Graphite Alternative](/learn/graphite-alternative)
 
 These guides answer specific workflow questions:

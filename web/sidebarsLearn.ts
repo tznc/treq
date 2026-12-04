@@ -50,7 +50,6 @@ const sidebars: SidebarsConfig = {
             'concepts/git/cherry-pick-vs-rebase',
             'concepts/git/force-with-lease',
             'concepts/git/stacked-prs',
-            'concepts/git/stacked-prs-ai-assisted',
             'concepts/git/graphite-alternative',
           ],
         },

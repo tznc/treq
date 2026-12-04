@@ -53,7 +53,7 @@ The pull requests are independently reviewable, but the branches are not indepen
 
 ## Applying It in Practice
 
-You can stack pull requests on GitHub with plain Git and the GitHub web interface. The steps below build a three-layer stack, keep it current, and merge it.
+You can stack pull requests on GitHub with plain Git and the GitHub web interface. The steps below build a three-layer stack, keep it current, and merge it. The [Stacked PR workflow](/learn/workflows/git/stacked-pr) turns them into a routine, with checks for layer boundaries and review order.
 
 **1. Create the branches in order.** Branch each layer from the one below it:
 
@@ -135,7 +135,7 @@ All branches must live in the same repository, so stacks across forks are not su
 
 ## Tooling Options
 
-The plain Git steps work, but the bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. No tool picks sound layer boundaries or resolves semantic conflicts for you.
+The plain Git steps work, but the bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq as a Graphite alternative](/learn/graphite-alternative) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
 
 ## How Treq Handles Stacks
 
@@ -143,11 +143,23 @@ In Treq, a stack is a chain of [workspaces](/docs/concepts/workspaces). A worksp
 
 Treq also follows GitHub as it polls pull-request status. When a pull request moves to a new base, its workspace moves to that base. When the pull request below merges, the workspace above moves onto the merged workspace's own target, which covers steps 4 and 5. Fix conflicts from the lowest workspace upward, because each layer feeds the ones above it.
 
+## Stacks for Agent-Generated Code
+
+A coding agent can produce a whole feature in one session, faster than anyone can review it. A stack keeps that output reviewable, but only if the layers come from the design, not from the finished diff.
+
+- Plan the layers before the agent starts, and give it one layer per task: schema, then service, then API.
+- Run one agent session per layer, each in its own branch or workspace, so work on the API does not rewrite the schema below it.
+- Write acceptance criteria for each layer, not only for the finished feature.
+- Reject a layer that carries unrelated cleanup from the agent. It makes every review above it larger.
+- Re-read each layer's diff after a restack, because conflict resolution can change behavior.
+
+Splitting a finished agent diff by file count produces layers that do not build on their own. Ask the agent to redo the work in layers instead.
+
 ## Engineering Considerations
 
 Use a stack when the feature has ordered layers with clear review boundaries. Schema, domain logic, and API changes can form a useful stack when each layer is testable and leaves the target branch in a valid state.
 
-Do not create a stack for a small change or split code at arbitrary file boundaries. That mistake is common with [AI-generated features](/learn/stacked-prs), where the whole diff arrives at once and gets split after the fact. Reviewers should be able to explain what one layer does without reading all later layers.
+Do not create a stack for a small change or split code at arbitrary file boundaries. That mistake is common with agent-generated features, where the whole diff arrives at once and gets split after the fact. Reviewers should be able to explain what one layer does without reading all later layers.
 
 Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. Stack tools reduce the bookkeeping, as the section above describes.
 
