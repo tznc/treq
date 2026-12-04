@@ -1195,10 +1195,17 @@ pub(crate) mod tests {
     pub latency: Mutex<Duration>,
     pub reading: std::sync::atomic::AtomicUsize,
     pub most_reading: std::sync::atomic::AtomicUsize,
+    /// While true, reads wait: a test holds one in flight for as long as it needs.
+    held: (Mutex<bool>, Condvar),
     reads: Reads,
   }
 
   impl FakeTransport {
+    pub fn hold(&self, held: bool) {
+      *self.held.0.lock().unwrap() = held;
+      self.held.1.notify_all();
+    }
+
     pub fn answer(&self, kind: &'static str, value: Value) {
       self.answers.lock().unwrap().insert(kind, Ok(value));
     }
@@ -1217,6 +1224,7 @@ pub(crate) mod tests {
       self.most_reading.fetch_max(now, SeqCst);
       let latency = *self.latency.lock().unwrap();
       std::thread::sleep(latency);
+      drop(self.held.1.wait_while(self.held.0.lock().unwrap(), |held| *held));
       self.reading.fetch_sub(1, SeqCst);
       self
         .answers
@@ -1547,13 +1555,26 @@ pub(crate) mod tests {
 
   #[test]
   fn identical_reads_in_flight_share_one_round_trip() {
-    let (remote, transport) = slow_remote(Duration::from_millis(80));
+    let (remote, transport) = remote();
     transport.answer("WorkspaceDiff", serde_json::json!(null));
+    transport.hold(true);
     let asked = |remote: &Remote| remote.read::<Value>(workspace_diff_request());
+    // The map, the read that leads and each read that joins hold the flight.
+    let holders = || {
+      let flights = transport.reads.flights.lock().unwrap();
+      flights.values().map(Arc::strong_count).max().unwrap_or(0)
+    };
     std::thread::scope(|scope| {
       let first = scope.spawn(|| asked(&remote));
-      std::thread::sleep(Duration::from_millis(20));
+      while transport.sent().is_empty() {
+        std::thread::yield_now();
+      }
       let second = scope.spawn(|| asked(&remote));
+      // Or it led a second round trip, which the count below catches.
+      while holders() < 3 && transport.sent().len() < 2 {
+        std::thread::yield_now();
+      }
+      transport.hold(false);
       assert!(first.join().unwrap().is_ok());
       assert!(second.join().unwrap().is_ok());
     });
