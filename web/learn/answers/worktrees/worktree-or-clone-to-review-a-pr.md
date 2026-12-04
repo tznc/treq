@@ -36,9 +36,9 @@ git worktree remove ../review-123
 
 ## Why a Worktree Beats a Fresh Clone Here
 
-A review only reads a commit and runs it. It does not need its own remotes, config, or hooks, which are the reasons to [pick a clone](/learn/concepts/git/git-worktrees-vs-clones). A worktree reuses the object database you already have, so Git copies no history. A fresh clone downloads the whole repository again.
+A review only reads a commit and runs it. It does not need its own remotes, config, or hooks, which are the reasons to [pick a clone](/learn/concepts/git/git-worktrees-vs-clones). A [worktree](/learn/concepts/git/git-worktrees) reuses the object database you already have, so Git copies no history. A fresh clone downloads the whole repository again.
 
-Check out the commit, not a local branch. `git worktree add ../review-123 feature` fails with `fatal: 'feature' is already used by worktree` when another worktree holds `feature`. A detached `HEAD` holds no branch, so it never collides with your own checkout. It also stops you from committing to the author's branch by mistake.
+Check out the commit, not a local branch. `git worktree add ../review-123 feature` fails with [`fatal: 'feature' is already used by worktree`](./branch-already-used-by-worktree.md) when another worktree holds `feature`. A detached `HEAD` holds no branch, so it never collides with your own checkout. It also stops you from committing to the author's branch by mistake.
 
 Your current branch stays as it was. Uncommitted changes, open editors, and running dev servers in the main checkout are untouched, which `git stash` and `git switch` cannot promise.
 

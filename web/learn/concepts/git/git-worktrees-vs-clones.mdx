@@ -13,7 +13,7 @@ _Worktrees share one repository. Clones create separate repositories._
 
 ## Introduction
 
-Git worktrees and clones both give you another directory in which to check out files. A worktree links that directory to an existing repository. A clone builds a whole new repository with its own object database, refs, config, and admin state.
+[Git worktrees](./git-worktrees.mdx) and clones both give you another directory in which to check out files. A worktree links that directory to an existing repository. A clone builds a whole new repository with its own object database, refs, config, and admin state.
 
 Use a worktree when you want another checkout of the same repository, with shared branches and history. Use a clone when the second copy needs its own remotes, config, or lifecycle. Pick on the isolation you need, not on setup time or disk use.
 
@@ -118,7 +118,7 @@ Treq follows the worktree model. Each [Treq workspace](/docs/concepts/workspaces
 
 ## Scaling and Operations
 
-Give every concurrent writer its own branch. By default Git blocks one local branch from being checked out in two linked worktrees, because both directories could race to move the same ref.
+Give every concurrent writer its own branch. By default Git blocks one local branch from being checked out in two linked worktrees, because both directories could race to move the same ref. [Fix "branch is already used by worktree"](/learn/answers/worktrees/branch-already-used-by-worktree) covers the error and its workarounds.
 
 Do not delete linked worktree directories by hand. If a process dies before cleanup, prune the stale records:
 

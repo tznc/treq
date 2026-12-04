@@ -95,7 +95,7 @@ git rebase auth/service
 git push --force-with-lease origin auth/service auth/api
 ```
 
-When `main` advances, run the following commands from the top branch with Git 2.38 or later. `--update-refs` moves branches that point into the rebased range, except those checked out in another worktree. Check `git worktree list` first.
+When `main` advances, run the following commands from the top branch with Git 2.38 or later. `--update-refs` moves branches that point into the rebased range, except those checked out in another [worktree](./git-worktrees.mdx). Check `git worktree list` first.
 
 ```bash
 git switch auth/api

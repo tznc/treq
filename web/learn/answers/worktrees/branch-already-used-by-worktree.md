@@ -27,7 +27,7 @@ git worktree add ../repo-feature-2 feature
 
 ## Why It Happens
 
-Git 2.43 prints `fatal: 'feature' is already used by worktree at '/path/to/repo-feature'`. Older versions say `is already checked out at`. Git blocks a second checkout of the same branch because a commit in one worktree would move the branch under the other one's files.
+Git 2.43 prints `fatal: 'feature' is already used by worktree at '/path/to/repo-feature'`. Older versions say `is already checked out at`. [Worktrees](/learn/concepts/git/git-worktrees) share local branches with the main checkout. Git blocks a second checkout of the same branch because a commit in one worktree would move the branch under the other one's files.
 
 ## Overriding the Check
 
@@ -40,4 +40,5 @@ Each [Treq workspace](/docs/concepts/workspaces) gets its own branch when you cr
 ## Related
 
 - [Remove a locked git worktree](./remove-locked-worktree.md)
+- [Worktree or clone to review a pull request?](./worktree-or-clone-to-review-a-pr.md): a detached worktree holds no branch, so it never hits this error
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
