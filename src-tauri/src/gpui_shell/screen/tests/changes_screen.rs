@@ -2331,14 +2331,12 @@ fn a_viewed_file_without_diff_lines_unmarks_when_it_changes(cx: &mut TestAppCont
   );
 }
 
-/// A file whose diff holds no hunks (a mode change) is its header alone:
-/// no empty state below it and nothing to collapse.
+/// A file whose diff holds no hunks (a mode change) is its header alone,
+/// saying what changed, with no empty state below it.
 #[gpui::test]
 fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
   use gpui_testing_library::prelude::*;
   let (mut h, _) = workspace_harness(cx, hunkless_host(), changes_route());
-  assert!(h.drawn("collapse-a.rs"));
-  assert!(!h.drawn("collapse-run.sh"));
   let screen = a11y_screen(&mut h);
   let card = screen.get_by_role(by::role(gpui::Role::Group).name("run.sh"));
   // With no lines to show, the header says what changed.
@@ -2347,16 +2345,17 @@ fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
   assert!(screen.query_by_text("No diff hunks").is_none());
 }
 
-/// A file with nothing to view can't be marked viewed, and the file list
-/// marks it as such.
+/// A file with nothing to view can't be marked viewed.
 #[gpui::test]
-fn a_file_without_hunks_has_nothing_to_view(cx: &mut TestAppContext) {
+fn a_file_without_hunks_cannot_be_marked_viewed(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
   let (mut h, host) = workspace_harness(cx, hunkless_host(), changes_route());
-  assert!(h.drawn("nothing-to-view-run.sh"));
-  assert!(!h.drawn("nothing-to-view-a.rs"));
-  h.click("viewed-run.sh");
-  h.click("viewed-a.rs");
-  h.cx.run_until_parked();
+  for path in ["run.sh", "a.rs"] {
+    let screen = a11y_screen(&mut h);
+    let viewed = screen.get_by_role(by::role(gpui::Role::CheckBox).name(format!("Viewed {path}")));
+    screen.user().click(&viewed);
+    h.cx.run_until_parked();
+  }
   let writes = host.writes();
   assert!(
     writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),

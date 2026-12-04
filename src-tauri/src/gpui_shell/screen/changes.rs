@@ -76,12 +76,6 @@ const BATCH_REDRAW: Duration = Duration::from_millis(100);
 /// Opacity of a viewed file's name in the file lists.
 const VIEWED_OPACITY: f32 = 0.5;
 
-/// The debug selector of a listed file with nothing to view.
-fn nothing_to_view(path: &str) -> impl FnOnce() -> String {
-  let id = format!("nothing-to-view-{path}");
-  move || id
-}
-
 /// A workspace, or the home repository, files can move to.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MoveTarget {
@@ -2853,9 +2847,6 @@ impl ChangesView {
             .font_weight(FontWeight::MEDIUM)
             .truncate()
             .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
-            .when(bare, |this| {
-              this.debug_selector(nothing_to_view(&file.path))
-            })
             .child(name),
         )
         .when_some(dir, |this, dir| {
@@ -3056,9 +3047,6 @@ impl ChangesView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(name_color)
             .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
-            .when(bare, |this| {
-              this.debug_selector(nothing_to_view(&file.path))
-            })
             .child(name),
         )
         .when_some(dir, |this, dir| {
@@ -3412,10 +3400,6 @@ impl ChangesView {
     } else {
       div()
         .id(SharedString::from(format!("collapse-{path}")))
-        .debug_selector({
-          let id = format!("collapse-{path}");
-          move || id
-        })
         .role(gpui::Role::Button)
         .aria_label(if shut { "Expand file" } else { "Collapse file" })
         .cursor_pointer()
@@ -3494,6 +3478,7 @@ impl ChangesView {
             cx,
           ))
           .children(note.map(|note| {
+            // A short tag, as the badge it replaces. ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .id(SharedString::from(format!("bare-note-{path}")))
               .role(gpui::Role::Label)
