@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, mod, openTab, openWorkspace, settle } from "./helpers.ts";
+import { focusMain, mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 
@@ -82,9 +82,21 @@ test("file browser: drag across code selects and copies its text", async ({ page
 });
 
 // The home repository has no workspace; its comments are kept all the same.
+// Sidebar rows are named by workspace title, so this opens rows directly.
+const WORKSPACE = "feat: ingest Discord and Slack events";
+
+async function openRow(page: Page, name: string) {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  await expect(row(page, name).first()).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press("Escape");
+  await row(page, name).first().click();
+  await page.getByTestId("workspace-tab-overview").click();
+  await settle(page, 1500);
+}
+
 async function openHomeReadmeCode(page: Page) {
-  await home(page);
-  await openTab(page, "Code");
+  await openRow(page, "main");
   await page.keyboard.press(`${mod}+p`);
   const search = page.getByRole("textbox", { name: "Go to file…" });
   await expect(search).toBeVisible();
@@ -106,7 +118,7 @@ test("file browser: a comment in the home repository stays", async ({ page }) =>
   await page.getByTestId("comment-submit").click();
   await settle(page, 1200);
   await expect(page.getByText("1 comment pending")).toBeVisible();
-  await expect(page.getByText("Say who this is for")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
   await capture(page, {
     name: "35-file-browser-03-home-comment",
     title: "Comment on line 1 of README.md in the home repository",
@@ -116,10 +128,10 @@ test("file browser: a comment in the home repository stays", async ({ page }) =>
     ],
   });
 
-  await openWorkspace(page, BRANCH);
+  await openRow(page, WORKSPACE);
   await openHomeReadmeCode(page);
   await expect(page.getByText("1 comment pending")).toBeVisible();
-  await expect(page.getByText("Say who this is for")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
   await capture(page, {
     name: "35-file-browser-04-home-comment-kept",
     title: "Back in the home repository after visiting a workspace",
