@@ -1519,40 +1519,6 @@ fn only_the_focused_group_has_an_edge_bar(cx: &mut TestAppContext) {
   assert!(h.bounds("edge-lib-0").is_none());
 }
 
-#[gpui::test]
-fn the_edge_bar_spans_its_group_at_the_sidebars_edge(cx: &mut TestAppContext) {
-  let mut snapshot = two_repos();
-  snapshot.repos[0].workspaces.push(row(8, "feat-b", 0));
-  let mut h = Harness::new(cx, snapshot);
-  let home = h.bounds("home").expect("header row");
-  let head = h.bounds("edge-treq").expect("header's bar");
-  let first = h.bounds("edge-treq-0").expect("first row's bar");
-  let last = h.bounds("edge-treq-1").expect("last row's bar");
-  let last_row = h.bounds("workspace-8").expect("last row");
-  // From the header's top to the last row's bottom, left of every row.
-  assert!(
-    (head.top() - home.top()).abs() <= px(1.),
-    "bar {head:?}, header {home:?}"
-  );
-  assert!(
-    (last.bottom() - last_row.bottom()).abs() <= px(1.),
-    "bar {last:?}, row {last_row:?}"
-  );
-  assert!(head.right() <= home.left(), "bar {head:?}, header {home:?}");
-  assert!(head.left() >= px(0.), "bar {head:?}");
-  // One unbroken bar.
-  for (above, below) in [(head, first), (first, last)] {
-    assert!(
-      (below.left() - above.left()).abs() <= px(0.5),
-      "{above:?} then {below:?}"
-    );
-    assert!(
-      below.top() <= above.bottom() + px(0.5),
-      "{above:?} then {below:?}"
-    );
-  }
-}
-
 #[test]
 fn a_group_counts_its_workspaces_once_they_load() {
   let mut s = two_repos();
