@@ -62,7 +62,7 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     expectations: [
       "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
       "Each stack row with a pull request shows its number as a green badge (#412, #418)",
-      "Each stack row ends in a ⋯ button at its far right",
+      "Each stack row ends in its diff count, then a ⋯ button, both centred in the row's height",
     ],
   });
 

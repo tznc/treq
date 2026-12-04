@@ -2563,7 +2563,6 @@ impl CodeView {
       .selected(row.current)
       .relative()
       .w_full()
-      .items_start()
       .gap_3()
       .py_2()
       .mx_neg_2()
@@ -2582,18 +2581,12 @@ impl CodeView {
               .mt_0p5()
               .flex_wrap()
               .child(time)
-              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
-              .when(ins > 0 || del > 0, |this| {
-                this.child(div().ml_auto().child(loc_indicator(
-                  ins,
-                  del,
-                  max,
-                  (plus_ch, minus_ch),
-                  p,
-                )))
-              }),
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p))),
           ),
       )
+      .when(ins > 0 || del > 0, |this| {
+        this.trailing(loc_indicator(ins, del, max, (plus_ch, minus_ch), p))
+      })
       .actions(more, 28.)
       .on_click(cx.listener(move |view, _, _, cx| {
         let value = serde_json::to_value(&workspace).unwrap_or_default();
@@ -3444,7 +3437,8 @@ fn separator(label: Div, p: &Palette) -> impl IntoElement {
 
 /// `StackDot`.
 fn stack_dot(highlighted: bool, p: &Palette) -> impl IntoElement {
-  div().flex_none().mt_0p5().child(
+  // On the title line; the row centres everything else.
+  div().flex_none().self_start().mt_0p5().child(
     div()
       .size(zpx(14.))
       .rounded_full()
