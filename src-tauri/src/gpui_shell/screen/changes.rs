@@ -53,6 +53,7 @@ use super::{
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
+  file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
   ActionSink, ScreenAction,
@@ -75,6 +76,8 @@ const BATCH_REDRAW: Duration = Duration::from_millis(100);
 
 /// Opacity of a viewed file's name in the file lists.
 const VIEWED_OPACITY: f32 = 0.5;
+/// Lines of a Markdown file its preview reads.
+const PREVIEW_MAX_LINES: usize = 5_000;
 
 /// A workspace, or the home repository, files can move to.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -210,6 +213,8 @@ pub struct ChangesView {
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
+  /// Markdown files shown as their preview, with their text once read.
+  pub(super) previews: HashMap<String, Option<SharedString>>,
   /// Lines read by "Show more lines", by file, hunk and side.
   pub(super) context: HashMap<(String, usize, Dir), Vec<String>>,
   /// Hunks whose last read below came back short: the file ends there.
@@ -319,6 +324,7 @@ impl ChangesView {
       hide_generated: false,
       changeset_expanded: false,
       viewed: HashMap::new(),
+      previews: HashMap::new(),
       context: HashMap::new(),
       context_ended: HashSet::new(),
       message: String::new(),
@@ -391,6 +397,7 @@ impl ChangesView {
       self.loaded_generated.clear();
       self.changeset_expanded = false;
       self.viewed.clear();
+      self.previews.clear();
       self.context.clear();
       self.context_ended.clear();
       self.message.clear();
@@ -1489,6 +1496,55 @@ impl ChangesView {
       self.expanded_large.insert(path.to_string());
     }
     cx.notify();
+  }
+
+  /// Set while `path` shows as its Markdown preview: whether its text is read.
+  pub(super) fn preview_state(&self, path: &str) -> Option<bool> {
+    self.previews.get(path).map(Option::is_some)
+  }
+
+  /// Switches a Markdown file between its diff and its preview, reading
+  /// the file's text for the preview.
+  fn set_preview(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+    self.layout_gen += 1;
+    cx.notify();
+    if !on {
+      self.previews.remove(path);
+      return;
+    }
+    self.previews.insert(path.to_string(), None);
+    let file = path.to_string();
+    let apply = move |view: &mut Self, result: Result<Vec<String>, String>| {
+      // Switched back to the diff while it was read.
+      let Some(slot) = view.previews.get_mut(&file) else {
+        return;
+      };
+      *slot = Some(result.map_or_else(|e| e, |lines| lines.join("\n")).into());
+      view.layout_gen += 1;
+    };
+    let read = path.to_string();
+    // The PR's files are not checked out: read them at the PR's head.
+    if self.read_only() {
+      self.run_pr(
+        move |host, pr| host.pr_file_lines(&pr.full_name, pr.number, &read, 1, PREVIEW_MAX_LINES),
+        move |view, result, _| apply(view, result),
+        cx,
+      );
+      return;
+    }
+    self.run(
+      move |host, parent| {
+        host.file_lines(
+          &parent.repo_path,
+          parent.workspace_id(),
+          &read,
+          1,
+          PREVIEW_MAX_LINES,
+        )
+      },
+      move |view, result, _| apply(view, result),
+      cx,
+    );
   }
 
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
@@ -3342,6 +3398,17 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
+      Body::Preview => {
+        let text = self
+          .previews
+          .get(&path)
+          .cloned()
+          .flatten()
+          .unwrap_or_default();
+        card.child(div().selector("diff-markdown-preview").px_8().py_6().child(
+          super::code::markdown(format!("diff-markdown-{path}"), &text, self.dark),
+        ))
+      }
       Body::Collapsed => card,
     }
     .into_any_element()
@@ -3503,6 +3570,27 @@ impl ChangesView {
             .test_support(),
           cx,
         ),
+      );
+    }
+    if is_markdown(path) && draws_hunks(path, status) {
+      let file = path.to_string();
+      let view = cx.entity().downgrade();
+      right = right.child(
+        ui::Tabs::new(SharedString::from(format!("markdown-view-{path}")), p)
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-code-{path}")),
+            "Code",
+          ))
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-preview-{path}")),
+            "Preview",
+          ))
+          .selected(usize::from(self.previews.contains_key(path)))
+          .on_select(move |ix, _, cx| {
+            view
+              .update(cx, |view, cx| view.set_preview(&file, ix == 1, cx))
+              .ok();
+          }),
       );
     }
     let file = path.to_string();

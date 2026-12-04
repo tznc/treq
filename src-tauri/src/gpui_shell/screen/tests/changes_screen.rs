@@ -2587,3 +2587,41 @@ fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
   );
   assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
 }
+
+fn changes_host_with_markdown() -> FakeHost {
+  let mut host = changes_host();
+  if let Some(diff) = host.working.as_mut() {
+    let mut md = diff.uncommitted_files[0].clone();
+    md.path = "README.md".into();
+    diff.uncommitted_files.push(md);
+    let mut md = diff.hunks_by_file[0].clone();
+    md.path = "README.md".into();
+    diff.hunks_by_file.push(md);
+  }
+  host
+}
+
+/// A Markdown file's card switches between its diff and the file drawn as
+/// Markdown; other files offer no preview.
+#[gpui::test]
+fn changes_tab_previews_a_markdown_file(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  assert!(!h.shows(gpui::Role::Tab, "Preview"));
+
+  let (mut h, host) = workspace_harness(cx, changes_host_with_markdown(), changes_route());
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(!h.drawn("diff-markdown-preview"));
+  h.click("markdown-preview-README.md");
+  h.cx.run_until_parked();
+  assert!(
+    host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read lines README.md 1..")),
+    "{:?}",
+    host.calls()
+  );
+  assert!(h.drawn("diff-markdown-preview"));
+  h.click("markdown-code-README.md");
+  assert!(!h.drawn("diff-markdown-preview"));
+}

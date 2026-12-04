@@ -976,6 +976,8 @@ pub enum Body {
   /// Changed lines past [`LARGE_FILE_LINES`].
   Large(usize),
   Hunks,
+  /// A Markdown file drawn as Markdown, its text read.
+  Preview,
 }
 
 /// The inputs to [`body`].
@@ -990,6 +992,8 @@ pub struct BodyInput<'a> {
   pub generated: bool,
   /// "Load diff" was clicked on the generated file.
   pub loaded_generated: bool,
+  /// Set while the file shows as its Markdown preview: whether its text is read.
+  pub preview: Option<bool>,
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
@@ -1013,6 +1017,9 @@ pub fn body(input: &BodyInput) -> Body {
   }
   if input.status == "D" {
     return Body::Deleted;
+  }
+  if let Some(read) = input.preview {
+    return if read { Body::Preview } else { Body::Loading };
   }
   if input.generated && !input.loaded_generated {
     return Body::Generated;
@@ -1492,6 +1499,7 @@ mod tests {
       expanded_large: false,
       generated: false,
       loaded_generated: false,
+      preview: None,
     };
     assert_eq!(body(&input("a.png", Some(&loaded))), Body::Collapsed);
     assert_eq!(body(&input("a.rs", None)), Body::Loading);
@@ -1509,6 +1517,30 @@ mod tests {
   }
 
   #[test]
+  fn body_shows_a_markdown_preview_once_its_text_is_read() {
+    let loaded = FileHunks {
+      hunks: vec![hunk("@@ -1 +1 @@", &["+a"])].into(),
+      ..FileHunks::default()
+    };
+    let input = |status, preview| BodyInput {
+      path: "README.md",
+      status,
+      renamed: false,
+      data: Some(&loaded),
+      collapsed: false,
+      comment_activity: false,
+      expanded_large: false,
+      generated: false,
+      loaded_generated: false,
+      preview,
+    };
+    assert_eq!(body(&input("M", None)), Body::Hunks);
+    assert_eq!(body(&input("M", Some(false))), Body::Loading);
+    assert_eq!(body(&input("M", Some(true))), Body::Preview);
+    assert_eq!(body(&input("D", Some(true))), Body::Deleted);
+  }
+
+  #[test]
   fn body_waits_for_load_diff_on_a_generated_file() {
     let generated = BodyInput {
       path: "Cargo.lock",
@@ -1520,6 +1552,7 @@ mod tests {
       expanded_large: false,
       generated: true,
       loaded_generated: false,
+      preview: None,
     };
     assert_eq!(body(&generated), Body::Generated);
     let loaded = BodyInput {
