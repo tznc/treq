@@ -55,7 +55,7 @@ Every subcommand runs from inside any worktree of the repository. The table list
 | `git worktree unlock <path>` | Lift the lock |
 | `git worktree move <path> <new-path>` | Move a linked worktree to a new directory |
 
-**Add.** `git worktree add ../repo-feature feature` checks out the existing branch `feature`. If you leave out the commit and no branch matches the directory name, Git creates a branch named after the last path component. To create a branch from a start point, pass `-b`:
+**Add.** `git worktree add ../repo-feature feature` checks out the existing branch `feature`. [How to use git worktree add](/learn/answers/worktrees/git-worktree-add) lists every form with its output. If you leave out the commit and no branch matches the directory name, Git creates a branch named after the last path component. To create a branch from a start point, pass `-b`:
 
 ```bash
 git fetch origin
@@ -84,7 +84,7 @@ git worktree remove ../repo-hotfix
 git branch -d hotfix/payment
 ```
 
-**Prune.** If you delete a worktree directory with `rm -rf`, its record stays in `.git/worktrees` and `git worktree list` marks it `prunable`. `git worktree prune` removes those stale records. Add `--dry-run --verbose` to see what it would drop first. Git also prunes on its own during `git gc`, after `gc.worktreePruneExpire`.
+**Prune.** If you delete a worktree directory with `rm -rf`, its record stays in `.git/worktrees` and `git worktree list` marks it `prunable`. `git worktree prune` removes those stale records, as shown in [Git worktree prune or remove](/learn/answers/worktrees/prune-or-delete-worktree). Add `--dry-run --verbose` to see what it would drop first. Git also prunes on its own during `git gc`, after `gc.worktreePruneExpire`.
 
 **Lock and move.** Lock a worktree on removable media or a network share. Prune then keeps its record while the drive is unplugged:
 
