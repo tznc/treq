@@ -122,10 +122,10 @@ function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
   const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
   const title = PR_TITLES[branch];
   if (!title) return byBranch;
-  // A commit can share the PR title; only a workspace row has "Start agent".
+  // A commit can share the PR title; only a workspace row has a title test id.
   const byTitle = page
     .getByRole("button", { name: title, exact: true, ...options })
-    .filter({ has: page.getByRole("button", { name: "Start agent" }) });
+    .filter({ has: page.getByTestId(/^workspace-\d+-title$/) });
   return byBranch.or(byTitle);
 }
 
@@ -312,10 +312,8 @@ async function capture(page: Page): Promise<void> {
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.
   await openWorkspace(page, MARKETING);
   await openTab(page, "Commits");
-  await row(page, MARKETING).hover();
-  await row(page, MARKETING)
-    .getByRole("button", { name: "Open shell" })
-    .click();
+  await row(page, MARKETING).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open shell" }).click();
   await expect(page.getByText("Shell", { exact: true })).toBeVisible();
   await page.mouse.click(900, 760); // focus the terminal
   // A short prompt, and no "Sent <absolute path>" line, keep the fixture's
@@ -333,11 +331,9 @@ async function capture(page: Page): Promise<void> {
   await expect(lightbox).toHaveCount(0);
 
   // The Commits tab with a commit open and an agent in the terminal pane.
-  await row(page, MARKETING).hover();
   const starts = agentCalls().length;
-  await row(page, MARKETING)
-    .getByRole("button", { name: "Start agent" })
-    .click();
+  await row(page, MARKETING).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Start agent" }).click();
   await expect.poll(() => agentCalls().length, { intervals: [50] }).toBeGreaterThan(starts);
   // The row spins while the agent streams, then shows its conflict dot again.
   await expect(row(page, MARKETING).getByRole("img", { name: "Conflict" })).toBeVisible();
