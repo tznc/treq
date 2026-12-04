@@ -1,6 +1,6 @@
 ---
 sidebar_position: 1
-description: Git worktrees give one repository several working directories at once, so you can check out branches side by side without a second clone.
+description: Git worktrees give one repository several working directories at once. Learn git worktree add, list, remove, prune, lock and move, with examples.
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -22,7 +22,7 @@ With worktrees you stop stashing unfinished work just to review a branch or patc
 
 ## Understanding the Concept
 
-The main and linked worktrees share one object database and most refs. Each worktree gets its own `HEAD`, index, and working files. A linked worktree holds a `.git` file that points at its own admin directory, tucked inside the repository's common Git directory.
+The main and linked worktrees share one object database and most refs. Each worktree gets its own `HEAD`, index, and working files. A linked worktree holds a `.git` file that points at its own admin directory under `.git/worktrees/<name>` in the main repository.
 
 <DefinitionCard
   term="Main Worktree"
@@ -40,38 +40,98 @@ Because the repository is shared, a commit made in one worktree is visible at on
 
 Git stops you checking out the same local branch in two worktrees. Otherwise both directories could move one branch ref from different working states.
 
-## Applying It in Practice
+## Core Commands
 
-Create a hotfix branch from the latest remote `main`:
+Every subcommand runs from inside any worktree of the repository. The table lists the ones you use day to day.
+
+| Command | What it does |
+| --- | --- |
+| `git worktree add <path> [<commit-ish>]` | Create a linked worktree at `<path>` |
+| `git worktree add -b <branch> <path> [<start>]` | Create a new branch and check it out in a new worktree |
+| `git worktree list` | Show every worktree with its commit and branch |
+| `git worktree remove <path>` | Delete a clean linked worktree and its admin record |
+| `git worktree prune` | Drop records for worktrees whose directory is gone |
+| `git worktree lock <path>` | Protect a worktree from `prune`, `move`, and `remove` |
+| `git worktree unlock <path>` | Lift the lock |
+| `git worktree move <path> <new-path>` | Move a linked worktree to a new directory |
+
+**Add.** `git worktree add ../repo-feature feature` checks out the existing branch `feature`. If you leave out the commit and no branch matches the directory name, Git creates a branch named after the last path component. To create a branch from a start point, pass `-b`:
 
 ```bash
 git fetch origin
 git worktree add -b hotfix/payment ../repo-hotfix origin/main
 ```
 
-Your first directory stays on its branch, with staged and unstaged changes untouched. The new one has an index of its own:
+`-B` does the same but resets the branch if it already exists. `--detach` checks out a commit with no branch, which suits a read-only look at someone else's work:
 
 ```bash
-git worktree list
-git -C ../repo-hotfix status
+git worktree add --detach ../repo-review origin/feature/payment
 ```
 
-Remove the worktree after its changes are merged:
+**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
+
+```text
+/home/you/repo           30788e1 [main]
+/home/you/repo-hotfix    30788e1 [hotfix/payment] locked
+```
+
+Scripts should read `git worktree list --porcelain`, which prints stable key-value lines.
+
+**Remove.** `git worktree remove ../repo-hotfix` deletes the directory and its admin record. Git refuses when the worktree has modified or untracked files. `--force` overrides that check. Removing a worktree never deletes its branch, so delete the branch as a separate step:
 
 ```bash
 git worktree remove ../repo-hotfix
 git branch -d hotfix/payment
 ```
 
-Removing a worktree does not delete its branch. Deleting the branch stays a separate, deliberate step.
+**Prune.** If you delete a worktree directory with `rm -rf`, its record stays in `.git/worktrees` and `git worktree list` marks it `prunable`. `git worktree prune` removes those stale records. Add `--dry-run --verbose` to see what it would drop first. Git also prunes on its own during `git gc`, after `gc.worktreePruneExpire`.
 
-To look without changing anything, use a detached `HEAD` and skip the branch:
+**Lock and move.** Lock a worktree on removable media or a network share. Prune then keeps its record while the drive is unplugged:
 
 ```bash
-git worktree add --detach ../repo-review origin/feature/payment
+git worktree lock --reason "on external drive" ../repo-usb
+git worktree unlock ../repo-usb
 ```
 
-For [parallel agents](/learn/git-worktrees-for-ai), give each task one worktree and one branch. Separate working files stop one process from overwriting another's edits. Shared repository state still needs care around branch names, fetches, and maintenance.
+`git worktree move ../repo-old ../repo-new` relocates a linked worktree and updates both sides of its link. It cannot move the main worktree or a worktree that contains submodules. A locked worktree moves only after `git worktree unlock`, or with `--force` given twice. If you moved a directory by hand, run `git worktree repair` from the moved worktree to reconnect it.
+
+## Common Errors
+
+`fatal: '<branch>' is already used by worktree at '<path>'` means another worktree has that branch checked out. Switch the other worktree away or use a new branch. See [Fix "branch is already used by worktree"](/learn/answers/worktrees/branch-already-used-by-worktree).
+
+`fatal: cannot remove a locked working tree, lock reason: <reason>` comes from `remove` on a locked worktree. Run `git worktree unlock` first, or pass `-f` twice. [Remove a locked Git worktree](/learn/answers/worktrees/remove-locked-worktree) walks through both paths.
+
+`fatal: '<path>' contains modified or untracked files, use --force to delete it` protects uncommitted work. Commit, stash, or copy what you need, then remove the worktree.
+
+Placing worktrees inside the main checkout makes them show up as untracked files and confuses search tools. [Should worktrees go inside the repo or next to it?](/learn/answers/worktrees/nested-or-sibling-worktrees) covers the trade-offs.
+
+## Git Worktrees vs Clones
+
+Each worktree has its own working files, index, and `HEAD`. Worktrees share local branches, tags, and the object database. A separate clone has its own local branches and remotes, so fetching in one clone does not update the other.
+
+| | Worktree | Clone |
+| --- | --- | --- |
+| Object database | Shared | Separate copy |
+| Branches and tags | Shared | Separate |
+| Same branch in two places | Refused | Allowed |
+| Disk cost | Working files only | Working files plus objects |
+
+[Git Worktrees vs Clones](./git-worktrees-vs-clones.mdx) explains when the extra isolation of a clone is worth it. For reviewing one pull request, see [worktree or clone to review a PR](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr).
+
+## Worktrees with Coding Agents
+
+A coding agent edits files and runs commands in its current directory. Two agents in one checkout overwrite each other's edits and break each other's builds. Give each agent its own worktree on its own branch, and each one gets a private set of files and an index of its own.
+
+Claude Code can start a session in a new worktree with the `--worktree` flag. You can also create the worktree yourself and start any agent from inside it:
+
+```bash
+git worktree add -b agent/auth-timeout ../repo-auth-timeout origin/main
+cd ../repo-auth-timeout && claude
+```
+
+Shared repository state still needs care. Every agent sees the same branches, so pick unique branch names. Each worktree also needs its own `node_modules`, build output, and env files. [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai) covers setup and cleanup in detail, and [running parallel AI coding agents](/learn/guides/parallel-ai-coding-agents) covers coordinating several at once. To compare tools that create and clean up worktrees for you, see the [best Git worktree managers](/compare/best-git-worktree-managers).
+
+Treq uses its own managed [workspaces](/docs/concepts/workspaces) instead of Git worktrees. Each workspace has its own working copy under `.treq/workspaces`, and Treq rebases workspace branches when their targets move.
 
 ## Git Worktrees and Jujutsu Workspaces
 
@@ -96,30 +156,24 @@ Use worktrees when you want several checkouts inside one trust boundary. They fi
 
 Worktrees are not separate repositories. A branch made in one shows up in the others, and a fetch updates the shared remote-tracking refs. Hooks and config apply across the whole repository, though Git lets you set some values per worktree through `extensions.worktreeConfig`.
 
-Dependencies and ignored files are not shared. Each worktree may need its own `node_modules`, build directory, generated assets, and local env files. In many projects those files take up more disk than Git's object database.
+Dependencies and ignored files are not shared. In many projects those files take up more disk than Git's object database.
 
 ## Scaling and Operations
 
-Name them after a task or pull request ID so the names stay stable:
+Name worktrees after a task or pull request ID so the names stay stable:
 
 ```text
 ../repo-pr-1842
 ../repo-task-auth-timeout
 ```
 
-Always use `git worktree remove` instead of deleting the directory. If something else deletes it first, fix up the records with:
+Automation has to cope with half-created worktrees and failed cleanup. Check that a branch is not already checked out before you assign it, and run `git worktree prune` after cleanup. Do not run repository maintenance while other Git processes are writing shared state.
 
-```bash
-git worktree prune
-```
-
-Automation has to cope with half-created worktrees and failed cleanup. Check that a branch is not already checked out before you assign it, and do not run repository maintenance while other Git processes are writing shared state.
-
-Use [separate clones](./git-worktrees-vs-clones.mdx) when tasks need their own refs, remotes, or config. Use [Git submodules](./git-submodules.mdx) when one repository must version another repository in-tree. Use an OS sandbox when they need a real security boundary.
+Use [Git submodules](./git-submodules.mdx) when one repository must version another repository in-tree. Use an OS sandbox when tasks need a real security boundary.
 
 ## Next Steps
 
-- [Git Worktrees vs Clones](./git-worktrees-vs-clones.mdx): choose the required level of repository isolation
 - [What are Stacked PRs?](./stacked-prs.mdx): organize dependent branches into reviewable changes
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): apply worktrees to concurrent tasks
-- [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): isolate agent changes in separate directories
+- [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): what agents do inside the directory you give them
+- [Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): one session per worktree
