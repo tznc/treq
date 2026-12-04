@@ -44,6 +44,7 @@ const sidebars: SidebarsConfig = {
             'concepts/git/git-worktrees-vs-clones',
             'concepts/git/git-submodules',
             'concepts/git/merge-vs-rebase',
+            'concepts/git/git-rebase-onto',
             'concepts/git/git-reflog',
             'concepts/git/zdiff3',
             'concepts/git/git-rerere',

@@ -112,7 +112,7 @@ git diff auth/schema...auth/service
 
 **4. Merge the bottom pull request.** Merge `auth/schema` into `main`. If you delete the branch on GitHub, check that the `auth/service` pull request now targets `main`. If you keep the remote branch, change the PR base yourself. Keep your local `auth/schema` branch for step 5.
 
-**5. Rebase the rest onto `main`.** A squash or rebase merge gives the merged commits new IDs on `main`, so `auth/service` still carries the old copies. Drop them with `--onto`:
+**5. Rebase the rest onto `main`.** A squash or rebase merge gives the merged commits new IDs on `main`, so `auth/service` still carries the old copies. Drop them with [`git rebase --onto`](./git-rebase-onto.mdx):
 
 ```bash
 git fetch origin
