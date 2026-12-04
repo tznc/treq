@@ -305,7 +305,7 @@ impl ChangesView {
         expanded_large: self.expanded_large.contains(&path),
         generated: self.is_generated(&path),
         loaded_generated: self.loaded_generated.contains(&path),
-        preview: self.preview_state(&path),
+        preview: self.previews.contains(&path),
       };
       let shut = is_collapsed(&input);
       let kind = body(&input);

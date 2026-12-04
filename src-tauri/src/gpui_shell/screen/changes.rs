@@ -45,11 +45,11 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
-    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
-    review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
-    visible_committed_at, Body, BodyInput, ChangedFile, ChangesHost, CommitAction, Conflict,
-    ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH, EXPAND_ALL_MAX,
-    FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, markdown_runs,
+    pending_label, review_prompt, section_label, select_all_label, split_path, stashed,
+    total_lines, visible_committed_at, Body, BodyInput, ChangedFile, ChangesHost, CommitAction,
+    Conflict, ContextReads, EditorApps, FileHunks, Host, List, Run, Snapshot, Staging, BATCH,
+    EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
@@ -76,8 +76,6 @@ const BATCH_REDRAW: Duration = Duration::from_millis(100);
 
 /// Opacity of a viewed file's name in the file lists.
 const VIEWED_OPACITY: f32 = 0.5;
-/// Lines of a Markdown file its preview reads.
-const PREVIEW_MAX_LINES: usize = 5_000;
 
 /// A workspace, or the home repository, files can move to.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -213,8 +211,8 @@ pub struct ChangesView {
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
-  /// Markdown files shown as their preview, with their text once read.
-  pub(super) previews: HashMap<String, Option<SharedString>>,
+  /// Markdown files whose hunks show drawn as Markdown.
+  pub(super) previews: HashSet<String>,
   /// Lines read by "Show more lines", by file, hunk and side.
   pub(super) context: HashMap<(String, usize, Dir), Vec<String>>,
   /// Hunks whose last read below came back short: the file ends there.
@@ -324,7 +322,7 @@ impl ChangesView {
       hide_generated: false,
       changeset_expanded: false,
       viewed: HashMap::new(),
-      previews: HashMap::new(),
+      previews: HashSet::new(),
       context: HashMap::new(),
       context_ended: HashSet::new(),
       message: String::new(),
@@ -1498,53 +1496,15 @@ impl ChangesView {
     cx.notify();
   }
 
-  /// Set while `path` shows as its Markdown preview: whether its text is read.
-  pub(super) fn preview_state(&self, path: &str) -> Option<bool> {
-    self.previews.get(path).map(Option::is_some)
-  }
-
-  /// Switches a Markdown file between its diff and its preview, reading
-  /// the file's text for the preview.
+  /// Switches a Markdown file between its diff and its hunks drawn as Markdown.
   fn set_preview(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+    if on {
+      self.previews.insert(path.to_string());
+    } else {
+      self.previews.remove(path);
+    }
     self.layout_gen += 1;
     cx.notify();
-    if !on {
-      self.previews.remove(path);
-      return;
-    }
-    self.previews.insert(path.to_string(), None);
-    let file = path.to_string();
-    let apply = move |view: &mut Self, result: Result<Vec<String>, String>| {
-      // Switched back to the diff while it was read.
-      let Some(slot) = view.previews.get_mut(&file) else {
-        return;
-      };
-      *slot = Some(result.map_or_else(|e| e, |lines| lines.join("\n")).into());
-      view.layout_gen += 1;
-    };
-    let read = path.to_string();
-    // The PR's files are not checked out: read them at the PR's head.
-    if self.read_only() {
-      self.run_pr(
-        move |host, pr| host.pr_file_lines(&pr.full_name, pr.number, &read, 1, PREVIEW_MAX_LINES),
-        move |view, result, _| apply(view, result),
-        cx,
-      );
-      return;
-    }
-    self.run(
-      move |host, parent| {
-        host.file_lines(
-          &parent.repo_path,
-          parent.workspace_id(),
-          &read,
-          1,
-          PREVIEW_MAX_LINES,
-        )
-      },
-      move |view, result, _| apply(view, result),
-      cx,
-    );
   }
 
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
@@ -3398,20 +3358,49 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
-      Body::Preview => {
-        let text = self
-          .previews
-          .get(&path)
-          .cloned()
-          .flatten()
-          .unwrap_or_default();
-        card.child(div().selector("diff-markdown-preview").px_8().py_6().child(
-          super::code::markdown(format!("diff-markdown-{path}"), &text, self.dark),
-        ))
-      }
+      Body::Preview => card.child(self.markdown_diff(&path, p)),
       Body::Collapsed => card,
     }
     .into_any_element()
+  }
+
+  /// A Markdown file's hunks drawn as Markdown, removed and added runs
+  /// marked like diff lines; a rule between hunks.
+  fn markdown_diff(&self, path: &str, p: &Palette) -> impl IntoElement {
+    let hunks = self.shown_hunks(path).map(|d| d.hunks.clone());
+    let mut preview = div()
+      .selector("diff-markdown-preview")
+      .flex()
+      .flex_col()
+      .py_2();
+    for (h, hunk) in hunks.iter().flat_map(|h| h.iter()).enumerate() {
+      if h > 0 {
+        preview = preview.child(div().h_px().mx_8().my_2().bg(p.border));
+      }
+      for (i, (run, text)) in markdown_runs(&hunk.lines).into_iter().enumerate() {
+        let block = div().px_8().py_1().child(super::code::markdown(
+          format!("diff-markdown-{path}-{h}-{i}"),
+          &text,
+          self.dark,
+        ));
+        let marked = |block: Div, tone: Tone| {
+          block
+            .bg(tone.tint(p))
+            .border_l_2()
+            .border_color(tone.color(p))
+        };
+        preview = preview.child(match run {
+          Run::Context => block.into_any_element(),
+          Run::Added => marked(block, Tone::DiffAdded)
+            .selector("diff-markdown-added")
+            .into_any_element(),
+          Run::Removed => marked(block, Tone::DiffRemoved)
+            .selector("diff-markdown-removed")
+            .into_any_element(),
+        });
+      }
+    }
+    preview
   }
 
   /// A card's file header: its path, actions and counts.
@@ -3585,7 +3574,7 @@ impl ChangesView {
             SharedString::from(format!("markdown-preview-{path}")),
             "Preview",
           ))
-          .selected(usize::from(self.previews.contains_key(path)))
+          .selected(usize::from(self.previews.contains(path)))
           .on_select(move |ix, _, cx| {
             view
               .update(cx, |view, cx| view.set_preview(&file, ix == 1, cx))
