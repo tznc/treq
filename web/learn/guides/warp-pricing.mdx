@@ -1,0 +1,63 @@
+---
+sidebar_position: 9
+slug: /guides/warp-pricing
+title: "Warp pricing: Free, Build, Max, Business and Factories"
+description: Warp pricing per plan. Free, Build at $20, Max at $200 and Business at $50 per user a month, how agent usage is billed, and what Warp Factories costs.
+---
+
+# Warp pricing: Free, Build, Max, Business and Factories
+
+_The Warp terminal is free. The paid plans buy a monthly dollar balance of agent usage, and Warp Factories bills cloud agents by the hour._
+
+Warp is a terminal with a built-in coding agent, the Warp Agent, which also runs as a CLI in any terminal on macOS and Linux. You pay for the agent, not the terminal. Prices below are from the [Warp pricing page](https://www.warp.dev/pricing) as of December 4, 2026.
+
+## Plans
+
+| Plan | Monthly billing | Annual billing | Included agent usage |
+| --- | --- | --- | --- |
+| Free | $0 | $0 | None. Buy usage as you go or bring your own keys |
+| Build | $20 per month | $18 per month | $20 per month |
+| Max | $200 per month | $180 per month | $200 per month |
+| Business | $50 per user per month | $45 per user per month | $20 per seat per month |
+| Enterprise | Custom | Custom | Custom shared pools |
+
+Business is for teams of up to 25 seats and adds SAML SSO, admin data controls and team-wide spend caps. Enterprise adds per-user spend limits, inference through your own AWS Bedrock or Google Vertex AI account, and self-hosted cloud agents.
+
+## How Agent Usage Is Billed
+
+Warp shows agent usage in dollars. The included amount covers the Warp app, the Warp Agent CLI and Oz cloud agents. What one task costs depends on the model, the size of the task, the context it reads and whether it runs locally or in the cloud. Cloud runs can add platform and compute costs.
+
+The included usage resets every 30 days from your subscription or renewal date. Beyond it, you buy more usage as you go. Purchased usage rolls over and stays valid for 12 months. Admins can set a team-wide spend cap and turn on auto-reload.
+
+## Bring Your Own Inference
+
+On the Free plan you can run the agent on your own OpenAI, Anthropic or Google API key, a SuperGrok subscription, or a custom OpenAI-compatible endpoint. You can also sign in with ChatGPT to use your plan's Codex usage in Warp. Self-serve keys and endpoints are limited to individuals and organizations with 10 or fewer employees. Larger organizations need Business or Enterprise.
+
+## Warp Factories
+
+Factories runs agent workflows in the cloud, including Claude Code, Codex and the Warp Agent. It bills inference at API rates and charges a platform fee per agent hour. Agents that run in parallel each accrue their own hours.
+
+| Factories plan | Price | Included usage | Platform fee |
+| --- | --- | --- | --- |
+| Start | $0 plus usage, up to 10 seats | None | $3.50 per agent hour |
+| Scale | $250 per team per month plus usage, up to 50 seats | $150 per month, shared | $3.00 per agent hour |
+| Enterprise | Custom | Committed pool | Volume pricing |
+
+## Which Plan Fits
+
+- **You want the terminal, or you have your own API keys:** Free.
+- **Daily agent use:** Build. Annual billing saves $2 a month.
+- **Several agents most days:** Max, with 10 times the Build balance.
+- **A team over 10 employees that wants its own keys:** Business or Enterprise.
+
+Agents on one account share one balance, so running four at once spends it about four times as fast. [Augment Code pricing](./augment-code-pricing.mdx) shows a different model, one flat price with a balance pooled across up to 50 seats.
+
+## Sources
+
+- [Warp pricing](https://www.warp.dev/pricing), checked December 4, 2026
+
+## Next Steps
+
+- [Best Coding Agent CLIs](/compare/best-coding-agent-clis): how terminal agents compare on license, pricing and models
+- [Codex pricing](./codex-pricing.mdx): the ChatGPT plan usage Warp can sign in with
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one

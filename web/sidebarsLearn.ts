@@ -19,6 +19,11 @@ const sidebars: SidebarsConfig = {
         'guides/windsurf-pricing',
         'guides/devin-pricing',
         'guides/graphite-pricing',
+        'guides/warp-pricing',
+        'guides/cline-pricing',
+        'guides/augment-code-pricing',
+        'guides/kilo-code-pricing',
+        'guides/aviator-pricing',
       ],
     },
     {

@@ -1,0 +1,51 @@
+---
+sidebar_position: 13
+slug: /guides/aviator-pricing
+title: "Aviator pricing: Free, Team, Scale and Enterprise"
+description: Aviator pricing per plan. Free, Team at $20 and Scale at $50 per developer a month, and what each adds for MergeQueue, stacked PRs and Verify.
+---
+
+# Aviator pricing: Free, Team, Scale and Enterprise
+
+_Aviator charges per developer. The stacked PRs CLI and the review inbox are free, and the paid plans add MergeQueue, Releases and more verification runs._
+
+Aviator, at aviator.co, is a pull request platform for GitHub. Its products cover review, a merge queue called MergeQueue, release management, and Verify, which checks pull requests against their stated intent. Its open source `av` CLI creates and syncs [stacked PRs](/learn/concepts/git/stacked-prs). Prices below are from the [Aviator pricing page](https://www.aviator.co/pricing) as of December 4, 2026.
+
+## Plans
+
+| Plan | Price | Repositories | Verify runs | Adds |
+| --- | --- | --- | --- | --- |
+| Free | $0 | Up to 3 | 10 per month | Personal and team inbox, the stacked PRs CLI, the Chrome extension and community support |
+| Team | $20 per developer per month | Up to 10 | Limited | Team Reviews with routing and SLOs, MergeQueue with parallel queues and batching, Releases and email support |
+| Scale | $50 per developer per month | Unlimited | 50 per user per month, then $1 per run | The full Verify platform, monorepo-aware affected targets, advanced ownership and Changesets |
+| Enterprise | Custom | Unlimited | Bring your own AI keys, no credit limits | Self-hosted deployment, self-hosted GitHub, audit log, SSO, SAML, SCIM and custom contracts |
+
+Team has a 14-day free trial. Scale also offers a trial, and the page does not state its length.
+
+## The Stacked PRs CLI Is Free
+
+The `av` CLI does not need an Aviator account, according to the [Aviator CLI docs](https://docs.aviator.co/aviator-cli). You can stack branches and open PRs without paying anything. Merging stacks through MergeQueue needs an Aviator account, and the free account covers it.
+
+## Which Plan You Need
+
+- **Stacking branches on your own:** Free, or the CLI with no account.
+- **A team that wants a merge queue with batching and flaky test handling:** Team.
+- **A monorepo, or verification on most PRs:** Scale.
+- **Self-hosted GitHub, VPC deployment or SSO:** Enterprise.
+
+## What It Costs With Coding Agents
+
+Aviator bills per developer. Ask Aviator whether agent-authored PRs change your developer count before you size a plan. Verify is the part that scales with agent output. Scale includes 50 runs per user each month, and each run after that costs $1. A team whose agents open many small PRs should count PRs per developer before picking a plan.
+
+[Graphite pricing](./graphite-pricing.mdx) covers a similar product that also pairs a stacking CLI with a paid merge queue. Treq stacks agent work locally before any PR exists, as [Treq vs GitHub Stacked PRs](/compare/treq-vs-github-stacked-prs) explains.
+
+## Sources
+
+- [Aviator pricing](https://www.aviator.co/pricing), checked December 4, 2026
+- [Aviator CLI docs](https://docs.aviator.co/aviator-cli), checked December 4, 2026
+
+## Next Steps
+
+- [Best Graphite Alternatives](/compare/best-graphite-alternatives): other tools for stacked PRs
+- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): how to build and land a stack
+- [Treq as a Graphite Alternative](/learn/graphite-alternative): stacks for coding agents
