@@ -88,7 +88,7 @@ Use **rebase** when:
 
 - the branch is yours alone and not yet shared
 - you want to update a feature branch from `main` without adding merge commits to it
-- you are cleaning up commits with `git rebase -i` before review
+- you are cleaning up commits with `git rebase -i` before review, as in [Git Squash Commits](/learn/how-to/squash-git-commits)
 
 Use **squash merge** when each pull request should land as one commit on `main`. The cost is that intermediate commits vanish from the target branch history.
 
@@ -152,7 +152,7 @@ In a [stack of dependent branches](./stacked-prs.mdx), each branch is based on t
 
 Squash merges make stacks harder. When the bottom pull request lands as one squashed commit, the branch above still holds the original commits. A plain `git rebase main` tries to replay them again and conflicts with their squashed copy. Use `git rebase --onto main <old-base> <branch>` to replay only the commits that belong to the upper branch. Before the bottom lands, `git rebase --update-refs` moves every branch in the stack in one pass.
 
-Parallel agent branches have the same shape at a larger scale. Several agents branch from `main`, and each lands at a different time. Every landing moves `main`, and the remaining branches fall behind. Rebasing each one onto the new `main` keeps its diff small and reviewable. [Auto-rebasing AI branches](/learn/how-to/auto-rebase-ai-branches) covers how to do that without breaking work in progress. When you need one fix from another agent's branch, cherry-pick that one commit and leave the branch alone.
+Parallel agent branches have the same shape at a larger scale. Several agents branch from `main`, and each lands at a different time. Every landing moves `main`, and the remaining branches fall behind. Rebasing each one onto the new `main` keeps its diff small and reviewable. [Auto-rebasing AI branches](/learn/how-to/auto-rebase-ai-branches) covers how to do that without breaking work in progress. When you need one fix from another agent's branch, [cherry-pick](./git-cherry-pick.mdx) that one commit and leave the branch alone.
 
 ## Engineering Considerations
 

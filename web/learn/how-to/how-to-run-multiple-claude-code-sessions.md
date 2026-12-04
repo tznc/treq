@@ -106,3 +106,5 @@ git branch -d agent/payments-retry agent/search-filters
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code)
+- [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks)
+- [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp)
