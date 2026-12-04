@@ -1656,9 +1656,12 @@ fn lightbox_asks_before_dropping_unsent_comments(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn lightbox_copy_button_copies_a_text_attachments_text(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
   let (mut h, _) = send_harness(cx);
-  h.click("terminal-send-preview-t1");
-  h.click("treq-send-copy");
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Copy text")));
   assert_eq!(
     h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
     Some("first\nsecond\nthird")
@@ -1668,9 +1671,13 @@ fn lightbox_copy_button_copies_a_text_attachments_text(cx: &mut TestAppContext) 
 #[gpui::test]
 fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
   let (mut h, _) = send_harness(cx);
-  h.click("terminal-send-preview-t1");
-  hover(&mut h, "treq-send-preview-title");
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  let title = screen.get_by_role(by::role(gpui::Role::Button).name("Copy path"));
+  user.hover(&title);
   h.cx
     .executor()
     .advance_clock(std::time::Duration::from_millis(300));
@@ -1680,7 +1687,7 @@ fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) 
       if text.as_ref() == "Click to copy path")
   });
   assert!(shown, "{:?}", h.popups.borrow());
-  h.click("treq-send-preview-title");
+  user.click(&title);
   assert_eq!(
     h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
     Some("'/tmp/notes.txt'")
