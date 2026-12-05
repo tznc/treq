@@ -1,5 +1,5 @@
 {
-  "$comment": "Skill pages that stay in search; every other skill page renders noindex. These had Search Console impressions from 2026-08-23 to 2026-11-23 (biz-tools kw_research_data). Some routes were added from DataForSEO keyword demand on 2026-12-04.",
+  "$comment": "Skill pages that stay in search; every other skill page renders noindex. These had Search Console impressions from 2026-08-23 to 2026-11-23 (biz-tools kw_research_data). Some routes were added from DataForSEO keyword demand on 2026-12-04, and routes after /skills/superpowers/writing-skills are skills added for queries with search demand.",
   "routes": [
     "/skills/caveman/caveman",
     "/skills/caveman/caveman-help",
@@ -43,6 +43,12 @@
     "/skills/prisma/prisma-orm-setup",
     "/skills/superpowers/receiving-code-review",
     "/skills/superpowers/requesting-code-review",
-    "/skills/superpowers/writing-skills"
+    "/skills/superpowers/writing-skills",
+    "/skills/mvanhorn/last30days",
+    "/skills/rebelytics/task-observer",
+    "/skills/qmd/qmd",
+    "/skills/trace2skill/xlsx-122B",
+    "/skills/tanstack/router-core/router-core",
+    "/skills/tanstack/start-client-core/start-core"
   ]
 }
