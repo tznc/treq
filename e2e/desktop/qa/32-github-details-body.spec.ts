@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { capture } from "./capture.ts";
-import { ready, settle } from "./helpers.ts";
+import { focusMain, settle } from "./helpers.ts";
 
 const overrides = () => join(fixture().home, "fake-gh-prs.json");
 const PRS_TAB = { x: 422, y: 62 };
@@ -48,8 +48,11 @@ test("github-details: Dependabot's collapsible release notes", async ({ page }) 
       "docs/ingest-runbook": { title: "chore(deps-dev): Bump tailwindcss from 3.4.19 to 4.3.5", body: BODY },
     }),
   );
-  await ready(page);
-  await page.getByRole("button", { name: "GitHub", exact: true }).click();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  const github = page.getByRole("button", { name: "GitHub", exact: true });
+  await expect(github).toBeVisible({ timeout: 60_000 });
+  await github.click();
   await settle(page, 2000);
   await page.mouse.click(PRS_TAB.x, PRS_TAB.y);
   await settle(page, 2000);
