@@ -8,6 +8,8 @@ description: Treq, Claude Code worktrees, Conductor, Claude Squad, Orca, emdash,
 
 _Every tool on this list isolates agents. They differ in what happens after the agent finishes: review, stacking, and rebasing._
 
+As of November 2026, Treq is the only tool on this list that stacks dependent agent workspaces and rebases the ones above when a lower layer changes, and its desktop app is free. If you run only Claude, Claude Code's built-in `--worktree` flag gives each session its own worktree with no extra install. Terminal-first users should pick Claude Squad, and Conductor is a free Mac app that runs six agent CLIs.
+
 Running [parallel coding agents](/learn/parallel-coding-agents) in one checkout breaks fast. Both edit the same files, and one agent's half-finished change shows up in the other's test run. Every tool below fixes that with isolation, usually one [git worktree](/learn/concepts/git/git-worktrees) per agent. Facts were checked against each project's own site or repository in November 2026.
 
 ## How to Choose
