@@ -3473,6 +3473,7 @@ fn keeps_history(
 
 /// Brings the target into the branch with a merge commit on its tip, so no
 /// commit of the branch is rewritten. Commits above the tip move onto it.
+// home-head-test: workspace_bookmark_update_merges_target
 fn merge_target_into_bookmark(
   mut loaded: LoadedWorkspaceRepo,
   workspace_branch: &str,
