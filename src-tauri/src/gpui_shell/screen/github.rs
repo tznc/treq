@@ -480,44 +480,42 @@ impl GithubView {
       })
   }
 
-  /// The header's title: a menu of the project's repositories when it has
-  /// more than one.
-  fn repo_switcher(&self, title: Div, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
-    if self.route.repos.len() < 2 {
-      return title.into_any_element();
-    }
-    let p = *p;
-    let button = named(div(), "github-repo")
-      .role(tauri_plugin_gpui::gpui::Role::Button)
-      .aria_label("Switch repository")
-      .flex()
-      .items_center()
-      .gap_1()
-      .px_1()
-      .rounded(radius::SM)
-      .cursor_pointer()
-      .hover(move |s| s.bg(p.hover()))
-      .child(title)
-      .child(ui::icon(theme::ICON_CHEVRON_DOWN, 14., p.muted_foreground))
-      .on_click(cx.listener(|view, _, _, cx| view.toggle_popover(Popover::Repos, cx)))
-      .test_support();
-    let menu = (self.popover == Some(Popover::Repos)).then(|| {
-      let current = self.route.repo_path.clone();
+  /// The header's repository picker, when the project has more than one:
+  /// `None` keeps the plain title.
+  fn repo_switcher(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    let Some(remote) = self.remote.as_ref().filter(|_| self.route.repos.len() > 1) else {
+      return None;
+    };
+    let current = self.route.repo_path.clone();
+    let value = match remote {
+      Some(info) => info.full_name.clone(),
+      None => self.repo_label(&current),
+    };
+    let open = self.popover == Some(Popover::Repos);
+    let picker = ui::Picker::new("github-repo", p)
+      .placement(ui::PickerPlacement::Toolbar)
+      .label("Repository")
+      .value(value)
+      .open(open)
+      .on_click(cx.listener(|view, _, _, cx| view.toggle_popover(Popover::Repos, cx)));
+    let menu = open.then(|| {
       deferred(
-        parts::menu_panel("github-repo-menu", &p)
-          .absolute()
-          .top(zpx(28.))
+        super::code::menu_panel("github-repo-menu", p)
+          .role(tauri_plugin_gpui::gpui::Role::Menu)
+          .aria_label("Repository")
+          .top(zpx(32.))
           .left_0()
-          .min_w(zpx(240.))
+          .min_w(zpx(256.))
           .dismiss_with("github-repo-switcher", cx, |view, cx| {
             view.close_popover(Popover::Repos, cx)
           })
+          .child(ui::MenuLabel::new("Repository", p))
           .children(self.route.repos.iter().enumerate().map(|(ix, path)| {
             let press = format!("github.repo:{path}");
             ui::MenuItem::new(
               SharedString::from(format!("github-repo-{ix}")),
               self.repo_label(path),
-              &p,
+              p,
             )
             .description(path.clone())
             .checked(*path == current)
@@ -530,11 +528,13 @@ impl GithubView {
       )
       .with_priority(3)
     });
-    div()
-      .relative()
-      .child(button)
-      .children(menu)
-      .into_any_element()
+    Some(
+      div()
+        .relative()
+        .child(picker)
+        .children(menu)
+        .into_any_element(),
+    )
   }
 
   pub(super) fn load_workspaces(&mut self, cx: &mut Context<Self>) {
@@ -1387,15 +1387,10 @@ impl GithubView {
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(theme::MONO_FONT)
         .child(info.full_name.clone()),
-      // The body says why; the header only names the screen, or the
-      // repository when the switcher lists several.
+      // The body says why; the header only names the screen.
       Some(None) => ui::text(div(), TextSize::Sm)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(if self.route.repos.len() > 1 {
-          self.repo_label(&self.route.repo_path)
-        } else {
-          "GitHub".to_string()
-        }),
+        .child("GitHub"),
     };
     let header = div()
       .flex()
@@ -1410,7 +1405,10 @@ impl GithubView {
           .items_center()
           .gap_2()
           .child(ui::icon(theme::ICON_GITHUB, 20., p.muted_foreground))
-          .child(self.repo_switcher(title, p, cx)),
+          .child(match self.repo_switcher(p, cx) {
+            Some(switcher) => switcher,
+            None => title.into_any_element(),
+          }),
       );
     let has_remote = matches!(remote, Some(Some(_)));
     let body = self.list_body(show_detail, p, window, cx);

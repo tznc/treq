@@ -502,8 +502,9 @@ fn github_header_switches_between_the_projects_repositories(cx: &mut TestAppCont
   let user = screen.user();
   let docs = by::role(gpui::Role::MenuItem).name("acme/docs");
   assert!(screen.query_by_role(docs.clone()).is_none());
-  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Switch repository")));
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Repository: acme/treq")));
   screen.redraw();
+  expect(screen.get_by_role(by::role(gpui::Role::Menu).name("Repository"))).to_be_visible();
   user.click(&screen.get_by_role(docs.clone()));
   screen.redraw();
   assert_eq!(h.sent(), [press("github.repo:/docs")]);
@@ -519,7 +520,7 @@ fn github_header_has_no_switcher_for_a_single_repository(cx: &mut TestAppContext
   let (mut h, _) = harness(cx, issues(), route("issues", None, false));
   let screen = h.rendered();
   assert!(screen
-    .query_by_role(by::role(gpui::Role::Button).name("Switch repository"))
+    .query_by_role(by::role(gpui::Role::Button).name("Repository: acme/treq"))
     .is_none());
 }
 
