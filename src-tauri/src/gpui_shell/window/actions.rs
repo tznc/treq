@@ -1500,6 +1500,38 @@ mod tests {
   }
 
   #[test]
+  fn the_github_view_switches_between_the_projects_repositories() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![
+      crate::core::supporting_repos::SupportingRepo {
+        path: "/docs".into(),
+        exists: true,
+      },
+    ]);
+    model.open_github();
+    model.screen_action(&press("github.select:3"), &data);
+    model.screen_action(&press("github.repo:/docs"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      (github.repo.as_deref(), github.selected),
+      (Some("/docs"), None),
+      "the other repository's list, nothing open"
+    );
+    assert_eq!(model.repo(), "/repo", "only the GitHub view moves");
+    model.screen_action(&press("github.repo:/elsewhere"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      github.repo.as_deref(),
+      Some("/docs"),
+      "a path outside the project is ignored"
+    );
+  }
+
+  #[test]
   fn navigates_the_github_view() {
     let (mut model, data) = (model(), data());
     model.open_github();

@@ -78,6 +78,8 @@ pub struct Github {
   pub review: Option<u64>,
   /// Bumped to read the selected PR again once a review was submitted.
   pub reload: u64,
+  /// The project's repository the view shows, when not the window's.
+  pub repo: Option<String>,
 }
 
 impl Github {
@@ -89,6 +91,7 @@ impl Github {
       creating: false,
       review: None,
       reload: 0,
+      repo: None,
     }
   }
 }
