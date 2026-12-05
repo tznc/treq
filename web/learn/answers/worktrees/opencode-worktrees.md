@@ -40,7 +40,7 @@ Git is the default backend. A server plugin can register its own worktree strate
 
 ## Why Use One
 
-A worktree gives each OpenCode session its own files and index, so two sessions cannot overwrite each other's edits. Each worktree still starts with tracked files only. Install dependencies and copy `.env` files in each one, as described in [Share node_modules across Git worktrees](/learn/answers/agents-and-git/node-modules-in-worktrees).
+A worktree gives each OpenCode session its own files and index, so two sessions cannot overwrite each other's edits. [Run parallel agents in OpenCode and Zed](/learn/how-to/run-parallel-agents-in-opencode-and-zed) shows the full setup, including background subagents. Each worktree still starts with tracked files only. Install dependencies and copy `.env` files in each one, as described in [Share node_modules across Git worktrees](/learn/answers/agents-and-git/node-modules-in-worktrees).
 
 ## How Treq Handles It
 
