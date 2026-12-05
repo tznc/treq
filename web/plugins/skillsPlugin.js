@@ -139,4 +139,5 @@ module.exports = skillsPlugin;
 module.exports.buildAuthorPages = buildAuthorPages;
 module.exports.loadAuthorWriteups = loadAuthorWriteups;
 module.exports.skillPageTitle = skillPageTitle;
+module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageProps = skillPageProps;
