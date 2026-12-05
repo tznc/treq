@@ -71,6 +71,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Coding Agents',
       items: [
+        'agentic-coding-tools',
         'best-coding-agent-clis',
         'claude-code-vs-codex-cli',
         'codex-vs-cursor',

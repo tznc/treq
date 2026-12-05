@@ -31,7 +31,7 @@ A coding agent combines a language model with tools such as code search, a file 
 
 {/* TODO: Add diagram showing the agent loop: observe, decide, act, verify, then repeat or finish. */}
 
-The underlying model may be the same one used in a chat tool. The difference is that the agent can take actions and keep working across several steps. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
+The underlying model may be the same one used in a chat tool. The difference is that the agent can take actions and keep working across several steps. Working this way is often called agentic coding, and [Agentic Coding Tools](/compare/agentic-coding-tools) groups the current agents by type. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
 
 | | Chat tool | Coding agent |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ A mistaken assumption can spread through every later step. An agent may misunder
 
 Agents may also invent methods, options, or library behaviour that look valid but do not exist in the installed version. Running tests, type checks, and builds catches many of these errors. Reviewing unfamiliar API calls against local documentation or the actual dependency catches the rest.
 
-[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
+[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. Agents that run unattended on a cloud machine are covered in [multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx). If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
 
 {/* TODO: Add diagram showing several coding agents working in isolated worktrees and submitting separate changes for review. */}
 

@@ -64,7 +64,7 @@ test('indexedSkillLinks keeps only skill pages listed in skills-indexed.json', (
     ],
   };
   expect(indexedSkillLinks(catalog, ['/skills/anthropic/pdf'])).toEqual([
-    {title: 'PDF skill by Anthropic', path: '/skills/anthropic/pdf/', description: 'Read PDFs.'},
+    {title: 'PDF Claude Code skill by Anthropic', path: '/skills/anthropic/pdf/', description: 'Read PDFs.'},
   ]);
 });
 
