@@ -53,6 +53,7 @@ const sidebars: SidebarsConfig = {
         'github-copilot-alternatives',
         'conductor-alternatives',
         'herdr-alternatives',
+        'parallel-agent-tools-for-windows',
         'paradev-alternatives',
         'devin-alternatives',
       ],
