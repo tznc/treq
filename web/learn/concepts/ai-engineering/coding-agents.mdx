@@ -82,7 +82,7 @@ A mistaken assumption can spread through every later step. An agent may misunder
 
 Agents may also invent methods, options, or library behaviour that look valid but do not exist in the installed version. Running tests, type checks, and builds catches many of these errors. Reviewing unfamiliar API calls against local documentation or the actual dependency catches the rest.
 
-[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
+[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. Agents that run unattended on a cloud machine are covered in [multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx). If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
 
 {/* TODO: Add diagram showing several coding agents working in isolated worktrees and submitting separate changes for review. */}
 
