@@ -52,6 +52,7 @@ const sidebars: SidebarsConfig = {
         'opencode-alternatives',
         'github-copilot-alternatives',
         'conductor-alternatives',
+        'warp-alternatives',
         'herdr-alternatives',
         'paradev-alternatives',
         'devin-alternatives',
