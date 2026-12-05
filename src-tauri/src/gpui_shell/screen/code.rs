@@ -1098,7 +1098,10 @@ fn section(p: &Palette) -> Div {
 }
 
 /// A dropdown's panel (`DropdownMenuContent`), drawn over the tab.
-pub(super) fn menu_panel(id: &'static str, p: &Palette) -> ObservedElement<Stateful<Div>> {
+pub(super) fn menu_panel(
+  id: impl Into<SharedString>,
+  p: &Palette,
+) -> ObservedElement<Stateful<Div>> {
   div()
     .selector(id)
     .absolute()
