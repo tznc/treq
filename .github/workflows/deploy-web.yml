@@ -65,11 +65,14 @@ jobs:
 
       # The same packages and cache entry as ci.yml's test-desktop-e2e: the
       # app's build dependencies, Xvfb, and Mesa's software Vulkan.
+      # A stale runner apt index resolves versions the mirror no longer has (404s).
+      - name: Refresh apt index
+        run: sudo apt-get update
       - name: Install system packages
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
           packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
-          version: webkit-4.1-gpui-e2e-4
+          version: webkit-4.1-gpui-e2e-5
           execute_install_scripts: true
 
       # Reads test-rust's cache (warm-caches.yml saves it on main).
