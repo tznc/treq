@@ -24,6 +24,10 @@ const sidebars: SidebarsConfig = {
         'guides/augment-code-pricing',
         'guides/kilo-code-pricing',
         'guides/aviator-pricing',
+        'guides/qwen-code-pricing',
+        'guides/github-copilot-pricing',
+        'guides/amp-pricing',
+        'guides/aider-pricing',
       ],
     },
     {

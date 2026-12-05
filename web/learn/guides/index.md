@@ -19,3 +19,7 @@ _Long-form, end-to-end guides that tie the concepts, workflows and Treq docs tog
 - [Augment Code pricing: Standard, Business and Enterprise](/learn/guides/augment-code-pricing): flat team plans with a shared usage balance and a 40% LLM fee
 - [Kilo Code pricing: Teams, Kilo Pass and inference costs](/learn/guides/kilo-code-pricing): the platform plans, Kilo Pass bonus credits and cloud compute rates
 - [Aviator pricing: Free, Team, Scale and Enterprise](/learn/guides/aviator-pricing): what each Aviator plan adds for MergeQueue, stacked PRs and Verify
+- [Qwen Code pricing: free CLI, Coding Plan and Token Plan](/learn/guides/qwen-code-pricing): the ways to pay for the models behind the free Qwen Code CLI
+- [GitHub Copilot pricing: plans, AI credits and the cloud agent](/learn/guides/github-copilot-pricing): each Copilot plan's AI credits and what a cloud agent session spends
+- [Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs](/learn/guides/amp-pricing): Amp credits, your own keys, and Orb minutes on Amp's cloud machines
+- [Aider pricing: free and open source, you pay for the model](/learn/guides/aider-pricing): what the model behind Aider costs, from paid APIs to local models
