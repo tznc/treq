@@ -1,9 +1,9 @@
 ---
 sidebar_position: 9
-description: "Codex worktrees: Codex creates managed Git worktrees from the desktop app's Worktree option, the /worktree command or codex exec --worktree."
+description: "Codex worktrees: start Codex CLI in a managed Git worktree with codex --worktree or /worktree, or pick Worktree in the Codex desktop app."
 ---
 
-# Codex Worktrees: Run Codex in a Git Worktree
+# Codex Worktrees: Run Codex CLI or the App in a Git Worktree
 
 _Codex supports worktrees natively. Pick **Worktree** when you start a chat in the desktop app, type `/worktree` in the CLI, or pass `--worktree` to `codex exec`._
 
@@ -11,13 +11,19 @@ _Codex supports worktrees natively. Pick **Worktree** when you start a chat in t
 
 **Desktop app.** In the new chat view, select **Worktree** under the composer. Choose the starting branch, which can be your current branch with its uncommitted changes, then submit the prompt. Codex creates the worktree and runs the chat there.
 
-**CLI.** In an interactive session inside a local Git repository, type:
+**CLI, new session.** Start Codex CLI in a new managed worktree:
+
+```bash
+codex --worktree
+```
+
+**CLI, open session.** In an interactive session inside a local Git repository, type:
 
 ```text
 /worktree
 ```
 
-Codex creates a managed worktree and continues the chat in it. Choose **Browse worktrees** there to find existing worktrees and their owners. The command is unavailable while a task is running.
+Codex creates a managed worktree and continues the chat in it. Choose **Browse worktrees** there to find existing worktrees and their owners. The command is unavailable while a task is running. `/new` and `/fork` also let you choose a new worktree instead of the current directory.
 
 **Non-interactive runs.** Add `--worktree` to `codex exec` or to a fork:
 
@@ -26,7 +32,7 @@ codex exec --worktree "implement the next step"
 codex exec fork <SESSION_ID> --worktree "try an alternative approach"
 ```
 
-`--worktree` needs local execution. It does not combine with `codex resume`.
+`--worktree` needs local execution. It does not combine with `codex resume`, `review`, `--ephemeral` or `--ignore-user-config`.
 
 ## Why It Works This Way
 
@@ -48,5 +54,5 @@ Treq starts Codex as one of its supported agents, with edit access, inside a [Tr
 ## Related
 
 - [Cursor worktrees](./cursor-worktrees.md)
-- [OpenCode worktrees](./opencode-worktrees.md)
+- [GitHub Copilot worktrees](./github-copilot-worktrees.md)
 - [Codex pricing](/learn/guides/codex-pricing): what several Codex agents in parallel cost

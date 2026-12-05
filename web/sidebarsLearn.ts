@@ -154,6 +154,7 @@ const sidebars: SidebarsConfig = {
       link: {type: 'doc', id: 'how-to/index'},
       items: [
         'how-to/how-to-run-multiple-claude-code-sessions',
+        'how-to/run-parallel-agents-in-opencode-and-zed',
         'how-to/claude-code-mcp',
         'how-to/claude-code-hooks',
         'how-to/claude-code-subagents',

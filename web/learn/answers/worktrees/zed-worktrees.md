@@ -42,7 +42,7 @@ A new worktree has none of the files your `.gitignore` excludes. Add a task with
 
 ## Agents in Zed Worktrees
 
-When two agent threads might edit the same files, start one in a new worktree from the picker. Each thread then has its own checkout. Review the diff when the agent finishes and merge through your usual Git workflow.
+When two agent threads might edit the same files, start one in a new worktree from the picker. Each thread then has its own checkout. Review the diff when the agent finishes and merge through your usual Git workflow. [Run parallel agents in OpenCode and Zed](/learn/how-to/run-parallel-agents-in-opencode-and-zed) walks through the Threads Sidebar.
 
 Moving a thread to Thread History saves the worktree's Git state and removes the worktree from disk, unless another active thread uses it. Restoring the thread brings the worktree back.
 
