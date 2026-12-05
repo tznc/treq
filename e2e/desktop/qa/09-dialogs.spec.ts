@@ -162,8 +162,8 @@ test("dialogs: delete workspace", async ({ page }) => {
 
 test("dialogs: stack workspace", async ({ page }) => {
   await openWorkspace(page, "feat/keyvalues-cache");
-  await row(page, "feat/keyvalues-cache").hover();
-  await row(page, "feat/keyvalues-cache").getByRole("button", { name: "Stack on this…" }).click();
+  await row(page, "feat/keyvalues-cache").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Stack on this…" }).click();
   await expect(heading(page)).toBeVisible();
   const dialog = page;
   await settle(page, 1200);
