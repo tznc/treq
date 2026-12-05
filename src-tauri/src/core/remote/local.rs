@@ -1049,9 +1049,14 @@ pub(super) fn create_workspace_from_metadata(
   metadata: Option<&str>,
 ) -> Result<crate::local_db::Workspace, String> {
   let parsed = crate::core::workspaces::parse_workspace_metadata(metadata);
+  let branch_name = if parsed.exact_branch {
+    branch_name.to_string()
+  } else {
+    crate::core::workspaces::resolve_new_branch_name(repo, branch_name)?
+  };
   let workspace = crate::core::workspaces::create_workspace_with_symlinked_dirs(
     repo,
-    branch_name,
+    &branch_name,
     parsed.description,
     parsed.moved_files,
     source_branch,

@@ -36,15 +36,16 @@ treq st -r api feat/new-endpoint
 Create a new workspace.
 
 ```bash
-treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]...
+treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
 ```
 
-- `branch_name`: branch name for the workspace.
+- `branch_name`: branch name for the workspace. A new branch gets a random suffix (`feat/deps-a1b2c3`) so it never collides with another branch; if a leading part of the name is already a branch (`studio` for `studio/x`), the `/` become `-` first. An existing branch keeps its name. The created name is printed.
 - `-d, --description`: optional workspace description.
 - `-l, --title`: optional workspace title.
 - `-s, --source-branch`: branch to stack the new workspace on.
 - `-p, --sparse`: sparse checkout path prefix, repeatable. Only matching paths are materialized.
 - `-k, --symlink`: path to symlink from the home repo into the new workspace, repeatable (e.g. `node_modules`).
+- `--exact-branch`: create the new branch under exactly `branch_name`, without the suffix.
 
 Example:
 
