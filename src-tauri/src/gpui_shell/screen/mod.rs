@@ -370,7 +370,8 @@ impl Screen {
   }
 
   /// Opens "Jump to File" on `scope`, or closes it for `None`. A pick goes
-  /// out as `filePicker.select` with the checkout-relative path, a dismissal
+  /// out as `filePicker.select` with its repository and checkout-relative
+  /// path, a dismissal
   /// as `filePicker.close`.
   pub fn set_file_picker(&mut self, scope: Option<file_picker::Scope>, cx: &mut Context<Self>) {
     if self.file_picker.as_ref().map(|(s, _)| s) == scope.as_ref() {
@@ -386,9 +387,9 @@ impl Screen {
         &picker,
         move |_, _, event: &file_picker::FilePickerEvent, cx| {
           let action = match event {
-            file_picker::FilePickerEvent::Selected(path) => ScreenAction::Field {
+            file_picker::FilePickerEvent::Selected(hit) => ScreenAction::Field {
               field: "filePicker.select".into(),
-              value: path.clone().into(),
+              value: serde_json::json!({"repoPath": hit.repo_path, "path": hit.path}),
             },
             file_picker::FilePickerEvent::Dismissed => ScreenAction::Press {
               id: "filePicker.close".into(),

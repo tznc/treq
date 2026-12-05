@@ -1087,7 +1087,8 @@ impl WindowController {
     (self.present)(presentation, cx);
   }
 
-  /// Cmd+P's scope: the selected workspace's checkout, or the repository.
+  /// Cmd+P's scope: the selected workspace's checkout, or the repository,
+  /// and the project's other repositories.
   fn file_picker(&self) -> Option<Scope> {
     if !self.model.dialogs.file_picker || !self.model.has_repo() {
       return None;
@@ -1099,6 +1100,12 @@ impl WindowController {
       workspace_path: workspace
         .map(model::full_path)
         .unwrap_or_else(|| self.model.repo().to_string()),
+      linked: self
+        .model
+        .linked_repos(&self.data)
+        .into_iter()
+        .filter(|repo| repo != self.model.repo())
+        .collect(),
       query: self.model.dialogs.file_query.clone(),
     })
   }

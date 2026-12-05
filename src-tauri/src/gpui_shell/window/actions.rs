@@ -559,7 +559,11 @@ impl Model {
       "stash.applyToNew" => self.apply_stash_to_new(value, data),
       "filePicker.select" => {
         self.dialogs.file_picker = false;
-        if let Some(path) = value.as_str() {
+        let repo = value["repoPath"].as_str().unwrap_or_default();
+        if !repo.is_empty() && repo != self.repo() {
+          self.select_repo_home(repo, data);
+        }
+        if let Some(path) = value["path"].as_str() {
           self.open_file_in(path, data);
         }
       }
@@ -690,7 +694,7 @@ impl Model {
 
   /// The repositories the terminal pane's sessions belong to: the main
   /// one, then the supporting ones (`linkedRepoSessions`).
-  fn linked_repos(&self, data: &Data) -> Vec<String> {
+  pub(super) fn linked_repos(&self, data: &Data) -> Vec<String> {
     if !self.has_repo() {
       return Vec::new();
     }
@@ -1607,6 +1611,41 @@ mod tests {
     assert!(!model.dialogs.file_picker);
     model.shortcut(Shortcut::FilePicker, &data);
     assert_eq!(model.dialogs.file_query, "", "Cmd+P opens empty");
+  }
+
+  #[test]
+  fn opens_a_picked_file_in_the_repo_it_came_from() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/other".into(),
+      exists: true,
+    }]);
+    model.set_selected(Some(1));
+    model.dialogs.file_picker = true;
+    let pick = json!({"repoPath": "/other", "path": "src/a.rs"});
+    model.screen_action(&field("filePicker.select", pick), &data);
+    assert!(!model.dialogs.file_picker);
+    assert_eq!(model.repo(), "/other");
+    assert_eq!(model.selected, None);
+    let browser = model.view.file_browser.clone().expect("opens the file");
+    assert_eq!(browser.selected_file.as_deref(), Some("/other/src/a.rs"));
+  }
+
+  #[test]
+  fn opens_a_file_picked_from_the_repo_on_screen_in_its_workspace() {
+    let (mut model, data) = (model(), data());
+    model.set_selected(Some(1));
+    let pick = json!({"repoPath": "/repo", "path": "src/a.rs"});
+    model.screen_action(&field("filePicker.select", pick), &data);
+    assert_eq!(model.selected, Some(1));
+    let workspace = model
+      .selected_workspace(&data)
+      .map(super::super::model::full_path);
+    let browser = model.view.file_browser.clone().expect("opens the file");
+    assert_eq!(
+      browser.selected_file,
+      workspace.map(|dir| format!("{dir}/src/a.rs"))
+    );
   }
 
   #[test]
