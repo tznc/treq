@@ -457,6 +457,27 @@ const SOURCES = [
     skillsRoot: 'packages/*/skills',
     excludeCategories: [],
   },
+  {
+    id: 'ast-grep',
+    name: 'ast-grep',
+    org: 'ast-grep',
+    repo: 'agent-skill',
+    branch: 'main',
+    // No license file (plugin.json and the README say MIT), so the catalog
+    // lists these without their SKILL.md text.
+    skillsRoot: 'ast-grep/skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'ultimatile',
+    name: 'ultimatile',
+    org: 'ultimatile',
+    repo: 'arxiv-skills',
+    branch: 'main',
+    // Ships the arxiv-lookup and arxiv-doc-builder skills.
+    skillsRoot: 'skills',
+    excludeCategories: [],
+  },
 ];
 
 // Mirrors the isBinaryFile() extension list in src/components/FileBrowser.tsx

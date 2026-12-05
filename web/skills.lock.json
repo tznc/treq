@@ -158,5 +158,13 @@
   "tanstack": {
     "commit": "3a96a5b1f5212c3fa6f4ccac7d8054199f38c97f",
     "stars": null
+  },
+  "ast-grep": {
+    "commit": "0613dc7f82bbfb3b557380b54726b92f73358460",
+    "stars": null
+  },
+  "ultimatile": {
+    "commit": "ade1336446d91038b45673ff540202fc23d2d7c7",
+    "stars": null
   }
 }
