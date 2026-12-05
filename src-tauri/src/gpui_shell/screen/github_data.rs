@@ -81,6 +81,9 @@ impl StateFilter {
 #[serde(rename_all = "camelCase")]
 pub struct Route {
   pub repo_path: String,
+  /// The project's repositories the view can switch between.
+  #[serde(default)]
+  pub repos: Vec<String>,
   pub tab: Tab,
   pub filter: StateFilter,
   /// The issue or pull request whose detail shows.

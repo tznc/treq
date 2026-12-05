@@ -147,11 +147,12 @@ fn view(model: &Model, data: &Data) -> Value {
       "currentBranch": model.default_branch(data),
       "installRequest": model.skill_install,
     }),
-    Page::Github(github) => match github.review {
-      Some(number) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
-      None => json!({
+    Page::Github(github) => match (github.review, model.github_repo(github, data)) {
+      (Some(number), repo) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
+      (None, repo) => json!({
         "kind": "github",
         "repoPath": repo,
+        "repos": model.project_repos(data),
         "tab": if github.tab == GithubTab::Issues { "issues" } else { "prs" },
         "filter": github.filter,
         "selected": github.selected,
@@ -505,7 +506,7 @@ mod tests {
     *,
   };
   use crate::{
-    core::repo::RepoBranch,
+    core::{repo::RepoBranch, supporting_repos::SupportingRepo},
     gpui_shell::{native::NativeEvent, overlay::OverlayView, screen::View, window::model::Effect},
   };
 
@@ -638,6 +639,40 @@ mod tests {
     };
     assert_eq!(route.repo_path, None);
     assert_eq!(route.install_request.as_deref(), Some("anthropic/pdf"));
+  }
+
+  #[test]
+  fn the_github_route_lists_the_projects_repositories() {
+    let mut data = data();
+    data.set_supporting(vec![
+      SupportingRepo {
+        path: "/docs".into(),
+        exists: true,
+      },
+      SupportingRepo {
+        path: "/gone".into(),
+        exists: false,
+      },
+    ]);
+    let mut model = Model::new(Some("/repo".into()));
+    model.open_github();
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo");
+    assert_eq!(route.repos, vec!["/repo".to_string(), "/docs".to_string()]);
+    if let Page::Github(github) = &mut model.page {
+      github.repo = Some("/docs".into());
+    }
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/docs");
+    data.set_supporting(Vec::new());
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo", "a removed repository falls back");
   }
 
   #[test]
