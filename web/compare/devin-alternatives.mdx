@@ -1,0 +1,91 @@
+---
+sidebar_position: 48
+title: Best Devin Alternatives (2026)
+description: Devin alternatives compared on where the agent runs, how you assign work and price, from Codex and Claude Code to Copilot, Jules and OpenHands.
+---
+
+# Best Devin Alternatives
+
+_Devin takes a task and returns a pull request from a cloud VM. Most alternatives do the same inside a plan you may already pay for._
+
+Devin is Cognition's autonomous software engineering agent. Devin Cloud runs each session in its own VM, keeps working after you close your laptop, and can split large tasks across parallel agents. You assign work from Slack, Microsoft Teams, GitHub, Linear or Jira. The Devin brand also covers Devin Desktop, the editor formerly called Windsurf, plus Devin CLI and Devin Review. Every price and product fact below was checked on the vendor's own site as of December 4, 2026. Sources are listed at the end.
+
+## What Devin Costs
+
+| Plan | Price | Includes |
+| --- | --- | --- |
+| Free | $0 | A light quota and limited models |
+| Pro | $20 per month | Devin Cloud access, full model access, extra usage at API pricing |
+| Max | $200 per month | Devin Bots and higher quotas |
+| Teams | $80 per month flat, up to 100 members | Shared credits, Devin Bots, multiplayer sessions, SSO |
+| Enterprise | Custom | SCIM, role-based access control, a dedicated deployment option |
+
+The Devin Desktop FAQ says Devin Cloud "remains a separate SKU" and points interested teams to their account team. Check with Cognition before you budget for it.
+
+## Decision Table
+
+| Tool | Where the agent runs | How you assign work | Entry price | Pick it if |
+| --- | --- | --- | --- | --- |
+| Codex | OpenAI's cloud, or locally with Codex CLI | ChatGPT web, CLI, IDE, iOS. Tag `@Codex` on a pull request for review | ChatGPT Plus, $20 per month | You already pay for ChatGPT |
+| Claude Code cloud sessions | Anthropic's infrastructure, or your own self-hosted environment | Browser, the Claude app, the desktop app or the terminal | Claude Pro, $20 per month | You want Claude models and to move sessions between cloud and laptop |
+| GitHub Copilot cloud agent | A cloud sandbox, GitHub Actions, or your own environment | Issues, pull requests, the Agents tab, Slack and Teams integrations | Copilot Pro, $10 per month | Your code and tickets live on GitHub |
+| Jules | A cloud VM | A prompt, or the `jules` label on a GitHub issue | Base plan with 15 tasks per day. Prices not listed | You want Google's agent and plan approval before it codes |
+| Grok Build cloud agents | Grok Build's cloud | Grok Build app | Grok Build Premium, $30 per month | You already use Grok Build, formerly Cursor |
+| OpenHands | Your machine, Docker sandboxes, or OpenHands Cloud | Local web interface, CLI or SDK | Free, MIT license | You want to self-host the whole setup |
+| Treq | Your machine, or Treq cloud workspaces on Pro | Desktop app | Free. Pro $15 per user per month | You want to review and stack agent work yourself |
+
+## 1. Codex
+
+Codex is OpenAI's agent. It runs on the web, in the Apache 2.0 Codex CLI, in an IDE extension and on iOS. ChatGPT Plus at $20 per month includes all four. Pro starts at $100 per month, and Business costs $25 per user billed monthly. Codex can also review pull requests on GitHub when you tag `@Codex`. Pay-per-token API keys get no cloud features. See [Codex Alternatives](./codex-alternatives.mdx).
+
+## 2. Claude Code Cloud Sessions
+
+Claude Code runs sessions on Anthropic's infrastructure from claude.ai/code, the Claude app, the desktop app or the terminal. A session keeps running after you close your laptop. Cloud sessions count toward your plan's usage, with no separate charge for the VM. They come with Pro at $20 per month, Max at $100, Team at $25 per seat and some Enterprise seats. Unlike Devin, you can move a session between the cloud and your own terminal. See [Claude Code Alternatives](./claude-code-alternatives.mdx).
+
+## 3. GitHub Copilot Cloud Agent
+
+You assign work to Copilot from an issue, a pull request or the repository's Agents tab, and it can open one pull request per task. It runs in a cloud sandbox, in GitHub Actions with a 59-minute limit, or in your own remote environment. GitHub's plans page includes it in Pro at $10, Pro+ at $39 and Max at $100 per user per month. Pro+ and Max can also hand tasks to Claude and Codex. See [GitHub Copilot Alternatives](./github-copilot-alternatives.mdx).
+
+## 4. Jules
+
+Jules is Google's autonomous coding agent. It clones your repository to a cloud VM, shows you a plan to approve, then shows a diff and opens a pull request. You can also assign an issue by adding the `jules` label. The base plan allows 15 tasks per day and 3 at once. Jules in Pro raises that to 100 and 15, and Jules in Ultra to 300 and 60. The Jules site does not list prices.
+
+## 5. Grok Build Cloud Agents
+
+Cursor was renamed Grok Build. Its pricing page lists "Cloud agents & automations" on Premium at $30, Super at $100 and Ultra at $200 per month, not on Free or Plus. Third-party models are billed separately. It suits people who want an editor and cloud agents from one vendor. See [Cursor Alternatives](./cursor-alternatives.mdx).
+
+## 6. OpenHands
+
+OpenHands is an MIT-licensed platform for coding agents that you host yourself. Its local web interface runs OpenHands, Claude Code, Codex, Gemini, OpenCode or any ACP-compatible agent. Each conversation can get its own Docker container. You can also send agents to OpenHands Cloud. It is the closest match to Devin's cloud VMs that you control end to end.
+
+## 7. Treq
+
+[Treq](/) is the site you are reading, and it is not an autonomous agent. It is a free, Apache 2.0 desktop app that runs coding agents, Devin included, each in its own [workspace](/docs/concepts/workspaces). The [agent sessions](/docs/concepts/agent-sessions) page lists Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. Dependent workspaces form a stack that Treq rebases for you, and you review each one as a diff before it merges. Pro at $15 per user per month adds pay-as-you-go cloud workspaces, the Treq GitHub App and Linear.
+
+Pick Treq over Devin if you want to stay in the review loop instead of receiving a finished pull request.
+
+## How to Choose
+
+- **You already pay for ChatGPT, Claude or Copilot.** Try that vendor's cloud agent first. Each one comes with the vendor's paid plans.
+- **Your team assigns work from tickets.** Copilot for GitHub issues, Jules for labelled issues, or Devin for Linear and Jira.
+- **You need to self-host.** OpenHands, or Claude Code's self-hosted environment.
+- **You want to review every step.** Treq, with any of these agents running inside it.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Devin: [home page](https://devin.ai), [pricing](https://devin.ai/pricing), [Devin Desktop FAQ](https://docs.devin.ai/desktop/devin-desktop-faq)
+- Codex: [pricing](https://learn.chatgpt.com/docs/pricing)
+- Claude Code: [pricing](https://claude.com/pricing), [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web)
+- GitHub Copilot: [plans](https://github.com/features/copilot/plans), [about the cloud agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)
+- Jules: [home page](https://jules.google)
+- Grok Build: [pricing](https://grok.com/pricing)
+- OpenHands: [home page](https://openhands.dev), [repository](https://github.com/OpenHands/OpenHands)
+- Treq: [pricing](/pricing), [agent sessions](/docs/concepts/agent-sessions)
+
+## Next Steps
+
+- [Sandbox Providers for Coding Agents](./sandbox-providers-for-coding-agents.mdx): run agents on cloud machines you choose
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents at once

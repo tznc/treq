@@ -1,0 +1,77 @@
+---
+sidebar_position: 32
+title: Orca vs Herdr Compared (2026)
+description: Orca vs Herdr. A worktree desktop app and a terminal runtime for coding agents, compared on isolation, review, remote machines and phone apps.
+---
+
+# Orca vs Herdr
+
+_Orca gives each agent its own worktree and a diff to review. Herdr keeps every agent's terminal alive and tells you which one needs you._
+
+Orca and Herdr both run many coding agents at once, and both are free and open source. They start from different problems. Orca, built by Stably AI, is a desktop app that isolates each agent's code in its own [git worktree](/learn/concepts/git/git-worktrees). Herdr calls itself "the runtime your coding agents live on." It manages agent terminals and their state, not their files. Every fact below was checked on each project's own site or repository as of December 4, 2026.
+
+## At a Glance
+
+| | Orca | Herdr |
+| --- | --- | --- |
+| Form | Desktop app with a mobile companion | Native app and terminal interface, backed by a local server |
+| Desktop platforms | macOS, Windows and Linux | macOS on Apple silicon, Linux, and Windows in beta |
+| Phone apps | iOS and Android | iPhone, iPad and Android |
+| Agents | 27 listed, plus any CLI agent | Any terminal agent |
+| Code isolation | One git worktree per agent | None. Agents share whatever directory you start them in |
+| Agent status | Mobile alerts when an agent needs input | Working, done or waiting on you, through the OSC 7501 protocol |
+| Review | Inline diff comments sent back to the agent | An agent can hand a review to a helper agent. No diff view |
+| Remote machines | Remote servers, SSH hosts and cloud VMs | Any machine reachable over SSH, including Tailscale |
+| Terminals | Terminal with splits, plus a chat view and a built-in browser | Agent terminals that survive closing or crashing the app, not a reboot |
+| Work intake | Jobs from Slack, Linear and GitHub | Not offered |
+| License | MIT | Apache 2.0 |
+| Price | Free. Enterprise by contact | Free |
+
+## What They Share
+
+Both tools assume you run more agents than you can watch. Both let you leave your desk: Orca's companion app and Herdr's phone apps each tell you when an agent is waiting and let you reply. Both reach agents on other machines over SSH. Neither charges for the core app.
+
+## Where Orca Differs
+
+Orca owns the code side. Each agent works in its own worktree, so two agents never edit the same checkout. You review the result as a diff and send inline comments back to the agent. That makes Orca a closer match to [Paradev](./orca-vs-superset.mdx) than to Herdr.
+
+Orca also takes work from outside the app. Its bots accept jobs from Slack, Linear and GitHub, and you step in when a bot needs you. It runs on all three desktop operating systems.
+
+## Where Herdr Differs
+
+Herdr owns the session side. Agents run in herdr-core, a small server on your machine, so closing or updating the app leaves their terminals running. Its sidebar shows which agent is working, done or waiting, for any agent that speaks the OSC 7501 status protocol. Agents can also start and steer helper agents, and a helper's report returns to the agent that asked.
+
+Herdr does not create worktrees and has no diff view. If two Herdr agents work on one repository, give each its own worktree first. Herdr's layouts, keys and themes are plain files that your agent can edit.
+
+## Who Should Choose Which
+
+Choose **Orca** if you:
+
+- Want each agent's file changes kept apart without setting up worktrees yourself.
+- Review agent work as a diff before it ships.
+- Assign work from Slack, Linear or GitHub.
+
+Choose **Herdr** if you:
+
+- Live in the terminal and want a runtime built for agents.
+- Run agents across many SSH machines and need to see which are blocked.
+- Want terminals that survive a closed app or a dropped connection.
+
+You can also run both. Herdr does not care which directory an agent runs in, so it can host agents inside worktrees that another tool made.
+
+## Stacking Agent Work
+
+Neither tool documents rebasing one agent's branch when the branch it builds on changes. [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Herdr](./treq-vs-herdr.mdx) cover how [Treq](/) stacks dependent workspaces and rebases them for you.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Orca: [home page](https://www.orca.dev)
+- Herdr: [home page](https://herdr.dev), [repository](https://github.com/ogulcancelik/herdr)
+
+## Next Steps
+
+- [Herdr Alternatives](./herdr-alternatives.mdx): more tools to weigh against Herdr
+- [Orca vs Paradev](./orca-vs-superset.mdx): Orca against a Mac-first app with paid team tiers
+- [Parallel Coding Agents](/learn/parallel-coding-agents): why each agent needs its own working copy
