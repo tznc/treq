@@ -1387,10 +1387,15 @@ impl GithubView {
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(theme::MONO_FONT)
         .child(info.full_name.clone()),
-      // The body says why; the header only names the screen.
+      // The body says why; the header only names the screen, or the
+      // repository when the switcher lists several.
       Some(None) => ui::text(div(), TextSize::Sm)
         .font_weight(FontWeight::SEMIBOLD)
-        .child("GitHub"),
+        .child(if self.route.repos.len() > 1 {
+          self.repo_label(&self.route.repo_path)
+        } else {
+          "GitHub".to_string()
+        }),
     };
     let header = div()
       .flex()

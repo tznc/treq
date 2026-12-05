@@ -2,10 +2,14 @@
 // the demo project's main repository and its supporting docs-site.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { ready, settle } from "./helpers.ts";
+import { focusMain, settle } from "./helpers.ts";
 
 test("github-repo-switcher: header menu switches the repository", async ({ page }) => {
-  await ready(page);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  await expect(page.getByRole("button", { name: "GitHub", exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
   await page.getByRole("button", { name: "GitHub", exact: true }).click();
   await settle(page, 2000);
   const switcher = page.getByRole("button", { name: "Switch repository" });
@@ -39,7 +43,7 @@ test("github-repo-switcher: header menu switches the repository", async ({ page 
     name: "45-github-repo-switcher-03-switched",
     title: "GitHub view on docs-site",
     expectations: [
-      "The menu is closed and the header names docs-site's repository",
+      "The menu is closed and the header names docs-site, which has no GitHub remote",
       "The sidebar's selection is unchanged: only the GitHub view switched",
     ],
   });
