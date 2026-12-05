@@ -431,6 +431,17 @@ fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
   items
 }
 
+/// How many workspaces a group header counts: `None` until its list loads.
+fn workspace_count(repo: &RepoSection) -> Option<usize> {
+  (!(repo.loading && repo.workspaces.is_empty())).then_some(repo.workspaces.len())
+}
+
+/// Whether a repository group holds the focus: its repository is on screen
+/// and one of its rows, home included, is selected.
+fn group_focused(repo: &RepoSection) -> bool {
+  repo.active && (repo.home_selected || repo.workspaces.iter().any(|row| row.selected))
+}
+
 impl Sidebar {
   pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
     let items = items(&snapshot);
@@ -1204,7 +1215,24 @@ impl Sidebar {
             .items_center()
             .min_w_0()
             .font_weight(gpui::FontWeight::MEDIUM)
+            .gap_1p5()
             .child(div().min_w_0().truncate().child(name.clone()))
+            // A group header says how many workspaces the group holds, folded or not.
+            .when_some(
+              workspace_count(repo).filter(|_| group_header),
+              |this, count| {
+                let count = ui::Count::new(count, palette).when(repo.home_selected, |c| {
+                  c.on_selected(palette.sidebar_foreground)
+                });
+                this.child(
+                  div()
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::NORMAL)
+                    .child(count)
+                    .selector(format!("count-{name}")),
+                )
+              },
+            )
             // The chevron hangs in the gutter left of the name, so the text keeps its place.
             .when_some(fold, |this, fold| {
               this.child(
@@ -1535,13 +1563,55 @@ impl Sidebar {
         None => div().into_any_element(),
       },
     };
+    let last = ix + 1 == self.items.len();
+    let last_of_repo = last || self.items[ix + 1].repo() != index;
+    // The focused group gets a blue bar at the sidebar's edge, one stretch per entry.
+    let edge = repo
+      .label
+      .as_deref()
+      .filter(|_| group_focused(repo))
+      .map(|name| {
+        let selector = match item {
+          Item::Label(_) => format!("edge-{name}"),
+          Item::Skeleton(_, i) | Item::Row(_, i) => format!("edge-{name}-{i}"),
+        };
+        let head = matches!(item, Item::Label(_));
+        let radius = zpx(1.5);
+        div()
+          .absolute()
+          .left(zpx(2.))
+          .w(zpx(3.))
+          // The header's stretch starts at the header; a row's bridges the gap above it.
+          .map(|this| {
+            if head {
+              this.top(zpx(gap))
+            } else {
+              this.top_0()
+            }
+          })
+          .map(|this| {
+            if last {
+              this.bottom(gpui::rems(0.5))
+            } else {
+              this.bottom_0()
+            }
+          })
+          .when(head, |this| this.rounded_tl(radius).rounded_tr(radius))
+          .when(last_of_repo, |this| {
+            this.rounded_bl(radius).rounded_br(radius)
+          })
+          .bg(palette.primary.opacity(0.55))
+          .selector(selector)
+      });
     // Each repository gets its own element, so per-repository workspace ids do not collide.
     div()
       .id(("repo-section", index))
+      .relative()
       .px_2()
       .pt(zpx(gap))
-      .when(ix + 1 == self.items.len(), |this| this.pb_2())
+      .when(last, |this| this.pb_2())
       .child(content)
+      .children(edge)
       .into_any_element()
   }
 
