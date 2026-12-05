@@ -178,6 +178,11 @@ impl Data {
       .unwrap_or_else(|| "main".into())
   }
 
+  /// The repository's default branch, once read.
+  pub fn repo_default_branch(&self, path: &str) -> Option<String> {
+    self.repos.get(path)?.default_branch.clone()
+  }
+
   /// `resolveHomeStackBranch`: `None` until the branch is known.
   pub fn home_stack_branch(&self, path: &str) -> Option<String> {
     let repo = self.repos.get(path)?;
