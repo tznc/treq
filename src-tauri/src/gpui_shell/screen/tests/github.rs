@@ -38,6 +38,8 @@ pub(super) struct Fake {
   pub(super) fail: Vec<&'static str>,
   /// The repository's collaborators and PR authors.
   mentionable: Vec<String>,
+  /// Other repositories' remotes, by path.
+  remotes: HashMap<String, GitRemoteInfo>,
 }
 
 fn author(login: &str) -> GhAuthor {
@@ -126,7 +128,10 @@ impl GithubHost for FakeHost {
     Err("offline".into())
   }
 
-  fn remote(&self, _: &str) -> Result<Option<GitRemoteInfo>, String> {
+  fn remote(&self, path: &str) -> Result<Option<GitRemoteInfo>, String> {
+    if let Some(remote) = self.github.remotes.get(path) {
+      return Ok(Some(remote.clone()));
+    }
     Ok(self.github.remote.clone())
   }
 
@@ -318,7 +323,11 @@ impl GithubHost for FakeHost {
 }
 
 fn route(tab: &str, selected: Option<u64>, creating: bool) -> ScreenSnapshot {
-  serde_json::from_value(serde_json::json!({
+  serde_json::from_value(route_json(tab, selected, creating)).expect("route")
+}
+
+fn route_json(tab: &str, selected: Option<u64>, creating: bool) -> serde_json::Value {
+  serde_json::json!({
     "kind": "github",
     "dark": false,
     "repoPath": "/repo",
@@ -327,8 +336,7 @@ fn route(tab: &str, selected: Option<u64>, creating: bool) -> ScreenSnapshot {
     "selected": selected,
     "creating": creating,
     "runningChecks": [],
-  }))
-  .expect("route")
+  })
 }
 
 fn harness(
@@ -471,6 +479,48 @@ fn github_lists_issues_and_hands_moves_to_react(cx: &mut TestAppContext) {
       press("github.new"),
     ]
   );
+}
+
+#[gpui::test]
+fn github_header_switches_between_the_projects_repositories(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut snapshot = route_json("issues", None, false);
+  snapshot["repos"] = serde_json::json!(["/repo", "/docs"]);
+  let fake = Fake {
+    remotes: HashMap::from([(
+      "/docs".to_string(),
+      GitRemoteInfo {
+        owner: "acme".into(),
+        repo: "docs".into(),
+        full_name: "acme/docs".into(),
+      },
+    )]),
+    ..issues()
+  };
+  let (mut h, _) = harness(cx, fake, serde_json::from_value(snapshot).expect("route"));
+  let screen = h.rendered();
+  let user = screen.user();
+  let docs = by::role(gpui::Role::MenuItem).name("acme/docs");
+  assert!(screen.query_by_role(docs.clone()).is_none());
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Switch repository")));
+  screen.redraw();
+  user.click(&screen.get_by_role(docs.clone()));
+  screen.redraw();
+  assert_eq!(h.sent(), [press("github.repo:/docs")]);
+  assert!(
+    screen.query_by_role(docs).is_none(),
+    "picking closes the menu"
+  );
+}
+
+#[gpui::test]
+fn github_header_has_no_switcher_for_a_single_repository(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, issues(), route("issues", None, false));
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(gpui::Role::Button).name("Switch repository"))
+    .is_none());
 }
 
 #[gpui::test]

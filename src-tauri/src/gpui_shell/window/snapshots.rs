@@ -147,11 +147,12 @@ fn view(model: &Model, data: &Data) -> Value {
       "currentBranch": model.default_branch(data),
       "installRequest": model.skill_install,
     }),
-    Page::Github(github) => match github.review {
-      Some(number) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
-      None => json!({
+    Page::Github(github) => match (github.review, model.github_repo(github, data)) {
+      (Some(number), repo) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
+      (None, repo) => json!({
         "kind": "github",
         "repoPath": repo,
+        "repos": model.project_repos(data),
         "tab": if github.tab == GithubTab::Issues { "issues" } else { "prs" },
         "filter": github.filter,
         "selected": github.selected,

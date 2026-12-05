@@ -518,6 +518,30 @@ impl Model {
     }
   }
 
+  /// The project's repositories: the main one, then the supporting ones
+  /// that still exist.
+  pub fn project_repos(&self, data: &Data) -> Vec<String> {
+    std::iter::once(self.main_repo.clone())
+      .chain(
+        data
+          .supporting()
+          .iter()
+          .filter(|r| r.exists)
+          .map(|r| r.path.clone()),
+      )
+      .collect()
+  }
+
+  /// The repository the GitHub view shows: the one picked in its header
+  /// while the project still has it, else the window's.
+  pub fn github_repo(&self, github: &Github, data: &Data) -> String {
+    github
+      .repo
+      .clone()
+      .filter(|r| self.project_repos(data).contains(r))
+      .unwrap_or_else(|| self.repo().to_string())
+  }
+
   /// `repoPath`: the repository on screen.
   pub fn repo(&self) -> &str {
     match &self.supporting {
