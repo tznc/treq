@@ -1,0 +1,94 @@
+---
+sidebar_position: 58
+title: Cursor vs Roo Code (2026)
+description: Cursor, now Grok Build, vs Roo Code in 2026. Roo Code shut down on May 15, 2026. What Cursor offers and the free replacements.
+---
+
+# Cursor (now Grok Build) vs Roo Code
+
+_Roo Code shut down on May 15, 2026, so the choice is now Cursor, a paid editor with its own agent, against Roo Code's free successors: Kilo Code, Zoo Code and Cline._
+
+Cursor and Roo Code put a [coding agent](/learn/concepts/ai-engineering/coding-agents) next to your open files in different ways. Cursor is a proprietary desktop editor with the agent built in. Roo Code was a free, Apache 2.0 extension for VS Code, forked from Cline, with Code, Architect, Ask, Debug and custom modes. Facts on this page were checked against each project's docs, pricing page and repository as of December 5, 2026.
+
+On November 30, 2026, Cursor was renamed Grok Build. The announcement says the IDE, agent sessions and third-party models work as before, and its docs moved to docs.grok.com. This page keeps the name Cursor for the editor.
+
+## What Happened to Roo Code
+
+The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." It points users to Zoo Code, a community fork, and to Cline. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that answers chat requests with pull requests.
+
+An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+
+## Decision Table
+
+| | Cursor | Roo Code |
+| --- | --- | --- |
+| Status | Maintained, renamed Grok Build | Shut down May 15, 2026. Repository archived |
+| What it is | A desktop editor with an agent built in | An agent extension for VS Code |
+| License | Proprietary | Apache 2.0 |
+| Price | Free tier. Plus $8, Premium $30, Super $100, Ultra $200 per month | Free. No longer updated |
+| Models | Grok and Composer models. Claude, GPT and Gemini from Premium up, at API list price | No model updates since shutdown |
+| Agent settings | Run Modes: Auto-review, Allowlist, Run Everything | Modes: Code, Architect, Ask, Debug, custom |
+
+## At a Glance
+
+Roo Code no longer changes, so this table sets Cursor against its free successors.
+
+| | Cursor | Kilo Code | Cline |
+| --- | --- | --- | --- |
+| License | Proprietary | MIT | Apache 2.0 |
+| Price | Free tier, paid plans from $8 per month | Free. Kilo Pass from $19 per month | Free. ClinePass $9.99 per month |
+| Models | Grok 4.7, 4.6, 4.5 and Composer 2.5 on every paid plan. Third-party models from Premium up | 500+ models through Kilo Gateway, your own keys, or local models | Any configured provider, OpenAI-compatible endpoints, local models |
+| Default safety | Auto-review. Allowlisted calls run, other commands run in a sandbox | Allows most tools. Asks for `.env` reads and files outside the project | Asks before each edit and command |
+| OS sandbox | Seatbelt on macOS, Landlock and seccomp on Linux | Optional, off by default, on macOS and Linux | None documented for local runs |
+| Roo migration | None | Converts `.roomodes` into Kilo custom agents | Original project Roo Code forked from |
+
+## Models and Cost
+
+Cursor's plans center on its own models. Plus at $8 per month uses only Grok 4.7, Grok 4.6, Grok 4.5 and Composer 2.5, at fixed settings, and does not accept your own API keys. Premium at $30 and above adds Claude, Gemini, GPT and Meta models, billed at API list price from prepaid credit on top of the plan.
+
+Roo Code charged nothing and sent requests to the provider you configured. Its successors keep that model. Kilo bills Gateway usage at provider rates with no markup, plus a 5% fee on credit purchases, or runs on your own keys. Cline runs on its own credits, ClinePass at $9.99 per month for open coding models, or your own keys.
+
+## Moving From Roo Code
+
+- **To Cursor:** move if you want the editor and agent from one vendor, with a sandbox and classifier on by default. Roo's Architect and Ask modes have no direct match. Put shared instructions in `AGENTS.md`, which Cursor reads in the project root and subdirectories. Custom modes do not carry over.
+- **To Kilo Code:** Kilo started as a Roo Code fork and publishes a Roo to Kilo guide. `.roorules` becomes `AGENTS.md`, `.roo/rules/` becomes `.kilo/rules/`, and `.roomodes` converts into custom agents. See [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx).
+- **To Zoo Code:** a community fork that continues Roo Code's modes and publishes a Roo to Zoo migration guide.
+- **To Cline:** the upstream project, with Plan and Act modes and checkpoints after each tool use. Cline also installs in Cursor. See [Cline vs Roo Code](./cline-vs-roo-code.mdx).
+
+## Approvals and Sandboxing
+
+Cursor's default Run Mode is Auto-review. Allowlisted calls run at once, and other shell commands run in a sandbox. Calls that cannot use the sandbox go to a classifier that allows or blocks them. On macOS the sandbox uses Seatbelt. On Linux it uses Landlock and seccomp and needs kernel 6.2 or later. Run Everything turns off both the sandbox and the classifier.
+
+Among Roo Code's successors, Kilo adds an optional sandbox on macOS and Linux, and Cline asks before each edit and command.
+
+## When to Pick Which
+
+- **Pick Cursor** if you want a full editor with the agent built in, Grok models in a fixed monthly price, or cloud agents.
+- **Pick Kilo Code** if you used Roo's custom modes and want a free agent that converts them.
+- **Pick Cline** if you want approval before each step, or a free agent inside Cursor itself.
+- **Do not stay on Roo Code.** It receives no updates.
+
+## Alternatives
+
+- **Claude Code:** Anthropic's agent for Claude models. See [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) and [Claude Code vs Roo Code](./claude-code-vs-roo-code.mdx).
+- **OpenCode:** an MIT-licensed terminal agent for almost any model. See [OpenCode vs Cursor](./opencode-vs-cursor.mdx) and [OpenCode vs Roo Code](./opencode-vs-roo-code.mdx).
+- **Kilo Code against Cursor:** see [Cursor vs Kilo Code](./cursor-vs-kilo-code.mdx).
+
+## Running Several Agents at Once
+
+Cursor runs cloud agents on Grok Build's servers. To run local agents side by side, give each its own [git worktree](/learn/concepts/git/git-worktrees). Treq runs local agents in isolated [workspaces](/docs/concepts/workspaces) and stacks dependent changes for review.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Cursor is now Grok Build](https://forum.cursor.com/t/cursor-is-now-grok-build/179623), [Grok pricing](https://grok.com/pricing), [Grok Build models and pricing](https://docs.grok.com/build/agents-window/models-and-pricing), [Run modes](https://docs.grok.com/build/agents-window/agent/security/run-modes), [Rules](https://docs.grok.com/build/agents-window/rules)
+- [Roo Code repository](https://github.com/RooCodeInc/Roo-Code), [Roomote](https://roomote.dev/), [Zoo Code repository](https://github.com/Zoo-Code-Org/Zoo-Code)
+- [Kilo Code repository](https://github.com/Kilo-Org/kilocode), [Kilo pricing](https://kilo.ai/pricing), [Roo to Kilo migration guide](https://kilo.ai/articles/roo-to-kilo-migration-guide), [Sandboxing](https://kilo.ai/docs/getting-started/settings/sandboxing)
+- [Cline repository](https://github.com/cline/cline), [Cline overview](https://docs.cline.bot/cline-overview), [ClinePass](https://docs.cline.bot/getting-started/clinepass)
+
+## Next Steps
+
+- [Cursor Alternatives](./cursor-alternatives.mdx): other editors and agents if you are leaving Cursor
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges
