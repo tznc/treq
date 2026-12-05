@@ -1,0 +1,63 @@
+---
+sidebar_position: 15
+slug: /guides/github-copilot-pricing
+title: "GitHub Copilot pricing: plans, AI credits and the cloud agent"
+description: GitHub Copilot pricing per plan, how AI credits work, and what the Copilot coding agent, now the cloud agent, costs in credits and compute.
+---
+
+# GitHub Copilot pricing: plans, AI credits and the cloud agent
+
+_Every paid Copilot plan includes the cloud agent. Each session spends AI credits for the model and GitHub compute for the machine it runs on._
+
+The Copilot coding agent, now called the Copilot cloud agent, takes an issue or a prompt, works in a cloud environment and opens a pull request. Since June 1, 2026, all Copilot plans bill in GitHub AI Credits, and one credit is worth $0.01. Prices below are from GitHub's plans page and billing docs as of December 5, 2026.
+
+## Plans
+
+| Plan | Price per month | AI credits per month | Cloud agent |
+| --- | --- | --- | --- |
+| Free | $0 | Limited chat and agent use | Not included |
+| Student | $0 for verified students | Not listed | Included |
+| Pro | $10 | 1,500, worth $15 | Included |
+| Pro+ | $39 | 7,000, worth $70 | Included |
+| Max | $100 | 20,000, worth $200 | Included |
+| Business | $19 per seat | 1,900 per user, pooled | Subject to org policy |
+| Enterprise | $39 per seat | 3,900 per user, pooled | Subject to org policy |
+
+On individual plans the credits come in two parts: a base amount equal to the price, plus a flex allotment. Pro, for example, gets 1,000 base and 500 flex credits. Included credits reset on the first day of each calendar month at 00:00 UTC and do not carry over. On Business and Enterprise, every user's credits go into one pool for the organization.
+
+## What the Cloud Agent Costs
+
+A cloud agent session spends from two meters:
+
+- **AI credits** for the model. The count depends on the model and the tokens the session processes, so a task that spans many files and many model calls costs more.
+- **Compute** for the machine. GitHub's docs say cloud sandbox and GitHub Actions compute draw on your GitHub account's monthly allowance, which is separate from AI credits.
+
+GitHub publishes no fixed price per session. Code completions and next edit suggestions are not billed in credits, so editor autocomplete does not eat into the cloud agent's budget.
+
+## When Credits Run Out
+
+Once included credits are spent, you keep working only if a spending budget allows extra usage. Extra usage bills at the end of the month. On Business and Enterprise, admins set per-user budgets and decide whether paid overage is allowed at all. GitHub's billing docs say extra credits on individual plans may be limited by usage patterns, billing history and verification status.
+
+## Which Plan Fits
+
+- **Occasional cloud agent tasks:** Pro. The 1,500 credits cover light use, and you can set a budget for more.
+- **Daily delegation to the agent:** Pro+ or Max, which include more than four times and thirteen times Pro's credits.
+- **A team:** Business, with a shared credit pool and admin budgets.
+
+Several cloud agent sessions at once draw on the same pool, so parallel work spends credits that much faster. [GitHub Copilot Alternatives](/compare/github-copilot-alternatives) compares Copilot with other editors and agents. [Devin pricing](./devin-pricing.mdx) covers another cloud agent that bills by quota.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Copilot plans](https://github.com/features/copilot/plans) and [plans for GitHub Copilot](https://docs.github.com/en/copilot/get-started/plans)
+- [Usage-based billing for individuals](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing)
+- [Usage-based billing for organizations and enterprises](https://docs.github.com/copilot/concepts/billing/usage-based-billing-for-organizations-and-enterprises)
+- [About Copilot cloud agent](https://docs.github.com/en/copilot/concepts/agents/cloud-agent/about-cloud-agent)
+- [Updates to Copilot billing and plans](https://blog.github.com/changelog/2026-06-01-updates-to-github-copilot-billing-and-plans/), June 1, 2026
+
+## Next Steps
+
+- [Devin Alternatives](/compare/devin-alternatives): Copilot's cloud agent next to Codex, Jules and Devin
+- [Codex pricing](./codex-pricing.mdx): OpenAI's cloud agent on ChatGPT plans
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one
