@@ -64,7 +64,7 @@ A parallel-agent manager runs several local agents at once, each in its own [git
 
 - **Treq** gives each agent its own workspace and connects dependent workspaces into a stack. When a lower workspace changes, Treq rebases the ones above it and sends any conflict back to the agent. You review each layer as a diff and send line comments to the agent. The desktop app is free and Apache 2.0.
 - **Claude Code worktrees** start a session in its own worktree with `--worktree`. They isolate work but do not stack or rebase it.
-- **Conductor** runs Claude Code, Codex and Cursor agents in workspaces on your Mac. Its local app gets critical fixes only until early 2027.
+- **Conductor** runs Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity agents in workspaces on your Mac. On November 13, 2026 its changelog said "Conductor isn't shutting down," reversing the shutdown dates it set on November 4.
 - **Claude Squad** manages terminal agents in tmux sessions, one worktree each.
 - **Orca**, **emdash** and **Paradev** are open source desktop apps for running several CLI agents side by side.
 
