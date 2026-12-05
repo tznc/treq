@@ -58,7 +58,7 @@ function buildAuthorPages(catalog, writeups = {}) {
  */
 function skillPageTitle(skill, sources) {
   const author = sources.find((source) => source.id === skill.source)?.name ?? skill.source;
-  return `${skill.name} skill by ${author}`;
+  return `${skill.name} Claude Code skill by ${author}`;
 }
 
 /**
