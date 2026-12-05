@@ -14,8 +14,15 @@ _Long-form, end-to-end guides that tie the concepts, workflows and Treq docs tog
 - [Windsurf pricing: Devin Desktop plans and limits](/learn/guides/windsurf-pricing): what the editor costs after its rename to Devin Desktop
 - [Devin pricing: plans, quotas and parallel sessions](/learn/guides/devin-pricing): Devin's plans, what uses quota, and what parallel sessions cost
 - [Graphite pricing: Hobby, Starter, Team and Enterprise](/learn/guides/graphite-pricing): what each Graphite plan adds for stacked PRs and AI review
+- [spr pricing: free, open source stacked pull requests](/learn/guides/spr-pricing): both spr tools are free under MIT, with no paid plan
+- [Jules pricing: free plan, Jules in Pro and Jules in Ultra](/learn/guides/jules-pricing): Jules's task limits and the Google AI plans that raise them
+- [T3 Code pricing: free, open source, on your own agent plans](/learn/guides/t3-code-pricing): why your agent plans are the whole bill
 - [Warp pricing: Free, Build, Max, Business and Factories](/learn/guides/warp-pricing): the agent usage each Warp plan includes and what cloud agents cost by the hour
 - [Cline pricing: free extension, inference costs and ClinePass](/learn/guides/cline-pricing): paying for Cline's models with your own key, Cline credits or ClinePass
 - [Augment Code pricing: Standard, Business and Enterprise](/learn/guides/augment-code-pricing): flat team plans with a shared usage balance and a 40% LLM fee
 - [Kilo Code pricing: Teams, Kilo Pass and inference costs](/learn/guides/kilo-code-pricing): the platform plans, Kilo Pass bonus credits and cloud compute rates
 - [Aviator pricing: Free, Team, Scale and Enterprise](/learn/guides/aviator-pricing): what each Aviator plan adds for MergeQueue, stacked PRs and Verify
+- [Qwen Code pricing: free CLI, Coding Plan and Token Plan](/learn/guides/qwen-code-pricing): the ways to pay for the models behind the free Qwen Code CLI
+- [GitHub Copilot pricing: plans, AI credits and the cloud agent](/learn/guides/github-copilot-pricing): each Copilot plan's AI credits and what a cloud agent session spends
+- [Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs](/learn/guides/amp-pricing): Amp credits, your own keys, and Orb minutes on Amp's cloud machines
+- [Aider pricing: free and open source, you pay for the model](/learn/guides/aider-pricing): what the model behind Aider costs, from paid APIs to local models

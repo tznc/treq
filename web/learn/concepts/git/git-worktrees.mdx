@@ -95,6 +95,40 @@ git worktree unlock ../repo-usb
 
 `git worktree move ../repo-old ../repo-new` relocates a linked worktree and updates both sides of its link. It cannot move the main worktree or a worktree that contains submodules. A locked worktree moves only after `git worktree unlock`, or with `--force` given twice. If you moved a directory by hand, run `git worktree repair` from the moved worktree to reconnect it.
 
+## Git Worktree Example
+
+Say you are halfway through `feature/search` in `~/shop`, with an uncommitted file, when a bug report comes in for `main`. Instead of stashing, add a worktree for the fix. The output below is from Git 2.43.
+
+```text
+$ git status --short
+?? search.py
+$ git worktree add -b hotfix/cart-total ../shop-hotfix main
+Preparing worktree (new branch 'hotfix/cart-total')
+HEAD is now at 8b2c6b7 Add cart
+$ git worktree list
+/home/you/shop         8b2c6b7 [feature/search]
+/home/you/shop-hotfix  8b2c6b7 [hotfix/cart-total]
+```
+
+`../shop-hotfix` now holds a clean checkout of `main` on a new branch. Fix the bug and commit there:
+
+```text
+$ cd ../shop-hotfix
+$ git commit -am "Round cart total"
+$ git push -u origin hotfix/cart-total
+```
+
+Back in `~/shop`, `git status --short` still shows `?? search.py`, untouched. `git branch` marks the hotfix branch with `+`, which means another worktree has it checked out. Once the pull request is open, remove the worktree from `~/shop`:
+
+```text
+$ cd ../shop
+$ git worktree remove ../shop-hotfix
+$ git worktree list
+/home/you/shop  8b2c6b7 [feature/search]
+```
+
+The branch outlives the worktree. Delete it with `git branch -d hotfix/cart-total` after the pull request merges. Before that, Git refuses with `error: the branch 'hotfix/cart-total' is not fully merged`.
+
 ## Common Errors
 
 `fatal: '<branch>' is already used by worktree at '<path>'` means another worktree has that branch checked out. Switch the other worktree away or use a new branch. See [Fix "branch is already used by worktree"](/learn/answers/worktrees/branch-already-used-by-worktree).
@@ -117,6 +151,22 @@ Each worktree has its own working files, index, and `HEAD`. Worktrees share loca
 | Disk cost | Working files only | Working files plus objects |
 
 [Git Worktrees vs Clones](./git-worktrees-vs-clones.mdx) explains when the extra isolation of a clone is worth it. For reviewing one pull request, see [worktree or clone to review a PR](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr).
+
+## Git Worktrees and Submodules
+
+Worktrees and submodules work together, with gaps. The [`git worktree` manual](https://git-scm.com/docs/git-worktree) says support for submodules is incomplete and does not recommend several checkouts of a superproject. That was still the case in Git 2.56, checked December 5, 2026. Here is what happens in practice, run with Git 2.43:
+
+- **`git worktree add` leaves submodules empty.** The new worktree gets `.gitmodules` and the gitlink, but each submodule directory is empty, even with `submodule.recurse=true`. Run `git submodule update --init --recursive` inside the new worktree.
+- **Each worktree clones its own submodules.** That update fetches the submodule again and stores its repository under `.git/worktrees/<name>/modules/`. Every linked worktree adds another copy of each submodule's history.
+- **Move and remove refuse once submodules are checked out.** Both fail with `fatal: working trees containing submodules cannot be moved or removed`. `git worktree remove --force` deletes the worktree and its submodule clones. Commit and push submodule work first.
+- **Each worktree pins its own submodule commit.** The gitlink is part of the branch, so two worktrees can sit on different submodule commits without affecting each other.
+
+```bash
+git worktree add -b feature/api ../repo-api origin/main
+git -C ../repo-api submodule update --init --recursive
+```
+
+Coding agents hit the empty-directory case first, as a build that cannot find files under the submodule path. Add the update step to whatever script creates the worktree. [What are Git Submodules?](./git-submodules.mdx) covers gitlinks and detached `HEAD` inside a submodule.
 
 ## Worktrees with Coding Agents
 

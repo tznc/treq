@@ -33,7 +33,7 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
   }
   git("add", ...FILES);
   git("commit", "-m", "chore: base files");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   writeInWorkspace(f.repo, BRANCH, "lib/source.ex", "# lib/source.ex\n\ncommitted\n");
   writeInWorkspace(f.repo, BRANCH, "test/test_helper.exs", "# helper\n\ncommitted\n");
   treq("commit", BRANCH, "-m", "feat: committed edits");
