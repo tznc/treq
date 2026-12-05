@@ -107,5 +107,6 @@ git branch -d agent/payments-retry agent/search-filters
 - [Run Parallel Agents in OpenCode and Zed](./run-parallel-agents-in-opencode-and-zed.md)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code)
+- [Run Claude Code on a Remote Machine over SSH](./claude-code-remote-ssh.md)
 - [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks)
 - [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp)

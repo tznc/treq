@@ -54,6 +54,7 @@ const sidebars: SidebarsConfig = {
         'conductor-alternatives',
         'warp-alternatives',
         'herdr-alternatives',
+        'parallel-agent-tools-for-windows',
         'paradev-alternatives',
         'devin-alternatives',
       ],
