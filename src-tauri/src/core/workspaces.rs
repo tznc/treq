@@ -4168,6 +4168,11 @@ pub(crate) fn apply_workspace_target_branch_after(
   if !rebase_result.success {
     return Err(format!("Rebase failed: {}", rebase_result.message));
   }
+  // Recorded even when nothing moved, so a base rewritten outside treq is replaced.
+  if let Ok(target_commit) = jj::jj_get_commit_id(workspace_path_str, target_branch) {
+    local_db::record_workspaces_rebased(repo_path, &[workspace_id], &target_commit)
+      .warn_on_err("record rebased target commit");
+  }
 
   local_db::update_workspace_target_branch(repo_path, workspace_id, target_branch)
     .map_err(|e| format!("Failed to update target branch: {}", e))?;
