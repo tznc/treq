@@ -1,0 +1,79 @@
+---
+sidebar_position: 46
+title: Best Herdr Alternatives (2026)
+description: Herdr alternatives compared on isolation, review, remote machines and license, from Treq and Claude Squad to Orca, Paradev, Conductor and tmux.
+---
+
+# Best Herdr Alternatives
+
+_Herdr tracks which agent needs you. The alternatives differ in whether they also keep each agent's code apart and help you review it._
+
+Herdr calls itself "the runtime your coding agents live on." It keeps agent terminals running in a small background server called herdr-core, and shows whether each agent is working, done or waiting on you. Herdr is free and Apache 2.0, so people rarely leave it over price. They look for an alternative when they want each agent's files isolated, a diff to review, or a plain tool they already know. Every product fact below was checked on the vendor's own site or repository as of December 4, 2026. Sources are listed at the end.
+
+## What Herdr Does
+
+Herdr runs as a native app on macOS and Linux, with Windows in beta, and as a terminal interface. Any terminal agent runs in it. Agents that support its OSC 7501 status protocol also report their state. Closing or crashing the app leaves the terminals running, but a reboot stops them. You can add any machine reachable over SSH, and iPhone, iPad and Android apps let you answer an agent from your phone.
+
+Herdr does not create git worktrees. Two agents in two panes still share one checkout unless you separate them yourself.
+
+## Decision Table
+
+| Tool | Form | Isolates code | Review | License | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| Treq | Desktop app | Yes, one workspace per agent | PR-style diffs, comments sent to the agent | Apache 2.0 | Agents write dependent code you review |
+| Claude Squad | Terminal app over tmux | Yes, one git worktree per agent | Review changes before you push | AGPL-3.0 | You want Herdr's terminal feel plus worktrees |
+| Orca | Desktop and mobile apps | Yes, one git worktree per agent | Inline diff comments sent to the agent | MIT | You want worktrees, SSH hosts and phone alerts in one free app |
+| Paradev, formerly Superset | Desktop app, CLI, mobile | Yes, one git worktree per task | Changes pane and PR pane | MIT | You want paid cloud workspaces and team plans |
+| Conductor | Mac desktop app | Yes, one workspace per task | Diff and review per task | Proprietary | You work only on a Mac |
+| tmux | Terminal multiplexer | No | No | ISC | You want sessions that survive a disconnect and nothing else |
+
+## 1. Treq
+
+[Treq](/) is the site you are reading. It solves the half of the problem Herdr leaves out. Each agent gets its own [workspace](/docs/concepts/workspaces) with its own files. Dependent workspaces form a stack, and Treq rebases the upper ones when a lower one changes. You review each workspace as a pull-request-style diff and send comments back to the agent.
+
+Treq is a free, Apache 2.0 desktop app for macOS, Windows and Linux. It does not show a cross-machine status board or ship phone apps. It starts a fixed set of agents, listed on the [agent sessions](/docs/concepts/agent-sessions) page, where Herdr runs any terminal agent. See [Treq vs Herdr](./treq-vs-herdr.mdx).
+
+## 2. Claude Squad
+
+Claude Squad is the nearest terminal-first alternative. It runs each agent in a tmux session and gives it its own git worktree, so agents do not share a checkout. You can review and check out changes before you push. It installs with Homebrew as `cs` and needs tmux and the GitHub CLI. It is licensed under AGPL-3.0. See [Treq vs Claude Squad](./treq-vs-claude-squad.mdx).
+
+## 3. Orca
+
+Orca is a free, MIT-licensed desktop app for macOS, Windows and Linux. It covers much of Herdr's remote story: worktrees can run on SSH hosts and cloud VMs, and the iOS and Android companion alerts you when an agent needs input. It also gives each agent its own worktree and sends inline diff comments back to the agent. See [Treq vs Orca](./treq-vs-orca.mdx).
+
+## 4. Paradev, Formerly Superset
+
+Paradev runs any CLI agent in its own git worktree and branch. The desktop app runs on macOS, with an experimental Linux AppImage. The free plan covers local workspaces. Pro at $20 per user per month adds remote access and the mobile app, and Team at $60 adds hosted cloud workspaces. See [Paradev (Superset) Alternatives](./paradev-alternatives.mdx).
+
+## 5. Conductor
+
+Conductor is a free Mac app that runs Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity in isolated workspaces. It replaces Herdr's terminal panes with a desktop window and adds a diff and review step. It does not run on Windows or Linux. See [Conductor Alternatives](./conductor-alternatives.mdx).
+
+## 6. tmux
+
+tmux is the tool Herdr's terminal mode resembles. Its repository says it "may be detached from a screen and continue running in the background, then later reattached." It has no idea what an agent is, so it shows no working or blocked state and creates no worktrees. Pair it with `git worktree add` if you want the minimum. [Git Worktrees for AI](/learn/git-worktrees-for-ai) covers that manual setup.
+
+## How to Choose
+
+- **You want status across many machines and a phone.** Stay with Herdr, or try Orca.
+- **You want agents' file changes kept apart.** Treq, Claude Squad, Orca, Paradev or Conductor.
+- **Your agents' tasks depend on each other.** Treq, which rebases the stack for you.
+- **You want to stay in the terminal.** Claude Squad, or tmux with your own worktrees.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Herdr: [home page](https://herdr.dev), [repository](https://github.com/ogulcancelik/herdr)
+- Claude Squad: [repository](https://github.com/smtg-ai/claude-squad)
+- Orca: [home page](https://www.orca.dev)
+- Paradev: [home page](https://paradev.com), [pricing](https://paradev.com/pricing)
+- Conductor: [docs](https://www.conductor.build/docs/), [harnesses](https://www.conductor.build/docs/reference/harnesses), [FAQ](https://www.conductor.build/docs/faq)
+- tmux: [repository](https://github.com/tmux/tmux)
+- Treq: [pricing](/pricing), [agent sessions](/docs/concepts/agent-sessions)
+
+## Next Steps
+
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field
+- [Parallel Coding Agents](/learn/parallel-coding-agents): why each agent needs its own working copy
+- [Agent Orchestration](/learn/concepts/ai-engineering/agent-orchestration): how one person coordinates many agents
