@@ -1,0 +1,86 @@
+---
+sidebar_position: 45
+title: Best Conductor Alternatives (2026)
+description: Conductor alternatives compared on platforms, license, review and price, from Treq and Paradev to Orca, emdash, Claude Squad and Herdr.
+---
+
+# Best Conductor Alternatives
+
+_Conductor is a free Mac app. Look elsewhere for Windows or Linux, open source code, stacked changes, or a terminal workflow._
+
+Conductor runs coding agents in parallel on your Mac. Each task gets its own workspace, branch, terminal and diff. On November 4, 2026, Conductor announced it was joining Meta and set shutdown dates. On November 13 its changelog said "Conductor isn't shutting down," and it has shipped releases since. People now look for an alternative because they need another platform or an open source license, not because the app is going away. Every product fact below was checked on the vendor's own site or repository as of December 4, 2026. Sources are listed at the end.
+
+## Decision Table
+
+| Tool | Form | Platforms | License | Price | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| Conductor | Desktop app | macOS | Proprietary | Free | You work on a Mac and want the reference app |
+| Treq | Desktop app | macOS, Windows, Linux | Apache 2.0 | Free. Pro $15 per user per month | Agent tasks depend on each other |
+| Paradev, formerly Superset | Desktop app, CLI, mobile | macOS, experimental Linux | MIT | Free. Pro $20 per user per month | You want hosted cloud workspaces and team plans |
+| Orca | Desktop app, mobile | macOS, Windows, Linux | MIT | Free | You want the same shape of app on any OS |
+| emdash Classic | Desktop app | macOS, Windows, Linux | Apache 2.0 | Free | You want an open source app with many agent CLIs |
+| Claude Squad | Terminal app | Terminals with tmux | AGPL-3.0 | Free | You never leave the terminal |
+| Herdr | Terminal runtime, desktop and phone apps | macOS, Linux, Windows | Apache 2.0 | Free | You need to watch many agents across machines |
+
+## What Conductor Does Today
+
+Conductor supports six agents: Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity. Its FAQ says "Right now we don't" charge, and that the company plans to charge for collaboration features later. Cloud workspaces exist on the Pro, Team and Enterprise plans, and Team plans are invite-only. The FAQ also says agents "run directly on your system without sandboxing."
+
+## Is Conductor Free?
+
+Yes, for now. Asked whether it charges, Conductor's FAQ says "Right now we don't." It says the company plans to charge later for collaboration features for teams. Conductor runs agents with the credentials already on your machine, such as an API key or a Claude Pro or Max login, so the model bill goes to that provider. Cloud workspaces need a Pro, Team or Enterprise plan. Conductor's cloud FAQ says they carry no extra fee today and that usage-based pricing for cloud compute is planned. The app runs only on macOS. Checked December 5, 2026.
+
+## 1. Treq
+
+[Treq](/) is the site you are reading. It is a free, Apache 2.0 desktop app for macOS, Windows and Linux. Each agent gets its own [workspace](/docs/concepts/workspaces), and dependent workspaces form a stack. When a lower workspace changes, Treq rebases the ones above it and can send any conflict back to the agent. You review each workspace as a pull-request-style diff and send line comments to the agent.
+
+Treq starts Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI, as the [agent sessions](/docs/concepts/agent-sessions) page lists. That list is shorter than Conductor's, and it has no OpenCode. Pro costs $15 per user per month and adds the Treq GitHub App, Linear and pay-as-you-go cloud workspaces. See [Treq vs Conductor](./treq-vs-conductor.mdx).
+
+## 2. Paradev, Formerly Superset
+
+Paradev is the closest match to Conductor in shape. Each task runs in its own git worktree and branch, and any CLI agent works. It is MIT-licensed. Its desktop app runs on macOS, with an experimental Linux AppImage and no Windows build.
+
+Paradev sells what Conductor does not price publicly. Pro at $20 per user per month adds remote access, automations, Linear, Slack and the mobile app. Team at $60 adds hosted cloud workspaces with 150 hours per seat each month. See [Conductor vs Paradev](./conductor-vs-superset.mdx).
+
+## 3. Orca
+
+Orca is a free, MIT-licensed desktop app for macOS, Windows and Linux, with iOS and Android companions. It runs any CLI agent in its own worktree and sends inline diff comments back to the agent. It can also run worktrees on SSH hosts and cloud VMs. Pick it if you like Conductor's model but your team is not all on Macs. See [Treq vs Orca](./treq-vs-orca.mdx).
+
+## 4. emdash Classic
+
+emdash Classic is the Apache 2.0 desktop app from the emdash project, for macOS, Windows and Linux. Each agent runs in its own git worktree and branch, locally or over SSH. Its repository names Claude Code, Codex, Cursor, OpenCode, Amp, Devin, Qwen Code, Droid and GitHub Copilot among its agents. The company's newer product, also called Emdash, targets teams and is in early access. See [Treq vs emdash](./treq-vs-emdash.mdx).
+
+## 5. Claude Squad
+
+Claude Squad runs each agent in a tmux session with its own git worktree. It installs with Homebrew as `cs`, needs tmux and the GitHub CLI, and is licensed under AGPL-3.0. It names Claude Code, Codex, Gemini and Aider among its agents. Pick it if a desktop app is more interface than you want. See [Treq vs Claude Squad](./treq-vs-claude-squad.mdx).
+
+## 6. Herdr
+
+Herdr solves a different part of the problem. It keeps agent terminals running in a background server, shows which agents are working, done or waiting on you, and adds SSH machines and phone apps. It does not create worktrees, so pair it with your own isolation. See [Herdr Alternatives](./herdr-alternatives.mdx) and [Treq vs Herdr](./treq-vs-herdr.mdx).
+
+## How to Choose
+
+- **You need Windows or Linux.** Treq, Orca or emdash Classic.
+- **You want the source code.** Every option here except Conductor publishes it.
+- **Your tasks depend on each other.** Treq, which rebases a stack of workspaces for you.
+- **You want a vendor to host cloud workspaces.** Paradev Team, Treq Pro, or Conductor's own cloud.
+- **You live in the terminal.** Claude Squad or Herdr.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Conductor: [home page](https://conductor.build), [docs](https://www.conductor.build/docs/), [harnesses](https://www.conductor.build/docs/reference/harnesses), [FAQ](https://www.conductor.build/docs/faq), [cloud FAQ](https://www.conductor.build/docs/cloud/faq), [joining Meta](https://conductor.build/changelog/0.93.0-conductor-is-joining-meta), [Conductor is back](https://conductor.build/changelog/0.94.2-conductor-is-back)
+- Paradev: [home page](https://paradev.com), [pricing](https://paradev.com/pricing), [repository](https://github.com/paradevai/paradev)
+- Orca: [home page](https://www.orca.dev)
+- emdash: [home page](https://emdash.com), [repository](https://github.com/generalaction/emdash)
+- Claude Squad: [repository](https://github.com/smtg-ai/claude-squad)
+- Herdr: [home page](https://herdr.dev), [repository](https://github.com/ogulcancelik/herdr)
+- Treq: [pricing](/pricing), [agent sessions](/docs/concepts/agent-sessions)
+
+## Next Steps
+
+- [Paradev (Superset) Alternatives](./paradev-alternatives.mdx): the same choice, starting from Paradev
+- [Parallel Agent Tools for Windows](./parallel-agent-tools-for-windows.mdx): what to use instead of Conductor on Windows
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field, including Claude Code's own worktrees
+- [Git Worktrees for AI](/learn/git-worktrees-for-ai): why each agent needs its own working copy

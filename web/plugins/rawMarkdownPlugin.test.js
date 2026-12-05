@@ -2,7 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {collectMarkdownPages, buildLlmsTxt, buildLlmsFullTxt} = require('./rawMarkdownPlugin');
+const {collectMarkdownPages, buildLlmsTxt, buildLlmsFullTxt, PRODUCT_PAGES, indexedSkillLinks} = require('./rawMarkdownPlugin');
 
 function fixtureSite() {
   const siteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llms-'));
@@ -44,4 +44,31 @@ test('llms-full.txt inlines page content', () => {
     url: 'https://treq.dev',
   });
   for (const body of ['Body A', 'Body B', 'Body C']) expect(txt.includes(body)).toBeTruthy();
+});
+
+test('llms.txt lists product pages and indexed skills after the docs', () => {
+  const txt = buildLlmsTxt([], {title: 'Treq', description: 'Tagline', url: 'https://treq.dev'}, {
+    product: PRODUCT_PAGES,
+    optional: [{title: 'PDF skill by Anthropic', path: '/skills/anthropic/pdf/', description: 'Read PDFs.'}],
+  });
+  expect(txt).toMatch(/## Product\n\n- \[Download\]\(https:\/\/treq\.dev\/download\/\): [^\n]+\n- \[Pricing\]\(https:\/\/treq\.dev\/pricing\/\): /);
+  expect(txt).toMatch(/## Optional\n\n- \[PDF skill by Anthropic\]\(https:\/\/treq\.dev\/skills\/anthropic\/pdf\/\): Read PDFs\.\n$/);
+});
+
+test('indexedSkillLinks keeps only skill pages listed in skills-indexed.json', () => {
+  const catalog = {
+    sources: [{id: 'anthropic', name: 'Anthropic', url: 'https://github.com/anthropics/skills'}],
+    skills: [
+      {id: 'pdf', name: 'PDF', description: 'Read PDFs.', source: 'anthropic', category: null, route: '/skills/anthropic/pdf'},
+      {id: 'xlsx', name: 'XLSX', description: 'Edit sheets.', source: 'anthropic', category: null, route: '/skills/anthropic/xlsx'},
+    ],
+  };
+  expect(indexedSkillLinks(catalog, ['/skills/anthropic/pdf'])).toEqual([
+    {title: 'PDF Claude Code skill by Anthropic', path: '/skills/anthropic/pdf/', description: 'Read PDFs.'},
+  ]);
+});
+
+test('llms-full.txt is served noindex, as a generated dump of pages indexed elsewhere', () => {
+  const headers = fs.readFileSync(path.join(__dirname, '..', 'static', '_headers'), 'utf8');
+  expect(headers).toMatch(/^\/llms-full\.txt\n {2}X-Robots-Tag: noindex$/m);
 });

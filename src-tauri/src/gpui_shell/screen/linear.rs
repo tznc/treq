@@ -2992,7 +2992,6 @@ impl LinearView {
           .child(markdown(
             format!("linear-md-{key}-{ix}"),
             &data::highlight_quoted(block, &anchors),
-            13.,
             self.dark,
           ))
           .children(anchored.into_iter().map(|c| {
@@ -3170,7 +3169,6 @@ impl LinearView {
       .child(markdown(
         format!("linear-comment-md-{}", comment.id),
         &comment.body,
-        13.,
         self.dark,
       ))
       .children(

@@ -1,52 +1,51 @@
 ---
 sidebar_position: 24
-title: Best LLMs for Coding Agents (2026)
-description: Best LLMs for coding agents in 2026. Claude, GPT, Gemini and open-weight models compared on price, context window, output limits and coding tools.
+title: Best LLM for Coding (December 2026)
+description: The best LLM for coding in December 2026. Claude, GPT, Gemini and open-weight models compared on price, context window and coding agents.
 ---
 
-# Best LLMs for Coding Agents
+# Best LLM for Coding: Models for Coding Agents
 
-_Start with the tier each vendor recommends for software work, then step down to a cheaper model wherever your own tests still pass._
+_Start with the model each vendor recommends for coding, then move cheaper work to a smaller model wherever your own tests still pass._
 
-A coding agent calls the model once per step, often hundreds of times per task, and resends the conversation each time. Price per token, cached-input price and context limits decide what a task costs. This page compares the current models from Anthropic, OpenAI and Google with the leading open-weight models. Figures were checked against each provider's official model and pricing pages in November 2026 and will change, so confirm them before you commit.
+A coding agent calls the model once per step, often hundreds of times per task, and resends the conversation each time. Price per token, cached-input price and the context window decide what a task costs. This page compares the current models from Anthropic, OpenAI and Google with the leading open-weight models. All figures come from each vendor's official model and pricing pages, checked on December 4, 2026.
 
-## Frontier Models at a Glance
+## Quick Answer
 
-Prices are standard API list prices in US dollars per million tokens.
+- **Default for agentic coding:** Claude Opus 5.5. Anthropic tells you to start with it for most workloads, and it is the `opus` model in Claude Code. GPT-6.2 Sol is OpenAI's everyday coding model at half the price.
+- **Hardest long-running tasks:** Claude Fable 5.2 or GPT-6.2 Astra, both at $8 input and $40 output per million tokens. Gemini 4 Carbon is Google's pick for complex software engineering at $4 and $20.
+- **Subagents and bulk work:** Claude Haiku 5.5 or GPT-6 Luna, both at $0.10 input and $0.50 output.
+- **Open weights:** DeepSeek-V4-Pro-0813 under the MIT license, or GLM-5.3.
 
-| Model | Vendor | Released | Input | Output | Context window | Max output |
-| --- | --- | --- | --- | --- | --- | --- |
-| Claude Fable 5.2 | Anthropic | Nov 9, 2026 | $8 | $40 | 1M | 128K |
-| Claude Opus 5.5 | Anthropic | Sep 22, 2026 | $4 | $20 | 1M | 128K |
-| Claude Sonnet 5.5 | Anthropic | Sep 28, 2026 | $2 | $10 | 1M | 128K |
-| Claude Haiku 5.5 | Anthropic | Oct 7, 2026 | $0.10 | $0.50 | 1M | 128K |
-| GPT-6 Astra | OpenAI | Sep 3, 2026 | $10 | $50 | 1.05M | 128K |
-| GPT-6.1 Sol | OpenAI | Sep 29, 2026 | $2 | $10 | 1.05M | 128K |
-| GPT-6.1 Terra | OpenAI | Oct 26, 2026 | $1 | $5 | 1.05M | 128K |
-| GPT-6 Luna | OpenAI | Sep 22, 2026 | $0.10 | $0.50 | 1.05M | 128K |
-| Gemini 4 Carbon | Google | Nov 10, 2026 | $2, then $4 | $10, then $20 | 1M | 64K, up to 1M |
-| Gemini 4 Argon | Google | Oct 13, 2026 | $2, then $4 | $10, then $20 | 1M | 64K, up to 1M |
-| Gemini 4 Hydrogen | Google | Nov 12, 2026 | $1.50 | $7.50 | 1M | 64K, up to 1M |
+No single model wins every repository. Vendor benchmarks use different agent setups, so the last section shows how to test candidates on your own code.
 
-Several prices carry conditions. Claude Haiku 5.5 costs $0.50 and $2.50 once a prompt passes 100,000 tokens. OpenAI charges 2x input and 1.5x output for the whole request once a prompt passes 272K tokens, and caps input at 922,000 tokens. Gemini 4 Carbon and Argon are on introductory pricing through November 30, 2026, and the higher price applies from December 1.
+## Decision Table
 
-Gemini 4 models share one 1,048,576-token window between input, thinking and output. A response stops at 65,536 tokens by default and can run up to the full window with Google's long decode feature.
+Prices are standard API list prices in US dollars per million tokens, input then output, as of December 4, 2026.
 
-## Open-Weight Models at a Glance
+| Model | Best for | Context window | Price in / out | Where it's available |
+| --- | --- | --- | --- | --- |
+| Claude Fable 5.2 | Demanding reasoning and long-horizon agent work | 1M | $8 / $40 | Claude Code, Cursor, GitHub Copilot |
+| Claude Opus 5.5 | Long-running agentic coding. Anthropic's default | 1M | $4 / $20 | Claude Code, Cursor, GitHub Copilot |
+| Claude Sonnet 5.5 | Speed and intelligence at a lower price | 1M | $2 / $10 | Claude Code, Cursor, GitHub Copilot |
+| Claude Haiku 5.5 | High-volume, latency-sensitive tasks | 1M | $0.10 / $0.50 | Claude Code, Cursor, GitHub Copilot |
+| GPT-6.2 Astra | Complex reasoning and coding. OpenAI's flagship | 1.05M | $8 / $40 | Codex, Cursor, GitHub Copilot |
+| GPT-6.2 Sol | Everyday coding and agents at scale | 1.05M | $2 / $10 | Codex, Cursor, GitHub Copilot |
+| GPT-6 Luna | Focused, high-volume tasks | 1.05M | $0.10 / $0.50 | Codex, Cursor, GitHub Copilot |
+| Gemini 4 Carbon | Complex software engineering | 1M | $4 / $20 | Cursor, GitHub Copilot |
+| Gemini 4 Neon | Fast completion of complex software tasks | 1M | $3 / $15 | Cursor, GitHub Copilot |
+| Gemini 4 Hydrogen | Everyday coding and agentic workflows | 1M | $1.50 / $7.50 | Cursor, GitHub Copilot |
+| DeepSeek-V4-Pro-0813 | Open weights under MIT | 1M | $1.32 / $3.96 | DeepSeek API, Claude Code through its Anthropic-compatible API |
+| DeepSeek-V4.1-Flash-1017 | Cheapest hosted open-weight option | 1M | $0.30 / $1.20 | DeepSeek API |
+| GLM-5.3 | Open weights, Z.ai's coding model | 1M | $1.40 / $4.40 | Z.ai API |
 
-Open-weight models publish their weights, so you can run them on your own GPUs or call the vendor's hosted API. The prices below are for the vendor's own API.
+The "Best for" column paraphrases each vendor's own description of the model. Claude Code runs Claude models only. Its `opus`, `sonnet`, `haiku` and `fable` aliases resolve to Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 on the Anthropic API. Codex runs OpenAI models only. Cursor, which now goes by Grok Build, offers third-party models on its Premium plan and above at API list price. GitHub Copilot lists every closed model above as generally available, though an administrator must enable Fable 5.2.
 
-| Model | Vendor | License | Input | Output | Context window |
-| --- | --- | --- | --- | --- | --- |
-| Kimi K3.1 Pro | Moonshot AI | Kimi K3.1 Pro License | $2 | $10 | 1M |
-| DeepSeek-V4-Pro-0813 | DeepSeek | MIT | $1.32 | $3.96 | 1M |
-| DeepSeek-V4.1-Flash-1017 | DeepSeek | MIT | $0.30 | $1.20 | 1M |
-| GLM-5.3 | Z.ai | GLM-5.3 License | $1.40 | $4.40 | 1M |
-| GLM-5.3-Flash | Z.ai | MIT | $0.15 | $0.50 | 1M |
-| Qwen3.8-Max | Qwen | Qwen3.8-Max License | $2 | $6 | 1M hosted, 262K native |
-| MiniMax-M3.1-Flash | MiniMax | MiniMax Community License | $0.15 | $0.60 | 1M |
+## Conditions Behind the Prices
 
-DeepSeek prices are peak rates. Off-peak rates are half. The MIT models carry the standard MIT terms. The other licenses add revenue thresholds, attribution or a separate agreement for some businesses. [Best Open-Weight Coding Models](./best-open-weight-coding-models.mdx) covers each license and the vendors' own benchmark claims.
+Several prices change with prompt size. OpenAI bills a request above 272K input tokens at long-context rates: GPT-6.2 Astra rises to $16 and $60, and GPT-6.2 Sol to $4 and $15. Claude Haiku 5.5 costs $0.50 and $2.50 once a prompt passes 100,000 tokens. The other Claude models bill the full 1M window at the standard price. Google lists no prompt-size tiers for Gemini 4.
+
+Codex uses a smaller window than the API by default: 272,000 tokens for GPT-6.2 Astra and 500,000 for GPT-6.2 Sol. Gemini 4 Argon is deprecated, and from December 15, 2026 its requests route to Carbon at Carbon's rates. DeepSeek prices above are peak rates, and off-peak rates are half.
 
 ## Cached Input Decides the Bill
 
@@ -57,56 +56,49 @@ An agent's request repeats everything from earlier turns: the system prompt, too
 | Claude Fable 5.2 | $0.20 |
 | Claude Opus 5.5 | $0.20 |
 | Claude Sonnet 5.5 | $0.10 |
-| GPT-6 Astra | $1 |
-| GPT-6.1 Sol | $0.10 |
-| Gemini 4 Carbon and Argon | $0.10, then $0.20 |
-| Kimi K3.1 Pro | $0.20 |
-| DeepSeek-V4.1-Flash-1017 | $0.006 peak |
+| Claude Haiku 5.5 | $0.01 |
+| GPT-6.2 Astra | $0.40 |
+| GPT-6.2 Sol | $0.10 |
+| GPT-6 Luna | $0.01 |
+| Gemini 4 Carbon | $0.20 |
+| Gemini 4 Neon | $0.15 |
+| Gemini 4 Hydrogen | $0.075 |
+| DeepSeek-V4-Pro-0813 | $0.044 peak |
+| GLM-5.3 | $0.26 |
 
-Cache writes cost extra on most of these APIs. Anthropic charges 1.25x the input price for a 5-minute cache write and 2x for a 1-hour write. OpenAI charges 1.25x for its standard cache write. Gemini 4 models support only implicit caching, so you cannot pin a prefix in the cache yourself.
-
-## Reasoning Effort Changes the Price Too
-
-Every current frontier model exposes an effort or thinking-level setting. Higher effort spends more tokens per step and takes longer. The default differs by model, so the same prompt can cost more on one model only because of its default.
-
-| Model | Default effort |
-| --- | --- |
-| Claude Fable 5.2 | `high` |
-| Claude Opus 5.5 | `medium` |
-| Claude Sonnet 5.5 | `high` |
-| GPT-6.1 Sol | `medium` |
-| Gemini 4 Carbon and Argon | `medium` |
-| Gemini 4 Hydrogen | `high` |
-
-Set effort explicitly in your agent configuration, then compare models at matched settings. Google states that Gemini 4 output prices include thinking tokens.
-
-## Where Each Model Runs
-
-Most teams pick a model through a coding tool, the program that runs the agent loop. Claude Code, Codex and GitHub Copilot are the common ones.
-
-| Coding tool | Models it documents |
-| --- | --- |
-| Claude Code | Anthropic models. On the Anthropic API its `opus` alias resolves to Claude Opus 5.5, and `/model fable` selects Fable 5.2. |
-| Codex | The GPT-6 family, for example `codex -m gpt-6.1-sol`. |
-| GitHub Copilot | Claude Fable 5.2, Opus 5.5, Sonnet 5.5, GPT-6 Astra, GPT-6.1 Sol, all three Gemini 4 models and the open-weight Kimi K3, all generally available. |
-| Antigravity agent | Gemini 4 Hydrogen by default, in Gemini Managed Agents. |
-
-Open-weight vendors work with these tools too. Moonshot AI, DeepSeek and MiniMax accept Anthropic-format requests, and Moonshot and DeepSeek document Claude Code setup. Z.ai sells a coding plan for Claude Code, Cline, OpenCode and Kilo Code.
-
-On cloud platforms, Claude models run on Amazon Bedrock, Google Cloud and Microsoft Foundry. GPT-6 models run on Amazon Bedrock, and on Google Cloud in private preview.
+Anthropic charges 1.25x the input price for a 5-minute cache write and 2x for a 1-hour write. Gemini 4 Carbon supports only implicit caching, so you cannot pin a prefix in the cache yourself.
 
 ## How to Choose
 
-The right model depends on the task, so treat vendor tiers as starting points. Anthropic's docs tell you to start with Claude Opus 5.5 and move to Fable 5.2 only when evals at higher effort still fall short. OpenAI's docs start you on GPT-6 Astra and offer GPT-6.1 Sol to cut cost. Google's docs point most software engineering to Gemini 4 Argon and the hardest debugging and design work to Carbon.
+Pick the coding tool first, because it limits the models you can run. If your team already uses Claude Code, the choice is between Claude tiers, and a subscription often costs less than the API. [Claude Code pricing](/learn/guides/claude-code-pricing) compares the plans. Codex works the same way for OpenAI models, and the [Codex pricing guide](/learn/guides/codex-pricing) covers ChatGPT plans against API billing. Cursor and GitHub Copilot let you switch vendors per task.
 
-| Work | Models to try first |
-| --- | --- |
-| Long autonomous runs on hard problems | Claude Fable 5.2, GPT-6 Astra or Gemini 4 Carbon. These cost the most, so keep them for tasks where cheaper models fail. |
-| Everyday agent loops | Claude Opus 5.5, Claude Sonnet 5.5, GPT-6.1 Sol or Gemini 4 Argon, at $2 to $4 per million input tokens. |
-| Subagents and bulk work such as search, log summaries and simple edits | Claude Haiku 5.5, GPT-6 Luna, Gemini 4 Hydrogen, GLM-5.3-Flash or DeepSeek's `deepseek-flash` endpoint. |
-| Self-hosting or strict data control | An open-weight model whose license fits your business. |
+Then match the tier to the work:
 
-Benchmark tables from vendors use different agent setups and settings, so they do not rank models for your repository. Build a small eval instead: 20 to 50 closed issues from your own codebase, each with a test that fails before the fix. Run every candidate at matched effort and compare cost per passing task.
+- **Hard, multi-hour tasks** such as a cross-module refactor or a bug no one has pinned down: Claude Fable 5.2, GPT-6.2 Astra or Gemini 4 Carbon. Anthropic's docs tell you to move to Fable 5.2 only when evals on Opus 5.5 at higher effort still fall short.
+- **Everyday agent loops** such as features, fixes and test writing: Claude Opus 5.5, Claude Sonnet 5.5, GPT-6.2 Sol or Gemini 4 Hydrogen.
+- **Subagents** for search, log summaries and simple edits: Claude Haiku 5.5, GPT-6 Luna or DeepSeek-V4.1-Flash-1017.
+- **Self-hosting or strict data control:** an open-weight model whose license fits your business. [Best Open-Weight Coding Models](./best-open-weight-coding-models.mdx) covers licenses and sizes for Kimi, Qwen, MiniMax and Mistral too.
+
+Set reasoning effort explicitly, because defaults differ. Claude Fable 5.2 and Sonnet 5.5 default to `high`, while Opus 5.5 and Haiku 5.5 default to `medium`. Compare models at matched effort, or the cheaper model can look worse only because of its default.
+
+Running several agents at once multiplies every price on this page. [Best Parallel Agent Tools](./best-parallel-agent-tools.mdx) compares the tools that give each agent its own worktree. A cheaper model on most of those agents keeps the bill down.
+
+## Test on Your Own Code
+
+Vendor benchmark tables use different agent setups and effort settings, so they do not rank models for your repository. Build a small eval instead: 20 to 50 closed issues from your own codebase, each with a test that fails before the fix. Run every candidate at matched effort and compare cost per passing task, not cost per token.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Anthropic: [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) and [pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+- Claude Code: [model configuration](https://code.claude.com/docs/en/model-config)
+- OpenAI: [models](https://developers.openai.com/api/docs/models), [pricing](https://developers.openai.com/api/docs/pricing) and [Codex models](https://learn.chatgpt.com/docs/models)
+- Google: [Gemini models](https://aistudio.google.com/docs/models) and [Gemini pricing](https://aistudio.google.com/docs/pricing)
+- DeepSeek: [pricing](https://api-docs.deepseek.com/quick_start/pricing), [Anthropic API guide](https://api-docs.deepseek.com/guides/anthropic_api) and the [DeepSeek-V4-Pro-0813 model card](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813)
+- Z.ai: [pricing](https://docs.z.ai/guides/overview/pricing), [GLM-5.3 overview](https://docs.z.ai/guides/llm/glm-5.3) and the [GLM-5.3 model card](https://huggingface.co/zai-org/GLM-5.3)
+- Cursor: [models and pricing](https://cursor.com/docs/models)
+- GitHub Copilot: [supported models](https://docs.github.com/en/copilot/reference/ai-models/supported-models)
 
 ## Related Concepts
 

@@ -565,6 +565,24 @@ impl WorkspaceRepo {
         .any(|(sym, r)| sym.name.as_str() == name && !r.target.is_absent())
   }
 
+  /// Whether `ancestor` is a visible ancestor of `descendant` (or the same
+  /// commit). A hidden commit is never an ancestor of a visible one.
+  pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, JjError> {
+    let revset = format!(
+      "{} & ::{}",
+      log::format_revset_symbol(ancestor),
+      log::format_revset_symbol(descendant)
+    );
+    let found = evaluate_revset(&self.loaded, &revset)?.iter().next();
+    match found {
+      Some(Ok(_)) => Ok(true),
+      Some(Err(e)) => Err(JjError::IoError(format!(
+        "Failed to evaluate '{revset}': {e}"
+      ))),
+      None => Ok(false),
+    }
+  }
+
   /// `jj_get_commits_ahead`.
   pub fn commits_ahead(&self, target_branch: &str) -> Result<JjCommitsAhead, JjError> {
     commits_ahead_in(&self.loaded, &self.path, target_branch)
@@ -1494,6 +1512,10 @@ pub struct JjFileChange {
   /// keeps the hunks of files whose id held. `None` when unknown.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub content_id: Option<String>,
+  /// The git file modes before and after (`100644`, `100755`, `120000`...)
+  /// when the change sets a new one, such as a chmod.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mode_change: Option<(String, String)>,
 }
 
 /// File content lines for context expansion

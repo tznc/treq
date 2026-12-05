@@ -1654,6 +1654,46 @@ fn lightbox_asks_before_dropping_unsent_comments(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Dialog, "Preview"));
 }
 
+#[gpui::test]
+fn lightbox_copy_button_copies_a_text_attachments_text(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Copy text")));
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("first\nsecond\nthird")
+  );
+}
+
+#[gpui::test]
+fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  let title = screen.get_by_role(by::role(gpui::Role::Button).name("Copy path"));
+  user.hover(&title);
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(300));
+  h.cx.run_until_parked();
+  let shown = h.popups.borrow().iter().any(|p| {
+    matches!(p, PopupRequest::ShowTooltip { content: TooltipContent::Text(text), .. }
+      if text.as_ref() == "Click to copy path")
+  });
+  assert!(shown, "{:?}", h.popups.borrow());
+  user.click(&title);
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("'/tmp/notes.txt'")
+  );
+}
+
 /// The e2e suite finds a `treq send` thumbnail and its lightbox by role.
 #[gpui::test]
 fn send_thumbnail_and_lightbox_are_accessible(cx: &mut TestAppContext) {
@@ -1753,8 +1793,8 @@ fn lightbox_shows_comments_in_a_margin_beside_what_they_annotate(cx: &mut TestAp
   // No comments, no margin.
   assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.click("treq-send-block-0");
-  // The Preview's comment box is written in the margin.
-  assert!(h.shows(gpui::Role::Group, "Comments"));
+  // The Preview's comment box is written under the block, not in a margin.
+  assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.cx.simulate_input("reword");
   h.click("treq-send-line-comment-save");
   h.cx.run_until_parked();
@@ -1809,7 +1849,7 @@ fn lightbox_comments_can_suggest_a_change_without_applying_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &mut TestAppContext) {
+fn lightbox_preview_writes_comments_under_the_block_as_code_review_does(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   *host.send.lock().unwrap() = serde_json::from_value(serde_json::json!([
     { "id": "m1", "repo": "/repo", "ptySessionId": agent_pty(), "mediaType": "text",
@@ -1825,26 +1865,14 @@ fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &m
     .cx
     .debug_bounds("treq-send-line-comment-composer")
     .expect("composer");
-  // The box is in the comments column, beside the block, not under it.
+  // The box sits under the block, across the text's width.
   assert!(
-    input.left() >= block.right(),
-    "{input:?} not right of {block:?}"
+    input.top() >= block.bottom() - gpui::px(1.),
+    "{input:?} not under {block:?}"
   );
   assert!(
-    input.top() >= block.top() && input.top() < block.bottom(),
-    "{input:?} not beside {block:?}"
-  );
-  // Saving it leaves the block where and as tall as it was.
-  h.cx.simulate_input("reword");
-  h.click("treq-send-line-comment-save");
-  h.cx.run_until_parked();
-  assert_eq!(
-    h.cx
-      .debug_bounds("treq-send-block-0")
-      .expect("block")
-      .size
-      .height,
-    block.size.height
+    input.left() <= block.left() && input.right() >= block.right(),
+    "{input:?} not across {block:?}"
   );
 }
 

@@ -1123,58 +1123,35 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
   }
 }
 
-/// `MarkdownContent`'s prose, at the type scale step nearest `size` (`Lg`
-/// for `prose`, `Sm` for `prose-sm`); the step sets the line height.
-pub(super) fn markdown(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
-  markdown_view(id, text, size, dark)
-}
-
-fn markdown_text_size(size: f32) -> TextSize {
-  match size {
-    // Maps the user's font size onto the scale. ast-grep-ignore: gpui-text-xs-short-label-only
-    s if s <= 11. => TextSize::Xs,
-    // Maps the user's font size onto the scale. ast-grep-ignore: gpui-sans-text-min-size
-    s if s <= 12. => TextSize::Code,
-    s if s <= 14. => TextSize::Sm,
-    s if s <= 17. => TextSize::Lg,
-    _ => TextSize::Xl,
-  }
-}
-
-fn markdown_view(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
+/// `MarkdownContent`'s prose on the app's type scale: body at `Sm`, code at
+/// `Code`, so it reads like the UI around it and follows its zoom.
+pub(super) fn markdown(id: impl Into<SharedString>, text: &str, dark: bool) -> Div {
   let id: SharedString = id.into();
-  styled_markdown(
-    TextView::markdown(id, prepared_markdown(text)),
-    size,
-    dark,
-    false,
-  )
+  styled_markdown(TextView::markdown(id, prepared_markdown(text)), dark, false)
 }
 
 /// [`markdown`] that fills its parent and scrolls itself, drawing only the
 /// blocks on screen: for a whole document. Drawn from `state`, which holds
 /// the text as [`prepared_markdown`] gives it, so ranges of it can be marked.
-pub(super) fn markdown_from_state(state: &Entity<TextViewState>, size: f32, dark: bool) -> Div {
-  styled_markdown(TextView::new(state), size, dark, true).size_full()
+pub(super) fn markdown_from_state(state: &Entity<TextViewState>, dark: bool) -> Div {
+  styled_markdown(TextView::new(state), dark, true).size_full()
 }
 
-fn styled_markdown(view: TextView, size: f32, dark: bool, scrollable: bool) -> Div {
-  let text_size = markdown_text_size(size);
-  let size = text_size.metrics().0;
+fn styled_markdown(view: TextView, dark: bool, scrollable: bool) -> Div {
+  let body = TextSize::Sm.metrics().0;
+  // Mono parent. ast-grep-ignore: gpui-sans-text-min-size
+  let code = TextSize::Code.metrics().0;
   let style = TextViewStyle {
     is_dark: dark,
     ..TextViewStyle::default()
   }
-  .paragraph_gap(rems(1.25 * size / 16.))
-  .heading_font_size(|level, base| match level {
-    1 => px(30.),
-    2 => px(20.),
-    3 => px(17.),
-    _ => base,
-  });
-  ui::text(div(), text_size).child(
+  .paragraph_gap(rems(1.25 * body / 16.))
+  .code_block(gpui::StyleRefinement::default().text_size(zpx(code)));
+  ui::text(div(), TextSize::Sm).child(
     view
       .style(style)
+      .code_scale(code / body)
+      .table_scale(1.)
       .selectable(true)
       .scrollable(scrollable)
       .on_link_click(|url, event, _, cx| {
@@ -1723,7 +1700,7 @@ impl CodeView {
           .message("The pull request has no description.")
           .into_any_element()
       } else if looks_like_markdown(&body) {
-        markdown("workspace-about-github-md", &body, 14., self.dark).into_any_element()
+        markdown("workspace-about-github-md", &body, self.dark).into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
           .whitespace_normal()
@@ -1749,7 +1726,7 @@ impl CodeView {
       let shown = if looks_like_markdown(&text) {
         div()
           .pr_8()
-          .child(markdown("workspace-description-md", &text, 14., self.dark))
+          .child(markdown("workspace-description-md", &text, self.dark))
           .into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
@@ -2496,7 +2473,7 @@ impl CodeView {
                 .child("README.md")
                 .test_support(),
             )
-            .child(markdown("code-readme-md", &text, 16., self.dark))
+            .child(markdown("code-readme-md", &text, self.dark))
             .into_any_element(),
           None => ui::EmptyState::new("code-readme-none", "No README.md", p)
             .icon(theme::ICON_FILE_MARKDOWN)

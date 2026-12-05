@@ -1,19 +1,21 @@
 ---
 sidebar_position: 2
-description: Split a dependent feature into stacked pull requests, each targeting the branch below it, and keep the stack rebased.
+title: "Stacked PR Workflow: Build, Rebase and Merge a Stack"
+sidebar_label: Stacked PR Workflow
+description: A step-by-step routine to build a pull-request stack, restack it after review, and merge it from the root up.
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard"
 
-# Stacked PR Workflow
+# Stacked PR Workflow: Build, Rebase and Merge a Stack
 
-_Split a dependent feature into ordered pull requests that each show one reviewable layer._
+_A routine for building a stack layer by layer, keeping it rebased, and merging it from the root up._
 
 ## Introduction
 
-A pull-request stack represents real dependencies between changes. The first branch targets `main`. Each later branch starts from and targets the branch below it.
+This workflow covers the routine of running a stack: picking layer boundaries, restacking after review, and merging in order. [What are Stacked PRs?](/learn/concepts/git/stacked-prs) explains what a stack is and how GitHub models it.
 
-The workflow improves review focus but adds branch maintenance whenever a lower layer changes.
+A stack improves review focus but adds branch maintenance whenever a lower layer changes.
 
 ## Understanding the Workflow
 
@@ -91,7 +93,7 @@ Use a stack when layers have a clear dependency order and one combined pull requ
 
 Keep stacks shallow enough for the team to maintain. Depth is less important than change frequency near the root. A stable four-layer stack can cost less than a two-layer stack whose base changes repeatedly.
 
-Do not use line count as the only split rule. A small change with a difficult contract deserves its own review, while a larger mechanical change can remain one layer. This matters most for [AI-generated stacks](/learn/stacked-prs), where the whole diff lands at once.
+Do not use line count as the only split rule. A small change with a difficult contract deserves its own review, while a larger mechanical change can remain one layer. This matters most for agent-generated stacks, where the whole diff lands at once.
 
 [Stack-aware tools](/learn/graphite-alternative) can automate restacking, branch submission, and pull-request retargeting. They do not resolve unclear dependencies or semantic conflicts.
 
@@ -112,7 +114,7 @@ git diff auth/schema...auth/service
 
 ## Next Steps
 
-- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): understand the branch and pull-request model
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): the branch and pull-request model, and GitHub's native stacks
 - [Parallel Development Workflow](./parallel-development.mdx): run independent work without a dependency chain
 - [Human-in-the-Loop Review Workflow](./human-in-the-loop-review.mdx): review each layer and revision
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): choose safe integration and rewrite strategies
