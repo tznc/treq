@@ -73,7 +73,7 @@ git push -u origin feature/login
 
 ## Restore a deleted branch on GitHub
 
-GitHub keeps the commits of every pull request after its head branch is deleted. That makes the pull request the most reliable record of a deleted remote branch.
+GitHub keeps the commits of every pull request after its head branch is deleted. That makes the pull request the most reliable record of a deleted remote branch. For finding deleted branches in the GitHub UI first, see [Find and Restore Deleted Branches on GitHub](/learn/answers/git/github-restore-deleted-branch).
 
 **Restore branch button.** Open the repository's **Pull requests** tab, click **Closed**, and open the pull request for the branch. Near the bottom of the pull request, click **Restore branch**. GitHub recreates the branch at the pull request's last head commit. The button only covers the head branch of a closed or merged pull request, and it does not appear while an open pull request uses the branch. See GitHub's [Deleting and restoring branches in a pull request](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/deleting-and-restoring-branches-in-a-pull-request).
 
@@ -111,6 +111,7 @@ Act before retention windows lapse. After a prune, the tip is gone from that clo
 
 ## Related
 
+- [Find and Restore Deleted Branches on GitHub](/learn/answers/git/github-restore-deleted-branch): the Activity view, the Restore branch button, and `gh api`
 - [Discarding Changes](/docs/how-to/discarding-changes): Treq toast Undo for discarded working-copy edits
 - [What is Version Control?](/learn/concepts/git/version-control): commits, branches, and local recovery basics
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): rewrite operations that move refs and leave tips to recover

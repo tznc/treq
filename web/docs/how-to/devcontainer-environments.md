@@ -11,7 +11,7 @@ Devcontainer environments are a Feature Preview. Turn **Devcontainer environment
 
 :::
 
-A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local; only the processes move into the container.
+A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local; only the processes move into the container. The same `devcontainer.json` also starts the repository in [cloud development environments](/compare/cloud-development-environments) such as GitHub Codespaces.
 
 ## Prerequisites
 

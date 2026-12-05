@@ -1,0 +1,89 @@
+---
+sidebar_position: 57
+title: Claude Code vs Kilo Code (2026)
+description: Claude Code vs Kilo Code compared on price, models, editors, permissions, sandboxing and migration, as of December 5, 2026.
+---
+
+# Claude Code vs Kilo Code
+
+_Claude Code is Anthropic's paid agent for Claude models. Kilo Code is a free, MIT-licensed agent for VS Code, JetBrains and the terminal that runs 500+ models, Claude included._
+
+Claude Code and Kilo Code are [coding agents](/learn/concepts/ai-engineering/coding-agents) that edit files and run commands from the terminal or your editor. Claude Code is proprietary and runs in the terminal, VS Code, Cursor, JetBrains IDEs, a desktop app and the web. Kilo Code is open source and runs in VS Code, JetBrains IDEs, the `kilo` CLI and Kilo's Cloud Agents. Facts on this page were checked against each tool's own docs and pricing page as of December 5, 2026.
+
+## Decision Table
+
+| | Claude Code | Kilo Code |
+| --- | --- | --- |
+| License | Proprietary | MIT |
+| Price | Claude Pro at $20 per month billed monthly. Not in the free Claude plan | Free. Optional Kilo Pass from $19 per month, Teams at $15 per user per month |
+| Models | Claude models only | 500+ models through Kilo Gateway, your own keys, or local models |
+| Default approvals | `auto` mode on v2.1.283 and later, where a classifier reviews actions | Allows most tools. Asks for `.env` reads, files outside the project and repeated failing steps |
+| OS sandbox | Optional. Seatbelt on macOS, bubblewrap on Linux and WSL2 | Optional. Seatbelt on macOS, Bubblewrap on Linux. Not on Windows |
+| Best for | Teams on Claude models who want the vendor's agent | Teams who want model choice and open source code |
+
+## At a Glance
+
+| | Claude Code | Kilo Code |
+| --- | --- | --- |
+| Pricing | Pro $20 monthly or $17 billed annually, Max $100, Ultra $200 per month. Team seats from $20 per month billed annually | Kilo Pass Starter $19, Pro $49, Expert $199 per month, paid out as usage credits. Gateway usage at provider rates plus a 5% fee on credit purchases |
+| Where it runs | Terminal, VS Code and Cursor, JetBrains, a desktop app, the web | VS Code, JetBrains, the `kilo` CLI, Cloud Agents |
+| Permission modes | Manual, `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions` | `allow`, `ask` or `deny` per tool, plus a shield toggle that approves pending prompts |
+| Built-in agents | Subagents, skills and hooks | Code, Plan, Ask and Debug, plus custom agents |
+| Project instructions | `CLAUDE.md`, or `AGENTS.md` in its place | `AGENTS.md`, falling back to `AGENT.md`. Does not load `CLAUDE.md` |
+| Undo | A checkpoint per prompt, restored with `/rewind` | Git-based snapshots before and after agent edits |
+| Parallel work | Background agents, subagents, cloud sessions on the web | Agent Manager runs several agents side by side |
+| Headless and CI | `claude -p`, GitHub Actions, GitLab CI/CD | `kilo run`, with `--auto` to skip prompts |
+
+## Models and Cost
+
+Claude Code needs a paid Claude plan or an Anthropic Console account. Pro costs $20 per month billed monthly, or $17 per month billed annually. Max costs $100 and Ultra $200 per month. Usage comes out of the plan's limits. The free Claude plan does not include Claude Code.
+
+Kilo charges nothing for the agent. Kilo Gateway bills each model at the provider's rate with no markup, and Kilo adds a 5% processing fee when you buy credits. Kilo Pass prepays credits with a bonus: Starter costs $19 and gives up to $26.60 in credits per month. Your own keys and local models cost nothing extra from Kilo. To run Claude models in Kilo, use Gateway credits, an Anthropic API key, or Claude linked billing, which bills a Claude API organization directly. Claude Pro and Max subscriptions do not qualify for linked billing, and Kilo does not reuse Claude Code's stored login.
+
+## Permissions and Sandboxing
+
+Claude Code starts terminal and VS Code sessions in `auto` mode on version 2.1.283 and later. A classifier model reviews each action in the background instead of prompting you. `plan` mode reads and proposes before it edits, and `dontAsk` denies anything not pre-approved, which suits CI.
+
+Kilo allows most tools by default and asks before reading `.env` files, touching files outside the project, or repeating the same failing step. In the JetBrains plugin it also asks before edits. There is no classifier.
+
+Both sandboxes are off by default and limit where shell commands can write. Claude Code's routes network traffic through a proxy that checks each host against `allowedDomains`. Kilo's blocks network access from commands unless a host is on `sandbox.allowed_hosts`, and keeps `.git` read-only to sandboxed tools.
+
+## Moving From Claude Code to Kilo Code
+
+Kilo publishes a Claude Code migration guide. The main steps:
+
+- **Instructions:** rename `CLAUDE.md` to `AGENTS.md`, or point Kilo's `instructions` setting at `CLAUDE.md`.
+- **Subagents:** move `.claude/agents/*.md` to `.kilo/agents/*.md`, and turn each `tools:` list into a `permission` map.
+- **Skills:** Kilo reads `.claude/skills/` as a compatibility location.
+- **MCP servers:** move `.mcp.json` entries under the `mcp` key in `kilo.jsonc`. The schema differs, so rewrite each entry.
+
+Going the other way, Claude Code reads `AGENTS.md` in place of `CLAUDE.md`, so a shared `AGENTS.md` lets both agents work in one repository.
+
+## When to Pick Which
+
+- **Pick Claude Code** if you use Claude models, want a classifier to review actions, or want the desktop app, web sessions and GitHub Actions from one vendor.
+- **Pick Kilo Code** if you want to switch models per task, run local models, read the source, or pay provider rates through one gateway.
+- **Pick both** if you share an `AGENTS.md`. Kilo can run Claude models through its Gateway, your Anthropic key or linked billing.
+
+## Alternatives
+
+- **OpenCode:** the MIT-licensed terminal agent Kilo's CLI forked from. See [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx) and [OpenCode vs Kilo Code](./opencode-vs-kilo-code.mdx).
+- **Cline:** an Apache 2.0 agent that asks before each step. See [Claude Code vs Cline](./claude-code-vs-cline.mdx) and [Cline vs Kilo Code](./cline-vs-kilo-code.mdx).
+- **Roo Code:** shut down on May 15, 2026. See [Claude Code vs Roo Code](./claude-code-vs-roo-code.mdx) and [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx).
+
+## Running Several Agents at Once
+
+To try Claude Code and Kilo on the same task, give each its own [git worktree](/learn/concepts/git/git-worktrees). [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) covers the manual setup. Treq runs each agent in an isolated [workspace](/docs/concepts/workspaces) and stacks dependent changes for review.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Claude pricing](https://claude.com/pricing), [Claude Code overview](https://code.claude.com/docs/en/overview), [Permission modes](https://code.claude.com/docs/en/permission-modes), [Sandboxing](https://code.claude.com/docs/en/sandboxing), [Checkpointing](https://code.claude.com/docs/en/checkpointing)
+- [Kilo Code repository](https://github.com/Kilo-Org/kilocode), [Kilo pricing](https://kilo.ai/pricing), [Kilo CLI](https://kilo.ai/docs/code-with-ai/platforms/cli), [Auto-approving actions](https://kilo.ai/docs/getting-started/settings/auto-approving-actions), [Sandboxing](https://kilo.ai/docs/getting-started/settings/sandboxing), [AGENTS.md](https://kilo.ai/docs/customize/agents-md), [Anthropic provider](https://kilo.ai/docs/ai-providers/anthropic), [Claude linked billing](https://kilo.ai/docs/ai-providers/claude-linked-billing), [Claude Code to Kilo Code migration guide](https://kilo.ai/articles/claude-code-to-kilo-code-migration-guide)
+
+## Next Steps
+
+- [Claude Code Alternatives](./claude-code-alternatives.mdx): other agents if Claude Code does not fit
+- [Kilo Code Pricing](/learn/guides/kilo-code-pricing): Kilo Pass, Gateway and Teams in detail
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table

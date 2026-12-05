@@ -1,0 +1,78 @@
+---
+sidebar_position: 54
+title: Best Warp Alternatives (2026)
+description: Warp alternatives compared on platforms, license, AI and price, from Treq and Wave Terminal to Ghostty, iTerm2, WezTerm and Windows Terminal.
+---
+
+# Best Warp Alternatives
+
+_Warp is a free terminal with a paid agent. Pick an alternative for a plain terminal, a different license, or a tool built to run many agents at once._
+
+Warp describes itself as "an agentic development environment, born out of the terminal." The terminal runs on macOS, Windows and Linux. Its client code is open source, mostly under the AGPL with the UI framework under MIT. The terminal is free, and paid plans start at $20 per month for agent usage, as [Warp pricing](/learn/guides/warp-pricing) explains. People look for an alternative when they want a terminal without a built-in agent, a permissive license, or a better way to manage several coding agents. Every fact below was checked on the vendor's own site or repository as of December 5, 2026. Sources are listed at the end.
+
+## Decision Table
+
+| Tool | Form | Platforms | License | Price | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| Warp | Terminal with a built-in agent | macOS, Windows, Linux | AGPL-3.0 and MIT | Free. Build $20 per month | You want the terminal and the agent from one vendor |
+| Treq | Desktop app for agent workspaces | macOS, Windows, Linux | Apache 2.0 | Free. Pro $15 per user per month | You run several agents and review their work |
+| Wave Terminal | Terminal with widgets and AI | macOS, Windows, Linux | Apache 2.0 | Free | You want AI in the terminal on your own keys |
+| Ghostty | Terminal emulator | macOS, Linux | MIT | Free | You want a fast terminal with a native interface |
+| iTerm2 | Terminal emulator | macOS | GPL v2 | Free | You work on a Mac and want a mature terminal |
+| WezTerm | Terminal emulator and multiplexer | Linux, macOS, Windows, FreeBSD, NetBSD | MIT | Free | You want panes and tabs across local and remote hosts |
+| Windows Terminal | Terminal emulator | Windows 10 and later | MIT | Free | You work on Windows |
+
+## 1. Treq
+
+[Treq](/) is the site you are reading. If you use Warp mainly to run a coding agent, the real problem is often running several of them without collisions. Treq gives each agent its own [workspace](/docs/concepts/workspaces) with a terminal, and dependent workspaces form a stack. When a lower workspace changes, Treq rebases the ones above it. You review each workspace as a pull-request-style diff and send line comments back to the agent.
+
+Treq starts Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI, as the [agent sessions](/docs/concepts/agent-sessions) page lists. You pay those vendors for the models, not Treq. The desktop app is free under Apache 2.0, and Pro costs $15 per user per month.
+
+## 2. Wave Terminal
+
+Wave is "an open-source terminal with superpowers," under Apache 2.0, for macOS, Windows and Linux. It adds widgets, file previews, web browsing and one-step SSH connections to remote machines. Wave AI reads terminal output, widgets and files. You bring your own key for OpenAI, Claude, Gemini or Azure, or run a local model through Ollama or LM Studio. Wave's site says no login or account is required. It is the closest match if you want AI inside the terminal without paying the terminal's vendor.
+
+## 3. Ghostty
+
+Ghostty is "a fast, feature-rich, and cross-platform terminal emulator that uses platform-native UI and GPU acceleration." The macOS app is built with SwiftUI and the Linux app with GTK. It is MIT-licensed and has no built-in agent. Pair it with an agent CLI such as Claude Code or Codex.
+
+## 4. iTerm2
+
+iTerm2 is a macOS terminal that replaces the built-in Terminal app. It is free software under GPL v2 and runs on macOS 10.14 or later. Pick it if you want a long-established Mac terminal and run your agent as a separate CLI.
+
+## 5. WezTerm
+
+WezTerm is a cross-platform terminal emulator and multiplexer written in Rust and licensed under MIT. It runs on Linux, macOS, Windows 10, FreeBSD and NetBSD. Its multiplexer handles panes, tabs and windows on local and remote hosts, which suits watching several agent sessions side by side.
+
+## 6. Windows Terminal
+
+Windows Terminal is Microsoft's MIT-licensed terminal for Windows 10 version 2004 or later. Install it from the Microsoft Store or with `winget install --id Microsoft.WindowsTerminal -e`. It has no built-in agent.
+
+## Replacing the Warp Agent
+
+Every terminal above runs agent CLIs, so you can replace the Warp Agent with Claude Code, Codex or OpenCode. Those agents bill through their own plans or your API keys. [Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares them on license, price and models.
+
+## How to Choose
+
+- **You want AI in the terminal on your own keys.** Wave Terminal.
+- **You want a plain, fast terminal.** Ghostty, iTerm2 on a Mac, or Windows Terminal on Windows.
+- **You split work across panes and remote hosts.** WezTerm.
+- **You run several agents and review what they produce.** Treq.
+
+## Sources
+
+Checked December 5, 2026:
+
+- Warp: [home page](https://www.warp.dev), [download](https://www.warp.dev/download), [pricing](https://www.warp.dev/pricing), [repository](https://github.com/warpdotdev/warp)
+- Wave Terminal: [home page](https://www.waveterm.dev), [docs](https://docs.waveterm.dev), [repository](https://github.com/wavetermdev/waveterm)
+- Ghostty: [docs](https://ghostty.org/docs), [repository](https://github.com/ghostty-org/ghostty)
+- iTerm2: [home page](https://iterm2.com)
+- WezTerm: [home page](https://wezterm.org), [repository](https://github.com/wezterm/wezterm)
+- Windows Terminal: [repository](https://github.com/microsoft/terminal)
+- Treq: [pricing](/pricing), [agent sessions](/docs/concepts/agent-sessions)
+
+## Next Steps
+
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents at once
+- [Claude Code Alternatives](./claude-code-alternatives.mdx): other agents to run in your terminal
+- [Git Worktrees for AI](/learn/git-worktrees-for-ai): why each agent needs its own working copy

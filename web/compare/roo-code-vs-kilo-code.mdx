@@ -1,0 +1,91 @@
+---
+sidebar_position: 55
+title: Roo Code vs Kilo Code (2026)
+description: Roo Code vs Kilo Code in 2026. Roo Code shut down on May 15, 2026. How Kilo Code, a Roo fork, compares and how to migrate.
+---
+
+# Roo Code vs Kilo Code
+
+_Roo Code shut down on May 15, 2026. Kilo Code began as a Roo Code fork, is still maintained, and converts Roo custom modes into its own custom agents._
+
+Roo Code and Kilo Code were two open source [coding agents](/learn/concepts/ai-engineering/coding-agents) for VS Code with shared code. Roo Code forked from Cline and added Code, Architect, Ask, Debug and custom modes. Kilo started as a Roo Code fork in 2025, then rebuilt its extension on an OpenCode-based core that also runs its CLI and cloud agents. This page compares Kilo with Roo Code as it was at shutdown. Facts were checked against each project's repository, docs and pricing page as of December 5, 2026.
+
+## What Happened to Roo Code
+
+The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." It points users to Zoo Code, a community fork, and to Cline, the project Roo Code came from. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that answers chat requests with pull requests.
+
+An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+
+## Decision Table
+
+| | Roo Code | Kilo Code |
+| --- | --- | --- |
+| Status | Shut down May 15, 2026. Repository archived | Maintained |
+| License | Apache 2.0 | MIT |
+| Origin | Fork of Cline | Started as a fork of Roo Code. Extension now built on an OpenCode-based core |
+| Modes | Code, Architect, Ask, Debug, custom modes | Code, Plan, Ask, Debug, custom agents |
+| Where it runs | Editor extension | VS Code, JetBrains IDEs, the `kilo` CLI and Cloud Agents |
+| Price | Free. No longer updated | Free. Optional Kilo Pass from $19 per month, Teams at $15 per user per month |
+
+## At a Glance
+
+Roo Code no longer changes, so this table lists what Kilo offers today.
+
+| | Kilo Code |
+| --- | --- |
+| Models | 500+ models through Kilo Gateway at provider rates, your own keys, or local models |
+| Permissions | `allow`, `ask` or `deny` per tool. Asks for `.env` reads, files outside the project and repeated failing steps |
+| OS sandbox | Optional, off by default. Seatbelt on macOS, Bubblewrap on Linux. Not on Windows |
+| Undo | Git-based snapshots before and after agent edits |
+| Parallel work | Agent Manager runs several agents side by side, with a file-by-file diff reviewer |
+| Project instructions | `AGENTS.md`, falling back to `AGENT.md`, plus `.kilo/rules/` |
+| Headless and CI | `kilo run`, with `--auto` to skip prompts |
+
+## Moving From Roo Code to Kilo Code
+
+Kilo publishes a Roo to Kilo migration guide that maps each Roo file to its Kilo place:
+
+| Roo Code | Kilo Code |
+| --- | --- |
+| `.roorules` | `AGENTS.md` at the project root |
+| `.roo/rules/*.md` | `.kilo/rules/*.md` |
+| `.roomodes` | Copy to `.kilocodemodes`. Kilo's wizard converts it to `.kilo/agent/*.md` on launch |
+| `.roorules-{slug}` and `.roo/rules-{slug}/` | Paste into the body of the matching agent file |
+
+The guide warns that `.kilo/rules-{slug}/` is not loaded by default, so per-mode rules belong inside the agent file. Check converted agents and their permissions before you rely on them.
+
+Roo's Architect mode maps most closely to Kilo's Plan agent. Kilo's defaults differ from Roo's: it allows most tools and asks only for sensitive reads, outside files and repeated failures. Set rules per tool if you want prompts before edits or commands.
+
+## Cost
+
+Roo Code was free, and you paid your model provider. Kilo is also free. Kilo Gateway bills models at the provider's rate with no markup, plus a 5% fee when you buy credits. Kilo Pass prepays credits with a bonus: Starter $19, Pro $49 and Expert $199 per month. Your own keys and local models cost nothing extra from Kilo.
+
+## When to Pick Which
+
+- **Pick Kilo Code** if you used Roo's custom modes and want a maintained agent that converts them, or want the same agent in VS Code, JetBrains and the terminal.
+- **Pick Zoo Code** if you want to stay closest to Roo Code. It continues the same modes and publishes its own Roo to Zoo migration guide.
+- **Pick Cline** if you want the upstream project with approval before each step. See [Cline vs Kilo Code](./cline-vs-kilo-code.mdx).
+- **Do not stay on Roo Code.** It receives no updates.
+
+## Alternatives
+
+- **Cline:** the Apache 2.0 project Roo Code forked from. See [Cline vs Roo Code](./cline-vs-roo-code.mdx).
+- **Claude Code:** Anthropic's agent for Claude models. See [Claude Code vs Roo Code](./claude-code-vs-roo-code.mdx).
+- **OpenCode:** the MIT-licensed terminal agent behind Kilo's current core. See [OpenCode vs Roo Code](./opencode-vs-roo-code.mdx) and [OpenCode vs Kilo Code](./opencode-vs-kilo-code.mdx).
+
+## Running Several Agents at Once
+
+Kilo's Agent Manager runs agents side by side in the editor. To try Kilo and another agent on the same task, give each its own [git worktree](/learn/concepts/git/git-worktrees). Treq runs each agent in an isolated [workspace](/docs/concepts/workspaces) and stacks dependent changes for review.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Roo Code repository](https://github.com/RooCodeInc/Roo-Code), [Roomote](https://roomote.dev/), [Zoo Code repository](https://github.com/Zoo-Code-Org/Zoo-Code)
+- [Kilo Code repository](https://github.com/Kilo-Org/kilocode), [Roo to Kilo migration guide](https://kilo.ai/articles/roo-to-kilo-migration-guide), [Kilo pricing](https://kilo.ai/pricing), [Kilo CLI](https://kilo.ai/docs/code-with-ai/platforms/cli), [Auto-approving actions](https://kilo.ai/docs/getting-started/settings/auto-approving-actions), [Sandboxing](https://kilo.ai/docs/getting-started/settings/sandboxing), [What's new in VS Code](https://kilo.ai/docs/code-with-ai/platforms/vscode/whats-new), [AGENTS.md](https://kilo.ai/docs/customize/agents-md)
+
+## Next Steps
+
+- [Kilo Code Pricing](/learn/guides/kilo-code-pricing): Kilo Pass, Gateway and Teams in detail
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges

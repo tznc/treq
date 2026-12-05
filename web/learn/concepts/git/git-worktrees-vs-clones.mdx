@@ -11,11 +11,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Worktrees share one repository. Clones create separate repositories._
 
+Use a worktree when you want another checkout of the same repository, with shared branches and history. Use a clone when the second copy needs its own remotes, config, or lifecycle. Pick on the isolation you need, not on setup time or disk use.
+
 ## Introduction
 
 [Git worktrees](./git-worktrees.mdx) and clones both give you another directory in which to check out files. A worktree links that directory to an existing repository. A clone builds a whole new repository with its own object database, refs, config, and admin state.
 
-Use a worktree when you want another checkout of the same repository, with shared branches and history. Use a clone when the second copy needs its own remotes, config, or lifecycle. Pick on the isolation you need, not on setup time or disk use.
+[Git worktree vs branch](/learn/answers/worktrees/worktree-vs-branch) explains how a worktree differs from the branch it holds.
 
 ## Understanding the Concept
 

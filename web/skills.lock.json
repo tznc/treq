@@ -142,5 +142,29 @@
   "hallmark": {
     "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
     "stars": 56767
+  },
+  "rebelytics": {
+    "commit": "407f62489d7553c67e7579c4f16ecd20f05371c2",
+    "stars": null
+  },
+  "qmd": {
+    "commit": "8be0c42395c02ff73bce6d6c2e67d7905b0a771c",
+    "stars": null
+  },
+  "trace2skill": {
+    "commit": "3d0b52a140f002a512930252b613c49048f7d5ac",
+    "stars": null
+  },
+  "tanstack": {
+    "commit": "3a96a5b1f5212c3fa6f4ccac7d8054199f38c97f",
+    "stars": null
+  },
+  "ast-grep": {
+    "commit": "0613dc7f82bbfb3b557380b54726b92f73358460",
+    "stars": null
+  },
+  "ultimatile": {
+    "commit": "ade1336446d91038b45673ff540202fc23d2d7c7",
+    "stars": null
   }
 }

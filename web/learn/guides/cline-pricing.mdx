@@ -1,0 +1,53 @@
+---
+sidebar_position: 10
+slug: /guides/cline-pricing
+title: "Cline pricing: free extension, inference costs and ClinePass"
+description: Cline pricing explained. The extension and CLI are free, you pay only for model inference, ClinePass is $9.99 a month, and Enterprise is custom.
+---
+
+# Cline pricing: free extension, inference costs and ClinePass
+
+_Cline charges no subscription or seat fee for individuals. You pay for the model tokens your agent uses, through your own key or through Cline._
+
+Cline is an open source coding agent that runs as a VS Code extension and a CLI. The software is free, so your bill is the inference behind it. Prices below are from the [Cline pricing page](https://cline.bot/pricing) and the [ClinePass docs](https://docs.cline.bot/getting-started/clinepass) as of December 4, 2026.
+
+## Plans
+
+| Plan | Price | Includes |
+| --- | --- | --- |
+| Open Source | Free | VS Code extension, CLI, MCP Marketplace, multi-root workspaces and community support |
+| Enterprise | Custom, through sales | JetBrains extension, SSO, SLA, centralized billing, role-based access control, limits on inference providers, a team dashboard and authentication logs |
+
+The pricing page lists no Teams tier between the two. A team that wants central billing or SSO talks to sales.
+
+## Paying for Inference
+
+You pay for inference in one of two ways. **Bring your own key** connects Cline to a provider such as Anthropic, OpenAI, Google, OpenRouter, AWS Bedrock or GCP Vertex, and the provider bills you directly. The **Cline provider** sells inference credits, which the pricing page describes as model inference at cost.
+
+Either way, cost tracks usage. A long agent task on a frontier model costs more than a short one on a small model, and Cline adds no fixed monthly floor.
+
+## ClinePass
+
+ClinePass is an optional subscription for open-weight coding models. It costs $9.99 a month and covers 15 models, including DeepSeek V4 Pro, GLM 5.3, Kimi K3.1 Pro, MiniMax M3 and Qwen3.8 Max. Cline says it gives 2 to 5 times the usage of the standard API rate on those models.
+
+Usage is metered against a five-hour rolling window, a weekly limit and a monthly limit. The docs publish no numeric quotas. Check your usage on the Cline dashboard. [Best Open-Weight Coding Models](/compare/best-open-weight-coding-models) compares the model families ClinePass covers.
+
+## Which Option Fits
+
+- **You already have a provider account:** bring your own key and pay that provider.
+- **You want one bill without a provider account:** buy Cline credits.
+- **You mostly use open-weight models:** ClinePass at $9.99 a month.
+- **A team that needs SSO, audit logs or JetBrains:** Enterprise.
+
+Parallel agents multiply token spend, because each one bills its own tokens. [Kilo Code pricing](./kilo-code-pricing.mdx) covers another open source agent that adds a paid Teams tier and a credit subscription.
+
+## Sources
+
+- [Cline pricing](https://cline.bot/pricing), checked December 4, 2026
+- [ClinePass docs](https://docs.cline.bot/getting-started/clinepass), checked December 4, 2026
+
+## Next Steps
+
+- [Best Coding Agent CLIs](/compare/best-coding-agent-clis): how terminal agents compare on license, pricing and models
+- [Claude Code pricing](./claude-code-pricing.mdx): a flat plan as an alternative to paying per token
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one
