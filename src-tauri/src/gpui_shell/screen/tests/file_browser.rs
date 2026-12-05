@@ -266,7 +266,32 @@ fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) 
   );
   assert!(markdown.contains("Say who"), "{markdown}");
   assert!(!h.shows(gpui::Role::Status, "1 comment pending"));
-  assert!(host.calls().contains(&"clear browser review 7".to_string()));
+  assert!(host
+    .calls()
+    .contains(&"clear browser review Some(7)".to_string()));
+}
+
+/// The home repository has no workspace, yet keeps its comments too.
+#[gpui::test]
+fn file_browser_keeps_comments_in_the_home_repository(cx: &mut TestAppContext) {
+  let mut host = code_host();
+  host.loaded.workspace = None;
+  let mut a = entry("a.rs", false);
+  a.path = "/repo/a.rs".into();
+  host.dirs = HashMap::from([("/repo".to_string(), vec![a])]);
+  host.file_texts = HashMap::from([("/repo/a.rs".to_string(), "a\nb\nc".into())]);
+  let mut route = route_json(None, "main");
+  route["code"] = true.into();
+  route["frameHeight"] = 120.into();
+  route["fileBrowser"] = serde_json::json!({});
+  let route = serde_json::from_value(route).expect("home route");
+  let (mut h, host) = workspace_harness(cx, host, route);
+  h.click("file-tree-a.rs");
+  comment_line_one(&mut h, "Say who");
+  assert!(h.shows(gpui::Role::Status, "1 comment pending"));
+  assert!(host
+    .calls()
+    .contains(&"save browser review None None".to_string()));
 }
 
 /// Zoomed in, the popover still opens under Finish review, right edges
