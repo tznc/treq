@@ -2,7 +2,7 @@
 sidebar_position: 4
 slug: /guides/codex-pricing
 title: "Codex pricing: ChatGPT plans vs API"
-description: Codex pricing explained, ChatGPT plans vs API key billing, the five-hour usage limits, and what several Codex agents in parallel cost.
+description: Codex pricing explained, ChatGPT plans vs API key billing, Codex CLI pricing, the five-hour usage limits, and what parallel Codex agents cost.
 ---
 
 # Codex pricing: ChatGPT plans vs API
@@ -32,6 +32,20 @@ When you reach your plan's limit, Plus, Pro and Business users can buy **credits
 
 Speed modes trade allowance for latency. Fast mode uses 2 to 2.5 times the included usage of Standard. Ultrafast uses 6 to 8 times and is available on eligible Pro, Enterprise and Edu plans.
 
+## Codex CLI Pricing
+
+The Codex CLI itself is free. It is open source under the Apache-2.0 license, and you install it with `npm install -g @openai/codex` or `brew install --cask codex`. What you pay for is the usage behind it, and that depends on how you sign in.
+
+| Sign-in | Codex CLI cost, as of December 4, 2026 |
+| --- | --- |
+| ChatGPT Free or Go | Not listed. The pricing page offers these plans Codex only in the desktop app |
+| ChatGPT Plus | $20 per month, from the plan's shared Codex allowance |
+| ChatGPT Pro | $100, $200 or $500 per month, with no five-hour limit at present |
+| ChatGPT Business | $20 per user per month billed annually, or $25 billed monthly |
+| API key | Standard OpenAI API rates per token, with no cloud features |
+
+On a ChatGPT plan, CLI sessions draw on the same allowance as Codex on the web, in the IDE extension and on iOS. A CLI session does not get a separate budget. Other tools can draw on that allowance too. Warp can sign in with ChatGPT and use your plan's Codex usage, as [Warp pricing](./warp-pricing.mdx) explains. Sources: the [Codex pricing page](https://learn.chatgpt.com/docs/pricing) and the [Codex CLI repository](https://github.com/openai/codex).
+
 ## API Key Billing
 
 Sign in to Codex CLI with an API key and every request bills at standard [OpenAI API rates](https://openai.com/api/pricing/) instead of your ChatGPT allowance. You pay per token, with no five-hour window and no weekly cap beyond your API account's rate limits. Cloud features such as GitHub code review and the Slack integration are not included with API key sign-in.
@@ -50,10 +64,10 @@ Give each agent its own working directory so one task cannot overwrite another t
 
 ## Codex vs Claude Code Cost
 
-Claude Code bills differently: it needs a paid Claude plan or a Console account, and the free Claude plan does not include it. [Claude Code vs Codex CLI](/compare/claude-code-vs-codex-cli) compares the two tools on pricing, sandboxing and CI use.
+Claude Code bills differently: it needs a paid Claude plan or a Console account, and the free Claude plan does not include it. [Claude Code vs Codex CLI](/compare/claude-code-vs-codex-cli) compares the two tools on pricing, sandboxing and CI use. Grok Build, formerly Cursor, meters agents against a weekly pool instead, as [Cursor pricing](./cursor-pricing.mdx) explains.
 
 ## Next Steps
 
 - [Parallel Coding Agents](/learn/parallel-coding-agents): the three ways parallel agents fail and how to avoid each one
 - [Best Coding Agent CLIs](/compare/best-coding-agent-clis): how Codex CLI compares with other terminal agents
-- [Git Worktrees for AI Agents](/learn/git-worktrees-for-ai): why each agent needs its own working directory
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai): why each agent needs its own working directory

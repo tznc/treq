@@ -2817,7 +2817,8 @@ impl ChangesView {
     };
     let (name, dir) = split_path(&file.path);
     let active = self.active.as_deref() == Some(file.path.as_str());
-    let dimmed = self.viewed.contains_key(&file.path);
+    let bare = self.diff.bare(&file.path, true);
+    let dimmed = bare || self.viewed.contains_key(&file.path);
     let path = file.path.clone();
     let menu = file.path.clone();
     let row = ui::Row::new(
@@ -2921,8 +2922,9 @@ impl ChangesView {
   ) -> impl IntoElement {
     let staged = list == List::Selected;
     let active = self.active.as_deref() == Some(file.path.as_str());
-    // Viewed files fade back, like GitHub's file tree.
-    let dimmed = self.viewed.contains_key(&file.path) && !selected;
+    // Viewed files fade back, like GitHub's file tree, as do files with nothing to view.
+    let bare = self.diff.bare(&file.path, false);
+    let dimmed = (bare || self.viewed.contains_key(&file.path)) && !selected;
     let (name, dir) = split_path(&file.path);
     let path = file.path.clone();
     let name_color = p.foreground;
@@ -3232,7 +3234,7 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> gpui::AnyElement {
     let card = &self.diff.cards[c];
-    let (path, kind, conflicted_file) = (card.path.clone(), card.body, card.conflicted);
+    let (path, kind) = (card.path.clone(), card.body);
     let header = self.card_header(c, p, cx);
     let card = div()
       .child(div().when(pinned, |this| this.invisible()).child(header))
@@ -3283,19 +3285,17 @@ impl ChangesView {
             .unwrap_or_default(),
         ),
       ),
-      Body::Empty => card.child(div().selector("empty-diff-placeholder").child(
-        if conflicted_file {
+      // Only a conflicted file reaches here: any other without hunks is bare.
+      Body::Empty => card.child(
+        div().selector("empty-diff-placeholder").child(
           ui::EmptyState::new(
             "empty-diff-conflicted",
             "No diff for this conflicted file",
             p,
           )
-          .message("The file may have been deleted on one side of the conflict.")
-        } else {
-          ui::EmptyState::new("empty-diff-none", "No diff hunks", p)
-            .message("This change has no text lines to show, such as a mode change.")
-        },
-      )),
+          .message("The file may have been deleted on one side of the conflict."),
+        ),
+      ),
       Body::Generated => {
         let file = path.clone();
         card.child(
@@ -3342,7 +3342,7 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
-      Body::Collapsed => card,
+      Body::Collapsed | Body::Bare => card,
     }
     .into_any_element()
   }
@@ -3355,7 +3355,8 @@ impl ChangesView {
       card.status.clone(),
       card.old_path.clone(),
     );
-    let (committed, shut) = (card.committed, card.shut);
+    let (committed, shut, bare) = (card.committed, card.shut, card.body == Body::Bare);
+    let note = card.note.clone();
     let counts = self.card_counts(c);
     self.file_header(
       &path,
@@ -3363,6 +3364,8 @@ impl ChangesView {
       old_path.as_deref(),
       committed,
       shut,
+      bare,
+      note.as_deref(),
       counts,
       p,
       cx,
@@ -3380,6 +3383,8 @@ impl ChangesView {
     old_path: Option<&str>,
     committed: bool,
     shut: bool,
+    bare: bool,
+    note: Option<&str>,
     (additions, deletions): (usize, usize),
     p: &Palette,
     cx: &mut Context<Self>,
@@ -3390,7 +3395,7 @@ impl ChangesView {
     let viewed = self.viewed.contains_key(path);
     let badge = |text: &'static str, tone: Tone| ui::Badge::new(text, p).tone(tone);
     let file = path.to_string();
-    let chevron = if renamed {
+    let chevron = if renamed || bare {
       div().size_3().flex_none().into_any_element()
     } else {
       div()
@@ -3472,6 +3477,17 @@ impl ChangesView {
             ),
             cx,
           ))
+          .children(note.map(|note| {
+            // A short tag, as the badge it replaces. ast-grep-ignore: gpui-text-xs-short-label-only
+            ui::text(div(), TextSize::Xs)
+              .id(SharedString::from(format!("bare-note-{path}")))
+              .role(gpui::Role::Label)
+              .aria_label(note.to_string())
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(muted)
+              .child(note.to_string())
+              .test_support()
+          }))
           .children(
             (committed
               && self
@@ -3509,13 +3525,16 @@ impl ChangesView {
     right = right.child(
       self.tip(
         format!("viewed-tip-{path}"),
-        if viewed {
+        if bare {
+          "Nothing to view"
+        } else if viewed {
           "Mark as not viewed"
         } else {
           "Mark as viewed"
         },
         ui::Checkbox::new(format!("viewed-{path}"), p)
           .checked(viewed)
+          .disabled(bare)
           .label("Viewed")
           .name(format!("Viewed {path}"))
           .gap_1()

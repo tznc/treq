@@ -18,7 +18,7 @@ A **Git worktree** is a directory where Git checks out a commit so you can edit 
   definition="A working directory associated with a Git repository, containing checked-out files plus its own HEAD and index."
 />
 
-With worktrees you stop stashing unfinished work just to review a branch or patch production. Tools and coding agents running at the same time also get their own files to edit.
+With worktrees you stop stashing unfinished work just to review a branch or patch production. Tools and coding agents running at the same time also get their own files to edit. Editors manage them too: see [Git worktrees in VS Code](/learn/answers/worktrees/worktrees-in-vscode) and [Zed worktrees](/learn/answers/worktrees/zed-worktrees).
 
 ## Understanding the Concept
 
@@ -55,7 +55,7 @@ Every subcommand runs from inside any worktree of the repository. The table list
 | `git worktree unlock <path>` | Lift the lock |
 | `git worktree move <path> <new-path>` | Move a linked worktree to a new directory |
 
-**Add.** `git worktree add ../repo-feature feature` checks out the existing branch `feature`. If you leave out the commit and no branch matches the directory name, Git creates a branch named after the last path component. To create a branch from a start point, pass `-b`:
+**Add.** `git worktree add ../repo-feature feature` checks out the existing branch `feature`. [How to use git worktree add](/learn/answers/worktrees/git-worktree-add) lists every form with its output. If you leave out the commit and no branch matches the directory name, Git creates a branch named after the last path component. To create a branch from a start point, pass `-b`:
 
 ```bash
 git fetch origin
@@ -68,7 +68,7 @@ git worktree add -b hotfix/payment ../repo-hotfix origin/main
 git worktree add --detach ../repo-review origin/feature/payment
 ```
 
-**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
+**List.** Run `git worktree list` to see the path, commit, and branch for each worktree. [How to read git worktree list output](/learn/answers/worktrees/git-worktree-list) explains each column and the `-v` reasons. `locked` marks a protected worktree. `prunable` marks a worktree whose administrative record Git can remove.
 
 ```text
 /home/you/repo           30788e1 [main]
@@ -84,7 +84,7 @@ git worktree remove ../repo-hotfix
 git branch -d hotfix/payment
 ```
 
-**Prune.** If you delete a worktree directory with `rm -rf`, its record stays in `.git/worktrees` and `git worktree list` marks it `prunable`. `git worktree prune` removes those stale records. Add `--dry-run --verbose` to see what it would drop first. Git also prunes on its own during `git gc`, after `gc.worktreePruneExpire`.
+**Prune.** If you delete a worktree directory with `rm -rf`, its record stays in `.git/worktrees` and `git worktree list` marks it `prunable`. `git worktree prune` removes those stale records, as shown in [Git worktree prune or remove](/learn/answers/worktrees/prune-or-delete-worktree). Add `--dry-run --verbose` to see what it would drop first. Git also prunes on its own during `git gc`, after `gc.worktreePruneExpire`.
 
 **Lock and move.** Lock a worktree on removable media or a network share. Prune then keeps its record while the drive is unplugged:
 
