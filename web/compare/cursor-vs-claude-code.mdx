@@ -61,7 +61,7 @@ Claude Code runs Claude models only, and usage comes out of your Claude plan's l
 
 Cursor's docs recommend Auto-review for most people. Allowlisted calls run at once. Other shell commands run in a sandbox when they can. Anything else goes to a classifier that runs on Cursor's backend. Cursor's docs state that Auto-review is not a security boundary. On Linux, the sandbox needs kernel 6.2 or later, and without it Cursor asks before running commands.
 
-Claude Code asks before edits and shell commands in its default Manual mode. Its sandbox is off until you turn it on. Its `auto` mode replaces most prompts with a background classifier, much like Auto-review.
+Claude Code starts in `auto` mode on version 2.1.283 and later. A background classifier reviews most actions instead of asking you, much like Auto-review. Manual mode, called `default`, asks before edits and shell commands. Its sandbox is off until you turn it on.
 
 ## Extending the Agent
 
