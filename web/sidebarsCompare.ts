@@ -72,6 +72,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Coding Agents',
       items: [
+        'agentic-coding-tools',
         'best-coding-agent-clis',
         'claude-code-vs-codex-cli',
         'codex-vs-cursor',
@@ -90,6 +91,9 @@ const sidebars: SidebarsConfig = {
         'aider-vs-cline',
         'gemini-cli-vs-opencode',
         'claude-code-vs-roo-code',
+        'cline-vs-kilo-code',
+        'roo-code-vs-kilo-code',
+        'opencode-vs-roo-code',
       ],
     },
   ],

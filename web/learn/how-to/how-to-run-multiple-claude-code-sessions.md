@@ -104,6 +104,7 @@ git branch -d agent/payments-retry agent/search-filters
 
 - [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents)
+- [Run Parallel Agents in OpenCode and Zed](./run-parallel-agents-in-opencode-and-zed.md)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code)
 - [Run Claude Code on a Remote Machine over SSH](./claude-code-remote-ssh.md)

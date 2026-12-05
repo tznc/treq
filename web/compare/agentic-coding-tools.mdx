@@ -1,0 +1,89 @@
+---
+sidebar_position: 33
+title: Agentic Coding Tools Compared (2026)
+description: Agentic coding tools in 2026 grouped by type, from terminal and IDE agents to cloud agents and parallel-agent managers.
+---
+
+# Agentic Coding Tools
+
+_Agentic coding means handing a goal to an AI agent that edits files and runs commands until the task is done. The tools differ in where that agent runs and how many run at once._
+
+**Agentic coding** is a way of writing software in which a [coding agent](/learn/concepts/ai-engineering/coding-agents) does the steps. You state the outcome. The agent searches the repository, edits files, runs tests, reads the results, and repeats until it finishes or needs you. Autocomplete suggests the next line and a chat assistant returns text to paste. An agent acts on real files. **Agentic software engineering** applies the same idea to the whole engineering process: planning, review, CI fixes and pull requests, with people deciding what merges.
+
+This page groups the current tools into four types. Facts come from each vendor's own docs or site, checked December 5, 2026, or from the linked comparison pages.
+
+## The Four Types
+
+| Type | Where the agent runs | You work with it | Examples |
+| --- | --- | --- | --- |
+| Terminal agents | Your machine, in a shell | Live, one session per terminal | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Aider, Copilot CLI |
+| IDE agents | Your machine, inside an editor | Live, next to your open files | Cursor, now Grok Build, VS Code with Copilot, Kiro IDE, Antigravity, Cline |
+| Cloud agents | A vendor's cloud machine | Asynchronously, results come back as a branch or pull request | Codex Cloud, Claude Code cloud sessions, Grok Build Cloud Agents, GitHub Copilot, Jules, Devin |
+| Parallel-agent managers | Your machine, one workspace per agent | Several agents at once, then review | Treq, Claude Code worktrees, Conductor, Claude Squad, Orca, emdash, Paradev |
+
+The types overlap. Most vendors now ship one agent on several surfaces, so Claude Code runs in a terminal, an editor and the cloud. Pick by the way you want to work, then by the vendor.
+
+## Terminal Agents
+
+A terminal agent is a CLI that drives a model through your repository. It suits developers who already live in the shell and want headless runs in scripts or CI.
+
+- **Claude Code** runs Claude models and asks before edits and shell commands by default. Its OS sandbox is optional.
+- **Codex CLI** is Apache 2.0 and sandboxes commands by default on macOS, Linux and Windows. Every ChatGPT plan includes it.
+- **Antigravity CLI**, `agy`, is Google's agent for individuals since Gemini CLI stopped serving them in June 2026.
+- **OpenCode** and **Aider** are open source and run almost any model, including local ones.
+- **GitHub Copilot CLI** comes with every Copilot plan and ships with GitHub's MCP server.
+
+[Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares pricing, permissions, sandboxes and headless modes for eleven of them.
+
+## IDE Agents
+
+An IDE agent works inside an editor, so you watch its edits land in the files you have open. It suits work where you want to steer each step.
+
+- **Cursor** is now called Grok Build, according to the banner on its own site. Cursor became part of SpaceX in August 2026. Its editor agent shares rules and MCP settings with its `agent` CLI. See [Cursor vs Claude Code](./cursor-vs-claude-code.mdx).
+- **VS Code** runs agents that find code, make edits and run terminal commands, with approvals you control. Copilot, Claude and Codex are available as agent harnesses.
+- **Kiro IDE** is a desktop editor built around specs: written requirements, design and tasks the agent works from. The same agent runs in Kiro CLI, a VS Code extension and the web.
+- **Antigravity** is Google's desktop app, with a separate Antigravity IDE and extensions for VS Code, JetBrains and other editors.
+- **Cline** is an open source agent that runs as an extension in VS Code, Cursor, Windsurf and JetBrains IDEs, and works with any model.
+
+## Cloud Agents
+
+A cloud agent runs on a machine the vendor manages. You hand it a task, close your laptop, and come back to a branch or pull request. These are often called background or async coding agents. They suit well-scoped tasks you can review later.
+
+- **Codex Cloud** runs each task in its own cloud workspace, configured with your repositories and tools. Tasks keep running while your computer sleeps, and you open a pull request when the result is ready.
+- **Claude Code cloud sessions** start from claude.ai/code, the mobile app, the desktop app, or `claude --cloud` in a terminal. Each `--cloud` command starts its own session, so several tasks run at once. They are on Pro, Max, Ultra and Team plans.
+- **Grok Build Cloud Agents**, formerly Cursor's Background Agents, run in isolated VMs. You can start them from the web, the desktop app, Slack, Linear, or a comment on a GitHub pull request or issue. Each produces a pull request with screenshots, videos and logs.
+- **GitHub Copilot** works on a repository in the background from issues, pull requests or the Agents tab, in a GitHub Actions runner or a cloud sandbox. It opens one pull request per task.
+- **Jules** is Google's experimental agent. It clones your repository into a cloud VM and shows you a plan to approve before it changes code.
+- **Devin** runs in the cloud with its own shell, IDE and browser. You start it from its web app, Slack, Microsoft Teams, or its terminal client.
+
+Cloud agents need a machine they can safely break. [Sandbox Providers for Coding Agents](./sandbox-providers-for-coding-agents.mdx) covers renting one for your own agents.
+
+## Parallel-Agent Managers
+
+A parallel-agent manager runs several local agents at once, each in its own [git worktree](/learn/concepts/git/git-worktrees) or workspace, so their edits never collide. The managers differ in what happens after an agent finishes.
+
+- **Treq** gives each agent its own workspace and connects dependent workspaces into a stack. When a lower workspace changes, Treq rebases the ones above it and sends any conflict back to the agent. You review each layer as a diff and send line comments to the agent. The desktop app is free and Apache 2.0.
+- **Claude Code worktrees** start a session in its own worktree with `--worktree`. They isolate work but do not stack or rebase it.
+- **Conductor** runs Claude Code, Codex and Cursor agents in workspaces on your Mac. Its local app gets critical fixes only until early 2027.
+- **Claude Squad** manages terminal agents in tmux sessions, one worktree each.
+- **Orca**, **emdash** and **Paradev** are open source desktop apps for running several CLI agents side by side.
+
+[Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx) compares all of them, and [Parallel Coding Agents](/learn/parallel-coding-agents) explains why each agent needs its own checkout.
+
+## How to Choose
+
+Start from how much of the work you want to watch.
+
+- **You want to steer each step.** Use an IDE agent or a terminal agent in one session.
+- **You want results while you do something else.** Use a cloud agent for tasks with clear scope and tests that prove them.
+- **You run several agents on one repository.** Use a parallel-agent manager, or worktrees by hand for two or three independent tasks.
+- **Your tasks depend on each other.** Use a manager that stacks workspaces and rebases dependents, so a fix to a lower layer reaches the layers above it.
+
+Whatever you pick, review is the limit. Agents produce changes faster than people read them. [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output) covers the checks that should pass before you read a diff.
+
+## Next Steps
+
+- [What is Agent Orchestration?](/learn/concepts/ai-engineering/agent-orchestration): coordinate several agents on one larger task
+- [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx): OpenAI's and Anthropic's terminal agents side by side
+- [Best LLMs for Coding Agents](./best-llms-for-coding-agents.mdx): the models behind these tools and what they cost
+- [Git Worktrees for AI](/learn/git-worktrees-for-ai): set up one checkout per agent by hand

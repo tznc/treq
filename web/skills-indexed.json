@@ -49,6 +49,9 @@
     "/skills/qmd/qmd",
     "/skills/trace2skill/xlsx-122B",
     "/skills/tanstack/router-core/router-core",
-    "/skills/tanstack/start-client-core/start-core"
+    "/skills/tanstack/start-client-core/start-core",
+    "/skills/ast-grep/ast-grep",
+    "/skills/ultimatile/arxiv-lookup",
+    "/skills/ultimatile/arxiv-doc-builder"
   ]
 }
