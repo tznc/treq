@@ -1,15 +1,17 @@
 ---
 sidebar_position: 5
-description: "Agent orchestration coordinates several AI coding agents: assigning tasks, ordering dependencies, isolating work, and collecting results."
+title: "What is AI Agent Orchestration? Patterns and Tools"
+sidebar_label: "What is AI Agent Orchestration?"
+description: "What is agent orchestration? How AI agent orchestration assigns tasks, orders dependencies and isolates work, plus the main orchestration tools."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
 
-# What is Agent Orchestration?
+# What is AI Agent Orchestration?
 
 ## Introduction
 
-**Agent orchestration** is how you coordinate several AI agents on one larger piece of work. It decides which agent takes each task, which tasks can run together, how results pass between them, and what happens when one fails.
+**AI agent orchestration** is how you coordinate several AI agents on one larger piece of work. It decides which agent takes each task, which tasks can run together, how results pass between them, and what happens when one fails.
 
 <DefinitionCard
   term="Agent Orchestration"
@@ -77,6 +79,25 @@ For event-driven tasks, decide what the agent may change before you wire it into
 
 You do not always need a framework. A short script that creates worktrees, starts agents with tight instructions, tracks their status, and collects their diffs is often easier to read and keep working. Reach for a real orchestration system when you need task state that survives a crash, retries, event handling, or work spread across machines.
 
+## Agent Orchestration Tools
+
+Agent orchestration tools fall into four groups. They solve different parts of the problem, and a team often uses more than one.
+
+| Group | What it coordinates | Examples |
+| --- | --- | --- |
+| Agent frameworks | Agents, tools and state inside your own application | LangGraph, OpenAI Agents SDK |
+| Built-in subagents | Helper agents inside one coding-agent session | Claude Code subagents |
+| Parallel workspace tools | Several coding agents on one repository, each in its own working copy | Treq, Claude Squad, emdash |
+| Background agent platforms | Agents that pick up tasks and return pull requests | GitHub Copilot coding agent, Ona |
+
+**Agent frameworks** are libraries for building your own orchestrator. [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) calls itself "a low-level orchestration framework and runtime for long-running, stateful agents," with checkpoints that let a run resume after a failure. The [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) offers handoffs, "which allow agents to delegate to other agents for specific tasks."
+
+**Built-in subagents** split work inside one session. Claude Code [subagents](https://code.claude.com/docs/en/sub-agents) each run "in its own context window with a custom system prompt, specific tool access," and return only a summary to the main conversation. A subagent starts in the main session's working directory. Set `isolation: worktree` in its definition to give it a separate copy of the repository instead.
+
+**Parallel workspace tools** give each coding agent its own branch and directory, then help you review and merge the results. [Best Tools for Running AI Coding Agents in Parallel](/compare/best-parallel-agent-tools) compares them. Treq adds stacking: when one workspace builds on another, Treq rebases the upper one after the lower one changes.
+
+**Background agent platforms** run each task on a remote machine and hand back a pull request. They are the orchestration layer behind products sold as an [AI software engineer](./ai-software-engineer.mdx).
+
 ## Engineering Considerations
 
 Orchestration pays off once single-agent work is already reliable and the waiting has become a real cost. The work has to split cleanly, someone has to maintain the coordination code, and reviewers need the time to read everything it produces.
@@ -104,6 +125,7 @@ Start with one repeatable task and the simplest pattern that covers it. Measure 
 ## Next Steps
 
 - [What are Coding Agents?](./coding-agents.mdx): understand how an individual coding agent works
+- [What is an AI Software Engineer?](./ai-software-engineer.mdx): agents that take a task and return a pull request
 - [What is Human-in-the-Loop Development?](./human-in-the-loop-development.mdx): learn where human review belongs in an automated process
 - [How to Use Claude Code Subagents](/learn/how-to/claude-code-subagents): delegate work to workers inside one Claude Code session
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): follow a practical workflow for parallel development with Git worktrees

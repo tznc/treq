@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
         'best-graphite-alternatives',
         'best-git-worktree-managers',
         'sandbox-providers-for-coding-agents',
+        'cloud-development-environments',
       ],
     },
     {
@@ -49,6 +50,9 @@ const sidebars: SidebarsConfig = {
         'cursor-alternatives',
         'opencode-alternatives',
         'github-copilot-alternatives',
+        'conductor-alternatives',
+        'herdr-alternatives',
+        'paradev-alternatives',
       ],
     },
     {
