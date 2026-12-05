@@ -2324,3 +2324,82 @@ fn test_apply_workspace_target_branch_records_the_target_when_up_to_date() {
     .unwrap();
   assert_eq!(stored, expected);
 }
+
+fn jj_in(dir: &str, args: &[&str]) -> String {
+  TestRepo::run_jj_cli(dir, args).unwrap()
+}
+
+fn revset_ids(dir: &str, revset: &str) -> Vec<String> {
+  jj_in(
+    dir,
+    &[
+      "log",
+      "--no-graph",
+      "-r",
+      revset,
+      "-T",
+      "commit_id.short(12) ++ \"\\n\"",
+    ],
+  )
+  .lines()
+  .map(str::to_string)
+  .collect()
+}
+
+fn assert_in_branch(dir: &str, branch: &str, commit: &str) {
+  assert_eq!(
+    revset_ids(dir, &format!("{commit} & ::{branch}")).len(),
+    1,
+    "{commit} should still be in {branch}"
+  );
+}
+
+#[test]
+fn test_apply_workspace_target_branch_merges_target_into_a_pushed_branch() {
+  let repo = TestRepo::with_remote().unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = repo
+    .setup_workspace_with_pushed_commit("feat/pushed", "mine.txt", "mine")
+    .unwrap();
+  let dir = repo.workspace_full_path(&ws);
+  let pushed = revset_ids(&dir, "feat/pushed@origin").remove(0);
+  repo.commit_file("upstream.txt", "up", "upstream").unwrap();
+  jj_in(&dir, &["git", "import"]);
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  assert_in_branch(&dir, "feat/pushed", &pushed);
+  assert_in_branch(&dir, "feat/pushed", &target);
+  assert!(revset_ids(&dir, "conflicts() & ::feat/pushed").is_empty());
+
+  // Already up to date: nothing is rewritten.
+  let tip = revset_ids(&dir, "feat/pushed").remove(0);
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+  assert_eq!(revset_ids(&dir, "feat/pushed"), vec![tip]);
+}
+
+#[test]
+fn test_apply_workspace_target_branch_keeps_earlier_merges_from_the_target() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = repo
+    .create_workspace_with_commit("feat/merged", "mine.txt", "mine", None)
+    .unwrap();
+  let dir = repo.workspace_full_path(&ws);
+  repo.commit_file("up1.txt", "up1", "up1").unwrap();
+  jj_in(&dir, &["git", "import"]);
+  jj_in(&dir, &["new", "feat/merged", &target, "-m", "merge target"]);
+  jj_in(&dir, &["bookmark", "set", "feat/merged", "-r", "@"]);
+  jj_in(&dir, &["new", "feat/merged"]);
+  let branch_commits = revset_ids(&dir, &format!("{target}..feat/merged"));
+  repo.commit_file("up2.txt", "up2", "up2").unwrap();
+  jj_in(&dir, &["git", "import"]);
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  for commit in &branch_commits {
+    assert_in_branch(&dir, "feat/merged", commit);
+  }
+  assert_in_branch(&dir, "feat/merged", &target);
+}

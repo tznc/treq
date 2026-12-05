@@ -4267,11 +4267,12 @@ pub(crate) fn apply_workspace_target_branch_after(
     .map_err(|e| format!("Failed to get workspace from db: {}", e))?
     .ok_or("Workspace not found in database")?;
   // Refuse before the rebase so a blocked retarget leaves the repo untouched.
+  let default_branch = crate::core::get_repo_default_branch(repo_path).unwrap_or_default();
   crate::core::stack_cycle::ensure_no_stack_cycle(
     &local_db::get_workspaces(repo_path)?,
     &workspace.branch_name,
     target_branch,
-    &crate::core::get_repo_default_branch(repo_path).unwrap_or_default(),
+    &default_branch,
   )?;
 
   let workspace_path = Path::new(repo_path)
@@ -4291,12 +4292,23 @@ pub(crate) fn apply_workspace_target_branch_after(
       Ok(Some(_))
     )
   });
-  let rebase_result = jj::jj_retarget_workspace_bookmark(
-    workspace_path_str,
-    &workspace.branch_name,
-    target_branch,
-    parent_workspace,
-  )
+  // Updating onto the same non-workspace target keeps pushed and merged history.
+  let rebase_result = if parent_workspace.is_none()
+    && workspace
+      .target_branch
+      .as_deref()
+      .unwrap_or(&default_branch)
+      == target_branch
+  {
+    jj::jj_update_workspace_bookmark(workspace_path_str, &workspace.branch_name, target_branch)
+  } else {
+    jj::jj_retarget_workspace_bookmark(
+      workspace_path_str,
+      &workspace.branch_name,
+      target_branch,
+      parent_workspace,
+    )
+  }
   .map_err(|e| format!("Failed to rebase workspace: {}", e))?;
 
   if !rebase_result.success {
