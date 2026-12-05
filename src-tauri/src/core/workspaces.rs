@@ -189,6 +189,9 @@ pub struct WorkspaceMetadata {
   pub tracker_item_url: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub tracker_item_title: Option<String>,
+  /// Create a new branch under exactly this name, without the random suffix.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub exact_branch: bool,
 }
 
 /// Parse the creation metadata JSON callers send.
@@ -528,6 +531,21 @@ pub fn parse_included_copy_files(raw: Option<&str>) -> Option<Vec<String>> {
   })
 }
 
+/// The branch a workspace for `requested` gets: an existing branch keeps its
+/// name; a new one gets a random suffix (see [`super::branch_names`]).
+pub fn resolve_new_branch_name(repo_path: &str, requested: &str) -> Result<String, String> {
+  let repo =
+    jj::WorkspaceRepo::load(repo_path).map_err(|e| format!("Failed to get branches: {e}"))?;
+  if repo.is_branch_anywhere(requested) {
+    return Ok(requested.to_string());
+  }
+  Ok(super::branch_names::unique_branch_name(
+    requested,
+    |name| repo.is_branch_anywhere(name),
+    &super::branch_names::random_suffix(),
+  ))
+}
+
 /// Creates a workspace the way the app and the CLI both expect: jj workspace,
 /// DB row, title, and the flag that triggers a rebase on first view.
 pub fn create_new_workspace(
@@ -537,9 +555,14 @@ pub fn create_new_workspace(
   metadata: WorkspaceMetadata,
   included_copy_files: Option<Vec<String>>,
 ) -> Result<local_db::Workspace, String> {
+  let branch_name = if metadata.exact_branch {
+    branch_name.to_string()
+  } else {
+    resolve_new_branch_name(repo_path, branch_name)?
+  };
   let workspace = create_workspace_with_symlinked_dirs(
     repo_path,
-    branch_name,
+    &branch_name,
     metadata.description,
     metadata.moved_files,
     source_branch,
@@ -2561,6 +2584,117 @@ mod tests {
     assert_eq!(
       crate::local_db::get_workspace_last_rebased_commit(&repo_path, ws.id).expect("rebase flag"),
       Some(String::new())
+    );
+  }
+
+  fn is_suffixed(name: &str, prefix: &str) -> bool {
+    name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_prefix('-'))
+      .is_some_and(|s| s.len() == 6 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+  }
+
+  #[test]
+  fn create_new_workspace_suffixes_a_new_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/x",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(is_suffixed(&ws.branch_name, "feat/x"), "{}", ws.branch_name);
+  }
+
+  #[test]
+  fn create_new_workspace_flattens_a_name_under_an_existing_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "studio", "@").expect("set studio bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "studio/copy-id",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(
+      is_suffixed(&ws.branch_name, "studio-copy-id"),
+      "{}",
+      ws.branch_name
+    );
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_an_existing_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "feat/existing", "@").expect("set bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/existing",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/existing");
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_the_name_when_exact_branch_is_set() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/exact",
+      None,
+      WorkspaceMetadata {
+        exact_branch: true,
+        ..Default::default()
+      },
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/exact");
+  }
+
+  #[test]
+  fn exact_branch_reads_from_metadata_json() {
+    assert!(parse_workspace_metadata(Some(r#"{"exact_branch":true}"#)).exact_branch);
+    assert!(!parse_workspace_metadata(Some("{}")).exact_branch);
+  }
+
+  #[test]
+  fn new_workspaces_run_stacks_on_the_suffixed_parent() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
+      .expect("run");
+    let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
+    let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
+      .expect("db")
+      .expect("parent");
+    let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
+      .expect("db")
+      .expect("child");
+    assert!(
+      is_suffixed(&parent.branch_name, "feat/parent"),
+      "{}",
+      parent.branch_name
+    );
+    assert!(
+      is_suffixed(&child.branch_name, "feat/child"),
+      "{}",
+      child.branch_name
+    );
+    assert_eq!(
+      child.target_branch.as_deref(),
+      Some(parent.branch_name.as_str())
     );
   }
 

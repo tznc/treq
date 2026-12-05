@@ -118,9 +118,13 @@ const PR_TITLES: Record<string, string> = {
 };
 
 /** A workspace's sidebar row: its branch until the PR poll, then its PR title. */
-function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
+function row(
+  page: Page,
+  branch: string | RegExp,
+  options: { selected?: boolean } = {},
+) {
   const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
-  const title = PR_TITLES[branch];
+  const title = typeof branch === "string" ? PR_TITLES[branch] : undefined;
   if (!title) return byBranch;
   // A commit can share the PR title; only a workspace row has "Start agent".
   const byTitle = page
@@ -129,7 +133,15 @@ function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
   return byBranch.or(byTitle);
 }
 
-async function openWorkspace(page: Page, branch: string): Promise<void> {
+/** `branch` with the random suffix a new branch gets. */
+function suffixed(branch: string): RegExp {
+  return new RegExp(`^${branch}-[0-9a-z]{6}$`);
+}
+
+async function openWorkspace(
+  page: Page,
+  branch: string | RegExp,
+): Promise<void> {
   await row(page, branch).click();
   await expect(row(page, branch, { selected: true })).toBeVisible();
 }
@@ -305,10 +317,11 @@ async function capture(page: Page): Promise<void> {
       .click();
     await page.getByLabel("Workspaces", { exact: true }).fill(branch);
     await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
-    await expect(row(page, branch)).toBeVisible({ timeout: 20_000 });
+    // A new branch gets a random suffix: `feat/agent-one-<6 chars>`.
+    await expect(row(page, suffixed(branch))).toBeVisible({ timeout: 20_000 });
     await rest(page);
   }
-  await openWorkspace(page, "feat/agent-one");
+  await openWorkspace(page, suffixed("feat/agent-one"));
   await shot(page, "spawn-after.png", SIDEBAR);
 
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.

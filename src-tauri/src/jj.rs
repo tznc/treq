@@ -556,6 +556,15 @@ impl WorkspaceRepo {
     (local, !remote_ref.target.is_absent())
   }
 
+  /// Whether `name` is a local bookmark or a bookmark on any remote.
+  pub fn is_branch_anywhere(&self, name: &str) -> bool {
+    let view = self.loaded.repo.view();
+    !view.get_local_bookmark(RefName::new(name)).is_absent()
+      || view
+        .all_remote_bookmarks()
+        .any(|(sym, r)| sym.name.as_str() == name && !r.target.is_absent())
+  }
+
   /// Whether `ancestor` is a visible ancestor of `descendant` (or the same
   /// commit). A hidden commit is never an ancestor of a visible one.
   pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, JjError> {
