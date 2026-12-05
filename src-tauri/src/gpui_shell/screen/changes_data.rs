@@ -1000,9 +1000,10 @@ pub struct BodyInput<'a> {
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
-/// and a deleted one a placeholder, so their hunks are not read.
+/// and a deleted one a placeholder, so their hunks are not read. A
+/// working-copy move has no edits to read.
 pub fn draws_hunks(path: &str, status: &str) -> bool {
-  !is_binary(path) && status != "D"
+  !is_binary(path) && status != "D" && status != "R"
 }
 
 /// Whether the card is its header alone ([`Body::Bare`]): the diff was read
@@ -1306,6 +1307,43 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
+/// A rename's new path, with the folders it shares with `old` shown as `…/`.
+pub fn renamed_to(old: &str, new: &str) -> String {
+  let shared: usize = old
+    .split_inclusive('/')
+    .zip(new.split_inclusive('/'))
+    .take_while(|(a, b)| a == b && a.ends_with('/'))
+    .map(|(a, _)| a.len())
+    .sum();
+  match new.get(shared..) {
+    Some(tail) if shared > 0 => format!("…/{tail}"),
+    _ => new.to_string(),
+  }
+}
+
+/// A file header's full path text, for a tooltip, when the header hides
+/// some of it: a rename shortened to `…/`, or text that `overflows` its box.
+pub fn path_tip(old: Option<&str>, path: &str, arrow: &str, overflows: bool) -> Option<String> {
+  let shortened = old.is_some_and(|old| renamed_to(old, path) != path);
+  (shortened || overflows).then(|| match old {
+    Some(old) => format!("{old} {arrow} {path}"),
+    None => path.trim_end_matches('/').to_string(),
+  })
+}
+
+/// `paths` and the path each moved file among them left, so an action on
+/// a move covers both sides.
+pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
+  let mut all = paths.to_vec();
+  all.extend(
+    files
+      .iter()
+      .filter(|f| paths.contains(&f.path))
+      .filter_map(|f| f.old_path.clone()),
+  );
+  all
+}
+
 /// The Discard toast's description.
 pub fn discarded(paths: &[String]) -> String {
   match paths {
@@ -1337,6 +1375,57 @@ mod tests {
       old_path: None,
       mode_change: None,
     }
+  }
+
+  #[test]
+  fn an_action_on_a_moved_file_covers_the_path_it_left() {
+    let moved = ChangedFile {
+      path: "new/x.rs".into(),
+      status: "R".into(),
+      old_path: Some("old/x.rs".into()),
+      mode_change: None,
+    };
+    let listed = vec![file("a.rs"), moved];
+    assert_eq!(
+      with_moved_from(&["a.rs".into(), "new/x.rs".into()], &listed),
+      vec!["a.rs", "new/x.rs", "old/x.rs"]
+    );
+  }
+
+  #[test]
+  fn a_rename_shortens_the_folders_both_paths_share() {
+    assert_eq!(
+      renamed_to(
+        "pulumi/o11y-access/Pulumi.yaml",
+        "pulumi/o11y-team/Pulumi.yaml"
+      ),
+      "…/o11y-team/Pulumi.yaml"
+    );
+    assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
+    assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
+    assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
+  }
+
+  #[test]
+  fn a_path_heading_offers_its_full_text_only_when_some_is_hidden() {
+    assert_eq!(
+      path_tip(Some("src/old/x.ts"), "src/new/x.ts", "->", false).as_deref(),
+      Some("src/old/x.ts -> src/new/x.ts"),
+      "shortened to …/"
+    );
+    assert_eq!(path_tip(Some("x/a.rs"), "y/a.rs", "=>", false), None);
+    assert_eq!(
+      path_tip(Some("x/a.rs"), "y/a.rs", "=>", true).as_deref(),
+      Some("x/a.rs => y/a.rs")
+    );
+    assert_eq!(path_tip(None, "a.rs", "", false), None);
+    assert_eq!(path_tip(None, "a.rs", "", true).as_deref(), Some("a.rs"));
+  }
+
+  #[test]
+  fn a_working_copy_move_reads_no_hunks() {
+    assert!(!draws_hunks("new/x.rs", "R"));
+    assert!(draws_hunks("x.rs", "M"));
   }
 
   fn files(paths: &[&str]) -> Vec<ChangedFile> {
