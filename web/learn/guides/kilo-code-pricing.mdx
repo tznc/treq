@@ -1,0 +1,70 @@
+---
+sidebar_position: 12
+slug: /guides/kilo-code-pricing
+title: "Kilo Code pricing: Teams, Kilo Pass and inference costs"
+description: Kilo Code pricing explained. Free for individuals, Teams at $15 per user a month, Kilo Pass from $19, provider-rate inference and cloud compute.
+---
+
+# Kilo Code pricing: Teams, Kilo Pass and inference costs
+
+_Kilo Code splits its bill into three parts: the platform plan, AI inference and cloud compute. Individuals pay nothing for the platform._
+
+Kilo Code is an open source coding agent for VS Code, JetBrains and the terminal. You can run it on free models, local models, your own keys or Kilo's gateway, so the plan price and the model bill are separate. Prices below are from the [Kilo pricing page](https://kilo.ai/pricing) as of December 4, 2026.
+
+## Platform Plans
+
+| Plan | Price | Adds |
+| --- | --- | --- |
+| Free | $0 | The extensions and CLI, any AI model, and commercial use |
+| Teams | $15 per user per month | Usage analytics, shared custom agents, centralized billing, shared BYOK, team management, data privacy controls and priority support |
+| Enterprise | Custom | Limits on models and providers, a shared private gateway for keys, audit logs, SSO, OIDC, SCIM, SLAs and a dedicated support channel |
+
+Teams includes a 14-day Enterprise trial.
+
+## AI Inference
+
+You pick how to pay for the models on any plan:
+
+- **Auto Free, your own keys or local models:** $0 to Kilo. Auto Free routes to free models through the Kilo Gateway where they exist. Local models run through Ollama or LM Studio.
+- **Kilo Gateway:** 500+ models from 60+ providers at the provider's rate, with no markup. You top up credits when you need them.
+- **Kilo Pass:** a monthly credit subscription with bonus credits.
+
+Every credit purchase carries a 5% processing fee, on all plans. The model rates themselves match the provider's.
+
+## Kilo Pass
+
+| Tier | Price | Credits per month, at the top bonus |
+| --- | --- | --- |
+| Starter | $19 per month | Up to $26.60 |
+| Pro | $49 per month | Up to $68.60 |
+| Expert | $199 per month | Up to $278.60 |
+
+The bonus grows with your subscription streak. The calculator shows 10% in month 1, a 50% welcome bonus in month 2, and the 40% maximum from month 8. Its 12-month example on Pro pays $588 and earns $188.65 of bonus, about 32% extra over the year.
+
+## Cloud Compute
+
+Cloud features bill per second, with no rounding and no minimum usage charge. Model inference is charged on top.
+
+| Cloud feature | Price |
+| --- | --- |
+| Code Review | $0.33 per hour |
+| Cloud Agent, Docker or Small | $0.60 per hour |
+| Cloud Agent, Standard | $1.20 per hour |
+
+## Which Option Fits
+
+- **Solo, cost-sensitive:** Free with Auto Free, local models or your own keys.
+- **Steady monthly spend on hosted models:** Kilo Pass, since the bonus credits beat paying the gateway directly.
+- **A team that wants shared keys and central billing:** Teams at $15 per user.
+
+[Cline pricing](./cline-pricing.mdx) covers a similar agent with no Teams tier and a flat ClinePass for open-weight models. [Best Open-Weight Coding Models](/compare/best-open-weight-coding-models) compares the free and cheap models both agents can run.
+
+## Sources
+
+- [Kilo pricing](https://kilo.ai/pricing), checked December 4, 2026
+
+## Next Steps
+
+- [Best Coding Agent CLIs](/compare/best-coding-agent-clis): how terminal agents compare on license, pricing and models
+- [Claude Code pricing](./claude-code-pricing.mdx): a flat plan as an alternative to paying per token
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one

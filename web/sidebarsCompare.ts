@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
         'best-graphite-alternatives',
         'best-git-worktree-managers',
         'sandbox-providers-for-coding-agents',
+        'cloud-development-environments',
       ],
     },
     {
@@ -79,6 +80,9 @@ const sidebars: SidebarsConfig = {
         'claude-code-vs-gemini-cli',
         'opencode-vs-claude-code',
         'cursor-vs-claude-code',
+        'opencode-vs-cline',
+        'cline-vs-roo-code',
+        'cursor-vs-cline',
       ],
     },
   ],

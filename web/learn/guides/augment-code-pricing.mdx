@@ -1,0 +1,54 @@
+---
+sidebar_position: 11
+slug: /guides/augment-code-pricing
+title: "Augment Code pricing: Standard, Business and Enterprise"
+description: Augment Code pricing per plan. Standard is $20 and Business $100 a month flat for up to 50 seats, plus the 40% LLM fee and how top-ups work.
+---
+
+# Augment Code pricing: Standard, Business and Enterprise
+
+_Augment Code charges one flat monthly price per team, not per seat. The price buys a dollar balance of usage that the whole team shares._
+
+Augment Code sells a coding agent built on its Context Engine, which indexes large codebases, along with a CLI, code review and the Cosmos cloud environment. Every paid plan meters usage in dollars. Prices below are from the [Augment Code pricing page](https://www.augmentcode.com/pricing) as of December 4, 2026.
+
+## Plans
+
+| Plan | Price | Included usage | Seats | Concurrent sessions |
+| --- | --- | --- | --- | --- |
+| Standard | $20 per month, flat | $20 per month | Up to 50 | 50 |
+| Business | $100 per month, flat | $100 per month | Up to 50 | 50 |
+| Enterprise | Custom | Custom | Unlimited | Unlimited |
+
+Standard and Business include the same features: the Context Engine, the coding agent, chat, CLI access, MCP and native tools, usage analytics and Cosmos on standard-size compute. They differ only in the included balance. Enterprise adds custom and multi-region compute, SSO, OIDC and SCIM, CMEK, data residency, audit trails and dedicated support. No paid plan allows AI training on your data.
+
+## How Usage Is Billed
+
+Usage is counted in dollars across three parts:
+
+- **LLM:** model inference, billed at the provider's public API list price.
+- **Service fee:** a flat 40% on LLM usage.
+- **Compute:** Cosmos compute time, with no service fee.
+
+So $10 of model tokens at list price costs $14 of your balance. When the included balance runs out, you buy top-ups as you go without changing plans. A top-up stays valid for 12 months after purchase.
+
+## Pooled Seats
+
+A seat is any team member with access to your Augment workspace. On Standard and Business, up to 50 seats share one balance at the same flat price. Heavy and occasional users draw from the same pool, so you never pay for an idle seat. A team larger than 50 needs Enterprise.
+
+The pool also means parallel agents share one balance. The plans allow 50 concurrent sessions, but each running agent spends the same pool. Compare that with [Warp pricing](./warp-pricing.mdx), which charges Business teams per seat, with $20 of included usage for each seat.
+
+## Which Plan Fits
+
+- **One developer, or a small team with light use:** Standard at $20.
+- **A team that spends more than $20 of usage most months:** Business, which includes five times the balance.
+- **Over 50 people, or you need SSO and data residency:** Enterprise.
+
+## Sources
+
+- [Augment Code pricing](https://www.augmentcode.com/pricing), checked December 4, 2026
+
+## Next Steps
+
+- [Cursor pricing](./cursor-pricing.mdx): Grok Build's weekly pool and per-seat team plans
+- [Devin pricing](./devin-pricing.mdx): another agent that meters cloud sessions against a quota
+- [Git Worktrees for AI Agents](/learn/git-worktrees-for-ai): why each agent needs its own working directory
