@@ -36,4 +36,5 @@ Treq rebases dependent workspaces whenever a lower one changes, without a comman
 ## Related
 
 - [Rebase a stacked branch after a squash merge](./rebase-stack-after-squash-merge.md)
+- [Git Rebase Onto](/learn/concepts/git/git-rebase-onto)
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase)
