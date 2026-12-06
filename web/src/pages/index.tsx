@@ -6,7 +6,7 @@ import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import {DownloadButton} from '@site/src/components/DownloadLinks';
-import {DOWNLOAD_HREF} from '@site/src/lib/downloads';
+import {SOFTWARE_APP_SCHEMA} from '@site/src/lib/appSchema';
 import {CloseRail, HeroLines, RebaseDiagram} from '@site/src/components/landing/BranchLines';
 
 import styles from './index.module.css';
@@ -447,25 +447,6 @@ function ClosingCTA(): ReactNode {
     </section>
   );
 }
-
-const SOFTWARE_APP_SCHEMA = {
-  '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: 'Treq',
-  description:
-    'Stacking Agent Development Environment that isolates each agent and rebases stacked PRs when the base moves.',
-  url: 'https://treq.dev',
-  applicationCategory: 'DeveloperApplication',
-  operatingSystem: ['macOS', 'Windows', 'Linux'],
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
-  },
-  downloadUrl: DOWNLOAD_HREF,
-  codeRepository: 'https://github.com/tznc/treq',
-  license: 'https://www.apache.org/licenses/LICENSE-2.0',
-};
 
 export default function Home(): ReactNode {
   return (

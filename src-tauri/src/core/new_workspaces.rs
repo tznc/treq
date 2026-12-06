@@ -437,6 +437,8 @@ pub fn run(
   let default = super::get_repo_default_branch(repo_path)?;
   let copy_files = included_copy_files(repo_path);
   let mut failed: HashSet<String> = HashSet::new();
+  // A created branch gets a suffix; lines stacked on it need the real name.
+  let mut made: HashMap<String, String> = HashMap::new();
   for row in &mut rows {
     let (Some(step), Some(branch), Some(base)) = (row.step, row.branch.clone(), row.base.clone())
     else {
@@ -447,10 +449,11 @@ pub fn run(
       failed.insert(branch);
       continue;
     }
+    let base = made.get(&base).cloned().unwrap_or(base);
     let outcome = match step {
       NewWorkspaceStep::AlreadyOpen => local_db::get_workspace_by_branch(repo_path, &branch)
         .and_then(|w| w.ok_or_else(|| format!("No workspace for {branch}")))
-        .map(|w| w.id),
+        .map(|w| (w.id, branch.clone())),
       NewWorkspaceStep::Open => workspaces::open_or_create_synced(
         repo_path,
         &BranchWorkspaceRequest {
@@ -461,7 +464,7 @@ pub fn run(
           pr_number: None,
         },
       )
-      .map(|(w, _)| w.id),
+      .map(|(w, _)| (w.id, branch.clone())),
       NewWorkspaceStep::Create => create(
         repo_path,
         &branch,
@@ -472,7 +475,11 @@ pub fn run(
       ),
     };
     match outcome {
-      Ok(id) => row.workspace_id = Some(id),
+      Ok((id, actual)) => {
+        row.workspace_id = Some(id);
+        row.branch = Some(actual.clone());
+        made.insert(branch, actual);
+      }
       Err(error) => {
         row.error = Some(error);
         failed.insert(branch);
@@ -491,9 +498,11 @@ fn create(
   default: &str,
   title: Option<String>,
   copy_files: Option<Vec<String>>,
-) -> Result<i64, String> {
+) -> Result<(i64, String), String> {
   let stacked = base != default;
   let metadata = WorkspaceMetadata {
+    // A title's branch already carries the plan's suffix.
+    exact_branch: title.is_some(),
     title,
     ..Default::default()
   };
@@ -513,7 +522,7 @@ fn create(
       workspaces::RECENT_FETCH,
     )?;
   }
-  Ok(workspace.id)
+  Ok((workspace.id, workspace.branch_name))
 }
 
 fn included_copy_files(repo_path: &str) -> Option<Vec<String>> {

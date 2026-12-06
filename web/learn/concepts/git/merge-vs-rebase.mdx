@@ -1,6 +1,6 @@
 ---
 sidebar_position: 5
-description: "Git merge vs rebase: merge joins two histories with a merge commit, rebase recreates your commits on a new base. When to use each."
+description: "Git rebase vs merge: merge joins histories with a merge commit, rebase replays your commits on a new base. Diagrams, table, and when to use each."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -13,58 +13,120 @@ _Merge joins histories. Rebase recreates commits on a different base._
 
 `git merge` and `git rebase` both bring a feature branch up to date or get it ready to land. Merge keeps the commits you have and records where two histories met. Rebase replaces a line of commits so it starts somewhere else.
 
-The choice shapes your history and how you work with others. It has no bearing on whether the final files are right.
+The choice shapes your history and how you work with others. It has no bearing on whether the final files are right. The short rule is to rebase private work and merge shared work.
 
 ## Understanding the Concept
 
-A **merge commit** has two or more parents. In a normal two-branch merge, the first parent is where your branch was and the second is the tip you merged in. Every existing commit keeps its object ID.
+Every example below starts from the same graph. You branched `feature` from `main` at commit `B`. Since then you added `D` and `E`, and someone pushed `C` to `main`.
+
+```text
+      D---E  feature
+     /
+A---B---C    main
+```
+
+A **merge commit** has two or more parents. Running `git merge main` on `feature` creates a new commit `M` whose first parent is `E` and whose second parent is `C`. Every existing commit keeps its object ID.
+
+```text
+      D---E---M  feature
+     /       /
+A---B-------C    main
+```
 
 <DefinitionCard
   term="Merge Commit"
   definition="A commit with two or more parents that records the point where separate lines of history were combined."
 />
 
-A **rebase** computes patches from commits on the current branch, applies them to a new base in order, and moves the [branch ref](./version-control.mdx) to the new commits. Their object IDs change because their parent history changes.
+A **rebase** computes the patch each commit introduces, applies those patches to a new base in order, and moves the [branch ref](./version-control.mdx) to the result. Running `git rebase main` on `feature` gives new commits `D'` and `E'`. Their object IDs change because their parents change. The old `D` and `E` stay reachable through the [reflog](./git-reflog.mdx) until garbage collection removes them.
+
+```text
+          D'--E'  feature
+         /
+A---B---C         main
+```
 
 <DefinitionCard
   term="Fast-forward"
   definition="A ref update that moves a branch pointer to a descendant commit without creating a merge commit."
 />
 
-{/* TODO: Add a commit-history diagram with one shared starting graph and three outcomes: merge commit, fast-forward after rebase, and squash merge. Mark rewritten commits with primes and show parent links. */}
+After the rebase, `main` is an ancestor of `feature`. Running `git merge feature` on `main` now fast-forwards. Git moves the `main` ref to `E'` and creates no merge commit. Use `--no-ff` when the project wants an explicit integration commit even then.
 
-| | Merge | Rebase |
-| --- | --- | --- |
-| Existing commits | Preserved | Replayed commits are replaced |
-| History | Retains branch topology | Produces a linearized branch |
-| Collaboration | Safe for shared history | Requires coordination after sharing |
-| Conflicts | Usually resolved in one merge result | Can recur as each commit is replayed |
-| Integration record | Merge commit when not fast-forwarded | No integration commit from rebase itself |
+A **squash merge** takes a third path. `git merge --squash feature` stages the combined change of `D` and `E` without committing. The `git commit` that follows creates one ordinary commit `S` with a single parent. Git records nothing that ties `S` to the feature branch.
 
-A merge can fast-forward when your branch is an ancestor of the one you are merging. Git just slides the branch ref along and makes no merge commit. Use `--no-ff` when the project wants an explicit integration commit.
-
-## Applying It in Practice
-
-Merge `main` into a shared feature branch without rewriting its commits:
-
-```bash
-git fetch origin
-git switch feature/my-work
-git merge origin/main
+```text
+A---B---C---S  main
 ```
 
-Rebase a private feature branch onto current `main`:
+<DefinitionCard
+  term="Squash Merge"
+  definition="An integration that applies a branch's combined changes as one new single-parent commit on the target branch."
+/>
+
+## Merge and Rebase Side by Side
+
+| | Merge | Rebase | Squash merge |
+| --- | --- | --- | --- |
+| Existing commits | Preserved | Replaced by new copies | Replaced by one new commit |
+| History shape | Keeps branch topology | Linear | Linear |
+| Commits created in this example | One merge commit | New copies of the two feature commits | One commit after `git commit` |
+| Safe on shared branches | Yes | Only with agreement | Yes on the target branch |
+| Conflicts | Resolved once, in the merge result | Can stop at each replayed commit | Resolved once |
+| Push afterwards | Normal push | Force push if already pushed | Normal push |
+| Commit boundaries kept | Yes | Yes | No |
+
+## When to Use Which
+
+Use **merge** when:
+
+- other people have pulled or built on the branch
+- you want the graph to show when a branch landed, readable with `git log --first-parent`
+- the branch is long-lived, such as a release branch taking fixes from `main`
+
+Use **rebase** when:
+
+- the branch is yours alone and not yet shared
+- you want to update a feature branch from `main` without adding merge commits to it
+- you are cleaning up commits with `git rebase -i` before review, as in [Git Squash Commits](/learn/how-to/squash-git-commits)
+
+Use **squash merge** when each pull request should land as one commit on `main`. The cost is that intermediate commits vanish from the target branch history.
+
+## The Golden Rule of Rebasing
+
+Do not rebase commits that exist outside your repository and that others may have built on. The [git rebase documentation](https://git-scm.com/docs/git-rebase#_recovering_from_upstream_rebase) warns that rebasing a branch others have based work on forces everyone downstream to fix their history by hand.
+
+The mechanism is object identity. A colleague's branch points at your old `E`. After your rebase, `E'` replaces `E` on your branch. When they pull, Git sees two versions of the same change and either duplicates the commits or raises conflicts. The rule bends only when everyone who uses the branch agrees to the rewrite and knows how to recover.
+
+## Handling Conflicts
+
+If a merge reports conflicts, resolve them, stage the files with `git add`, then run `git merge --continue`. To cancel the merge, run `git merge --abort`.
+
+A rebase replays commits one at a time, so it can stop at each one. Fix the files, `git add` them, then run `git rebase --continue`. Use `git rebase --skip` to drop the current commit, or `git rebase --abort` to return the branch to where it started. A conflict on the same lines in five commits can stop you five times.
+
+Two settings cut that repetition. [git rerere](./git-rerere.mdx) records how you resolved a conflict and reapplies the resolution when the same conflict returns. [zdiff3](./zdiff3.mdx) shows the merge base in conflict markers, so you can see what each side changed. After a large rebase, `git range-diff` compares the old and new series to check the rewrite still says what you meant.
+
+## Pushing After a Rebase
+
+A rebased branch no longer contains the commits on its remote copy, so a plain `git push` is rejected as a non-fast-forward. Use [`--force-with-lease`](./force-with-lease.mdx) instead of `--force`:
 
 ```bash
 git fetch origin
 git switch feature/my-work
 git rebase origin/main
+git push --force-with-lease origin feature/my-work
 ```
 
-If that branch already exists on a remote and its rewrite is agreed, update it with [`--force-with-lease`](./force-with-lease.mdx):
+`--force-with-lease` refuses the push if the remote branch moved since you last fetched it. That stops you from deleting a commit a reviewer pushed while you were rebasing. A merge never needs a force push, because the new history contains the old one.
+
+## Applying It in Practice
+
+Merge `main` into a shared feature branch:
 
 ```bash
-git push --force-with-lease origin feature/my-work
+git fetch origin
+git switch feature/my-work
+git merge origin/main
 ```
 
 Integrate a branch with an explicit merge commit:
@@ -74,7 +136,7 @@ git switch main
 git merge --no-ff feature/my-work
 ```
 
-A squash merge creates one new commit containing the branch's combined file changes. It does not create a merge commit, so Git does not record the feature branch as a parent:
+Squash a branch into one commit on `main`:
 
 ```bash
 git switch main
@@ -84,19 +146,19 @@ git commit -m "Add user authentication"
 
 Hosting platforms also offer rebase-and-merge. That option [replays](./cherry-pick-vs-rebase.mdx) pull-request commits onto the target branch and usually creates new object IDs. Check the platform's exact behavior before making policy depend on it.
 
+## Stacked PRs and Parallel Agent Branches
+
+In a [stack of dependent branches](./stacked-prs.mdx), each branch is based on the one below it. When the bottom branch changes after review, every branch above it needs a rebase onto the new tip. Merging the lower branch upward also works, but it fills each pull request with merge commits that reviewers then read past.
+
+Squash merges make stacks harder. When the bottom pull request lands as one squashed commit, the branch above still holds the original commits. A plain `git rebase main` tries to replay them again and conflicts with their squashed copy. Use [`git rebase --onto main <old-base> <branch>`](./git-rebase-onto.mdx) to replay only the commits that belong to the upper branch. Before the bottom lands, `git rebase --update-refs` moves every branch in the stack in one pass.
+
+Parallel agent branches have the same shape at a larger scale. Several agents branch from `main`, and each lands at a different time. Every landing moves `main`, and the remaining branches fall behind. Rebasing each one onto the new `main` keeps its diff small and reviewable. [Auto-rebasing AI branches](/learn/how-to/auto-rebase-ai-branches) covers how to do that without breaking work in progress. When you need one fix from another agent's branch, [cherry-pick](./git-cherry-pick.mdx) that one commit and leave the branch alone.
+
 ## Engineering Considerations
-
-Merge is the safe choice on a shared branch, because it replaces nothing. The graph keeps both the development history and the moment things joined. A first-parent log shows what landed on `main` without opening every side branch:
-
-```bash
-git log --first-parent --oneline main
-```
-
-Rebase is good for tidying private work and for moving a branch onto the base it should have had. A straight line is easier to scan, but you lose the shape of the original branches. Never rewrite commits colleagues have built on unless everyone agrees how to recover. A [stack of dependent branches](./stacked-prs.mdx) needs that agreement on every rebase.
 
 `git bisect` works on straight and merged histories alike. A merge commit can muddy a regression when neither parent reproduces it on its own, and a squash can bury the step that caused the bug. What makes history useful is commits that build and stay focused, not the shape of the graph.
 
-`git blame` also works across merges. Options such as `-M` and `-C` help detect moved or copied lines. Rebase does not automatically make blame more accurate.
+`git blame` also works across merges. Options such as `-M` and `-C` help detect moved or copied lines. Rebase does not make blame more accurate by itself.
 
 ## Scaling and Operations
 
@@ -108,15 +170,12 @@ Set one integration policy for each protected branch. Common choices are:
 
 Each option throws away something different. Merge commits keep the shape. Squash keeps the combined change but loses where each commit began and ended. Rebase-and-merge keeps those boundaries but gives every commit a new identity.
 
-Block force pushes on shared branches. If feature branches can be rewritten, say so out loud, so reviewers know whether it is safe to build on one.
-
-After a big rebase, use `git range-diff` to check the rewritten series still says what you meant. Run the full test suite after you resolve conflicts, whichever strategy you picked. [zdiff3](./zdiff3.mdx) makes conflict markers easier to read when both sides share surrounding lines. When the same conflict keeps returning on a long-lived branch, [git rerere](./git-rerere.mdx) can reuse the resolution you already chose.
+Block force pushes on shared branches. If feature branches can be rewritten, say so in the contribution guide, so reviewers know whether it is safe to build on one. Run the full test suite after you resolve conflicts, whichever strategy you picked.
 
 ## Next Steps
 
 - [Cherry-pick vs Rebase](./cherry-pick-vs-rebase.mdx): distinguish selected patch copying from branch rewriting
-- [Force-with-lease](./force-with-lease.mdx): update a rewritten remote branch without clobbering concurrent pushes
-- [What is zdiff3?](./zdiff3.mdx): shrink conflict markers while keeping the merge base
 - [What is Git Rerere?](./git-rerere.mdx): reuse a conflict resolution when the same conflict returns
-- [What are Stacked PRs?](./stacked-prs.mdx): manage branches that depend on one another
+- [Merge Conflicts with Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents): resolve conflicts across parallel agent branches
+- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): apply rebasing to a pull-request stack
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): combine integration policy with concurrent branch work

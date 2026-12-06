@@ -12,8 +12,8 @@ These guides define the category:
 - [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents)
 - [Parallel Coding Agents](/learn/parallel-coding-agents)
 - [Human in the Loop AI Code Review](/learn/ai-code-review)
-- [Git Worktrees for AI](/learn/git-worktrees-for-ai)
-- [Stacked PRs for AI Development](/learn/stacked-prs)
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
+- [Stacked PRs](/learn/concepts/git/stacked-prs)
 - [Graphite Alternative](/learn/graphite-alternative)
 
 These guides answer specific workflow questions:
@@ -23,5 +23,12 @@ These guides answer specific workflow questions:
 - [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs)
 - [Fix Merge Conflicts from Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
+
+Browse by section:
+
+- [Git and Version Control](/learn/concepts/git): Git's data model, worktrees, rebasing and stacked pull requests
+- [Workflows](/learn/workflows): step-by-step processes for agent-written features, bug fixes, review and stacked PRs
+- [Tutorials](/learn/tutorials): one complete task, from tool setup to a reviewed change
+- [Answers](/learn/answers): short fixes for exact Git errors and questions, grouped into [worktree answers](/learn/answers/worktrees), [rebasing and stack answers](/learn/answers/rebasing-and-stacks) and [coding agents and Git answers](/learn/answers/agents-and-git)
 
 For the Treq product, see the [Product Documentation overview](/docs/).

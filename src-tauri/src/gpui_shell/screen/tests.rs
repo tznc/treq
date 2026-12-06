@@ -238,9 +238,9 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn load_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<crate::local_db::FileBrowserPendingReview>, String> {
-    self.record(format!("read browser review {workspace_id}"));
+    self.record(format!("read browser review {workspace_id:?}"));
     Ok(self.browser_review.lock().unwrap().clone().map(|comments| {
       crate::local_db::FileBrowserPendingReview {
         id: 1,
@@ -256,17 +256,17 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn save_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String> {
-    self.record(format!("save browser review {workspace_id} {summary:?}"));
+    self.record(format!("save browser review {workspace_id:?} {summary:?}"));
     *self.browser_review.lock().unwrap() = Some(comments.to_string());
     Ok(())
   }
 
-  fn clear_browser_review(&self, _: &str, workspace_id: i64) -> Result<(), String> {
-    self.record(format!("clear browser review {workspace_id}"));
+  fn clear_browser_review(&self, _: &str, workspace_id: Option<i64>) -> Result<(), String> {
+    self.record(format!("clear browser review {workspace_id:?}"));
     *self.browser_review.lock().unwrap() = None;
     Ok(())
   }
@@ -1385,8 +1385,10 @@ impl terminal_data::TerminalHost for FakeHost {
     start: &terminal_data::AgentStart,
   ) -> Result<terminal_data::Prepared, String> {
     self.record(format!(
-      "prepare {} {:?}",
-      start.agent, start.pending_prompt
+      "prepare {} {:?}{}",
+      start.agent,
+      start.pending_prompt,
+      if start.review { " review" } else { "" }
     ));
     if let Some(p) = &start.profile {
       self.record(format!("prepare profile {} {}", p.agent, p.name));

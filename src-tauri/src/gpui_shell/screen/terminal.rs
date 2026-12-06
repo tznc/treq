@@ -115,6 +115,7 @@ impl Pending {
       agent: self.agent.clone(),
       workspace_path: self.workspace_path.clone(),
       profile: self.profile.clone(),
+      review: false,
     }
   }
 }
@@ -3263,8 +3264,8 @@ impl TerminalPane {
       return;
     };
     let review = matches!(column.kind, Kind::Agent { .. });
-    let (host, dark) = (self.host.clone(), self.dark);
-    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, cx));
+    let (host, dark, popups) = (self.host.clone(), self.dark, self.popups.clone());
+    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, popups, cx));
     let id = column_id.to_string();
     let subscription = cx.subscribe(&lightbox, move |pane, _, event: &LightboxEvent, cx| {
       pane.on_lightbox(&id, event.clone(), cx)
@@ -4599,6 +4600,7 @@ fn agent_session(
         .or_else(|| pending.and_then(|p| p.permission_mode.clone())),
       profile,
       mode,
+      review: pending.is_some_and(|p| p.review),
     };
     let kind = Kind::Agent {
       pane_id,

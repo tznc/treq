@@ -5,7 +5,7 @@
 
 use crate::gpui_shell::ui::{self, zpx, A11yDisabledExt as _, TextSize, Tone};
 use crate::result_ext::ResultExt;
-use gpui_kit::base::ObservedElement;
+use gpui_kit::base::{ObservedElement, TestSupportExt as _};
 use std::{cell::Cell, rc::Rc, time::Duration};
 use treq_ui::SelectorExt as _;
 
@@ -71,6 +71,12 @@ pub struct SidebarSnapshot {
   /// sidebar; `None` with no modal open.
   #[serde(default)]
   pub modal: Option<f32>,
+  /// The title bar's back arrow has somewhere to go.
+  #[serde(default)]
+  pub can_back: bool,
+  /// The title bar's forward arrow has somewhere to go.
+  #[serde(default)]
+  pub can_forward: bool,
 }
 
 /// One repository: its home row and its workspaces.
@@ -230,6 +236,10 @@ pub enum SidebarAction {
   OpenProjectHome,
   OpenGithub,
   OpenLinear,
+  /// The title bar's back arrow.
+  Back,
+  /// The title bar's forward arrow.
+  Forward,
   /// The Open button beside WORKSPACES: opens workspaces from branches,
   /// links and pull requests.
   OpenWorkspaces,
@@ -419,6 +429,17 @@ fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
     items.extend((0..repo.workspaces.len()).map(|row| Item::Row(index, row)));
   }
   items
+}
+
+/// How many workspaces a group header counts: `None` until its list loads.
+fn workspace_count(repo: &RepoSection) -> Option<usize> {
+  (!(repo.loading && repo.workspaces.is_empty())).then_some(repo.workspaces.len())
+}
+
+/// Whether a repository group holds the focus: its repository is on screen
+/// and one of its rows, home included, is selected.
+fn group_focused(repo: &RepoSection) -> bool {
+  repo.active && (repo.home_selected || repo.workspaces.iter().any(|row| row.selected))
 }
 
 impl Sidebar {
@@ -653,18 +674,9 @@ impl Sidebar {
       cx.background_executor().timer(TOOLTIP_DELAY).await;
       this
         .update(cx, |this, cx| {
-          // An open menu's popup window would cover the tooltip.
-          if crate::gpui_shell::popup::menu_open() {
-            if this.tooltip.as_ref().is_some_and(|(k, _)| *k == key) {
-              this.tooltip = None;
-            }
-            return;
-          }
-          if let Some((k, shown)) = this.tooltip.as_mut() {
-            if *k == key && !*shown {
-              *shown = true;
-              cx.notify();
-            }
+          let menu_open = crate::gpui_shell::popup::menu_open();
+          if crate::gpui_shell::tooltips::settle(&mut this.tooltip, &key, menu_open) {
+            cx.notify();
           }
         })
         .ignore_closed();
@@ -731,8 +743,9 @@ pub(super) fn pr_color(pr: PrState, palette: &Palette) -> Hsla {
   }
 }
 
-/// How long the project button's chevron takes to turn over.
-const CHEVRON_TURN: Duration = Duration::from_millis(150);
+/// How long the project button's chevron takes to turn over: the design
+/// system's full-width dropdown turn.
+const CHEVRON_TURN: Duration = ui::picker::CHEVRON_TURN;
 
 fn icon(path: &'static str, size: f32, color: Hsla) -> gpui::Svg {
   svg()
@@ -788,9 +801,7 @@ impl Render for Sidebar {
       // Room for the edge line child: a GPUI border would paint over the modal backdrop.
       .pr_px()
       // The traffic lights sit here, and the edge line runs past them to the window's top.
-      .when(title_bar::SHOWN, |this| {
-        this.child(title_bar::drag_area("sidebar-title-bar"))
-      })
+      .child(self.title_bar(&palette))
       .child(header);
 
     // A lone repository's home row sits here. With several, each group header is the home row.
@@ -972,6 +983,49 @@ impl Sidebar {
     )
   }
 
+  /// The strip the traffic lights sit in on macOS, with the back and
+  /// forward arrows at its end; elsewhere, a strip of its own.
+  fn title_bar(&self, palette: &Palette) -> impl IntoElement {
+    let arrow = |id: &'static str, icon, label: &'static str, can: bool, action| {
+      ui::IconButton::new(id, icon, label, palette)
+        .disabled(!can)
+        .when(can, |this| this.on_click(self.on_action(action)))
+    };
+    div()
+      .relative()
+      .flex_none()
+      .w_full()
+      .h(px(title_bar::HEIGHT))
+      .when(title_bar::SHOWN, |this| {
+        this.child(title_bar::drag_area("sidebar-title-bar"))
+      })
+      .child(
+        div()
+          .absolute()
+          .top_0()
+          .right_0()
+          .h_full()
+          .pr_2()
+          .flex()
+          .items_center()
+          .gap_1()
+          .child(arrow(
+            "nav-back",
+            theme::ICON_ARROW_LEFT,
+            "Previous view",
+            self.snapshot.can_back,
+            SidebarAction::Back,
+          ))
+          .child(arrow(
+            "nav-forward",
+            theme::ICON_ARROW_RIGHT,
+            "Next view",
+            self.snapshot.can_forward,
+            SidebarAction::Forward,
+          )),
+      )
+  }
+
   /// A square header button with a tooltip below it.
   #[expect(
     clippy::too_many_arguments,
@@ -1149,7 +1203,32 @@ impl Sidebar {
             .items_center()
             .min_w_0()
             .font_weight(gpui::FontWeight::MEDIUM)
+            .gap_1p5()
             .child(div().min_w_0().truncate().child(name.clone()))
+            // A group header says how many workspaces the group holds, folded or not.
+            .when_some(
+              workspace_count(repo).filter(|_| group_header),
+              |this, count_n| {
+                let count = ui::Count::new(count_n, palette).when(repo.home_selected, |c| {
+                  c.on_selected(palette.sidebar_foreground)
+                });
+                let noun = if count_n == 1 {
+                  "workspace"
+                } else {
+                  "workspaces"
+                };
+                this.child(
+                  div()
+                    .id(SharedString::from(format!("count-{name}")))
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::NORMAL)
+                    .role(gpui::Role::Label)
+                    .aria_label(format!("{count_n} {noun}"))
+                    .test_support()
+                    .child(count),
+                )
+              },
+            )
             // The chevron hangs in the gutter left of the name, so the text keeps its place.
             .when_some(fold, |this, fold| {
               this.child(
@@ -1480,13 +1559,55 @@ impl Sidebar {
         None => div().into_any_element(),
       },
     };
+    let last = ix + 1 == self.items.len();
+    let last_of_repo = last || self.items[ix + 1].repo() != index;
+    // The focused group gets a blue bar at the sidebar's edge, one stretch per entry.
+    let edge = repo
+      .label
+      .as_deref()
+      .filter(|_| group_focused(repo))
+      .map(|name| {
+        let selector = match item {
+          Item::Label(_) => format!("edge-{name}"),
+          Item::Skeleton(_, i) | Item::Row(_, i) => format!("edge-{name}-{i}"),
+        };
+        let head = matches!(item, Item::Label(_));
+        let radius = zpx(1.5);
+        div()
+          .absolute()
+          .left(zpx(2.))
+          .w(zpx(3.))
+          // The header's stretch starts at the header; a row's bridges the gap above it.
+          .map(|this| {
+            if head {
+              this.top(zpx(gap))
+            } else {
+              this.top_0()
+            }
+          })
+          .map(|this| {
+            if last {
+              this.bottom(gpui::rems(0.5))
+            } else {
+              this.bottom_0()
+            }
+          })
+          .when(head, |this| this.rounded_tl(radius).rounded_tr(radius))
+          .when(last_of_repo, |this| {
+            this.rounded_bl(radius).rounded_br(radius)
+          })
+          .bg(palette.primary.opacity(0.55))
+          .selector(selector)
+      });
     // Each repository gets its own element, so per-repository workspace ids do not collide.
     div()
       .id(("repo-section", index))
+      .relative()
       .px_2()
       .pt(zpx(gap))
-      .when(ix + 1 == self.items.len(), |this| this.pb_2())
+      .when(last, |this| this.pb_2())
       .child(content)
+      .children(edge)
       .into_any_element()
   }
 

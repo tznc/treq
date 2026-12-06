@@ -1,0 +1,82 @@
+---
+sidebar_position: 54
+title: Conductor for Windows? Parallel Agent Tools That Run on Windows (2026)
+description: Conductor has no Windows version. Treq, Orca, emdash Classic, Herdr and Claude Desktop run parallel coding agents on Windows today.
+---
+
+# Parallel Agent Tools for Windows
+
+_Conductor and Paradev have no Windows build. Treq, Orca, emdash Classic, Herdr and Claude Desktop run parallel coding agents on Windows today._
+
+People search for "Conductor for Windows" or "Herdr for Windows" because the tool they read about started on the Mac. Conductor's installation page says it "is not available for Windows or Linux yet." Herdr now runs natively on Windows. The table below lists the tools that do, and the ones that do not. Every fact was checked on the vendor's own site or repository on December 5, 2026. Sources are listed at the end.
+
+## Which Tools Run on Windows
+
+| Tool | Windows | Other platforms | Isolates each agent |
+| --- | --- | --- | --- |
+| Treq | Yes, x64 installer | macOS, Linux | Yes, one workspace per agent |
+| Orca | Yes | macOS, Linux | Yes, one git worktree per agent |
+| emdash Classic | Yes, `.msi` or portable `.exe` | macOS, Linux | Yes, one git worktree and branch per agent |
+| Herdr | Yes, x86_64, generally available | macOS on Apple silicon, Linux | No, it runs agent terminals without worktrees |
+| Claude Desktop | Yes, x64 and ARM64 | macOS, Linux in beta | Optional git worktree per session |
+| Conductor | No | macOS only | Yes, one workspace per task |
+| Paradev, formerly Superset | No | macOS, Linux AppImage | Yes, one git worktree per task |
+
+## Conductor for Windows
+
+There is no Conductor for Windows. Conductor's home page says "Run parallel coding agents on your Mac," and its installation page offers only a sign-up to hear when Windows and Linux versions are ready. Paradev, the closest app in shape, is also out: its site says "Windows is not yet available."
+
+The Windows apps closest to Conductor are Treq, Orca and emdash Classic. Each is a free desktop app that gives every agent its own working copy and branch, then shows you a diff to review. [Conductor Alternatives](./conductor-alternatives.mdx) compares them on more than platform.
+
+## Herdr for Windows
+
+Herdr runs natively on Windows. Its docs say native Windows support "is generally available." Install it with one PowerShell command:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+```
+
+On Windows, Herdr runs agents in ConPTY panes with PowerShell or `cmd.exe`, keeps sessions running, and can attach to Linux, macOS or Windows machines with `herdr --remote` through the Windows OpenSSH client. Some features differ from macOS and Linux. `herdr terminal attach` and live server handoff are not supported, plugin support is a preview, and fewer agent integrations exist. Herdr does not give each agent its own worktree, so pair it with your own isolation. See [Herdr Alternatives](./herdr-alternatives.mdx).
+
+## Treq on Windows
+
+[Treq](/) ships a Windows x64 build. Release v0.5.1, published December 4, 2026, includes an `.msi` and an `.exe` installer next to the macOS builds. [Install Treq](/docs/getting-started/installation) covers each platform. Each agent runs in its own [workspace](/docs/concepts/workspaces), and dependent workspaces form a stack that Treq rebases when a lower one changes. Treq starts the agent CLIs listed on the [agent sessions](/docs/concepts/agent-sessions) page, such as Claude Code, Codex and GitHub Copilot CLI, so each one must be installed on the Windows machine.
+
+## Other Options
+
+**Orca** describes itself as "Free and open source for macOS, Windows, and Linux." It runs each agent in its own worktree and has iOS and Android apps that alert you when an agent needs input. See [Treq vs Orca](./treq-vs-orca.mdx).
+
+**emdash Classic** offers a Windows `.msi` installer and a portable `.exe`. Its README says it keeps "every agent isolated in its own Git worktree and branch." See [Treq vs emdash](./treq-vs-emdash.mdx).
+
+**Claude Desktop** runs Claude Code sessions side by side on Windows x64 and ARM64. Turn on **Worktree** before a session starts to give it its own git worktree under `.claude/worktrees/`. On native Windows, Claude Code uses Git Bash for its Bash tool when Git for Windows is installed, and PowerShell otherwise.
+
+**GitHub Copilot app** runs agent sessions on Windows inside a WSL 2 distribution. Choose **New worktree** when you start each session to give it its own working copy.
+
+**Claude Squad** needs tmux and installs with a bash script. Its README does not mention Windows.
+
+## Choose
+
+- **You came from Conductor.** Treq, Orca or emdash Classic.
+- **You came from Herdr.** Keep Herdr, which now runs on Windows, and add worktrees yourself, or move to Orca for worktrees and phone alerts in one app.
+- **Agent tasks depend on each other.** Treq, which stacks dependent workspaces and rebases them.
+- **You only use Claude Code.** Claude Desktop with **Worktree** on.
+
+## Sources
+
+Checked December 5, 2026:
+
+- Conductor: [home page](https://www.conductor.build), [installation](https://www.conductor.build/docs/installation)
+- Herdr: [home page](https://herdr.dev), [Windows support](https://herdr.dev/docs/windows-beta/)
+- Orca: [home page](https://www.orca.dev)
+- emdash: [repository](https://github.com/generalaction/emdash)
+- Paradev: [home page](https://paradev.com)
+- Claude Code: [desktop app](https://code.claude.com/docs/en/desktop), [setup](https://code.claude.com/docs/en/setup)
+- GitHub Copilot app: [agent sessions](https://docs.github.com/en/copilot/how-tos/github-copilot-app/agent-sessions)
+- Claude Squad: [repository](https://github.com/smtg-ai/claude-squad)
+- Treq: [v0.5.1 release](https://github.com/tznc/treq/releases/tag/v0.5.1), [installation](/docs/getting-started/installation)
+
+## Next Steps
+
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field on every platform
+- [Run Claude Code on a Remote Machine over SSH](/learn/how-to/claude-code-remote-ssh): run agents on a Linux box from your Windows machine
+- [Git Worktrees for AI](/learn/git-worktrees-for-ai): why each agent needs its own working copy

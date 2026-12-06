@@ -80,6 +80,25 @@ describe("filter-release-notes.sh", () => {
     );
   });
 
+  it("drops docs entries, scoped or not, and fix(ci)", () => {
+    const notes = [
+      "* docs: add SSH page by @a in https://x/pull/30",
+      "* docs(learn): add pricing guides by @a in https://x/pull/31",
+      "* docs(compare)!: retitle pages by @a in https://x/pull/32",
+      "* fix(ci): share apt cache by @a in https://x/pull/33",
+      "* fix(cli): keep exit code by @a in https://x/pull/34",
+      "* feat(docs-panel): open docs in app by @a in https://x/pull/35",
+      "",
+    ].join("\n");
+    expect(filter(notes).stdout).toBe(
+      [
+        "* fix(cli): keep exit code by @a in https://x/pull/34",
+        "* feat(docs-panel): open docs in app by @a in https://x/pull/35",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("keeps entries that only mention the words later in the title", () => {
     const line =
       "* fix(app): style chore ci test build refactor runner by @a in https://x/pull/7\n";

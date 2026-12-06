@@ -96,7 +96,8 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
   })
 }
 
-/// The files `tree` changes against `wc_commit`'s first parent.
+/// The files `tree` changes against `wc_commit`'s parents merged, as
+/// `jj diff` lists them: a merge working copy lists only its own edits.
 pub(super) fn tree_changes(
   repo: &ReadonlyRepo,
   wc_commit: &Commit,
@@ -104,12 +105,8 @@ pub(super) fn tree_changes(
 ) -> Vec<JjFileChange> {
   use futures::StreamExt as _;
 
-  let parent_tree = match wc_commit.parent_ids().first() {
-    None => repo.store().root_commit().tree(),
-    Some(parent_id) => match repo.store().get_commit(parent_id) {
-      Ok(parent) => parent.tree(),
-      Err(_) => return Vec::new(),
-    },
+  let Ok(parent_tree) = block_on(wc_commit.parent_tree(repo)) else {
+    return Vec::new();
   };
 
   let diff_matcher = repo_root_matcher();
@@ -118,8 +115,6 @@ pub(super) fn tree_changes(
       .diff_stream(tree, &diff_matcher)
       .collect::<Vec<_>>(),
   );
-  // Hunks read against all parents merged, which is the tree diffed here only with one parent.
-  let content_ids = wc_commit.parent_ids().len() <= 1;
 
   let mut changes = Vec::new();
   for entry in diff_entries {
@@ -134,13 +129,11 @@ pub(super) fn tree_changes(
     } else {
       "M"
     };
-    let content_id = content_ids.then(|| {
-      format!(
-        "{}>{}",
-        tree_value_id(&values.before),
-        tree_value_id(&values.after)
-      )
-    });
+    let content_id = Some(format!(
+      "{}>{}",
+      tree_value_id(&values.before),
+      tree_value_id(&values.after)
+    ));
     changes.push(JjFileChange {
       path: file_path,
       status: status.to_string(),
@@ -148,9 +141,26 @@ pub(super) fn tree_changes(
       changed_line_count: 0,
       diff_deferred: false,
       content_id,
+      mode_change: mode_change(git_mode(&values.before), git_mode(&values.after)),
     });
   }
   changes
+}
+
+/// A resolved side's git file mode (`100644`, `100755`, `120000`...).
+fn git_mode(value: &MergedTreeValue) -> Option<&'static str> {
+  match value.as_resolved()?.as_ref()? {
+    TreeValue::File { executable, .. } => Some(if *executable { "100755" } else { "100644" }),
+    TreeValue::Symlink(_) => Some("120000"),
+    TreeValue::GitSubmodule(_) => Some("160000"),
+    TreeValue::Tree(_) => Some("040000"),
+  }
+}
+
+/// The file modes before and after, when the change sets a new one.
+pub(super) fn mode_change(before: Option<&str>, after: Option<&str>) -> Option<(String, String)> {
+  let (before, after) = (before?, after?);
+  (before != after).then(|| (before.to_string(), after.to_string()))
 }
 
 /// Names one side of a path in a tree diff by its object ids.
@@ -185,13 +195,9 @@ pub(super) fn snapshot_is_empty(
   let Ok(wc_commit) = loaded.repo.store().get_commit(wc_commit_id) else {
     return Ok(true);
   };
-  // Against the first parent, as `jj_get_changed_files` lists changes.
-  let parent_tree = match wc_commit.parent_ids().first() {
-    None => loaded.repo.store().root_commit().tree(),
-    Some(parent_id) => match loaded.repo.store().get_commit(parent_id) {
-      Ok(parent) => parent.tree(),
-      Err(_) => return Ok(true),
-    },
+  // Against the parents merged, as `jj_get_changed_files` lists changes.
+  let Ok(parent_tree) = block_on(wc_commit.parent_tree(loaded.repo.as_ref())) else {
+    return Ok(true);
   };
   if parent_tree.tree_ids() == tree.tree_ids() {
     return Ok(true);

@@ -289,7 +289,7 @@ pub fn row_title(title: &str, number: u64, p: &Palette) -> Div {
     .gap_2()
     .min_w_0()
     .child(
-      ui::text(div(), TextSize::Lg)
+      ui::text(div(), TextSize::Sm)
         .font_weight(FontWeight::MEDIUM)
         .min_w_0()
         .truncate()
