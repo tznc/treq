@@ -20,7 +20,7 @@ Treq is a Stacking ADE built around linked workspaces, auto-rebase, and comments
 | Review surface | PR-style diffs, comments sent back to the agent | Review surfaces inside a broader ADE |
 | Stacked changes | Core workflow | Not emphasized publicly |
 | Auto-rebase | Core workflow | Not emphasized publicly |
-| Provider support | Claude, Codex, Cursor, and Copilot | 34 supported agent CLIs in public materials |
+| Provider support | Claude, Codex, Cursor (now Grok Build), Copilot, Devin and Gemini | 34 supported agent CLIs in public materials |
 | Remote work | [Roadmap](/roadmap): SSH remote development | SSH remote work, cloud workspaces, enterprise on-your-infra |
 | License | Apache 2.0 | Apache 2.0 |
 | Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Open source desktop app, cloud in early access |
@@ -51,7 +51,7 @@ Both use Apache 2.0, so licensing does not separate them.
 
 ## Where They Differ
 
-Emdash covers more of the environment around each agent. It supports many providers, remote execution, cloud workspaces, and team deployment. This model fits teams whose agents run across different tools and machines. Treq lists Claude, Codex, and Cursor. If you need a long tail of CLI agents today, Emdash is the broader catalog.
+Emdash covers more of the environment around each agent. It supports many providers, remote execution, cloud workspaces, and team deployment. This model fits teams whose agents run across different tools and machines. Treq lists six: Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. If you need a long tail of CLI agents today, Emdash is the broader catalog.
 
 Treq makes the stack the main unit of work. Each workspace holds one reviewable layer and names the layer below it. Auto-rebase keeps higher workspaces current as lower workspaces change. That is how Treq handles stale branches while you iterate on reviews. Git worktree isolation, which most ADEs share, does not rebase a dependent chain by itself. See [git worktrees versus clones](/learn/concepts/git/git-worktrees-vs-clones) for the isolation tradeoffs, then [workspaces](/docs/concepts/workspaces) for why Treq uses Jujutsu on top of Git.
 
