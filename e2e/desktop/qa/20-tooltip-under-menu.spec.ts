@@ -12,8 +12,10 @@ test("tooltip-under-menu: no tooltip while a context menu is open", async ({ pag
   await target.hover();
   await target.click({ button: "right" });
   await settle(page, 800);
-  // Move onto a row action under the open menu, past the tooltip delay.
-  await target.getByRole("button", { name: "Stack on this…" }).hover();
+  // Move onto the home row's action under the open menu, past the tooltip delay.
+  const home = row(page, "main").first();
+  await home.hover();
+  await home.getByRole("button", { name: "Start agent" }).hover();
   await settle(page, 1500);
 
   await capture(page, {

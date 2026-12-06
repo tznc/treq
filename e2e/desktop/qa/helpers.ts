@@ -1,7 +1,7 @@
 // Navigation the QA specs share. Every spec starts from `ready`, so one
 // area can run alone (`--grep`).
 import { execFileSync } from "node:child_process";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { mod } from "../fixture.ts";
 
 export { mod };
@@ -174,4 +174,11 @@ export function noteMiss(note: (what: string) => void, action: string): (err: un
     note(`${action} missed: ${err instanceof Error ? err.message.split("\n")[0] : "non-Error rejection"}`);
     return null;
   };
+}
+
+/** Picks `item` (Start agent, Open shell, Stack on this…) from a workspace
+ * row's right-click menu. */
+export async function pickFromMenu(page: Page, target: Locator, item: string): Promise<void> {
+  await target.click({ button: "right" });
+  await page.getByRole("menuitem", { name: item }).click();
 }
