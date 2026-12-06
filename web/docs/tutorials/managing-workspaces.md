@@ -45,7 +45,7 @@ In `.treq/workspaces/{branch-name}/` relative to your repository.
 <details>
 <summary>Can I use my regular editor?</summary>
 
-Yes. Open the workspace directory in VS Code, Cursor, or any editor.
+Yes. Open the workspace directory in VS Code, Cursor (now Grok Build), or any editor.
 
 </details>
 

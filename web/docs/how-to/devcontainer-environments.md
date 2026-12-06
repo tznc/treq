@@ -17,7 +17,7 @@ A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) 
 
 - A running Docker engine (Docker Desktop or equivalent).
 - The Dev Containers CLI on `PATH`: `npm install -g @devcontainers/cli`.
-- Other agent CLIs you want to run (Codex, Cursor and so on) installed inside the container, for example with a Dev Container Feature in your `devcontainer.json`.
+- Other agent CLIs you want to run (Codex, Cursor (now Grok Build) and so on) installed inside the container, for example with a Dev Container Feature in your `devcontainer.json`.
 
 ## Claude Code in the container
 
