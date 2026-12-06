@@ -222,7 +222,7 @@ pub struct FileBrowserView {
   pub(super) finish_open: bool,
   use_idle: bool,
   pub(super) discard_dialog: bool,
-  hydrated: Option<(String, i64)>,
+  hydrated: Option<(String, Option<i64>)>,
   pub(super) search: Find,
   /// Every find match: its line (0-based) and byte range.
   pub(super) matches: Vec<(usize, Range<usize>)>,
@@ -856,8 +856,7 @@ impl FileBrowserView {
     let (Some(draft), Some(path)) = (self.draft.take(), self.selected.clone()) else {
       return;
     };
-    // The review is kept per workspace; the home repository has none.
-    if !text.is_empty() && self.parent.workspace_id().is_some() {
+    if !text.is_empty() {
       self.comments.push(LineComment {
         id: uuid::Uuid::new_v4().to_string(),
         file_path: self.rel(&path),
@@ -932,9 +931,7 @@ impl FileBrowserView {
   // The kept review.
 
   fn hydrate_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let key = (self.parent.repo_path.clone(), id);
     if self.hydrated.as_ref() == Some(&key) {
       return;
@@ -958,9 +955,7 @@ impl FileBrowserView {
 
   /// Writes the review after edits settle, or forgets it once empty.
   fn save_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let repo = self.parent.repo_path.clone();
     if self.comments.is_empty() && self.summary.trim().is_empty() {
       self._save = None;
