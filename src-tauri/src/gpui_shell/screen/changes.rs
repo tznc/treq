@@ -45,14 +45,16 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
-    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, path_tip,
-    pending_label, renamed_to, review_prompt, section_label, select_all_label, split_path, stashed,
-    total_lines, visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost,
-    CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging,
-    BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, markdown_runs,
+    path_tip, pending_label, renamed_to, review_prompt, section_label, select_all_label,
+    split_path, stashed, total_lines, visible_committed_at, with_moved_from, Body, BodyInput,
+    ChangedFile, ChangesHost, CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host,
+    List, Run, Snapshot, Staging, BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT,
+    LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
+  file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
   ActionSink, ScreenAction,
@@ -212,6 +214,8 @@ pub struct ChangesView {
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
+  /// Markdown files whose hunks show drawn as Markdown.
+  pub(super) previews: HashSet<String>,
   /// Lines read by "Show more lines", by file, hunk and side.
   pub(super) context: HashMap<(String, usize, Dir), Vec<String>>,
   /// Hunks whose last read below came back short: the file ends there.
@@ -322,6 +326,7 @@ impl ChangesView {
       hide_generated: false,
       changeset_expanded: false,
       viewed: HashMap::new(),
+      previews: HashSet::new(),
       context: HashMap::new(),
       context_ended: HashSet::new(),
       message: String::new(),
@@ -394,6 +399,7 @@ impl ChangesView {
       self.loaded_generated.clear();
       self.changeset_expanded = false;
       self.viewed.clear();
+      self.previews.clear();
       self.context.clear();
       self.context_ended.clear();
       self.message.clear();
@@ -1493,6 +1499,17 @@ impl ChangesView {
     if !self.expanded_large.remove(path) {
       self.expanded_large.insert(path.to_string());
     }
+    cx.notify();
+  }
+
+  /// Switches a Markdown file between its diff and its hunks drawn as Markdown.
+  fn set_preview(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+    if on {
+      self.previews.insert(path.to_string());
+    } else {
+      self.previews.remove(path);
+    }
+    self.layout_gen += 1;
     cx.notify();
   }
 
@@ -3346,9 +3363,57 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
+      Body::Preview => card.child(self.markdown_diff(&path, p)),
       Body::Collapsed | Body::Bare => card,
     }
     .into_any_element()
+  }
+
+  /// A Markdown file's hunks drawn as Markdown, removed and added runs
+  /// marked like diff lines; a rule between hunks.
+  fn markdown_diff(&self, path: &str, p: &Palette) -> impl IntoElement {
+    let hunks = self.shown_hunks(path).map(|d| d.hunks.clone());
+    let mut blocks: Vec<gpui::AnyElement> = Vec::new();
+    for (h, hunk) in hunks.iter().flat_map(|h| h.iter()).enumerate() {
+      if h > 0 {
+        blocks.push(div().h_px().mx_8().my_2().bg(p.border).into_any_element());
+      }
+      for (i, (run, text)) in markdown_runs(&hunk.lines).into_iter().enumerate() {
+        let (label, tone) = match run {
+          Run::Context => ("Unchanged", None),
+          Run::Added => ("Added", Some(Tone::DiffAdded)),
+          Run::Removed => ("Removed", Some(Tone::DiffRemoved)),
+        };
+        let block = div()
+          .id(SharedString::from(format!("diff-markdown-{path}-{h}-{i}")))
+          .role(gpui::Role::Group)
+          .aria_label(format!("{label}: {text}"))
+          .px_8()
+          .py_1()
+          .when_some(tone, |this, tone| {
+            this
+              .bg(tone.tint(p))
+              .border_l_2()
+              .border_color(tone.color(p))
+          })
+          .child(super::code::markdown(
+            format!("diff-markdown-{path}-{h}-{i}"),
+            &text,
+            self.dark,
+          ))
+          .test_support();
+        blocks.push(block.into_any_element());
+      }
+    }
+    div()
+      .id(SharedString::from(format!("diff-markdown-{path}")))
+      .role(gpui::Role::Group)
+      .aria_label(format!("Preview of {path}"))
+      .flex()
+      .flex_col()
+      .py_2()
+      .children(blocks)
+      .test_support()
   }
 
   /// A card's file header: its path, actions and counts.
@@ -3603,6 +3668,27 @@ impl ChangesView {
             .test_support(),
           cx,
         ),
+      );
+    }
+    if is_markdown(path) && draws_hunks(path, status) {
+      let file = path.to_string();
+      let view = cx.entity().downgrade();
+      right = right.child(
+        ui::Tabs::new(SharedString::from(format!("markdown-view-{path}")), p)
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-code-{path}")),
+            "Code",
+          ))
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-preview-{path}")),
+            "Preview",
+          ))
+          .selected(usize::from(self.previews.contains(path)))
+          .on_select(move |ix, _, cx| {
+            if let Err(err) = view.update(cx, |view, cx| view.set_preview(&file, ix == 1, cx)) {
+              log::debug!("Markdown preview tab: the Changes view is gone: {err}");
+            }
+          }),
       );
     }
     let file = path.to_string();
