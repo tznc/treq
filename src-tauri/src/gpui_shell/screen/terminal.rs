@@ -87,8 +87,8 @@ const MAXIMIZE_KEYS: &str = if cfg!(target_os = "macos") {
 } else {
   "Super + Ctrl + J"
 };
-/// `RemoteTerminalPanel`'s xterm font size.
-const REMOTE_FONT_SIZE: f32 = 13.;
+/// `RemoteTerminalPanel`'s xterm font size: mono beside 13px sans.
+const REMOTE_FONT_SIZE: f32 = 12.;
 /// `h-8`: a remote session's header.
 const REMOTE_HEADER_HEIGHT: f32 = 32.;
 

@@ -263,7 +263,7 @@ impl Density {
   /// gpui-kit's body and mono text sizes.
   pub fn font_sizes(self) -> (f32, f32) {
     match self {
-      Density::Desktop => (13., 13.),
+      Density::Desktop => (13., 12.),
       Density::Touch => (15., 13.),
     }
   }

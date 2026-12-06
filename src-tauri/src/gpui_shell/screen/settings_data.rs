@@ -393,12 +393,13 @@ pub const FONT_SIZES: [(u32, &str); 5] = [
 
 pub const DEFAULT_FONT_SIZE: u32 = 13;
 
-/// The terminal's unzoomed size: the stored size snapped to a preset, so the
-/// old 14px default reads as Medium.
+/// The terminal's unzoomed mono size: the stored size snapped to a preset (so
+/// the old 14px default reads as Medium), drawn a step below the sans size.
 pub fn terminal_font_size(stored: Option<&str>) -> f32 {
-  stored
+  let preset = stored
     .and_then(|v| v.parse::<f32>().ok())
-    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32)) as f32
+    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32));
+  treq_ui::mono_px(preset as f32)
 }
 
 /// `nearestFontSizePreset`: older builds allowed any size from 8 to 32.
@@ -766,13 +767,14 @@ mod save_timing_tests {
   use super::*;
 
   #[test]
-  fn terminal_text_defaults_to_the_ui_body_size() {
-    let (body, _) = treq_ui::theme::Density::Desktop.font_sizes();
-    assert_eq!(terminal_font_size(None), body);
-    assert_eq!(terminal_font_size(Some("junk")), body);
-    // The old 14px default reads as the body size.
-    assert_eq!(terminal_font_size(Some("14")), body);
-    assert_eq!(terminal_font_size(Some("16")), 16.);
+  fn terminal_text_defaults_to_the_code_size() {
+    let code = treq_ui::TextSize::Code.metrics().0;
+    assert_eq!(terminal_font_size(None), code);
+    assert_eq!(terminal_font_size(Some("junk")), code);
+    // The old 14px default reads as Medium.
+    assert_eq!(terminal_font_size(Some("14")), code);
+    // Presets are sans sizes; mono draws a step smaller.
+    assert_eq!(terminal_font_size(Some("16")), 15.);
   }
 
   #[test]

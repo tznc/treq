@@ -2221,7 +2221,7 @@ impl CodeView {
     let font = self
       .settings
       .as_ref()
-      .map_or(super::settings_data::DEFAULT_FONT_SIZE as f32, |s| {
+      .map_or(super::settings_data::terminal_font_size(None), |s| {
         s.font_size
       });
     let home = self.parent.workspace.is_none();
