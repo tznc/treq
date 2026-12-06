@@ -27,6 +27,7 @@ fn terminal_pane_opens_the_active_agent_session(cx: &mut TestAppContext) {
       agent: Some("codex".into()),
       workspace_path: None,
       profile: None,
+      review: false,
     },
   );
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -143,6 +144,25 @@ fn terminal_pane_starts_the_agent_in_its_profiles_default_mode(cx: &mut TestAppC
   let calls = start_in_mode(cx, None);
   assert!(
     calls.contains(&"prepare mode fast None".to_string()),
+    "{calls:?}"
+  );
+}
+
+#[gpui::test]
+fn terminal_pane_starts_a_review_session_as_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      pending_prompt: Some("Review it".into()),
+      review: true,
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"prepare claude Some(\"Review it\") review".to_string()),
     "{calls:?}"
   );
 }
@@ -2171,6 +2191,7 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
       agent: None,
       workspace_path: Some("/repo/.treq/workspaces/b".into()),
       profile: None,
+      review: false,
     },
   );
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
