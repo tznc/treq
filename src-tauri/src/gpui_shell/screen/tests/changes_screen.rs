@@ -2611,16 +2611,30 @@ fn changes_host_with_markdown() -> FakeHost {
 /// Markdown, removed and added text marked; other files offer no preview.
 #[gpui::test]
 fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let preview = || by::role(gpui::Role::Group).name("Preview of README.md");
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
   assert!(!h.shows(gpui::Role::Tab, "Preview"));
 
   let (mut h, host) = workspace_harness(cx, changes_host_with_markdown(), changes_route());
   assert!(h.shows(gpui::Role::Tab, "Preview"));
-  assert!(!h.drawn("diff-markdown-preview"));
+  assert!(h.rendered().query_by_role(preview()).is_none());
   h.click("markdown-preview-README.md");
-  assert!(h.drawn("diff-markdown-preview"));
-  assert!(h.drawn("diff-markdown-removed"));
-  assert!(h.drawn("diff-markdown-added"));
+  let screen = h.rendered();
+  let card = screen.get_by_role(preview());
+  let blocks: Vec<String> = within(&card)
+    .get_all_by_role(by::role(gpui::Role::Group))
+    .iter()
+    .filter_map(|block| block.name())
+    .collect();
+  assert_eq!(
+    blocks,
+    vec![
+      "Unchanged: # Title".to_string(),
+      "Removed: Old **text**".to_string(),
+      "Added: New **text**".to_string(),
+    ]
+  );
   // The preview draws the hunks it has, not the whole file.
   assert!(
     !host
@@ -2631,5 +2645,5 @@ fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
     host.calls()
   );
   h.click("markdown-code-README.md");
-  assert!(!h.drawn("diff-markdown-preview"));
+  assert!(h.rendered().query_by_role(preview()).is_none());
 }

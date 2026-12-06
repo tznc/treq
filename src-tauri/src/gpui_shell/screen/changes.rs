@@ -3368,39 +3368,47 @@ impl ChangesView {
   /// marked like diff lines; a rule between hunks.
   fn markdown_diff(&self, path: &str, p: &Palette) -> impl IntoElement {
     let hunks = self.shown_hunks(path).map(|d| d.hunks.clone());
-    let mut preview = div()
-      .selector("diff-markdown-preview")
-      .flex()
-      .flex_col()
-      .py_2();
+    let mut blocks: Vec<gpui::AnyElement> = Vec::new();
     for (h, hunk) in hunks.iter().flat_map(|h| h.iter()).enumerate() {
       if h > 0 {
-        preview = preview.child(div().h_px().mx_8().my_2().bg(p.border));
+        blocks.push(div().h_px().mx_8().my_2().bg(p.border).into_any_element());
       }
       for (i, (run, text)) in markdown_runs(&hunk.lines).into_iter().enumerate() {
-        let block = div().px_8().py_1().child(super::code::markdown(
-          format!("diff-markdown-{path}-{h}-{i}"),
-          &text,
-          self.dark,
-        ));
-        let marked = |block: Div, tone: Tone| {
-          block
-            .bg(tone.tint(p))
-            .border_l_2()
-            .border_color(tone.color(p))
+        let (label, tone) = match run {
+          Run::Context => ("Unchanged", None),
+          Run::Added => ("Added", Some(Tone::DiffAdded)),
+          Run::Removed => ("Removed", Some(Tone::DiffRemoved)),
         };
-        preview = preview.child(match run {
-          Run::Context => block.into_any_element(),
-          Run::Added => marked(block, Tone::DiffAdded)
-            .selector("diff-markdown-added")
-            .into_any_element(),
-          Run::Removed => marked(block, Tone::DiffRemoved)
-            .selector("diff-markdown-removed")
-            .into_any_element(),
-        });
+        let block = div()
+          .id(SharedString::from(format!("diff-markdown-{path}-{h}-{i}")))
+          .role(gpui::Role::Group)
+          .aria_label(format!("{label}: {text}"))
+          .px_8()
+          .py_1()
+          .when_some(tone, |this, tone| {
+            this
+              .bg(tone.tint(p))
+              .border_l_2()
+              .border_color(tone.color(p))
+          })
+          .child(super::code::markdown(
+            format!("diff-markdown-{path}-{h}-{i}"),
+            &text,
+            self.dark,
+          ))
+          .test_support();
+        blocks.push(block.into_any_element());
       }
     }
-    preview
+    div()
+      .id(SharedString::from(format!("diff-markdown-{path}")))
+      .role(gpui::Role::Group)
+      .aria_label(format!("Preview of {path}"))
+      .flex()
+      .flex_col()
+      .py_2()
+      .children(blocks)
+      .test_support()
   }
 
   /// A card's file header: its path, actions and counts.
@@ -3576,9 +3584,9 @@ impl ChangesView {
           ))
           .selected(usize::from(self.previews.contains(path)))
           .on_select(move |ix, _, cx| {
-            view
-              .update(cx, |view, cx| view.set_preview(&file, ix == 1, cx))
-              .ok();
+            if let Err(err) = view.update(cx, |view, cx| view.set_preview(&file, ix == 1, cx)) {
+              log::debug!("Markdown preview tab: the Changes view is gone: {err}");
+            }
           }),
       );
     }
