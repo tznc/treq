@@ -37,6 +37,18 @@ test('llms.txt links every page under its section', () => {
   expect(txt).toMatch(/## Compare\n\n- \[Treq vs Orca\]\(https:\/\/treq\.dev\/compare\/treq-vs-orca\.md\)\n/);
 });
 
+test('llms.txt tells Treq apart from the Python treq library', () => {
+  const txt = buildLlmsTxt([], {title: 'Treq', description: 'Summary', url: 'https://treq.dev'});
+  expect(txt).toMatch(/^# Treq\n\n> Summary\n\nTreq is not treq, the Python HTTP library built on Twisted\.\n/);
+});
+
+// The tagline is the llms.txt summary and the homepage meta description.
+test('the site tagline says what Treq is and fits a meta description', () => {
+  const tagline = require('../docusaurus.config').default.tagline ?? '';
+  expect(tagline).toMatch(/^Treq is a free, open-source desktop app for macOS, Windows and Linux\. /);
+  expect(tagline.length).toBeLessThanOrEqual(160);
+});
+
 test('llms-full.txt inlines page content', () => {
   const txt = buildLlmsFullTxt(collectMarkdownPages(fixtureSite()), {
     title: 'Treq',
