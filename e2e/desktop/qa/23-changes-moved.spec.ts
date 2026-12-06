@@ -42,7 +42,7 @@ test("changes moved: an unedited folder move lists as Moved", async ({ page }) =
       title: "packages/web moved to packages/web-app without edits",
       expectations: [
         "Each moved file has one card ending in its whole new path `-> …/web-app/...`; a long old path is cut from its start (`…`), never the new one",
-        "Those cards carry a blue Moved label and no Deleted label or +/- counts",
+        "Those cards carry a blue Moved label right after the copy button, and no Deleted label or +/- counts",
         "alerting.ts still shows its edited diff as before",
       ],
     });

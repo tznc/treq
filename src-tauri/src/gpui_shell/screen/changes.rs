@@ -3571,7 +3571,16 @@ impl ChangesView {
                 .as_ref()
                 .is_some_and(|s| s.purely_committed(path)))
             .then(|| badge("Committed", Tone::Neutral)),
-          ),
+          )
+          .children(moved.then(|| {
+            div()
+              .id(SharedString::from(format!("moved-badge-{path}")))
+              .role(gpui::Role::Label)
+              .aria_label("Moved")
+              .flex_none()
+              .test_support()
+              .child(badge("Moved", Tone::Primary))
+          })),
       );
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
@@ -3626,16 +3635,7 @@ impl ChangesView {
         cx,
       ),
     );
-    if moved {
-      right = right.child(
-        div()
-          .id(SharedString::from(format!("moved-badge-{path}")))
-          .role(gpui::Role::Label)
-          .aria_label("Moved")
-          .test_support()
-          .child(badge("Moved", Tone::Primary)),
-      );
-    } else if renamed {
+    if renamed && !moved {
       right = right.child(badge("Renamed", Tone::Primary));
     }
     let deleted = status == "D";
