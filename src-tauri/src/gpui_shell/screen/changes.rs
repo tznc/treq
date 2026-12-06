@@ -2989,11 +2989,7 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // The row's only trailing element, at the committed rows' right edge,
-    // so the path runs up to it. The buttons sit over the path's tail, on
-    // the row's fill, and swap with it. Visibility, not display: a hover
-    // that changes layout can skip a child's prepaint and then panic in
-    // paint. Hidden buttons also take no clicks meant for the path.
+    // Hidden by visibility, not display, while the buttons show: a layout change can panic in paint.
     let letter = div().flex_none().child(self.status_letter(
       format!("{list:?}-{}", file.path),
       &file.status,
