@@ -1908,7 +1908,7 @@ impl CommitsView {
           div()
             .ml_2()
             .truncate()
-            .font_family(theme::MONO_FONT)
+            .map(ui::mono)
             .text_color(p.muted_foreground)
             .child(format!("- {label}")),
         );
@@ -2494,7 +2494,7 @@ impl CommitsView {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(file.path.clone()),
     )
     .trailing(

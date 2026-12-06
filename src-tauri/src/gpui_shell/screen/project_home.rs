@@ -366,7 +366,7 @@ impl ProjectHomeView {
               .pl(zpx(*depth as f32 * 12.))
               .child(ui::icon(theme::ICON_PR, 12., p.muted_foreground))
               .child(
-                ui::text(div(), TextSize::Sm)
+                ui::text(div(), TextSize::Code)
                   .font_family(theme::MONO_FONT)
                   .truncate()
                   .child(branch.clone()),
@@ -494,7 +494,7 @@ impl ProjectHomeView {
                   .child(file.status.clone()),
               )
               .child(
-                ui::text(div(), TextSize::Sm)
+                ui::text(div(), TextSize::Code)
                   .font_family(theme::MONO_FONT)
                   .min_w_0()
                   .truncate()
@@ -835,7 +835,7 @@ fn repo_title(repo: &RepoCard, p: &theme::Palette) -> impl IntoElement {
         .child(repo.label.clone()),
     )
     .children(repo.home_ref.clone().map(|branch| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .text_color(p.muted_foreground)
         .child(branch)

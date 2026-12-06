@@ -185,7 +185,7 @@ impl Render for FilePicker {
             .gap_3()
             .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
             .child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .font_family(theme::MONO_FONT)
                 .min_w_0()
                 .truncate()

@@ -3239,8 +3239,7 @@ impl ChangesView {
       .child(div().when(pinned, |this| this.invisible()).child(header))
       .children(self.file_comments(&path, p, cx));
     let muted = p.muted_foreground;
-    let placeholder =
-      |el: ObservedElement<gpui::Stateful<Div>>| div().font_family(theme::MONO_FONT).child(el);
+    let placeholder = |el: ObservedElement<gpui::Stateful<Div>>| div().map(ui::mono).child(el);
     match kind {
       Body::Binary | Body::Deleted => card.child(placeholder(
         div()
@@ -3569,7 +3568,7 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_1()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .child(
             div()
               .text_color(Tone::DiffAdded.color(p))
@@ -3635,7 +3634,7 @@ impl ChangesView {
     let region = &conflict.region;
     let (left_deleted, right_deleted) = deleted_sides(region);
     let mut pre = div()
-      .font_family(theme::MONO_FONT)
+      .map(ui::mono)
       .bg(p.muted.opacity(0.3))
       .p_3()
       .rounded(radius::SM);

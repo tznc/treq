@@ -1315,7 +1315,7 @@ impl WorkspaceView {
     cx: &mut Context<Self>,
   ) -> ObservedElement<gpui::Stateful<Div>> {
     let mono_title = |text: &str| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .font_weight(FontWeight::SEMIBOLD)
         .min_w_0()
@@ -1372,7 +1372,7 @@ impl WorkspaceView {
         left = left
           .child(ui::icon(theme::ICON_ARROW_RIGHT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .text_color(p.muted_foreground)
               .min_w_0()
@@ -1883,7 +1883,7 @@ async fn in_front(this: &WeakEntity<WorkspaceView>, cx: &mut gpui::AsyncWindowCo
 
 /// One of `LocDiffMarker`'s counts, `+N` or `-N`, in its tone's color.
 pub(super) fn loc_count(text: String, color: Hsla) -> Div {
-  ui::text(div(), TextSize::Sm)
+  ui::text(div(), TextSize::Code)
     .font_family(theme::MONO_FONT)
     .text_color(color)
     .child(text)

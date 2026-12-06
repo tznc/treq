@@ -1629,7 +1629,7 @@ impl FileBrowserView {
   ) -> gpui::AnyElement {
     let id = SharedString::from(format!("file-tree-{}", self.rel(&entry.path)));
     let mono = |text: &str, color: Hsla| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .min_w_0()
         .truncate()
@@ -1837,7 +1837,7 @@ impl FileBrowserView {
         .size_full()
         .relative()
         .child(
-          ui::text(div(), TextSize::Sm)
+          ui::text(div(), TextSize::Code)
             .size_full()
             .font_family(theme::MONO_FONT)
             .child(
@@ -1878,7 +1878,7 @@ impl FileBrowserView {
       .gap_3()
       .min_w_0()
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("file-content-path")
           .role(gpui::Role::Heading)
           .aria_label(rel.clone())

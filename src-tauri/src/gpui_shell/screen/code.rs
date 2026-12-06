@@ -1896,7 +1896,7 @@ impl CodeView {
           .child(ui::icon(theme::ICON_ARROW_DOWN, 14., p.muted_foreground)),
       )
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .flex_1()
           .min_w_0()
           .font_family(theme::MONO_FONT)
@@ -1950,7 +1950,7 @@ impl CodeView {
       .mb_4()
       .child(ui::icon(theme::ICON_BRANCH_BOLD, 16., p.muted_foreground))
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .font_family(theme::MONO_FONT)
           .font_weight(FontWeight::SEMIBOLD)
           .min_w_0()
@@ -1975,13 +1975,7 @@ impl CodeView {
             b.icon(theme::ICON_BRANCH_BOLD, 16.)
           }
         })
-        .child(
-          div()
-            .font_family(theme::MONO_FONT)
-            .min_w_0()
-            .truncate()
-            .child(label),
-        )
+        .child(div().map(ui::mono).min_w_0().truncate().child(label))
         .child(ui::icon(
           theme::ICON_CHEVRON_DOWN,
           16.,
@@ -2727,16 +2721,12 @@ impl CodeView {
         div()
           .flex()
           .child("Diverged from\u{a0}")
-          .child(
-            div()
-              .font_family(theme::MONO_FONT)
-              .child(log.target_branch.clone()),
-          )
+          .child(div().map(ui::mono).child(log.target_branch.clone()))
           .when_some(log.merge_base_id.clone(), |this, base| {
             this.child(
               div()
                 .ml_1()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .opacity(0.6)
                 .child(format!("@ {base}")),
             )
@@ -2841,7 +2831,7 @@ impl CodeView {
         },
         |this, label| {
           this.child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .mt_0p5()
               .font_family(theme::MONO_FONT)
               .text_color(p.muted_foreground)

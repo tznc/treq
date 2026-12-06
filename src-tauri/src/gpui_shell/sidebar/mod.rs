@@ -1259,7 +1259,7 @@ impl Sidebar {
           repo.home_ref.clone().filter(|_| !repo.missing),
           |this, home_ref| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .min_w_0()
                 .truncate()
                 .font_family(theme::MONO_FONT)
@@ -1273,7 +1273,7 @@ impl Sidebar {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(label.clone())
         .into_any_element(),
     };
