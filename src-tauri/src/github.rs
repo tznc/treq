@@ -2485,7 +2485,7 @@ pub(crate) fn suggestion_put_body(
   let bytes = b64
     .decode(encoded)
     .map_err(|e| format!("Bad file contents: {e}"))?;
-  let text = String::from_utf8(bytes).map_err(|_| "The file is not text".to_string())?;
+  let text = String::from_utf8(bytes).map_err(|e| format!("The file is not text: {e}"))?;
   let spliced = splice_suggestion(&text, (c.start_line, c.end_line), &c.original, &c.suggested)?;
   Ok(serde_json::json!({
     "message": c.message,
