@@ -3224,5 +3224,6 @@ pub(super) fn review_launch(
     session_name: Some("AI Review".into()),
     link,
     profile: None,
+    review: false,
   }
 }
