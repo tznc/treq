@@ -393,13 +393,17 @@ pub const FONT_SIZES: [(u32, &str); 5] = [
 
 pub const DEFAULT_FONT_SIZE: u32 = 13;
 
-/// The terminal's unzoomed mono size: the stored size snapped to a preset (so
-/// the old 14px default reads as Medium), drawn a step below the sans size.
-pub fn terminal_font_size(stored: Option<&str>) -> f32 {
-  let preset = stored
+/// The stored terminal size snapped to a preset, so the old 14px default
+/// reads as Medium.
+pub fn terminal_preset(stored: Option<&str>) -> u32 {
+  stored
     .and_then(|v| v.parse::<f32>().ok())
-    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32));
-  treq_ui::mono_px(preset as f32)
+    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32))
+}
+
+/// The terminal's unzoomed mono size: a step below its preset's sans size.
+pub fn terminal_font_size(stored: Option<&str>) -> f32 {
+  treq_ui::mono_px(terminal_preset(stored) as f32)
 }
 
 /// `nearestFontSizePreset`: older builds allowed any size from 8 to 32.
@@ -765,6 +769,15 @@ pub fn save_repo_settings(
 #[cfg(test)]
 mod save_timing_tests {
   use super::*;
+
+  #[test]
+  fn terminal_size_snaps_to_a_preset() {
+    assert_eq!(terminal_preset(None), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("junk")), DEFAULT_FONT_SIZE);
+    // The old 14px default reads as Medium.
+    assert_eq!(terminal_preset(Some("14")), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("16")), 16);
+  }
 
   #[test]
   fn preview_features_omit_logs() {
