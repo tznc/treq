@@ -16,6 +16,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import { appBinary, port } from "../env.ts";
 import { appEnv, makeFixture } from "../harness.ts";
 import { capture, theme } from "./capture.ts";
+import { pickFromMenu } from "./helpers.ts";
 
 const env = {
   host: process.env.QA_SSH_HOST ?? "",
@@ -226,7 +227,7 @@ test("ssh remote: shell, Changes, Commits and agent", async () => {
   const row = page.getByRole("button", { name: WORKSPACE, exact: true });
   await row.click();
   await row.hover();
-  await row.getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row, "Open shell");
   await page.waitForTimeout(4000);
   await page.mouse.click(700, 780);
   await page.keyboard.type(
@@ -318,7 +319,7 @@ for (const [label, row, bin] of [
     const workspace = page.getByRole("button", { name: WORKSPACE, exact: true });
     await workspace.click();
     await workspace.hover();
-    await workspace.getByRole("button", { name: "Start agent" }).click();
+    await pickFromMenu(page, workspace, "Start agent");
     await page.waitForTimeout(12_000);
     await shot(`agent-${bin}`, `${label}: the real CLI's first-run screen`, [
       `The agent pane, titled '${bin.replace("-", "_")}-…', shows ${label}'s own welcome or sign-in screen`,
@@ -351,7 +352,7 @@ test("ssh remote: install Claude Code and run it as an agent", async () => {
     "`claude --version` prints the installed version",
   ]);
   await row.hover();
-  await row.getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row, "Start agent");
   await page.waitForTimeout(10_000);
   await shot("agent", "Claude Code running as a remote agent", [
     "The agent pane runs the real Claude Code TUI on the server, in the workspace directory",
@@ -366,7 +367,7 @@ test("ssh remote: dropped connection reattaches on its own", async () => {
   const workspace = page.getByRole("button", { name: WORKSPACE, exact: true });
   await workspace.click();
   await workspace.hover();
-  await workspace.getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, workspace, "Open shell");
   await page.waitForTimeout(4000);
   await page.mouse.click(700, 780);
   await page.keyboard.type("echo before-drop-$((40+2))\n");
@@ -443,7 +444,7 @@ test("ssh remote: switching the machine to tmux keeps its terminals in tmux", as
   await expect(row).toBeVisible({ timeout: 60_000 });
   await row.click();
   await row.hover();
-  await row.getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row, "Open shell");
   await page.waitForTimeout(4000);
   await page.mouse.click(700, 780);
   await page.keyboard.type("echo in-tmux-$((6*7))\n");

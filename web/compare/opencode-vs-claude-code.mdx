@@ -21,7 +21,7 @@ OpenCode and Claude Code are terminal [coding agents](/learn/concepts/ai-enginee
 | Permission rules | Ordered `allow`, `ask` and `deny` rules per action and path, per agent | Allow, ask and deny rules, plus modes such as `plan`, `acceptEdits` and `auto` |
 | OS sandbox | None. Shell commands run with your user's full access | Optional. Seatbelt on macOS, bubblewrap on Linux and WSL2 |
 | MCP | Local stdio and remote HTTP servers, with OAuth | Yes |
-| Project instructions | `AGENTS.md` only | `CLAUDE.md`, or `AGENTS.md` |
+| Project instructions | `AGENTS.md`, falling back to `CLAUDE.md` | `CLAUDE.md`, or `AGENTS.md` |
 | Skills and extensions | Agent Skills, plugins, custom agents, custom commands | Agent Skills, plugins, hooks, subagents |
 | Headless and CI | `opencode run` | `claude -p`, GitHub Actions, GitLab CI/CD |
 | Surfaces | Terminal UI, desktop app in beta, web app | Terminal, VS Code, JetBrains, desktop app, web |
@@ -55,7 +55,7 @@ Claude Code covers the same split with permission modes, including a read-only `
 
 Both load skills from `SKILL.md` folders. OpenCode also reads skills from `.claude/skills` and `~/.claude/skills`, so skills you wrote for Claude Code work there. Both support local and remote MCP servers.
 
-Project instructions do not carry over the same way. OpenCode V2 reads `AGENTS.md` only and no longer falls back to `CLAUDE.md`. Claude Code reads `CLAUDE.md`, or `AGENTS.md` when that is what a repository has. A single `AGENTS.md` works for both.
+Project instructions carry over in both directions. OpenCode reads `AGENTS.md`, and reads `CLAUDE.md` in any directory without one, per its [instructions docs](https://opencode.ai/docs/instructions/) as of December 4, 2026. Claude Code reads `CLAUDE.md`, or `AGENTS.md` when that is what a repository has. A single `AGENTS.md` works for both.
 
 ## Headless Use
 
@@ -79,9 +79,9 @@ Many teams use both. A shared `AGENTS.md` and `SKILL.md` folders let one reposit
 
 ## OpenCode Alternatives
 
-Aider and Goose also support multiple model providers. Both clients use the Apache 2.0 license. If you connect a paid model API, your provider bills you for usage. [Compare coding agent CLIs](./best-coding-agent-clis.mdx).
+Aider and Goose also support multiple model providers. Both clients use the Apache 2.0 license. Cline is an Apache 2.0 agent for many providers that runs inside VS Code and JetBrains. See [Claude Code vs Cline](./claude-code-vs-cline.mdx) and [OpenCode vs Cline](./opencode-vs-cline.mdx). If you connect a paid model API, your provider bills you for usage. [Compare coding agent CLIs](./best-coding-agent-clis.mdx), or see [OpenCode Alternatives](./opencode-alternatives.mdx) for each option's safety defaults.
 
-If you want an editor instead of a terminal, [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) covers an editor with many models built in. For a vendor agent with an open source client, [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) covers Codex CLI, which is Apache 2.0. [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx) covers Google's agents.
+If you want an editor instead of a terminal, [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) covers an editor with many models built in, and [OpenCode vs Cursor](./opencode-vs-cursor.mdx) sets it against OpenCode. For a vendor agent with an open source client, [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) covers Codex CLI, which is Apache 2.0. [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx) covers Google's agents.
 
 If you pick OpenCode for local models, [Best Open-Weight Coding Models](./best-open-weight-coding-models.mdx) lists the models to run and their licenses.
 

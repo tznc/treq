@@ -24,7 +24,7 @@ test("committed rows: status letter is inset from the right edge", async ({ page
       stdio: "pipe",
     });
   git("commit", "--allow-empty", "-m", "chore: base");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   writeInWorkspace(f.repo, BRANCH, "README.md", "# demo\n\nchanged\n");
   writeInWorkspace(f.repo, BRANCH, "docs/keda.md", "# keda\n");
   writeInWorkspace(f.repo, BRANCH, "docs/logflare.md", "# logflare\n");

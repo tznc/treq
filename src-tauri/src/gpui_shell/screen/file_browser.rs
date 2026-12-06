@@ -70,6 +70,20 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// `TextSize::Code`'s size and line height.
 const CODE_FONT: f32 = 12.;
 const LINE_HEIGHT: f32 = 18.;
+const TREE_WIDTH: f32 = 288.;
+const MIN_TREE_WIDTH: f32 = 160.;
+const MAX_TREE_WIDTH: f32 = 600.;
+
+/// The tree's edge being dragged.
+#[derive(Clone, Copy)]
+struct TreeResize;
+
+impl Render for TreeResize {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    gpui::Empty
+  }
+}
+
 /// JetBrains Mono's advance, for `ch` widths.
 const CH: f32 = CODE_FONT * 0.6;
 
@@ -169,6 +183,9 @@ pub struct FileBrowserView {
   tree_rows: Option<Rc<Vec<TreeRow>>>,
   pub(super) changed: Vec<ChangedFile>,
   tree_scroll: UniformListScrollHandle,
+  /// The tree's width, and whether its edge is being dragged.
+  tree_width: f32,
+  tree_resizing: bool,
   pub(super) selected: Option<String>,
   modified_at: Option<String>,
   loading_file: bool,
@@ -205,7 +222,7 @@ pub struct FileBrowserView {
   pub(super) finish_open: bool,
   use_idle: bool,
   pub(super) discard_dialog: bool,
-  hydrated: Option<(String, i64)>,
+  hydrated: Option<(String, Option<i64>)>,
   pub(super) search: Find,
   /// Every find match: its line (0-based) and byte range.
   pub(super) matches: Vec<(usize, Range<usize>)>,
@@ -257,6 +274,8 @@ impl FileBrowserView {
       expanded: HashSet::new(),
       changed: Vec::new(),
       tree_scroll: UniformListScrollHandle::new(),
+      tree_width: TREE_WIDTH,
+      tree_resizing: false,
       selected: None,
       modified_at: None,
       loading_file: false,
@@ -837,8 +856,7 @@ impl FileBrowserView {
     let (Some(draft), Some(path)) = (self.draft.take(), self.selected.clone()) else {
       return;
     };
-    // The review is kept per workspace; the home repository has none.
-    if !text.is_empty() && self.parent.workspace_id().is_some() {
+    if !text.is_empty() {
       self.comments.push(LineComment {
         id: uuid::Uuid::new_v4().to_string(),
         file_path: self.rel(&path),
@@ -913,9 +931,7 @@ impl FileBrowserView {
   // The kept review.
 
   fn hydrate_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let key = (self.parent.repo_path.clone(), id);
     if self.hydrated.as_ref() == Some(&key) {
       return;
@@ -939,9 +955,7 @@ impl FileBrowserView {
 
   /// Writes the review after edits settle, or forgets it once empty.
   fn save_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let repo = self.parent.repo_path.clone();
     if self.comments.is_empty() && self.summary.trim().is_empty() {
       self._save = None;
@@ -1517,46 +1531,93 @@ impl FileBrowserView {
   }
 
   fn tree(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    let resizing = self.tree_resizing;
+    let primary = p.primary;
+    let palette = *p;
+    let handle = div()
+      .selector("file-tree-resize-handle")
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .right_0()
+      .w(zpx(4.))
+      .cursor_ew_resize()
+      .when(resizing, |this| this.bg(primary))
+      .hover(move |style| style.bg(palette.handle_hover()))
+      .on_drag(TreeResize, |drag, _, _, cx| cx.new(|_| *drag))
+      .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+        cx.stop_propagation();
+        if event.click_count() >= 2 {
+          this.tree_width = TREE_WIDTH;
+          cx.notify();
+        }
+      }));
     let panel = div()
-      .w_72()
+      .selector("file-tree-panel")
+      .relative()
+      .w(zpx(self.tree_width))
       .flex_none()
       .h_full()
       .border_r_1()
       .border_color(p.border)
       .bg(p.sidebar)
-      .overflow_hidden();
+      .overflow_hidden()
+      .on_drag_move(
+        cx.listener(|this, event: &gpui::DragMoveEvent<TreeResize>, _, cx| {
+          let width = f32::from(event.event.position.x - event.bounds.left())
+            .round()
+            .clamp(MIN_TREE_WIDTH, MAX_TREE_WIDTH);
+          if this.tree_width != width || !this.tree_resizing {
+            this.tree_width = width;
+            this.tree_resizing = true;
+            cx.notify();
+          }
+        }),
+      )
+      .on_mouse_up(MouseButton::Left, cx.listener(Self::end_tree_resize))
+      .on_mouse_up_out(MouseButton::Left, cx.listener(Self::end_tree_resize));
     let Some(root) = self.root.as_ref() else {
-      return panel.child(ui::delayed(
-        "file-tree-loading",
-        div()
-          .selector("file-tree-loading")
-          .flex()
-          .items_center()
-          .justify_center()
-          .p_4()
-          .child(ui::spinner("file-tree-spin", 24., p.muted_foreground)),
-      ));
+      return panel
+        .child(ui::delayed(
+          "file-tree-loading",
+          div()
+            .selector("file-tree-loading")
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .child(ui::spinner("file-tree-spin", 24., p.muted_foreground)),
+        ))
+        .child(handle);
     };
     let rows = self
       .tree_rows
       .get_or_insert_with(|| Rc::new(flatten(root, &self.expanded, &self.cache)))
       .clone();
     let count = rows.len();
-    panel.child(
-      uniform_list(
-        "file-tree",
-        count,
-        cx.processor(move |view, range: Range<usize>, _, cx| {
-          let p = theme::palette(view.dark);
-          range
-            .filter_map(|i| rows.get(i))
-            .map(|row| view.tree_row(&row.entry, row.depth, &p, cx))
-            .collect::<Vec<_>>()
-        }),
+    panel
+      .child(
+        uniform_list(
+          "file-tree",
+          count,
+          cx.processor(move |view, range: Range<usize>, _, cx| {
+            let p = theme::palette(view.dark);
+            range
+              .filter_map(|i| rows.get(i))
+              .map(|row| view.tree_row(&row.entry, row.depth, &p, cx))
+              .collect::<Vec<_>>()
+          }),
+        )
+        .track_scroll(&self.tree_scroll)
+        .size_full(),
       )
-      .track_scroll(&self.tree_scroll)
-      .size_full(),
-    )
+      .child(handle)
+  }
+
+  fn end_tree_resize(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    if std::mem::take(&mut self.tree_resizing) {
+      cx.notify();
+    }
   }
 
   fn tree_row(
@@ -1940,7 +2001,6 @@ impl FileBrowserView {
       // against, and that must be the code view, not one line.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
-      .when(bg.is_none(), |this| this.hover(move |s| s.bg(p.hover())))
       .on_mouse_move(cx.listener(move |view, _, _, cx| view.drag_line(n, cx)))
       .when(added, |this| {
         this.child(
@@ -1974,7 +2034,7 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          .pr_1()
+          .pr_2()
           .cursor_pointer()
           .on_mouse_down(
             MouseButton::Left,
@@ -1990,49 +2050,53 @@ impl FileBrowserView {
               .text_color(p.muted_foreground.opacity(0.5))
               .child(n.to_string()),
           )
-          .child(
-            // Its own column, so pressing the number starts a drag.
-            div()
-              .flex_none()
-              .size_5()
-              .flex()
-              .items_center()
-              .justify_center()
-              .when(!selecting, |this| {
-                this.child(
-                  self.tip(
-                    format!("add-comment-tip-{n}"),
-                    "Add comment",
-                    Side::Top,
-                    div()
-                      .selector(SharedString::from(format!("add-comment-{n}")))
-                      .role(gpui::Role::Button)
-                      .aria_label("Add comment")
-                      .size_5()
-                      .flex()
-                      .items_center()
-                      .justify_center()
-                      .rounded(radius::SM)
-                      .bg(accent)
-                      .cursor_pointer()
-                      .opacity(0.)
-                      .group_hover("code-line", |s| s.opacity(1.))
-                      .hover(move |s| s.bg(p.primary_hover()))
-                      .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
-                      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                      .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.add_comment(Some(n), cx);
-                      })),
-                    cx,
-                  ),
-                )
-              }),
-          )
           .test_support(),
       )
       .child(
+        // Zero wide, beside the gutter: the + centers on the gutter's edge,
+        // as on GitHub, and pressing the number still starts a drag.
         div()
+          .w_0()
+          .flex_none()
+          .flex()
+          .justify_center()
+          .when(!selecting, |this| {
+            this.child(
+              self.tip(
+                format!("add-comment-tip-{n}"),
+                "Add comment",
+                Side::Top,
+                div()
+                  .selector(SharedString::from(format!("add-comment-{n}")))
+                  .role(gpui::Role::Button)
+                  .aria_label("Add comment")
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(radius::SM)
+                  .bg(accent)
+                  .cursor_pointer()
+                  .opacity(0.)
+                  .group_hover("code-line", |s| s.opacity(1.))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
+                  .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                  .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.add_comment(Some(n), cx);
+                  })),
+                cx,
+              ),
+            )
+          }),
+      )
+      // Keeps the code clear of the +'s right half.
+      .child(div().flex_none().w_4())
+      .child(
+        div()
+          .selector(SharedString::from(format!("code-body-{n}")))
           .flex_1()
           .min_w_0()
           .cursor_text()
@@ -2123,9 +2187,10 @@ fn line_fill(selected: bool, commented: bool, added: bool, p: &Palette) -> Optio
   }
 }
 
-/// Behind a line's comments: the amber of the lines they are on.
+/// Behind a line's comments: the plain background, so the line's highlight
+/// stops at the line and does not wash over the comments.
 pub(super) fn comment_section_fill(p: &Palette) -> Hsla {
-  p.commented()
+  p.background
 }
 
 #[cfg(test)]
@@ -2142,5 +2207,13 @@ mod line_fill_tests {
       Some(ui::Tone::DiffAdded.tint(&p))
     );
     assert_eq!(line_fill(false, false, false, &p), None);
+  }
+
+  #[test]
+  fn comment_section_is_not_highlighted() {
+    for dark in [true, false] {
+      let p = theme::palette(dark);
+      assert_eq!(comment_section_fill(&p), p.background);
+    }
   }
 }

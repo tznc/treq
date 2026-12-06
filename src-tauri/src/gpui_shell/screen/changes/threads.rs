@@ -40,9 +40,10 @@ const GITHUB_EVERY: u32 = 12;
 #[derive(Default)]
 pub(in crate::gpui_shell::screen) struct Threads {
   github: Vec<GhReviewThread>,
-  /// Threads folded; resolved ones start folded the first time seen.
+  /// Threads folded; a thread folds when it is first read resolved.
   collapsed: HashSet<String>,
-  seen: HashSet<String>,
+  /// Threads resolved when last read.
+  resolved: HashSet<String>,
   pub(in crate::gpui_shell::screen) agent: Vec<AgentReviewComment>,
   /// Resolved sent comments unfolded.
   expanded: HashSet<String>,
@@ -132,13 +133,9 @@ impl ChangesView {
     );
   }
 
-  /// Resolved threads start folded the first time they are seen.
   pub(super) fn set_github_threads(&mut self, threads: Vec<GhReviewThread>) {
-    for t in &threads {
-      if self.threads.seen.insert(t.id.clone()) && t.is_resolved {
-        self.threads.collapsed.insert(t.id.clone());
-      }
-    }
+    let t = &mut self.threads;
+    fold_resolved(&mut t.collapsed, &mut t.resolved, &threads);
     self.threads.github = threads;
     self.threads.revision += 1;
   }
@@ -248,6 +245,50 @@ impl ChangesView {
       serde_json::to_value(comment).unwrap_or_default(),
       cx,
     );
+  }
+
+  /// Marks a GitHub thread resolved and folds it; undone if GitHub refuses.
+  fn resolve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+    if !self.set_thread_resolved(id, true) || !self.threads.busy.insert(id.to_string()) {
+      return;
+    }
+    self.threads.collapsed.insert(id.to_string());
+    cx.notify();
+    let id = id.to_string();
+    self.run(
+      {
+        let id = id.clone();
+        move |host, _| host.resolve_thread(&id)
+      },
+      move |view, result, cx| {
+        view.threads.busy.remove(&id);
+        if let Err(err) = result {
+          view.set_thread_resolved(&id, false);
+          view.threads.collapsed.remove(&id);
+          super::tell(
+            view.host.as_ref(),
+            Toast::error("Failed to resolve thread")
+              .description(err)
+              .into(),
+          );
+        }
+        cx.notify();
+      },
+      cx,
+    );
+  }
+
+  /// Sets a thread's resolved flag; false when it is unknown or already so.
+  fn set_thread_resolved(&mut self, id: &str, resolved: bool) -> bool {
+    let Some(t) = self.threads.github.iter_mut().find(|t| t.id == id) else {
+      return false;
+    };
+    if t.is_resolved == resolved {
+      return false;
+    }
+    t.is_resolved = resolved;
+    self.threads.revision += 1;
+    true
   }
 
   fn toggle_sent(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -552,13 +593,31 @@ impl ChangesView {
           .test_support(),
       );
     }
-    if !collapsed {
-      let n = thread.comments.len();
+    let n = thread.comments.len();
+    let count = format!("{n} comment{}", if n == 1 { "" } else { "s" });
+    if collapsed {
+      toggle = toggle.child(
+        div()
+          .selector("github-thread-comment-count")
+          .role(gpui::Role::Label)
+          .aria_label(count)
+          .ml_auto()
+          .flex_none()
+          .flex()
+          .items_center()
+          .gap_1()
+          .text_color(p.muted_foreground)
+          // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+          .child(ui::text(div(), TextSize::Xs).child(n.to_string()))
+          .child(ui::icon(theme::ICON_MESSAGE, 12., p.muted_foreground))
+          .test_support(),
+      );
+    } else {
       toggle = toggle.child(
         // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .text_color(Tone::Primary.text(p))
-          .child(format!("{n} comment{}", if n == 1 { "" } else { "s" })),
+          .child(count),
       );
     }
     let mut card = fold_frame(collapsed, Tone::Primary, p).child(
@@ -591,7 +650,22 @@ impl ChangesView {
         }
         comments = comments.child(c);
       }
-      let body = div().w_full().flex().flex_col().gap_2().child(comments);
+      let mut body = div().w_full().flex().flex_col().gap_2().child(comments);
+      if !thread.is_resolved {
+        let id = thread.id.clone();
+        body = body.child(
+          div().flex().child(
+            Button::new(SharedString::from(format!("gh-resolve-{id}")), p)
+              .variant(Variant::Outline)
+              .size(Size::Sm)
+              .gap_1p5()
+              .disabled(self.threads.busy.contains(&id))
+              .icon(theme::ICON_CHECK, 12.)
+              .label("Resolve")
+              .on_click(cx.listener(move |view, _, _, cx| view.resolve_thread(&id, cx))),
+          ),
+        );
+      }
       card = card.child(body.children(self.thread_reply(thread, p, cx)));
     }
     card.into_any_element()
@@ -919,6 +993,22 @@ enum AgentAction {
   Apply,
 }
 
+/// Folds the threads resolved now that were not when last read, so a thread
+/// resolved while on screen folds too, and one the user opened stays open.
+fn fold_resolved(
+  collapsed: &mut HashSet<String>,
+  resolved: &mut HashSet<String>,
+  threads: &[GhReviewThread],
+) {
+  for t in threads {
+    if !t.is_resolved {
+      resolved.remove(&t.id);
+    } else if resolved.insert(t.id.clone()) {
+      collapsed.insert(t.id.clone());
+    }
+  }
+}
+
 /// A comment card's fold toggle, named for what a click does ("Show
 /// {what}", "Hide {what}"). Folded, a full-width row inside the card's
 /// border; open, a `tone` pill above the card.
@@ -1235,5 +1325,41 @@ impl Reacts for ChangesView {
       },
       cx,
     );
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn thread(id: &str, is_resolved: bool) -> GhReviewThread {
+    GhReviewThread {
+      id: id.into(),
+      is_resolved,
+      is_outdated: false,
+      path: "a.rs".into(),
+      line: Some(1),
+      start_line: None,
+      diff_side: "RIGHT".into(),
+      comments: Vec::new(),
+    }
+  }
+
+  #[test]
+  fn a_thread_folds_when_it_becomes_resolved() {
+    let (mut collapsed, mut resolved) = (HashSet::new(), HashSet::new());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", false)]);
+    assert!(collapsed.is_empty());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    assert!(collapsed.contains("t"));
+  }
+
+  #[test]
+  fn a_resolved_thread_the_user_opened_stays_open() {
+    let (mut collapsed, mut resolved) = (HashSet::new(), HashSet::new());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    collapsed.remove("t");
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    assert!(collapsed.is_empty());
   }
 }

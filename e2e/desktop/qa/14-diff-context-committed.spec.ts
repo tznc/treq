@@ -51,7 +51,7 @@ test("diff context: a committed file's gap expands between hunks", async ({ page
   writeFileSync(join(f.repo, FILE), MAIN);
   git("add", FILE);
   git("commit", "-m", "feat: list routes");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   writeInWorkspace(f.repo, BRANCH, FILE, BRANCH_SRC);
   treq("commit", BRANCH, "-m", "feat: v2 route and comments");
 

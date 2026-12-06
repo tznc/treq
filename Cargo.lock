@@ -2380,7 +2380,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -4597,7 +4597,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#82765eb07a0860b17bded7ebb0f3df6608ceebeb"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4646,7 +4646,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#82765eb07a0860b17bded7ebb0f3df6608ceebeb"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4693,7 +4693,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#82765eb07a0860b17bded7ebb0f3df6608ceebeb"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -5017,7 +5017,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#82765eb07a0860b17bded7ebb0f3df6608ceebeb"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -5033,7 +5033,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#82765eb07a0860b17bded7ebb0f3df6608ceebeb"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -10535,7 +10535,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",

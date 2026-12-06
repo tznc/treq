@@ -22,7 +22,7 @@ This article explains how coding agents work, where they are useful, and what de
 
 ## Understanding the Concept
 
-A coding agent combines a language model with tools such as code search, a file editor, a shell, a test runner, and sometimes external services. The model chooses a tool, examines the result, and then decides what to do next.
+A coding agent combines a language model with tools such as code search, a file editor, a shell, a test runner, and sometimes external services connected through [MCP servers](/learn/how-to/claude-code-mcp). The model chooses a tool, examines the result, and then decides what to do next.
 
 <DefinitionCard
   term="Agent Loop"
@@ -31,7 +31,7 @@ A coding agent combines a language model with tools such as code search, a file 
 
 {/* TODO: Add diagram showing the agent loop: observe, decide, act, verify, then repeat or finish. */}
 
-The underlying model may be the same one used in a chat tool. The difference is that the agent can take actions and keep working across several steps. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
+The underlying model may be the same one used in a chat tool. The difference is that the agent can take actions and keep working across several steps. Working this way is often called agentic coding, and [Agentic Coding Tools](/compare/agentic-coding-tools) groups the current agents by type. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
 
 | | Chat tool | Coding agent |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ Coding agents work best on tasks with clear outcomes and familiar implementation
 
 They are less reliable when the work depends on unclear requirements, new architecture, unusual domain knowledge, or security decisions. In those cases, explaining and reviewing the result can take longer than writing it directly.
 
-Do not delegate work that nobody on the team can evaluate. Plausible-looking code is not evidence that it is correct. Use autocomplete or chat assistance when a developer needs to retain close control over each decision.
+Do not delegate work that nobody on the team can evaluate. Plausible-looking code is not evidence that it is correct. Use autocomplete or [AI pair programming](./ai-pair-programming.mdx) when a developer needs to retain close control over each decision.
 
 Agent reliability is specific to both the task and the codebase. Good results on test generation do not prove that the same agent should design an authentication system. Build trust by observing repeated results in a narrow category, not by assuming one success applies everywhere.
 
@@ -82,7 +82,7 @@ A mistaken assumption can spread through every later step. An agent may misunder
 
 Agents may also invent methods, options, or library behaviour that look valid but do not exist in the installed version. Running tests, type checks, and builds catches many of these errors. Reviewing unfamiliar API calls against local documentation or the actual dependency catches the rest.
 
-[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
+[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. Agents that run unattended on a cloud machine are covered in [multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx). If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
 
 {/* TODO: Add diagram showing several coding agents working in isolated worktrees and submitting separate changes for review. */}
 
@@ -94,3 +94,4 @@ Limit each agent's permissions to what its task requires. A documentation task s
 - [What is Agent Orchestration?](./agent-orchestration.mdx): coordinate several agents working on separate tasks
 - [What are Git Worktrees?](/learn/concepts/git/git-worktrees): isolate parallel changes in separate working directories
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): use a coding agent to implement a feature from start to review
+- [Claude Code Best Practices and Tips](/learn/how-to/claude-code-best-practices): give one agent the context and checks it needs

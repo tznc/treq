@@ -40,17 +40,17 @@ pub trait FileBrowserHost: ChangesHost {
   fn load_browser_review(
     &self,
     repo_path: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<FileBrowserPendingReview>, String>;
   /// `save_file_browser_review`: the comments as JSON.
   fn save_browser_review(
     &self,
     repo_path: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String>;
-  fn clear_browser_review(&self, repo_path: &str, workspace_id: i64) -> Result<(), String>;
+  fn clear_browser_review(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<(), String>;
 }
 
 impl FileBrowserHost for Backend {
@@ -69,7 +69,7 @@ impl FileBrowserHost for Backend {
   fn load_browser_review(
     &self,
     repo_path: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<FileBrowserPendingReview>, String> {
     core::review_drafts::file_browser_review(repo_path, workspace_id)
   }
@@ -77,14 +77,14 @@ impl FileBrowserHost for Backend {
   fn save_browser_review(
     &self,
     repo_path: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String> {
     core::review_drafts::save_file_browser_review(repo_path, workspace_id, comments, summary)
   }
 
-  fn clear_browser_review(&self, repo_path: &str, workspace_id: i64) -> Result<(), String> {
+  fn clear_browser_review(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<(), String> {
     core::review_drafts::clear_file_browser_review(repo_path, workspace_id)
   }
 }
@@ -496,11 +496,13 @@ mod tests {
         path: "src/a.rs".into(),
         status: "A".into(),
         old_path: None,
+        mode_change: None,
       },
       ChangedFile {
         path: "src/b.rs".into(),
         status: "M".into(),
         old_path: None,
+        mode_change: None,
       },
     ];
     assert_eq!(dir_status(&changed, "src"), Some("A"));
@@ -576,7 +578,7 @@ mod tests {
     assert_eq!(summary, None);
     let review = FileBrowserPendingReview {
       id: 1,
-      workspace_id: 7,
+      workspace_id: Some(7),
       comments: json,
       summary_text: Some("ok".into()),
       created_at: String::new(),

@@ -163,6 +163,19 @@ pub fn text<E: Styled>(el: E, size: TextSize) -> E {
   el.text_size(zpx(font)).line_height(zpx(line))
 }
 
+/// `sans_px` for mono text. JetBrains Mono's fixed cells are wider than
+/// Inter's glyphs, so at the same size mono reads larger; one step down
+/// (13 to 12, `TextSize::Code`) matches them.
+pub fn mono_px(sans_px: f32) -> f32 {
+  (sans_px * 12. / 13.).round()
+}
+
+/// Sets `el` in the mono font at the code size.
+pub fn mono<E: Styled>(el: E) -> E {
+  el.font_family(theme::MONO_FONT)
+    .text_size(zpx(TextSize::Code.metrics().0))
+}
+
 /// A single-line input at `text-sm`. gpui-kit's own medium size is 14px,
 /// Tailwind's `text-sm` here 13px, so placeholders and text came out larger.
 pub fn input(state: &gpui::Entity<InputState>) -> Input {
@@ -300,6 +313,8 @@ pub struct Button {
   selected: bool,
   /// On or off, for a toggle.
   pressed: Option<bool>,
+  /// Whether the menu it opens is open.
+  expanded: Option<bool>,
   style: StyleRefinement,
   hover_bg: Option<Hsla>,
   /// The accessible name: the first label, unless set with `aria_label`.
@@ -322,6 +337,7 @@ impl Button {
       on_hover: None,
       selected: false,
       pressed: None,
+      expanded: None,
       style: StyleRefinement::default(),
       hover_bg: None,
       name: None,
@@ -354,6 +370,12 @@ impl Button {
   /// trigger of a menu that is open.
   pub fn selected(mut self, selected: bool) -> Self {
     self.selected = selected;
+    self
+  }
+
+  /// Whether the menu it opens is open, read out as expanded or not.
+  pub fn expanded(mut self, open: bool) -> Self {
+    self.expanded = Some(open);
     self
   }
 
@@ -597,6 +619,7 @@ impl RenderOnce for Button {
         b.button_style(gpui_bootstrap::button::ButtonStyle::Link)
       })
       .when_some(self.name, |b, name| b.accessibility_label(name))
+      .when_some(self.expanded, |b, open| b.aria_expanded(open))
       .when_some(self.pressed, |b, on| {
         b.aria_toggled(if on {
           gpui::accesskit::Toggled::True

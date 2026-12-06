@@ -5,6 +5,7 @@ import Head from '@docusaurus/Head';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {DownloadButton} from '@site/src/components/DownloadLinks';
 import {SOFTWARE_APP_SCHEMA} from '@site/src/lib/appSchema';
 import {CloseRail, HeroLines, RebaseDiagram} from '@site/src/components/landing/BranchLines';
@@ -449,10 +450,11 @@ function ClosingCTA(): ReactNode {
 }
 
 export default function Home(): ReactNode {
+  const {siteConfig} = useDocusaurusContext();
   return (
     <Layout
       title="Isolated workspaces and stacked PRs for coding agents"
-      description="Stacking Agent Development Environment that isolates each agent and rebases stacked PRs when the base moves.">
+      description={siteConfig.tagline}>
       <Head>
         {/* Brand first: "treq" also names a Python library, and "treq ai" is the query that gets clicks. */}
         <title>Treq: run AI agents in isolated workspaces, with stacked PRs</title>
