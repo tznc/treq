@@ -1248,6 +1248,20 @@ fn project_button_opens_the_project_menu(cx: &mut TestAppContext) {
   assert_eq!(at, button);
 }
 
+#[gpui::test]
+fn opening_the_project_menu_hides_its_tooltip(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.hover("project-button");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  h.sidebar
+    .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("project-button")));
+  h.click("project-button");
+  assert_eq!(h.sent(), vec![SidebarAction::ProjectMenu]);
+  h.sidebar
+    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("project-button")));
+}
+
 /// Whether the project button reads as expanded, its menu open.
 fn project_expanded(h: &mut Harness) -> Option<bool> {
   use gpui_testing_library::prelude::*;

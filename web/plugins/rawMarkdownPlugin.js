@@ -106,6 +106,9 @@ function collectMarkdownPages(siteDir, sources = CONTENT_SOURCES) {
 /** @typedef {{title: string, description: string, url: string}} SiteInfo */
 /** @typedef {{title: string, path: string, description: string}} LinkEntry */
 
+// "treq" also names a Python library, so llms.txt says which Treq this is.
+const NOT_PYTHON_TREQ = 'Treq is not treq, the Python HTTP library built on Twisted.';
+
 // Product pages are React pages, not markdown, so they are listed by hand.
 // Descriptions match each page's meta description.
 /** @type {LinkEntry[]} */
@@ -167,7 +170,7 @@ function buildLlmsTxt(pages, {title, description, url}, {product = [], optional 
     return links.length ? `## ${heading}\n\n${links.join('\n')}\n` : '';
   });
   sections.push(linkSection('Product', product, url), linkSection('Optional', optional, url));
-  return [`# ${title}\n\n> ${description}\n`, ...sections.filter(Boolean)].join('\n');
+  return [`# ${title}\n\n> ${description}\n\n${NOT_PYTHON_TREQ}\n`, ...sections.filter(Boolean)].join('\n');
 }
 
 /**
