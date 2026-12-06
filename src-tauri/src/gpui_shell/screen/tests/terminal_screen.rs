@@ -697,6 +697,8 @@ fn terminal_pane_activates_the_selected_workspaces_terminal(cx: &mut TestAppCont
 #[gpui::test]
 fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // The agent mounts and takes focus first, so the shells opened after it keep focus.
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   set_terminal(
     &mut h,
     serde_json::json!({
@@ -715,7 +717,10 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
     .map(str::to_string)
     .collect();
   assert_eq!(shells.len(), 2, "{:?}", host.calls());
-  // The newest shell is active, as a click on it would leave it.
+  // The newest shell is active, as a click on it would leave it. Shells
+  // spawn in any order; their ids end in the millisecond they opened.
+  let opened = |id: &String| id.rsplit('-').next().and_then(|ms| ms.parse::<u128>().ok());
+  let newest = shells.iter().max_by_key(|id| opened(id)).expect("a shell");
   h.update(|s| {
     if let View::Workspace(route) = &mut s.view {
       route.workspace_id = None;
@@ -724,7 +729,7 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
   h.cx.run_until_parked();
   h.cx.simulate_keystrokes("cmd-w");
   h.cx.run_until_parked();
-  let closed = format!("close {}", shells[1]);
+  let closed = format!("close {newest}");
   assert!(host.calls().contains(&closed), "{:?}", host.calls());
 }
 
