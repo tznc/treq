@@ -779,8 +779,7 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
     .map(str::to_string)
     .collect();
   assert_eq!(shells.len(), 2, "{:?}", host.calls());
-  // The newest shell is active, as a click on it would leave it. Shells
-  // spawn in any order; their ids end in the millisecond they opened.
+  // The newest shell is active; ids end in the millisecond the shell opened.
   let opened = |id: &String| id.rsplit('-').next().and_then(|ms| ms.parse::<u128>().ok());
   let newest = shells.iter().max_by_key(|id| opened(id)).expect("a shell");
   h.update(|s| {
