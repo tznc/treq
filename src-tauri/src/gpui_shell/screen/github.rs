@@ -483,9 +483,10 @@ impl GithubView {
   /// The header's repository picker, when the project has more than one:
   /// `None` keeps the plain title.
   fn repo_switcher(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-    let Some(remote) = self.remote.as_ref().filter(|_| self.route.repos.len() > 1) else {
-      return None;
-    };
+    let remote = self
+      .remote
+      .as_ref()
+      .filter(|_| self.route.repos.len() > 1)?;
     let current = self.route.repo_path.clone();
     let value = match remote {
       Some(info) => info.full_name.clone(),
