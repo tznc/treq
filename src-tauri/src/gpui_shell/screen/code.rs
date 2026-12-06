@@ -51,6 +51,7 @@ use crate::{
     pr_sync::{self, SyncState},
     rebase_guard::RebaseHold,
     running_checks::{CheckRun, ChecksTarget},
+    stack_order::Reorder,
     WorkspaceEntry,
   },
   github::PrInfo,
@@ -171,6 +172,49 @@ fn pr_chip(pr: &PrInfo, p: &Palette) -> impl IntoElement {
     .role(Role::Status)
     .aria_label(format!("Pull request #{}, {state}", pr.number))
     .child(ui::Badge::new(format!("#{}", pr.number), p).tone(tone))
+}
+
+/// What a GitHub stack becomes once a reorder moves one of its workspaces.
+struct Relink {
+  /// Each moved branch's new pull request base.
+  bases: Vec<(String, String)>,
+  /// The open pull requests, bottom first.
+  prs: Vec<u64>,
+}
+
+/// [`Relink`] for moving workspace `id` by `how` on `rows` (tip first), the
+/// order `core::stack_order` leaves: the taken-out workspace's pull request
+/// goes onto `default_branch`.
+fn relink(rows: &[StackRow], id: i64, how: Reorder, default_branch: &str) -> Relink {
+  let mut order: Vec<&StackRow> = rows.iter().rev().collect();
+  let base = order
+    .first()
+    .and_then(|r| r.workspace.target_branch.clone())
+    .unwrap_or_else(|| default_branch.to_string());
+  let mut out = None;
+  if let Some(i) = order.iter().position(|r| r.workspace.id == id) {
+    match how {
+      Reorder::Up if i + 1 < order.len() => order.swap(i, i + 1),
+      Reorder::Down if i > 0 => order.swap(i, i - 1),
+      Reorder::Out => out = Some(order.remove(i)),
+      _ => {}
+    }
+  }
+  let below = std::iter::once(base).chain(order.iter().map(|r| r.workspace.branch_name.clone()));
+  let mut bases: Vec<(String, String)> = order
+    .iter()
+    .zip(below)
+    .filter(|(r, below)| r.workspace.target_branch.as_deref() != Some(below.as_str()))
+    .map(|(r, below)| (r.workspace.branch_name.clone(), below))
+    .collect();
+  bases.extend(out.map(|r| (r.workspace.branch_name.clone(), default_branch.to_string())));
+  let prs = order
+    .iter()
+    .filter_map(|r| r.pr.as_ref())
+    .filter(|pr| pr.state.eq_ignore_ascii_case("open"))
+    .map(|pr| pr.number)
+    .collect();
+  Relink { bases, prs }
 }
 
 /// The pull request the stack card speaks for: the shown workspace's, else
@@ -311,6 +355,8 @@ pub enum Menu {
   SyncDescription,
   /// The stack card's level button: the stack on GitHub.
   Stack,
+  /// A stack row's ⋯ button: that workspace's place in the stack.
+  StackRow(i64),
 }
 
 /// Which side of a local draft the title and description card shows.
@@ -1983,9 +2029,11 @@ impl CodeView {
           .truncate()
           .child(self.parent.default_branch.clone()),
       );
+    let len = stack.len();
     let rows: Vec<_> = stack
       .into_iter()
-      .map(|row| self.stack_row(row, max, (plus_ch, minus_ch), p, cx))
+      .enumerate()
+      .map(|(i, row)| self.stack_row(row, (i, len), max, (plus_ch, minus_ch), p, cx))
       .collect();
     Some(
       section(p)
@@ -2184,8 +2232,95 @@ impl CodeView {
       .into_any_element()
   }
 
-  /// The stack menu: open, create, extend, unstack or merge the stack on
-  /// GitHub, once `gh stack` is installed.
+  /// A stack row's ⋯ menu: open its pull request, or move its workspace
+  /// up, down or out of the stack. `index` counts rows from the tip.
+  fn row_menu_items(
+    &self,
+    row: &StackRow,
+    (index, len): (usize, usize),
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Vec<AnyElement> {
+    let mut items = Vec::new();
+    if let Some(pr) = &row.pr {
+      let url = pr.url.clone();
+      items.push(
+        ui::MenuItem::new("workspace-stack-row-pr", "Open pull request", p)
+          .on_click(cx.listener(move |view, _, _, cx| {
+            view.menu = None;
+            view.host.open_url(&url);
+            cx.notify();
+          }))
+          .into_any_element(),
+      );
+      items.push(ui::MenuSeparator::new(p).into_any_element());
+    }
+    let id = row.workspace.id;
+    items.extend(
+      [
+        ("workspace-stack-up", "Move up", Reorder::Up, index > 0),
+        (
+          "workspace-stack-down",
+          "Move down",
+          Reorder::Down,
+          index + 1 < len,
+        ),
+        (
+          "workspace-stack-out",
+          "Take out of stack",
+          Reorder::Out,
+          len > 1,
+        ),
+      ]
+      .into_iter()
+      .map(|(item, label, how, can)| {
+        ui::MenuItem::new(item, label, p)
+          .disabled(!can)
+          // A disabled item still hears clicks.
+          .when(can, |item| {
+            item.on_click(cx.listener(move |view, _, _, cx| view.reorder(id, how, cx)))
+          })
+          .into_any_element()
+      }),
+    );
+    items
+  }
+
+  /// A stack row's ⋯ button and, while open, its menu.
+  fn row_more(
+    &mut self,
+    row: &StackRow,
+    place: (usize, usize),
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let id = row.workspace.id;
+    let button = Button::new(format!("workspace-stack-more-{id}"), p)
+      .variant(Variant::Ghost)
+      .size(Size::Sm)
+      .px_1()
+      .disabled(self.stack_busy)
+      .icon(theme::ICON_MORE, 16.)
+      .aria_label(format!("More actions for {}", row.workspace.branch_name))
+      .on_click(cx.listener(move |view, _, _, cx| {
+        // The row behind it opens the workspace.
+        cx.stop_propagation();
+        view.toggle_menu(Menu::StackRow(id), cx);
+      }));
+    let open = self.menu == Some(Menu::StackRow(id)) && !self.stack_busy;
+    let menu = open.then(|| {
+      let panel = menu_panel("workspace-stack-row-menu", p)
+        .top(zpx(28.))
+        .right_0()
+        .w(zpx(200.))
+        .children(self.row_menu_items(row, place, p, cx));
+      deferred(self.close_menu_on_outside(panel, cx)).with_priority(1)
+    });
+    div().relative().child(button).children(menu)
+  }
+
+  /// The stack on GitHub: open, create, extend, unstack or merge it, once
+  /// `gh stack` is installed.
   fn stack_menu_items(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<ui::MenuItem> {
     let rows = self.stack.as_deref().unwrap_or_default();
     // Rows are tip first; GitHub wants the bottom first.
@@ -2246,6 +2381,91 @@ impl CodeView {
         .on_click(cx.listener(move |view, _, _, cx| view.ask_merge_stack(number, cx))),
     );
     items
+  }
+
+  /// Moves workspace `id`; for a stack on GitHub, asks first and stacks
+  /// the pull requests again in the new order.
+  fn reorder(&mut self, id: i64, how: Reorder, cx: &mut Context<Self>) {
+    self.menu = None;
+    let rows = self.stack.as_deref().unwrap_or_default();
+    let github = self
+      .github_stack
+      .as_ref()
+      .filter(|_| self.stack_cli != Some(false))
+      .map(|stack| {
+        (
+          stack.number,
+          relink(rows, id, how, &self.parent.default_branch),
+        )
+      });
+    let Some((number, relink)) = github else {
+      return self.run_reorder(id, how, None, cx);
+    };
+    let key = self.parent.key();
+    let question = Question::new(
+      format!("Reorder stack #{number} on GitHub too?"),
+      "Treq rebases the workspaces here, then stacks their pull requests again on GitHub in the new order.",
+      "Reorder",
+    );
+    confirm::ask(
+      &mut self.confirm,
+      question,
+      move |view: &mut Self, cx| {
+        if view.parent.key() == key {
+          view.run_reorder(id, how, Some((number, relink)), cx);
+        }
+      },
+      cx,
+    );
+  }
+
+  fn run_reorder(
+    &mut self,
+    id: i64,
+    how: Reorder,
+    github: Option<(u64, Relink)>,
+    cx: &mut Context<Self>,
+  ) {
+    if self.stack_busy {
+      return;
+    }
+    self.stack_busy = true;
+    self.read(
+      move |host, parent| {
+        let repo = parent.repo_path.as_str();
+        host
+          .reorder_workspace(repo, id, how)
+          .map_err(|e| ("Failed to reorder the stack", e))?;
+        let Some((number, relink)) = github else {
+          return Ok(());
+        };
+        [
+          StackChange::Unstack(number),
+          StackChange::Bases(relink.bases),
+          StackChange::Link(relink.prs),
+        ]
+        .into_iter()
+        .try_for_each(|change| host.change_github_stack(repo, change))
+        .map_err(|e| ("Failed to change the stack on GitHub", e))
+      },
+      |view, result, cx| {
+        view.stack_busy = false;
+        if let Err((title, err)) = result {
+          tell(
+            view.host.as_ref(),
+            Toast::error(title).description(err).into(),
+          );
+        }
+        tell(
+          view.host.as_ref(),
+          NativeEvent::WorkspaceChanged {
+            repo_path: view.parent.repo_path.clone(),
+          },
+        );
+        view.load(cx);
+      },
+      cx,
+    );
   }
 
   fn ask_merge_stack(&mut self, number: u64, cx: &mut Context<Self>) {
@@ -2314,6 +2534,7 @@ impl CodeView {
   fn stack_row(
     &mut self,
     row: StackRow,
+    place: (usize, usize),
     max: u32,
     (plus_ch, minus_ch): (usize, usize),
     p: &Palette,
@@ -2334,6 +2555,7 @@ impl CodeView {
     );
     let (ins, del) = row.stats;
     let workspace = row.workspace.clone();
+    let more = self.row_more(&row, place, p, cx);
     // A stack entry: the sidebar row is the button that opens it.
     ui::Row::new(id, p)
       .role(Role::ListItem)
@@ -2341,7 +2563,6 @@ impl CodeView {
       .selected(row.current)
       .relative()
       .w_full()
-      .items_start()
       .gap_3()
       .py_2()
       .mx_neg_2()
@@ -2360,18 +2581,13 @@ impl CodeView {
               .mt_0p5()
               .flex_wrap()
               .child(time)
-              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
-              .when(ins > 0 || del > 0, |this| {
-                this.child(div().ml_auto().child(loc_indicator(
-                  ins,
-                  del,
-                  max,
-                  (plus_ch, minus_ch),
-                  p,
-                )))
-              }),
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p))),
           ),
       )
+      .when(ins > 0 || del > 0, |this| {
+        this.trailing(loc_indicator(ins, del, max, (plus_ch, minus_ch), p))
+      })
+      .actions(more, 28.)
       .on_click(cx.listener(move |view, _, _, cx| {
         let value = serde_json::to_value(&workspace).unwrap_or_default();
         view.field("code.stack", value, cx);
@@ -3226,7 +3442,8 @@ fn separator(label: Div, p: &Palette) -> impl IntoElement {
 
 /// `StackDot`.
 fn stack_dot(highlighted: bool, p: &Palette) -> impl IntoElement {
-  div().flex_none().mt_0p5().child(
+  // On the title line; the row centres everything else.
+  div().flex_none().self_start().mt_0p5().child(
     div()
       .size(zpx(14.))
       .rounded_full()
