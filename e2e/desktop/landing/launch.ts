@@ -13,6 +13,7 @@ const fixture = makeFixture("treq-landing-", "event-bus");
 
 const fakeGh = join(fixture.root, "fake-gh.mjs");
 copyFileSync(join(here, "fake-gh.mjs"), fakeGh);
+copyFileSync(join(here, "fake-gh-prs.mjs"), join(fixture.root, "fake-gh-prs.mjs"));
 writeBin(
   fixture.bin,
   "gh",

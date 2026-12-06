@@ -40,7 +40,7 @@ test("cached-screen: the screen follows sidebar frames and its own changes", asy
     expectations: ["The Commits tab is selected and its commit list is drawn, not the old Changes diff"],
   });
   await row(page, CACHE).click();
-  await expect(page.getByRole("button", { name: CACHE, exact: true, selected: true })).toBeVisible();
+  await expect(row(page, CACHE, { selected: true })).toBeVisible();
   await settle(page, 1500);
   await capture(page, {
     name: "21-cached-screen-03-switched",

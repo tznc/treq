@@ -30,7 +30,7 @@ function record(path: string): () => Promise<void> {
 
 async function select(page: Page, branch: string) {
   await row(page, branch).click();
-  await expect(page.getByRole("button", { name: branch, exact: true, selected: true })).toBeVisible();
+  await expect(row(page, branch, { selected: true })).toBeVisible();
   await settle(page, 1500);
 }
 

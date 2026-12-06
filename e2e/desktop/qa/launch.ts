@@ -23,6 +23,7 @@ const theme = process.env.QA_THEME === "light" ? "light" : "dark";
 
 const fakeGh = join(fixture.root, "fake-gh.mjs");
 copyFileSync(join(here, "../landing/fake-gh.mjs"), fakeGh);
+copyFileSync(join(here, "../landing/fake-gh-prs.mjs"), join(fixture.root, "fake-gh-prs.mjs"));
 writeBin(
   fixture.bin,
   "gh",
