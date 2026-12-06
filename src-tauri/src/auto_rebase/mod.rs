@@ -94,6 +94,15 @@ pub(crate) fn convert_to_jj_branch_format(branch: &str, repo_path: &str) -> Stri
   jj::convert_git_branch_to_jj_format_public(branch, repo_path)
 }
 
+/// The base to rebase a workspace's commits from, or the target itself when
+/// it cannot be resolved (the rebase then starts at the target).
+fn rebase_base_or_target(full_path: &str, jj_target_branch: &str) -> String {
+  jj::jj_resolve_workspace_rebase_base(full_path, jj_target_branch).unwrap_or_else(|error| {
+    tracing::warn!(%error, full_path, jj_target_branch, "rebasing from the target branch");
+    jj_target_branch.to_string()
+  })
+}
+
 struct BookmarkConflictResolution {
   _was_conflicted: bool,
   _local_commits_rebased: usize,
@@ -271,8 +280,7 @@ pub fn rebase_workspaces_for_target(
     }
 
     // Use roots() from the workspace directory and rebase committed bookmark history only.
-    let rebase_base = jj::jj_resolve_workspace_rebase_base(&full_path, &jj_target_branch)
-      .unwrap_or_else(|_| jj_target_branch.clone());
+    let rebase_base = rebase_base_or_target(&full_path, &jj_target_branch);
     let revset = format!(
       "roots(({}..{}) ~ {})",
       rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
@@ -314,7 +322,7 @@ pub fn rebase_workspaces_for_target(
     }
   }
 
-  local_db::update_workspaces_last_rebased_commit(repo_path, &rebased_ids, &current_target_commit)?;
+  local_db::record_workspaces_rebased(repo_path, &rebased_ids, &current_target_commit)?;
 
   Ok(Some(AutoRebaseResult {
     target_branch: target_branch.to_string(),
@@ -346,7 +354,6 @@ pub fn rebase_single_workspace(
   force: bool,
   conflict_marker_style: &str,
 ) -> Result<Option<AutoRebaseResult>, String> {
-  // Get the specific workspace from DB
   let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)?
     .ok_or_else(|| format!("Workspace {} not found", workspace_id))?;
 
@@ -391,8 +398,7 @@ pub fn rebase_single_workspace(
   if !passes_guard(repo_path, &workspace, &sync) {
     return Ok(None);
   }
-  // A squash-merged stack lands upstream under new hashes; rebasing it would
-  // conflict every commit. Leave it alone when the target already has its changes.
+  // A squash-merged stack lands under new hashes, so rebasing it would conflict on every commit.
   if jj::jj_branch_changes_landed_on_target(&full_path, &workspace.branch_name, &target_branch)
     .unwrap_or(false)
   {
@@ -420,11 +426,7 @@ pub fn rebase_single_workspace(
     &jj_target_branch,
     conflict_marker_style,
   )? {
-    local_db::update_workspace_last_rebased_commit(
-      repo_path,
-      workspace.id,
-      &current_target_commit,
-    )?;
+    local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)?;
     return Ok(Some(AutoRebaseResult {
       target_branch: target_branch.clone(),
       workspaces_rebased: vec![workspace.branch_name],
@@ -437,8 +439,7 @@ pub fn rebase_single_workspace(
   }
 
   // Rebase mutable committed history only, excluding @ to keep working copy anchored.
-  let rebase_base = jj::jj_resolve_workspace_rebase_base(&full_path, &jj_target_branch)
-    .unwrap_or_else(|_| jj_target_branch.clone());
+  let rebase_base = rebase_base_or_target(&full_path, &jj_target_branch);
   let revset = format!(
     "roots(mutable() & ({}..{}) ~ @ ~ {})",
     rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
@@ -487,7 +488,7 @@ pub fn rebase_single_workspace(
     }
   }
 
-  local_db::update_workspace_last_rebased_commit(repo_path, workspace.id, &current_target_commit)?;
+  local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)?;
 
   Ok(Some(AutoRebaseResult {
     target_branch,

@@ -96,7 +96,8 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
   })
 }
 
-/// The files `tree` changes against `wc_commit`'s first parent.
+/// The files `tree` changes against `wc_commit`'s parents merged, as
+/// `jj diff` lists them: a merge working copy lists only its own edits.
 pub(super) fn tree_changes(
   repo: &ReadonlyRepo,
   wc_commit: &Commit,
@@ -104,12 +105,8 @@ pub(super) fn tree_changes(
 ) -> Vec<JjFileChange> {
   use futures::StreamExt as _;
 
-  let parent_tree = match wc_commit.parent_ids().first() {
-    None => repo.store().root_commit().tree(),
-    Some(parent_id) => match repo.store().get_commit(parent_id) {
-      Ok(parent) => parent.tree(),
-      Err(_) => return Vec::new(),
-    },
+  let Ok(parent_tree) = block_on(wc_commit.parent_tree(repo)) else {
+    return Vec::new();
   };
 
   let diff_matcher = repo_root_matcher();
@@ -118,9 +115,6 @@ pub(super) fn tree_changes(
       .diff_stream(tree, &diff_matcher)
       .collect::<Vec<_>>(),
   );
-  // Hunks are read against all parents merged; with one parent that is the
-  // tree diffed here, so its values name what the hunks are read between.
-  let content_ids = wc_commit.parent_ids().len() <= 1;
 
   let mut changes = Vec::new();
   for entry in diff_entries {
@@ -135,23 +129,91 @@ pub(super) fn tree_changes(
     } else {
       "M"
     };
-    let content_id = content_ids.then(|| {
-      format!(
-        "{}>{}",
-        tree_value_id(&values.before),
-        tree_value_id(&values.after)
-      )
-    });
-    changes.push(JjFileChange {
-      path: file_path,
-      status: status.to_string(),
-      previous_path: None,
-      changed_line_count: 0,
-      diff_deferred: false,
-      content_id,
-    });
+    let content_id = Some(format!(
+      "{}>{}",
+      tree_value_id(&values.before),
+      tree_value_id(&values.after)
+    ));
+    // Names the present side's content, so a delete and an add of it pair as a move.
+    let key = match status {
+      "D" => tree_value_id(&values.before),
+      "A" => tree_value_id(&values.after),
+      _ => String::new(),
+    };
+    changes.push((
+      JjFileChange {
+        path: file_path,
+        status: status.to_string(),
+        previous_path: None,
+        changed_line_count: 0,
+        diff_deferred: false,
+        content_id,
+        mode_change: mode_change(git_mode(&values.before), git_mode(&values.after)),
+      },
+      key,
+    ));
+  }
+  pair_moves(changes)
+}
+
+/// Lists a deleted file and an added file of the same content (`key`) as
+/// one move: status `R` at the added path, `previous_path` the deleted one.
+/// Among equal contents, files of the same name pair first.
+pub(super) fn pair_moves(changes: Vec<(JjFileChange, String)>) -> Vec<JjFileChange> {
+  let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+  let mut deleted: HashMap<&str, Vec<usize>> = HashMap::new();
+  for (i, (change, key)) in changes.iter().enumerate() {
+    if change.status == "D" {
+      deleted.entry(key.as_str()).or_default().push(i);
+    }
+  }
+  // Added index to the deleted path it moved from.
+  let mut moved_from: HashMap<usize, String> = HashMap::new();
+  let mut paired = std::collections::HashSet::new();
+  for (i, (change, key)) in changes.iter().enumerate() {
+    if change.status != "A" {
+      continue;
+    }
+    let Some(candidates) = deleted.get_mut(key.as_str()).filter(|c| !c.is_empty()) else {
+      continue;
+    };
+    let own = name(&change.path);
+    let pick = candidates
+      .iter()
+      .position(|&d| name(&changes[d].0.path) == own)
+      .unwrap_or(0);
+    let d = candidates.remove(pick);
+    paired.insert(d);
+    moved_from.insert(i, changes[d].0.path.clone());
   }
   changes
+    .into_iter()
+    .enumerate()
+    .filter(|(i, _)| !paired.contains(i))
+    .map(|(i, (mut change, _))| {
+      if let Some(old) = moved_from.remove(&i) {
+        change.status = "R".to_string();
+        change.previous_path = Some(old);
+      }
+      change
+    })
+    .collect()
+}
+
+/// A resolved side's git file mode (`100644`, `100755`, `120000`...).
+fn git_mode(value: &MergedTreeValue) -> Option<&'static str> {
+  match value.as_resolved()?.as_ref()? {
+    TreeValue::File { executable, .. } => Some(if *executable { "100755" } else { "100644" }),
+    TreeValue::Symlink(_) => Some("120000"),
+    TreeValue::GitSubmodule(_) => Some("160000"),
+    TreeValue::Tree(_) => Some("040000"),
+  }
+}
+
+/// The file modes before and after, when the change sets a new one.
+pub(super) fn mode_change(before: Option<&str>, after: Option<&str>) -> Option<(String, String)> {
+  let (before, after) = (before?, after?);
+  (before != after).then(|| (before.to_string(), after.to_string()))
 }
 
 /// Names one side of a path in a tree diff by its object ids.
@@ -186,13 +248,9 @@ pub(super) fn snapshot_is_empty(
   let Ok(wc_commit) = loaded.repo.store().get_commit(wc_commit_id) else {
     return Ok(true);
   };
-  // Against the first parent, as `jj_get_changed_files` lists changes.
-  let parent_tree = match wc_commit.parent_ids().first() {
-    None => loaded.repo.store().root_commit().tree(),
-    Some(parent_id) => match loaded.repo.store().get_commit(parent_id) {
-      Ok(parent) => parent.tree(),
-      Err(_) => return Ok(true),
-    },
+  // Against the parents merged, as `jj_get_changed_files` lists changes.
+  let Ok(parent_tree) = block_on(wc_commit.parent_tree(loaded.repo.as_ref())) else {
+    return Ok(true);
   };
   if parent_tree.tree_ids() == tree.tree_ids() {
     return Ok(true);
@@ -287,9 +345,7 @@ pub fn jj_sync_working_copy_if_safe(
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
 
   let mut tx = loaded.repo.start_transaction();
-  // A new empty commit above the bookmark, never the bookmark itself: edits
-  // there would move it. `jj_working_copy_needs_sync` counts a bookmark below
-  // `@` as synced, so this does not loop.
+  // A new `@` above the bookmark, which edits would move, counts as synced, so this never loops.
   block_on(tx.repo_mut().check_out(workspace_name, &destination))
     .map_err(|e| JjError::IoError(format!("Failed to sync working copy to bookmark: {}", e)))?;
   // jj requires rebase_descendants() after any rewrite before committing the transaction.
@@ -458,7 +514,7 @@ pub(super) fn file_hunks_between(
     return Err(JjError::IoError("Invalid file path".to_string()));
   }
   let target_repo_path = RepoPathBuf::from_internal_string(file_path)
-    .map_err(|_| JjError::IoError("Invalid file path".to_string()))?;
+    .map_err(|e| JjError::IoError(format!("Invalid file path: {e}")))?;
   let before = block_on(parent_tree.path_value(target_repo_path.as_ref()))
     .map_err(|e| JjError::IoError(format!("Failed to read parent path value: {}", e)))?;
   let after = block_on(tree.path_value(target_repo_path.as_ref()))
@@ -515,8 +571,7 @@ pub(super) fn parse_git_diff_hunks(diff: &str) -> Result<Vec<JjDiffHunk>, JjErro
   let mut current_hunk: Option<(String, Vec<String>)> = None;
   let mut hunk_index = 0;
 
-  // Split on `\n` only: `lines()` would also strip a `\r` that is part of
-  // the line's text (the diff already dropped each line's own `\r\n`).
+  // Split on `\n` only: `lines()` would also strip a `\r` that belongs to the line's text.
   for line in diff.strip_suffix('\n').unwrap_or(diff).split('\n') {
     if line.starts_with("@@") {
       // Save previous hunk if exists
@@ -535,8 +590,7 @@ pub(super) fn parse_git_diff_hunks(diff: &str) -> Result<Vec<JjDiffHunk>, JjErro
       // Start new hunk
       current_hunk = Some((line.to_string(), Vec::new()));
     } else if let Some((_, ref mut lines)) = current_hunk {
-      // The input is hunks only (no file headers), so a line such as
-      // `--- end` is a removed `-- end`, not metadata.
+      // Hunks only, no file headers: `--- end` is a removed `-- end`, not metadata.
       lines.push(line.to_string());
     }
   }
@@ -609,7 +663,7 @@ pub fn jj_get_file_lines(
     let parent_tree = block_on(wc_commit.parent_tree(loaded.repo.as_ref()))
       .map_err(|e| JjError::IoError(format!("Failed to read parent tree: {}", e)))?;
     let repo_path = RepoPathBuf::from_relative_path(relative)
-      .map_err(|_| JjError::IoError("Invalid file path".to_string()))?;
+      .map_err(|e| JjError::IoError(format!("Invalid file path: {e}")))?;
     let value = block_on(parent_tree.path_value(&repo_path))
       .map_err(|e| JjError::IoError(format!("Failed to read parent path value: {}", e)))?;
     let materialized = block_on(jj_lib::conflicts::materialize_tree_value(
@@ -741,9 +795,7 @@ pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, 
     Arc::clone(&loaded.repo)
   };
 
-  // old_wc is None: tree_state already reflects the snapshotted disk, which
-  // may differ from wc_commit.tree(), so the ConcurrentCheckout guard would
-  // false-positive if we passed the pre-snapshot commit.
+  // No old_wc: tree_state is already the snapshot, so the old commit would trip ConcurrentCheckout.
   update_workspace_after_history_edit(&mut loaded, &new_repo, None, CheckoutMode::Immediate)?;
   Ok(String::new())
 }
@@ -875,4 +927,71 @@ pub fn jj_restore_snapshot(workspace_path: &str, snapshot_id: &str) -> Result<St
     CheckoutMode::Immediate,
   )?;
   Ok(String::new())
+}
+
+#[cfg(test)]
+mod move_tests {
+  use super::*;
+
+  fn change(path: &str, status: &str) -> JjFileChange {
+    JjFileChange {
+      path: path.into(),
+      status: status.into(),
+      previous_path: None,
+      changed_line_count: 0,
+      diff_deferred: false,
+      content_id: None,
+      mode_change: None,
+    }
+  }
+
+  #[test]
+  fn a_deleted_and_added_file_of_equal_content_list_as_one_move() {
+    let moved = pair_moves(vec![
+      (change("a/x.ts", "D"), "f1".into()),
+      (change("b/x.ts", "A"), "f1".into()),
+      (change("c.ts", "M"), String::new()),
+    ]);
+    assert_eq!(
+      moved,
+      vec![
+        JjFileChange {
+          previous_path: Some("a/x.ts".into()),
+          ..change("b/x.ts", "R")
+        },
+        change("c.ts", "M"),
+      ]
+    );
+  }
+
+  #[test]
+  fn files_of_different_content_stay_a_delete_and_an_add() {
+    let files = vec![
+      (change("a/x.ts", "D"), "f1".into()),
+      (change("b/x.ts", "A"), "f2".into()),
+    ];
+    let moved = pair_moves(files.clone());
+    assert_eq!(moved, files.into_iter().map(|(c, _)| c).collect::<Vec<_>>());
+  }
+
+  #[test]
+  fn equal_contents_pair_by_file_name_first() {
+    let moved = pair_moves(vec![
+      (change("old/a.txt", "D"), "f1".into()),
+      (change("old/b.txt", "D"), "f1".into()),
+      (change("new/b.txt", "A"), "f1".into()),
+      (change("new/a.txt", "A"), "f1".into()),
+    ]);
+    let pairs: Vec<_> = moved
+      .iter()
+      .map(|c| (c.previous_path.as_deref(), c.path.as_str()))
+      .collect();
+    assert_eq!(
+      pairs,
+      vec![
+        (Some("old/b.txt"), "new/b.txt"),
+        (Some("old/a.txt"), "new/a.txt")
+      ]
+    );
+  }
 }

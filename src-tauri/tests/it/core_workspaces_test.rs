@@ -1173,10 +1173,9 @@ fn test_ensure_jj_initialized_reinits_when_jj_deleted() {
     .expect("Failed to remove .jj");
   assert!(!repo.is_jj_initialized(), ".jj should be gone");
 
-  // Create a DB for ensure_jj_initialized
   let db = repo.create_db().expect("Failed to create db");
 
-  // Set the flag to true (simulating already-configured state)
+  // A stale flag: the setting says jj is initialized, but .jj is gone.
   db.set_repo_setting(&repo.repo_path, "jj_initialized", "true")
     .expect("Failed to set flag");
 
@@ -1211,7 +1210,6 @@ fn test_empty_commits_excluded_from_commits_ahead() {
   let workspace_path = repo.workspaces_dir().join(&workspace.workspace_path);
   let workspace_path_str = workspace_path.to_str().unwrap();
 
-  // Create a real commit with content
   TestRepo::write_workspace_file(workspace_path_str, "real.txt", "real content")
     .expect("Failed to write file");
   treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Add real file")
@@ -1258,7 +1256,6 @@ fn test_merge_abandons_empty_commits() {
   let workspace_path = repo.workspaces_dir().join(&workspace.workspace_path);
   let workspace_path_str = workspace_path.to_str().unwrap();
 
-  // Create a real commit
   TestRepo::write_workspace_file(workspace_path_str, "feature.txt", "feature content")
     .expect("Failed to write file");
   treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Add feature")
@@ -1325,7 +1322,6 @@ fn test_squash_merge_with_empty_commits() {
   let workspace_path = repo.workspaces_dir().join(&workspace.workspace_path);
   let workspace_path_str = workspace_path.to_str().unwrap();
 
-  // Create a real commit
   TestRepo::write_workspace_file(workspace_path_str, "squash.txt", "squash content")
     .expect("Failed to write file");
   treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Add squash file")
@@ -1373,7 +1369,6 @@ fn test_rebase_merge_with_empty_commits() {
   let workspace_path = repo.workspaces_dir().join(&workspace.workspace_path);
   let workspace_path_str = workspace_path.to_str().unwrap();
 
-  // Create a real commit
   TestRepo::write_workspace_file(workspace_path_str, "rebase.txt", "rebase content")
     .expect("Failed to write file");
   treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Add rebase file")
@@ -1613,7 +1608,6 @@ fn test_pull_home_repo_fetches_remote_commits() {
   let branch_before =
     jj::get_workspace_branch(&repo.repo_path).expect("Failed to get git branch before pull");
 
-  // Create a commit in the remote
   repo
     .remote_commit_file(
       "remote-commit.txt",
@@ -2302,4 +2296,110 @@ fn reset_to_remote_without_an_upstream_fails_and_changes_nothing() {
 
   assert!(err.contains("origin/feat/never-pushed"), "got {err}");
   assert!(Path::new(&path).join("a.txt").exists());
+}
+
+#[test]
+fn test_apply_workspace_target_branch_records_the_target_when_up_to_date() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat/up-to-date",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .unwrap();
+  treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, ws.id, "stale")
+    .unwrap();
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  let expected = treq_lib::jj::jj_get_commit_id(&repo.repo_path, &target).unwrap();
+  let stored = treq_lib::local_db::get_workspace_last_rebased_commit(&repo.repo_path, ws.id)
+    .unwrap()
+    .unwrap();
+  assert_eq!(stored, expected);
+}
+
+fn jj_in(dir: &str, args: &[&str]) -> String {
+  TestRepo::run_jj_cli(dir, args).unwrap()
+}
+
+fn revset_ids(dir: &str, revset: &str) -> Vec<String> {
+  jj_in(
+    dir,
+    &[
+      "log",
+      "--no-graph",
+      "-r",
+      revset,
+      "-T",
+      "commit_id.short(12) ++ \"\\n\"",
+    ],
+  )
+  .lines()
+  .map(str::to_string)
+  .collect()
+}
+
+fn assert_in_branch(dir: &str, branch: &str, commit: &str) {
+  assert_eq!(
+    revset_ids(dir, &format!("{commit} & ::{branch}")).len(),
+    1,
+    "{commit} should still be in {branch}"
+  );
+}
+
+#[test]
+fn test_apply_workspace_target_branch_merges_target_into_a_pushed_branch() {
+  let repo = TestRepo::with_remote().unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = repo
+    .setup_workspace_with_pushed_commit("feat/pushed", "mine.txt", "mine")
+    .unwrap();
+  let dir = repo.workspace_full_path(&ws);
+  let pushed = revset_ids(&dir, "feat/pushed@origin").remove(0);
+  repo.commit_file("upstream.txt", "up", "upstream").unwrap();
+  jj_in(&dir, &["git", "import"]);
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  assert_in_branch(&dir, "feat/pushed", &pushed);
+  assert_in_branch(&dir, "feat/pushed", &target);
+  assert!(revset_ids(&dir, "conflicts() & ::feat/pushed").is_empty());
+
+  // Already up to date: nothing is rewritten.
+  let tip = revset_ids(&dir, "feat/pushed").remove(0);
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+  assert_eq!(revset_ids(&dir, "feat/pushed"), vec![tip]);
+}
+
+#[test]
+fn test_apply_workspace_target_branch_keeps_earlier_merges_from_the_target() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let target = repo.default_branch().to_string();
+  let ws = repo
+    .create_workspace_with_commit("feat/merged", "mine.txt", "mine", None)
+    .unwrap();
+  let dir = repo.workspace_full_path(&ws);
+  repo.commit_file("up1.txt", "up1", "up1").unwrap();
+  jj_in(&dir, &["git", "import"]);
+  jj_in(&dir, &["new", "feat/merged", &target, "-m", "merge target"]);
+  jj_in(&dir, &["bookmark", "set", "feat/merged", "-r", "@"]);
+  jj_in(&dir, &["new", "feat/merged"]);
+  let branch_commits = revset_ids(&dir, &format!("{target}..feat/merged"));
+  repo.commit_file("up2.txt", "up2", "up2").unwrap();
+  jj_in(&dir, &["git", "import"]);
+
+  treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
+
+  for commit in &branch_commits {
+    assert_in_branch(&dir, "feat/merged", commit);
+  }
+  assert_in_branch(&dir, "feat/merged", &target);
 }

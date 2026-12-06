@@ -188,12 +188,183 @@ fn settings_saves_the_application_itself(cx: &mut TestAppContext) {
     [
       "set theme=dark",
       "notify settingsChanged",
-      "set default_model= default_agent= conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120",
+      "set default_model= default_agent= conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= default_profile_gemini= agent_modes=[]",
       "notify settingsChanged",
-      "set default_model= default_agent=codex conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120",
+      "set default_model= default_agent=codex conflict_marker_style=git notify_agent_finished=true agent_instructions= terminal_font_size=16 ui_zoom=120 agent_profiles=[] default_profile_claude= default_profile_codex= default_profile_gemini= agent_modes=[]",
       "notify settingsChanged",
     ]
   );
+}
+
+#[gpui::test]
+fn settings_manages_agent_account_profiles(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::with_settings(&[
+    (
+      "agent_profiles",
+      r#"[{"agent":"claude","name":"work"},{"agent":"codex","name":"work"}]"#,
+    ),
+    ("default_profile_claude", "work"),
+  ]));
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let app = drawn_settings(&mut h).application.expect("application tab");
+  let labels: Vec<_> = app.profiles.iter().map(|p| p.label.as_str()).collect();
+  assert_eq!(labels, ["Claude · work", "Codex · work"]);
+  let claude = &app.default_profiles[0];
+  assert_eq!(
+    (claude.agent.as_str(), claude.value.as_str()),
+    ("claude", "work")
+  );
+  let values: Vec<_> = claude.options.iter().map(|o| o.value.as_str()).collect();
+  assert_eq!(values, ["", "work"]);
+
+  let view = h
+    .screen
+    .read_with(&h.cx, |s, _| s.settings.clone().expect("drawn"));
+  let send = |h: &mut Harness, action: ScreenAction| {
+    view.update(&mut h.cx, |view, cx| view.handle(action, cx));
+    h.cx.run_until_parked();
+  };
+  let press = |id: &str| ScreenAction::Press { id: id.into() };
+  // A bad name is refused where it was typed, and nothing is saved.
+  send(&mut h, field("app.newProfileName", "My Work".into()));
+  send(&mut h, press("app.addProfile"));
+  let app = drawn_settings(&mut h).application.expect("drawn");
+  assert!(app.profile_error.is_some());
+  assert!(host.writes().is_empty(), "{:?}", host.writes());
+
+  send(&mut h, field("app.newProfileAgent", "claude".into()));
+  send(&mut h, field("app.newProfileName", "personal".into()));
+  send(&mut h, press("app.addProfile"));
+  let app = drawn_settings(&mut h).application.expect("drawn");
+  assert_eq!(app.profile_error, None);
+  assert_eq!(app.new_profile_name, "");
+  assert_eq!(app.profiles.len(), 3);
+  assert_eq!(
+    crate::core::agent_profiles::parse(host.setting("agent_profiles").as_deref()).len(),
+    3
+  );
+
+  send(
+    &mut h,
+    field("app.defaultProfile.claude", "personal".into()),
+  );
+  assert_eq!(
+    host.setting("default_profile_claude").as_deref(),
+    Some("personal")
+  );
+
+  // Removing the default profile clears the default too.
+  send(&mut h, press("app.removeProfile:claude/personal"));
+  let app = drawn_settings(&mut h).application.expect("drawn");
+  assert_eq!(app.profiles.len(), 2);
+  assert_eq!(host.setting("default_profile_claude").as_deref(), Some(""));
+}
+
+#[gpui::test]
+fn settings_manages_profile_modes(cx: &mut TestAppContext) {
+  use crate::core::agent_modes::{self, Mode};
+  let host = Arc::new(FakeHost::with_settings(&[
+    (
+      "agent_profiles",
+      r#"[{"agent":"claude","name":"work"},{"agent":"claude","name":"personal"}]"#,
+    ),
+    (
+      "agent_modes",
+      r#"[{"agent":"claude","profile":"work","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#,
+    ),
+  ]));
+  let stored = |host: &FakeHost, profile: &str| -> Vec<Mode> {
+    let all = agent_modes::parse(host.setting("agent_modes").as_deref());
+    agent_modes::modes_for(&all, "claude", profile).to_vec()
+  };
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let app = drawn_settings(&mut h).application.expect("application tab");
+  let rows: Vec<_> = app
+    .modes
+    .iter()
+    .map(|m| (m.key.as_str(), m.summary.as_str(), m.default))
+    .collect();
+  assert_eq!(rows, [("claude/work/deep", "opus · high effort", true)]);
+  let work = &app.default_modes[0];
+  assert_eq!(
+    (work.profile.as_str(), work.value.as_str()),
+    ("claude/work", "deep")
+  );
+  let values: Vec<_> = work.options.iter().map(|o| o.value.as_str()).collect();
+  assert_eq!(values, ["", "deep"]);
+
+  let view = h
+    .screen
+    .read_with(&h.cx, |s, _| s.settings.clone().expect("drawn"));
+  let send = |h: &mut Harness, action: ScreenAction| {
+    view.update(&mut h.cx, |view, cx| view.handle(action, cx));
+    h.cx.run_until_parked();
+  };
+  let press = |id: &str| ScreenAction::Press { id: id.into() };
+
+  // A new mode for another profile.
+  for (name, value) in [
+    ("app.modeProfile", "claude/personal"),
+    ("app.modeName", "fast"),
+    ("app.modeModel", "haiku"),
+    ("app.modeEffort", "low"),
+    ("app.modePermission", "acceptEdits"),
+    ("app.modeInstructions", "Be quick."),
+  ] {
+    send(&mut h, field(name, value.into()));
+  }
+  send(&mut h, press("app.saveMode"));
+  assert_eq!(
+    stored(&host, "personal"),
+    [Mode {
+      name: "fast".into(),
+      model: Some("haiku".into()),
+      effort: Some("low".into()),
+      permission_mode: Some("acceptEdits".into()),
+      instructions: Some("Be quick.".into()),
+    }]
+  );
+  let app = drawn_settings(&mut h).application.expect("drawn");
+  assert_eq!(app.mode_draft.name, "");
+  assert_eq!(app.mode_error, None);
+
+  // A bad name is refused in place.
+  send(&mut h, field("app.modeName", "Deep Work".into()));
+  send(&mut h, press("app.saveMode"));
+  assert!(drawn_settings(&mut h)
+    .application
+    .expect("drawn")
+    .mode_error
+    .is_some());
+
+  // Edit loads a mode into the form; saving it again replaces it.
+  send(&mut h, press("app.editMode:claude/work/deep"));
+  let draft = drawn_settings(&mut h)
+    .application
+    .expect("drawn")
+    .mode_draft;
+  assert_eq!(
+    (
+      draft.profile.as_str(),
+      draft.name.as_str(),
+      draft.model.as_str()
+    ),
+    ("claude/work", "deep", "opus")
+  );
+  send(&mut h, field("app.modeModel", "sonnet".into()));
+  send(&mut h, press("app.saveMode"));
+  assert_eq!(stored(&host, "work")[0].model.as_deref(), Some("sonnet"));
+
+  // The profile's default mode, cleared.
+  send(&mut h, field("app.defaultMode.claude/work", "".into()));
+  let all = agent_modes::parse(host.setting("agent_modes").as_deref());
+  assert_eq!(agent_modes::resolve(&all, "claude", "work", None), None);
+
+  send(&mut h, press("app.removeMode:claude/work/deep"));
+  assert!(stored(&host, "work").is_empty());
+  // Removing a profile drops its modes.
+  send(&mut h, press("app.removeProfile:claude/personal"));
+  assert!(stored(&host, "personal").is_empty());
 }
 
 #[gpui::test]
@@ -303,8 +474,7 @@ fn settings_reviews_proposed_prompt_edits_with_the_review_cards(cx: &mut TestApp
     ..FakeHost::default()
   });
   let mut h = code_review_settings(cx, host.clone());
-  // The shared agent card: its header row, then Dismiss and Apply only,
-  // Apply as the primary on the right, at the condensed size.
+  // Shared agent card: header row, then Dismiss and a condensed primary Apply on the right.
   assert!(h.shows(gpui::Role::Article, "You dismiss style comments"));
   assert!(h.shows(gpui::Role::Heading, "Local Line 2"));
   assert!(!h.shows(gpui::Role::Button, "Resolve"));
@@ -316,7 +486,10 @@ fn settings_reviews_proposed_prompt_edits_with_the_review_cards(cx: &mut TestApp
     .cx
     .debug_bounds("prompt-edit-apply-e1")
     .expect("apply drawn");
-  let card = h.cx.debug_bounds("prompt-edit-card").expect("card drawn");
+  let card = h
+    .cx
+    .debug_bounds("prompt-edit-card-e1")
+    .expect("card drawn");
   assert!(
     dismiss.right() <= apply.left(),
     "{dismiss:?} then {apply:?}"
@@ -369,7 +542,10 @@ fn settings_dismisses_every_proposed_prompt_edit_at_once(cx: &mut TestAppContext
     .cx
     .debug_bounds("prompt-edits-header")
     .expect("header drawn");
-  let card = h.cx.debug_bounds("prompt-edit-card").expect("card drawn");
+  let card = h
+    .cx
+    .debug_bounds("prompt-edit-card-e1")
+    .expect("card drawn");
   assert!(header.contains(&all.center()), "{all:?} in {header:?}");
   assert!(
     (card.right() - all.right()).abs() < gpui::px(1.),

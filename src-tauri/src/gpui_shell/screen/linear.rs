@@ -15,6 +15,7 @@ use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use std::{
   cell::RefCell,
   collections::{HashMap, HashSet},
@@ -22,8 +23,8 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
+use treq_ui::SelectorExt as _;
 
-use gpui_kit::base::TestSupportExt as _;
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle,
@@ -597,8 +598,7 @@ impl LinearView {
       return;
     }
     self.section = section;
-    // React unmounts the other section, which forgets its own state and
-    // reads again (SWR keeps what it read before).
+    // As React's unmount: the other section forgets its state and reads again (SWR keeps old data).
     match section {
       Section::Issues => {
         self.mode = IssueMode::List;
@@ -1195,14 +1195,13 @@ impl LinearView {
     url: &str,
     color: Hsla,
     cx: &mut Context<Self>,
-  ) -> Stateful<Div> {
-    let (url, selector) = (url.to_string(), id.clone());
+  ) -> ObservedElement<Stateful<Div>> {
+    let url = url.to_string();
     let text: SharedString = text.into();
     div()
-      .id(SharedString::from(id))
+      .selector(SharedString::from(id))
       .role(gpui::Role::Link)
       .aria_label(text.clone())
-      .debug_selector(move || selector)
       .text_color(color)
       .cursor_pointer()
       .hover(|s| s.underline())
@@ -1314,12 +1313,9 @@ impl LinearView {
       .map(|group| {
         let key = group.key;
         let clear = format!("linear-filter-clear-{key}");
-        let chip = format!("linear-filter-chip-{key}");
-        // Short label (['chip']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (chip). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
-          .debug_selector(move || chip)
-          .id(SharedString::from(format!("linear-filter-chip-{key}")))
+          .selector(SharedString::from(format!("linear-filter-chip-{key}")))
           .role(gpui::Role::Group)
           .aria_label(format!(
             "{}: {}",
@@ -1341,13 +1337,11 @@ impl LinearView {
           )
           .child(group.value_label().unwrap_or_default())
           .child({
-            let selector = clear.clone();
             let destructive = p.destructive;
             div()
-              .id(SharedString::from(clear))
+              .selector(SharedString::from(clear))
               .role(gpui::Role::Button)
               .aria_label("Clear filter")
-              .debug_selector(move || selector)
               .cursor_pointer()
               .text_color(p.foreground)
               .hover(move |s| s.text_color(destructive))
@@ -1360,7 +1354,6 @@ impl LinearView {
                 }
               }))
           })
-          .test_support()
       })
       .collect::<Vec<_>>();
     div()
@@ -1577,12 +1570,10 @@ impl Render for LinearView {
           ),
       )
       .children(connection.is_none().then(|| self.team_selector(&p, cx)));
-    // Without a working key no tab can show anything: the whole view says
-    // what to fix.
+    // Without a working key no tab can show anything, so the whole view says what to fix.
     if let Some(error) = connection {
       return div()
-        .debug_selector(|| "linear-panel".into())
-        .id("linear-panel")
+        .selector("linear-panel")
         .role(tauri_plugin_gpui::gpui::Role::Group)
         .aria_label("Linear")
         .size_full()
@@ -1592,7 +1583,6 @@ impl Render for LinearView {
         .text_color(p.foreground)
         .child(header)
         .child(self.connection_state(error, &p, cx))
-        .test_support()
         .into_any_element();
     }
     let sections = div()
@@ -1618,8 +1608,7 @@ impl Render for LinearView {
       .delete_dialog(&p, window, cx)
       .or_else(|| self.document_dialog(&p, window, cx));
     div()
-      .debug_selector(|| "linear-panel".into())
-      .id("linear-panel")
+      .selector("linear-panel")
       .role(tauri_plugin_gpui::gpui::Role::Group)
       .aria_label("Linear")
       .size_full()
@@ -1631,7 +1620,6 @@ impl Render for LinearView {
       .child(sections)
       .child(body)
       .children(dialog)
-      .test_support()
       .into_any_element()
   }
 }
@@ -1737,8 +1725,7 @@ impl LinearView {
         }),
       );
 
-    // The list and each Kanban column are virtual lists that scroll
-    // themselves.
+    // The list and each Kanban column are virtual lists that scroll themselves.
     let mut content = div()
       .id("linear-issues-scroll")
       .flex_1()
@@ -2012,7 +1999,7 @@ impl LinearView {
     };
     let selector = format!("linear-issue-page-{}", issue.id);
     div()
-      .debug_selector(move || selector)
+      .selector(selector)
       .id(SharedString::from(format!(
         "linear-issue-page-{}",
         issue.id
@@ -2062,7 +2049,6 @@ impl LinearView {
               }),
           ),
       )
-      .test_support()
   }
 
   /// The New issue page: a back button over the form.
@@ -2121,8 +2107,7 @@ impl LinearView {
     );
     let saving = self.saving;
     div()
-      .debug_selector(|| "linear-issue-edit-form".into())
-      .id("linear-issue-edit-form")
+      .selector("linear-issue-edit-form")
       .role(tauri_plugin_gpui::gpui::Role::Form)
       .aria_label("Edit issue")
       .flex()
@@ -2167,7 +2152,6 @@ impl LinearView {
               })),
           ),
       )
-      .test_support()
   }
 
   /// "New issue": a team, a title and a description.
@@ -2206,8 +2190,7 @@ impl LinearView {
     );
     let pending = form.pending;
     div()
-      .debug_selector(|| "linear-new-issue-form".into())
-      .id("linear-new-issue-form")
+      .selector("linear-new-issue-form")
       .role(tauri_plugin_gpui::gpui::Role::Form)
       .aria_label("New issue")
       .p_4()
@@ -2225,8 +2208,7 @@ impl LinearView {
           .flex_col()
           .gap_1()
           .child(
-            // Short label (['field label']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (field label). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .text_color(p.muted_foreground)
               .child("Team"),
@@ -2286,7 +2268,6 @@ impl LinearView {
           .whitespace_normal()
           .child(err)
       }))
-      .test_support()
   }
 
   /// The delete confirmation for the open issue.
@@ -2389,12 +2370,10 @@ impl LinearView {
       .overflow_x_scroll()
       .p_4()
       .children(names.into_iter().map(|name| {
-        let selector = format!("linear-kanban-column-{name}");
         let list = self.column_rows[&name].list.clone();
         let column = name.clone();
         div()
-          .debug_selector(move || selector)
-          .id(SharedString::from(format!("linear-kanban-column-{name}")))
+          .selector(SharedString::from(format!("linear-kanban-column-{name}")))
           .role(tauri_plugin_gpui::gpui::Role::Group)
           .aria_label(name.clone())
           .flex_none()
@@ -2426,7 +2405,6 @@ impl LinearView {
                 .size_full(),
               ),
           )
-          .test_support()
       }))
   }
 
@@ -2460,8 +2438,7 @@ impl LinearView {
         .mt_1p5()
         .flex_wrap()
         .children(issue.labels.iter().take(2).map(|label| {
-          // Short label (['tag']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (tag). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .px_1()
             .py_0p5()
@@ -2472,8 +2449,7 @@ impl LinearView {
         }))
         .when(issue.labels.len() > 2, |this| {
           this.child(
-            // Short label (['count']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .px_1()
               .py_0p5()
@@ -2484,11 +2460,9 @@ impl LinearView {
     });
     let selector = format!("linear-kanban-card-{id}");
     ui::text(div(), TextSize::Sm)
-      .id(SharedString::from(selector.clone()))
-      .debug_selector(move || selector)
+      .selector(SharedString::from(selector))
       .role(Role::ListItem)
       .aria_label(SharedString::from(issue.title.clone()))
-      .test_support()
       .bg(p.background)
       .border_1()
       .border_color(p.border)
@@ -2507,8 +2481,7 @@ impl LinearView {
           .justify_between()
           .gap_2()
           .child(
-            // Short label (['issue identifier']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (issue identifier). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .font_family(theme::MONO_FONT)
               .font_weight(FontWeight::MEDIUM)
@@ -2646,10 +2619,9 @@ impl LinearView {
             let id = project.id.clone();
             let selector = format!("linear-project-item-{id}");
             div()
-              .id(SharedString::from(selector.clone()))
+              .selector(SharedString::from(selector))
               .role(gpui::Role::Button)
               .aria_label(project.name.clone())
-              .debug_selector(move || selector)
               .w_full()
               .px_4()
               .py_3()
@@ -2674,8 +2646,7 @@ impl LinearView {
                   .gap_2()
                   .mt_1()
                   .child(
-                    // Short label (['pill']): 11px is fine.
-                    // ast-grep-ignore: gpui-text-xs-short-label-only
+                    // Short label (pill). ast-grep-ignore: gpui-text-xs-short-label-only
                     ui::text(div(), TextSize::Xs)
                       .px_1p5()
                       .py_0p5()
@@ -2685,14 +2656,12 @@ impl LinearView {
                       .child(capitalize(&project.state)),
                   )
                   .child(
-                    // Short label (['percentage']): 11px is fine.
-                    // ast-grep-ignore: gpui-text-xs-short-label-only
+                    // Short label (percentage). ast-grep-ignore: gpui-text-xs-short-label-only
                     ui::text(div(), TextSize::Xs)
                       .text_color(p.muted_foreground)
                       .child(format!("{}%", data::percent(project.progress))),
                   ),
               )
-              .test_support()
           })),
       );
     let left = div()
@@ -2723,8 +2692,7 @@ impl LinearView {
           .into_any_element(),
       });
     div()
-      .debug_selector(|| "linear-projects-section".into())
-      .id("linear-projects-section")
+      .selector("linear-projects-section")
       .role(tauri_plugin_gpui::gpui::Role::Group)
       .aria_label("Projects")
       .flex_1()
@@ -2732,7 +2700,6 @@ impl LinearView {
       .min_h_0()
       .child(left)
       .child(right)
-      .test_support()
   }
 
   fn project_detail(
@@ -2798,10 +2765,9 @@ impl LinearView {
             let selector = format!("linear-document-item-{}", doc.id);
             let doc = doc.clone();
             ui::text(div(), TextSize::Sm)
-              .id(SharedString::from(selector.clone()))
+              .selector(SharedString::from(selector))
               .role(gpui::Role::Link)
               .aria_label(doc.title.clone())
-              .debug_selector(move || selector)
               .px_3()
               .py_1()
               .rounded_full()
@@ -2827,8 +2793,7 @@ impl LinearView {
         .unwrap_or_else(|| "_No description._".into()),
     };
     div()
-      .debug_selector(|| "linear-project-detail".into())
-      .id("linear-project-detail")
+      .selector("linear-project-detail")
       .role(tauri_plugin_gpui::gpui::Role::Article)
       .aria_label(project.name.clone())
       .p_4()
@@ -2864,7 +2829,6 @@ impl LinearView {
           .border_color(p.border)
           .child(self.commented(target, CommentPlacement::Inline, p, cx)),
       )
-      .test_support()
   }
 
   /// `DocumentDialog`: the document and its comments, over the window.
@@ -2951,8 +2915,7 @@ impl LinearView {
         color: data::comment_mark(self.dark),
       })
       .collect();
-    // Agent quotes are multi-line markdown; only single-line ones can be
-    // highlighted without breaking the rendered markdown structure.
+    // Only single-line agent quotes highlight without breaking the rendered markdown.
     anchors.extend(
       body_comments
         .iter()
@@ -2969,8 +2932,7 @@ impl LinearView {
       let fg = p.foreground;
       ui::text(
         Button::new(SharedString::from(format!("linear-start-review-{key}")), p),
-        // Short label (['button label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
         TextSize::Xs,
       )
       .variant(Variant::Outline)
@@ -2995,8 +2957,7 @@ impl LinearView {
       .gap_2()
       .when(!open.is_empty(), |this| {
         this.child(
-          // Short label (['count']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .text_color(p.muted_foreground)
             .child(agent_count_label(open.len())),
@@ -3004,8 +2965,7 @@ impl LinearView {
       })
       .child(review_button);
 
-    // Inline, each comment goes under the paragraph it quotes; the rest,
-    // and every comment of an issue, go under the text.
+    // Inline, a comment sits under the paragraph it quotes. The rest, and issue comments, go below.
     let blocks = if inline {
       data::paragraphs(&shown)
     } else {
@@ -3032,7 +2992,6 @@ impl LinearView {
           .child(markdown(
             format!("linear-md-{key}-{ix}"),
             &data::highlight_quoted(block, &anchors),
-            13.,
             self.dark,
           ))
           .children(anchored.into_iter().map(|c| {
@@ -3043,21 +3002,18 @@ impl LinearView {
       }));
 
     let heading = |text: &'static str| {
-      // Short label (['section heading']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
       ui::text(div(), TextSize::Xs)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.muted_foreground)
         .child(text)
     };
-    // An issue always says it has none; a document or project without
-    // comments shows only its text.
+    // An issue says when it has no comments. A document or project without any shows only its text.
     let empty = !fetch.is_loading() && !fetch.failed() && comments.is_empty();
     let show_comments = !inline || fetch.is_loading() || fetch.failed() || !unanchored.is_empty();
     let below = (show_comments || !body_comments.is_empty()).then(|| {
       div()
-        .debug_selector(|| "linear-comments-column".into())
-        .id("linear-comments-column")
+        .selector("linear-comments-column")
         .role(tauri_plugin_gpui::gpui::Role::Group)
         .aria_label("Comments")
         .w_full()
@@ -3070,8 +3026,7 @@ impl LinearView {
         .when(!body_comments.is_empty(), |this| {
           this.child(
             div()
-              .debug_selector(|| "linear-agent-review-body".into())
-              .id("linear-agent-review-body")
+              .selector("linear-agent-review-body")
               .role(tauri_plugin_gpui::gpui::Role::Group)
               .aria_label("Agent review")
               .flex()
@@ -3082,8 +3037,7 @@ impl LinearView {
                 body_comments
                   .iter()
                   .map(|c| self.agent_card(&of, c, "Description".into(), p, cx)),
-              )
-              .test_support(),
+              ),
           )
         })
         .when(show_comments, |this| {
@@ -3145,10 +3099,9 @@ impl LinearView {
                 }),
             )
         })
-        .test_support()
     });
     div()
-      .debug_selector(|| "linear-commented-content".into())
+      .selector("linear-commented-content")
       .flex()
       .flex_col()
       .gap_4()
@@ -3172,12 +3125,10 @@ impl LinearView {
       .user
       .as_ref()
       .map_or_else(|| "Unknown".to_string(), |u| u.name.clone());
-    let selector = format!("linear-comment-{}", comment.id);
     let file = comment_file(&comment.id);
     let quote_border = ui::Tone::Warning.border(p);
     div()
-      .debug_selector(move || selector)
-      .id(SharedString::from(format!("linear-comment-{}", comment.id)))
+      .selector(SharedString::from(format!("linear-comment-{}", comment.id)))
       .role(tauri_plugin_gpui::gpui::Role::Article)
       .aria_label(format!("{author}: {}", comment.body))
       .flex()
@@ -3201,8 +3152,7 @@ impl LinearView {
         },
       )
       .child(
-        // Short label (['author and timestamp']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (author and timestamp). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .flex()
           .items_center()
@@ -3219,7 +3169,6 @@ impl LinearView {
       .child(markdown(
         format!("linear-comment-md-{}", comment.id),
         &comment.body,
-        13.,
         self.dark,
       ))
       .children(
@@ -3228,7 +3177,6 @@ impl LinearView {
           .filter(|c| c.file_path == file)
           .map(|c| self.agent_card(of, c, format!("Comment by {author}"), p, cx)),
       )
-      .test_support()
   }
 
   /// The shared agent card, with Resolve and no "Send to agent".
@@ -3275,5 +3223,7 @@ pub(super) fn review_launch(
     agent: crate::core::agent_launch::agent_kind(agent.as_deref()),
     session_name: Some("AI Review".into()),
     link,
+    profile: None,
+    review: false,
   }
 }

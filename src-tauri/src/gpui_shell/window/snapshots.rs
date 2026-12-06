@@ -147,11 +147,12 @@ fn view(model: &Model, data: &Data) -> Value {
       "currentBranch": model.default_branch(data),
       "installRequest": model.skill_install,
     }),
-    Page::Github(github) => match github.review {
-      Some(number) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
-      None => json!({
+    Page::Github(github) => match (github.review, model.github_repo(github, data)) {
+      (Some(number), repo) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
+      (None, repo) => json!({
         "kind": "github",
         "repoPath": repo,
+        "repos": model.project_repos(data),
         "tab": if github.tab == GithubTab::Issues { "issues" } else { "prs" },
         "filter": github.filter,
         "selected": github.selected,
@@ -259,6 +260,7 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
     "repoPath": repo,
     "workspaceId": workspace.map(|w| w.id),
     "homeBranch": home_branch,
+    "homeRef": data.home_ref(repo),
     "tab": view.tab.value(),
     "retargeting": false,
     "creatingPr": false,
@@ -504,7 +506,7 @@ mod tests {
     *,
   };
   use crate::{
-    core::repo::RepoBranch,
+    core::{repo::RepoBranch, supporting_repos::SupportingRepo},
     gpui_shell::{native::NativeEvent, overlay::OverlayView, screen::View, window::model::Effect},
   };
 
@@ -597,6 +599,28 @@ mod tests {
   }
 
   #[test]
+  fn the_home_route_carries_the_ref_the_sidebar_shows() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        branch: Some(Some(RepoBranch {
+          current_branch: None,
+          display_ref: "65a12f90fd6d".into(),
+          is_detached: true,
+        })),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let View::Workspace(route) = screen(&model, &data).unwrap().view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.home_ref, data.home_ref("/repo"));
+    assert_eq!(route.home_ref.as_deref(), Some("65a12f90fd6d"));
+  }
+
+  #[test]
   fn settings_route_carries_a_skill_install_request() {
     let mut model = Model::new(Some("/repo".into()));
     model.open_skill_install("anthropic/pdf".into());
@@ -615,6 +639,40 @@ mod tests {
     };
     assert_eq!(route.repo_path, None);
     assert_eq!(route.install_request.as_deref(), Some("anthropic/pdf"));
+  }
+
+  #[test]
+  fn the_github_route_lists_the_projects_repositories() {
+    let mut data = data();
+    data.set_supporting(vec![
+      SupportingRepo {
+        path: "/docs".into(),
+        exists: true,
+      },
+      SupportingRepo {
+        path: "/gone".into(),
+        exists: false,
+      },
+    ]);
+    let mut model = Model::new(Some("/repo".into()));
+    model.open_github();
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo");
+    assert_eq!(route.repos, vec!["/repo".to_string(), "/docs".to_string()]);
+    if let Page::Github(github) = &mut model.page {
+      github.repo = Some("/docs".into());
+    }
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/docs");
+    data.set_supporting(Vec::new());
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo", "a removed repository falls back");
   }
 
   #[test]

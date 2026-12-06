@@ -201,7 +201,7 @@ export interface EngineDeps {
    * Extends this worker's lease to `seconds` from now. False when the lease
    * is held by another worker, and the step is not run.
    */
-  renewLease?: (migrationId: string, seconds: number) => Promise<boolean>;
+  renewLease?: ((migrationId: string, seconds: number) => Promise<boolean>) | undefined;
   /** True when the owner is at their spend cap: cutover is refused. */
   spendCapped?: (ownerUserId: string) => Promise<boolean>;
 }
@@ -497,10 +497,10 @@ export async function stepMigration(deps: EngineDeps, migrationId: string): Prom
           } catch (err) {
             // Lost to a concurrent cutover of this same target: fine.
             // Any other fence, source or role conflict is not ours to resolve.
-            const msg = (err as Error).message ?? "";
-            if (!/fence_mismatch|target_not_candidate|source_not_active/.test(msg)) throw err;
+            if (!(err instanceof Error)) throw err;
+            if (!/fence_mismatch|target_not_candidate|source_not_active/.test(err.message)) throw err;
             const now = await store.getPlacement(target.id);
-            if (now?.role !== "active") throw new StepFailure(msg);
+            if (now?.role !== "active") throw new StepFailure(err.message);
           }
         } else if (target.role !== "active") {
           throw new StepFailure(`target placement is ${target.role}`);

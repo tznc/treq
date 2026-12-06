@@ -11,7 +11,7 @@ An agent session connects a coding agent to one Treq workspace. The agent starts
 
 ## Supported Agents
 
-Treq can start any supported CLI agent (see the table below). The executable must be installed and available on your system path.
+Treq can start any supported CLI agent (see the table below). The executable must be installed and available on your system path. Cursor was renamed Grok Build on November 30, 2026; Treq still lists it as Cursor.
 
 Treq resolves the default agent from the repository settings first, then the application settings. It uses Claude Code when neither setting provides a default.
 
@@ -52,7 +52,7 @@ Treq writes a `treq` skill into a temporary directory when it starts the agent. 
 
 Claude Code loads `.claude/skills/treq/`. Codex and Cursor Agent load `.agents/skills/treq/`. Each copy has its own `.gitignore` that ignores the folder, so Git and Treq's snapshots skip it without changes to your repository's `.gitignore`. The copies are deleted when the agent process exits.
 
-The skill covers workspace CLI commands, `treq send` for UI previews, `treq commit` only when you explicitly ask for a commit, `treq diff` for conflicts, and [conflict resolution](/docs/concepts/commit-management#resolve-commit-conflicts-inplace). It also tells the agent to run `treq notify` when it finishes or needs input. See the [CLI reference](/docs/reference/cli) and [Workspaces](/docs/concepts/workspaces).
+The skill covers workspace CLI commands, `treq send` for UI previews, `treq commit` only when you explicitly ask for a commit, `treq diff` for the workspace diff and its conflicts, and [conflict resolution](/docs/concepts/commit-management#resolve-commit-conflicts-inplace). It also tells the agent to run `treq notify` when it finishes or needs input. See the [CLI reference](/docs/reference/cli) and [Workspaces](/docs/concepts/workspaces).
 
 ## Creating Sessions
 

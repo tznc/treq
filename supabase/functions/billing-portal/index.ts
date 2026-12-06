@@ -11,7 +11,9 @@ import {
   organizationBillingFor,
 } from "../_shared/billing/store.ts";
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
+import { jsonBodyOrNull } from "../_shared/http/json.ts";
 import { createPortal } from "./lib.ts";
+import { errorMessage } from "../_shared/error-message.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -57,7 +59,7 @@ Deno.serve(async (req) => {
   }
 
   // An empty body opens the user's own portal.
-  const body = (await req.json().catch(() => null)) as {
+  const body = (await jsonBodyOrNull(req)) as {
     organization_id?: unknown;
   } | null;
 
@@ -78,7 +80,7 @@ Deno.serve(async (req) => {
   } catch (err) {
     console.error(
       "[billing-portal] failed:",
-      err instanceof Error ? err.message : String(err),
+      errorMessage(err),
     );
     return json({ error: "Billing portal failed" }, 500);
   }

@@ -55,11 +55,33 @@ export function popupBox(): { x: number; y: number; w: number; h: number } | nul
   for (const id of ids) {
     const g = execFileSync("xdotool", ["getwindowgeometry", "--shell", id]).toString();
     const v = Object.fromEntries(g.trim().split("\n").map((l) => l.split("=")));
-    const [x, y, w, h] = ["X", "Y", "WIDTH", "HEIGHT"].map((k) => Number(v[k]) / scale);
+    const x = Number(v.X) / scale;
+    const y = Number(v.Y) / scale;
+    const w = Number(v.WIDTH) / scale;
+    const h = Number(v.HEIGHT) / scale;
     if (w < 20 || h < 20 || (x === 0 && y === 0 && w >= 1400)) continue;
     if (!best || w * h > best.w * best.h) best = { x, y, w, h };
   }
   return best;
+}
+
+/**
+ * The open menu (context menu or dropdown), drawn in the repo window, in
+ * its logical pixels, or null when none is. The same box `popupBox` gave
+ * for a menu's own window under Xvfb, where no compositor means no shadow
+ * room around it, so row offsets from that box still hold.
+ */
+export async function menuBox(
+  page: Page,
+): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const box = await page
+    .getByTestId("popup-menu")
+    .boundingBox({ timeout: 3000 })
+    .catch(() => {
+      // The wait times out when no menu is open: that is the null answer.
+      return null;
+    });
+  return box && { x: box.x, y: box.y, w: box.width, h: box.height };
 }
 
 /**
@@ -104,9 +126,9 @@ export function settle(page: Page, ms = 1200): Promise<void> {
 
 /**
  * Moves (and with `click`, clicks that button) the real X pointer at a point given in
- * the repo window's logical pixels. Menus, popovers and tooltips are popup
- * windows `page.mouse` does not reach, so hovering or clicking inside one
- * goes through `xdotool`. Assumes the repo window sits at the screen's
+ * the repo window's logical pixels. Tooltips and toasts are popup windows
+ * `page.mouse` does not reach, so hovering or clicking inside one goes
+ * through `xdotool`. Assumes the repo window sits at the screen's
  * origin, as it does under Xvfb with no window manager.
  */
 export async function xPointer(
@@ -122,10 +144,9 @@ export async function xPointer(
 }
 
 /**
- * Closes a popover (Checks, Details, the checks badge) or a menu. Popovers
- * draw in the repo window and close on Escape; menus are popup windows of
- * their own that only a real click outside dismisses (`page.mouse` reaches
- * the repo window only), on an empty part of the header row.
+ * Closes a popover (Checks, Details, the checks badge) or a menu. Both draw
+ * in the repo window and close on Escape; a real click outside, on an empty
+ * part of the header row, closes whatever popup window is left.
  */
 export async function dismissPopover(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
@@ -141,3 +162,16 @@ export async function dismissPopover(page: Page): Promise<void> {
   await page.waitForTimeout(500);
 }
 
+
+/**
+ * A .catch handler for a chaos action that may miss: random input moves the
+ * screen, so its target can close, move or be covered before Playwright
+ * reaches it. The miss goes to the run's notes and stands in as null; the
+ * run's liveness checks catch real breakage.
+ */
+export function noteMiss(note: (what: string) => void, action: string): (err: unknown) => null {
+  return (err) => {
+    note(`${action} missed: ${err instanceof Error ? err.message.split("\n")[0] : "non-Error rejection"}`);
+    return null;
+  };
+}

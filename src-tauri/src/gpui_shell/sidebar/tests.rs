@@ -1,3 +1,4 @@
+use crate::gpui_shell::test_helpers::WindowHarness;
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{px, Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -96,6 +97,8 @@ fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
     project: None,
     project_home: None,
     modal: None,
+    can_back: false,
+    can_forward: false,
   }
 }
 
@@ -123,7 +126,12 @@ struct Harness {
   cx: VisualTestContext,
   sidebar: Entity<Sidebar>,
   sent: Rc<RefCell<Vec<SidebarAction>>>,
-  popups: Rc<RefCell<Vec<PopupRequest>>>,
+}
+
+impl WindowHarness for Harness {
+  fn cx(&mut self) -> &mut VisualTestContext {
+    &mut self.cx
+  }
 }
 
 impl Harness {
@@ -134,41 +142,15 @@ impl Harness {
       let sent = sent.clone();
       Rc::new(move |action, _| sent.borrow_mut().push(action))
     };
-    let popups = Rc::new(RefCell::new(Vec::new()));
-    let popup_sink: PopupSink = {
-      let popups = popups.clone();
-      Rc::new(move |request, _| popups.borrow_mut().push(request))
-    };
     let (sidebar, cx) =
-      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink, popup_sink).watch_terminals(cx));
+      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink).watch_terminals(cx));
     let cx = cx.clone();
-    Self {
-      cx,
-      sidebar,
-      sent,
-      popups,
-    }
+    Self { cx, sidebar, sent }
   }
 
   fn bounds(&mut self, selector: &'static str) -> Option<gpui::Bounds<gpui::Pixels>> {
     self.cx.run_until_parked();
     self.cx.debug_bounds(selector)
-  }
-
-  fn click(&mut self, selector: &'static str) {
-    let bounds = self
-      .bounds(selector)
-      .unwrap_or_else(|| panic!("{selector} is not drawn"));
-    self.cx.simulate_click(bounds.center(), Modifiers::none());
-  }
-
-  fn hover(&mut self, selector: &'static str) {
-    let bounds = self
-      .bounds(selector)
-      .unwrap_or_else(|| panic!("{selector} is not drawn"));
-    self
-      .cx
-      .simulate_mouse_move(bounds.center(), None, Modifiers::none());
   }
 
   /// A mouse down and up at `position`, the `click_count`th in a row.
@@ -313,14 +295,16 @@ fn names_create_buttons_by_what_they_open() {
 }
 
 #[test]
-fn nests_each_row_one_icon_width_under_its_parent() {
+fn nests_stacked_rows_one_icon_width_in_however_deep() {
   assert_eq!(row_indent(0), 10.);
   assert_eq!(row_indent(1), 22.);
-  assert_eq!(row_indent(3), 46.);
-  // The elbow hangs from the parent's icon centre and ends at the row's icon.
-  for depth in 1..4 {
-    assert_eq!(guide_left(depth), row_indent(depth - 1) + 5.);
-    assert_eq!(guide_left(depth) + 6., row_indent(depth) - 1.);
+  assert_eq!(row_indent(3), 22.);
+  // The elbow hangs from the root's icon centre and ends at the row's icon.
+  assert_eq!(guide_left(1), row_indent(0) + 5.);
+  assert_eq!(guide_left(1) + 6., row_indent(1) - 1.);
+  // Deeper rows hang a straight line from the icon centre of the row above.
+  for depth in 2..5 {
+    assert_eq!(guide_left(depth), row_indent(1) + 5.);
   }
 }
 
@@ -366,6 +350,25 @@ fn nav_rows_open_github_and_linear(cx: &mut TestAppContext) {
     h.sent(),
     vec![SidebarAction::OpenGithub, SidebarAction::OpenLinear]
   );
+}
+
+#[gpui::test]
+fn the_title_bar_arrows_go_back_and_forward(cx: &mut TestAppContext) {
+  let mut s = snapshot(vec![]);
+  s.can_back = true;
+  s.can_forward = true;
+  let mut h = Harness::new(cx, s);
+  h.click("nav-back");
+  h.click("nav-forward");
+  assert_eq!(h.sent(), vec![SidebarAction::Back, SidebarAction::Forward]);
+}
+
+#[gpui::test]
+fn the_title_bar_arrows_do_nothing_with_nowhere_to_go(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.click("nav-back");
+  h.click("nav-forward");
+  assert_eq!(h.sent(), vec![]);
 }
 
 #[gpui::test]
@@ -619,6 +622,23 @@ fn tooltip_shows_after_a_short_rest(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("settings")));
 }
 
+/// A repeat hover-enter keeps a shown tooltip instead of hiding and
+/// reopening it in a loop.
+#[gpui::test]
+fn repeat_hover_keeps_a_shown_tooltip(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.hover("settings");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  h.sidebar.update(&mut h.cx, |s, cx| {
+    s.hover_tooltip("settings".into(), true, cx)
+  });
+  h.cx.run_until_parked();
+  h.sidebar
+    .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("settings")));
+  assert!(h.bounds("tooltip").is_some());
+}
+
 #[gpui::test]
 fn row_button_tooltip_wins_over_its_row(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
@@ -645,27 +665,17 @@ fn row_button_tooltip_wins_over_its_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn workspace_tooltip_opens_a_popup_beside_the_row(cx: &mut TestAppContext) {
+fn workspace_tooltip_draws_beside_the_row(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let row = h.bounds("workspace-7").unwrap();
-  assert_eq!(
-    h.popups.borrow().as_slice(),
-    &[PopupRequest::ShowTooltip {
-      anchor: row,
-      side: Side::Right,
-      content: TooltipContent::Branch {
-        name: None,
-        title: "feat-a".into(),
-        target: None,
-        conflicted: false,
-        pr: None,
-      },
-      dark: false,
-    }]
-  );
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.left() > row.right());
+  assert!((tooltip.center().y - row.center().y).abs() < gpui::px(1.));
 }
 
 #[gpui::test]
@@ -676,13 +686,12 @@ fn workspace_tooltip_names_the_target_branch(cx: &mut TestAppContext) {
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { target: Some(target), .. },
-      ..
-    }] if target.as_ref() == "main"
-  ));
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  use gpui_testing_library::prelude::*;
+  let tooltip = by::role(gpui::Role::Tooltip).name("fix/transform-non-map-dest → main");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -705,13 +714,10 @@ fn titled_row_shows_its_title_and_keeps_the_branch_in_the_tooltip(cx: &mut TestA
   h.hover("workspace-7");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip {
-      content: TooltipContent::Branch { name: Some(name), title, .. },
-      ..
-    }] if name.as_ref() == "feat(spool): fail readiness" && title.as_ref() == "zn/blissful-shannon"
-  ));
+  screen.redraw();
+  let tooltip =
+    by::role(gpui::Role::Tooltip).name("feat(spool): fail readiness, zn/blissful-shannon");
+  expect(screen.get_by_role(tooltip)).to_be_visible();
 }
 
 #[gpui::test]
@@ -721,34 +727,34 @@ fn button_tooltip_opens_below_and_closes_on_leave(cx: &mut TestAppContext) {
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
   let settings = h.bounds("settings").unwrap();
-  assert!(matches!(
-    h.popups.borrow().as_slice(),
-    [PopupRequest::ShowTooltip { anchor, side: Side::Bottom, content: TooltipContent::Text(_), .. }]
-      if *anchor == settings
-  ));
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > settings.bottom());
   h.hover("command-palette");
   h.cx.run_until_parked();
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert!(h.bounds("tooltip").is_none());
 }
 
-/// Clicking a button closes its tooltip: the dialog or menu it opens would
-/// otherwise sit under a tooltip that no pointer move takes away.
+/// A row button's tooltip draws in the window, below the button, and opens
+/// no popup window: a window under the pointer took the row's hover on
+/// macOS, hiding the row's buttons mid-click.
 #[gpui::test]
-fn clicking_a_row_button_closes_its_tooltip(cx: &mut TestAppContext) {
+fn row_button_tooltip_draws_in_the_window_and_the_click_still_lands(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![]));
   h.hover("home");
   h.hover("home-stack");
   h.cx.executor().advance_clock(TOOLTIP_DELAY);
   h.cx.run_until_parked();
-  assert!(matches!(
-    h.popups.borrow().last(),
-    Some(PopupRequest::ShowTooltip { .. })
-  ));
+  let button = h.bounds("home-stack").unwrap();
+  let tooltip = h
+    .bounds("tooltip")
+    .expect("the tooltip draws in the window");
+  assert!(tooltip.top() > button.bottom());
+  assert!((tooltip.center().x - button.center().x).abs() < gpui::px(1.));
   h.click("home-stack");
-  h.cx.run_until_parked();
-  h.sidebar
-    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("home-stack")));
-  assert_eq!(h.popups.borrow().last(), Some(&PopupRequest::HideTooltip));
+  assert_eq!(h.sent(), vec![SidebarAction::Stack { id: None }]);
+  assert!(h.bounds("tooltip").is_none());
 }
 
 fn right_click(h: &mut Harness, selector: &'static str) {
@@ -785,6 +791,22 @@ fn right_click_hides_the_tooltip(cx: &mut TestAppContext) {
   right_click(&mut h, "workspace-7");
   h.sidebar
     .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("workspace:7")));
+}
+
+/// A tooltip would draw behind an open menu's popup window, so none starts
+/// while one is open.
+#[gpui::test]
+fn no_tooltip_while_a_menu_is_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  crate::gpui_shell::popup::menu_opened();
+  h.hover("workspace-7");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  let shown = h
+    .sidebar
+    .read_with(&h.cx, |s, _| s.tooltip_shown("workspace:7"));
+  crate::gpui_shell::popup::hide_menus();
+  assert!(!shown);
 }
 
 #[gpui::test]
@@ -993,8 +1015,6 @@ fn rows_of_another_repository_have_no_actions(cx: &mut TestAppContext) {
 #[gpui::test]
 fn group_labels_fold_their_repository(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
-  assert!(h.bounds("group-lib").is_some());
-  assert!(h.bounds("home-lib").is_some());
   h.click("group-lib");
   assert_eq!(
     h.sent(),
@@ -1159,8 +1179,7 @@ fn sidebar_perf(cx: &mut TestAppContext) {
       })
       .collect();
     report(&format!("{count} rows: select"), &mut select);
-    // Another view beside the sidebar redraws (a terminal's output, a
-    // hover in the screen), as in the shell.
+    // A view beside the sidebar redraws, as terminal output or a screen hover does in the shell.
     for cached in [false, true] {
       let sidebar = h.sidebar.clone();
       let (shell, vcx) = cx.add_window_view(|_, cx| Beside {
@@ -1220,14 +1239,49 @@ fn project_button_opens_the_project_menu(cx: &mut TestAppContext) {
   assert!(h.bounds("project-button").is_some());
   h.click("project-button");
   assert_eq!(h.sent(), vec![SidebarAction::ProjectMenu]);
-  // The menu opens under the button, not over it.
+  // The menu opens under the button, as wide as it.
   let button = h.bounds("project-button").expect("button");
-  let at = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
-  assert!(at.y >= button.bottom(), "{at:?} below {button:?}");
-  assert!(
-    (at.x - button.left()).abs() <= gpui::px(2.),
-    "{at:?} {button:?}"
-  );
+  let anchor = h.sidebar.read_with(&h.cx, |s, _| s.menu_anchor());
+  let MenuAnchor::Button(at) = anchor else {
+    panic!("{anchor:?}: not under the button");
+  };
+  assert_eq!(at, button);
+}
+
+/// Whether the project button reads as expanded, its menu open.
+fn project_expanded(h: &mut Harness) -> Option<bool> {
+  use gpui_testing_library::prelude::*;
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  screen
+    .get_by_role(gpui_testing_library::by::role(Role::Button).name("Project: Unsaved"))
+    .snapshot()
+    .expanded()
+}
+
+#[gpui::test]
+fn project_button_is_expanded_while_its_menu_is_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  assert_eq!(project_expanded(&mut h), Some(false), "closed at first");
+  h.click("project-button");
+  assert_eq!(project_expanded(&mut h), Some(true));
+  h.sidebar
+    .update_in(&mut h.cx, |s, _, cx| s.menu_closed(s.menu_generation(), cx));
+  assert_eq!(project_expanded(&mut h), Some(false), "the menu closed");
+}
+
+#[gpui::test]
+fn an_earlier_menu_closing_leaves_the_project_menu_open(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.click("project-button");
+  let first = h.sidebar.read_with(&h.cx, |s, _| s.menu_generation());
+  // Clicked again: the first menu's close lands after the second opens.
+  h.click("project-button");
+  h.sidebar
+    .update_in(&mut h.cx, |s, _, cx| s.menu_closed(first, cx));
+  assert_eq!(project_expanded(&mut h), Some(true));
 }
 
 #[gpui::test]
@@ -1359,4 +1413,147 @@ fn pr_pills_name_the_state_as_github_does() {
     PrState::Draft.pill(),
     ("Draft", theme::ICON_PR_DRAFT, Tone::Neutral)
   );
+}
+
+#[gpui::test]
+fn a_long_group_name_truncates_before_its_fold_chevron(cx: &mut TestAppContext) {
+  const NAME: &str = "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name";
+  let mut snapshot = two_repos();
+  snapshot.repos[1].label = Some(NAME.into());
+  let mut h = Harness::new(cx, snapshot);
+  let fold = h
+    .bounds(concat!(
+      "group-",
+      "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name"
+    ))
+    .expect("fold chevron");
+  let home = h
+    .bounds(concat!(
+      "home-",
+      "an-organisation-with-a-long-name/a-repository-with-an-even-longer-name"
+    ))
+    .expect("home row");
+  // The name gives way; the chevron keeps its full size inside the row.
+  assert!(fold.right() <= home.right());
+  assert!(fold.size.width > gpui::px(0.));
+}
+
+#[gpui::test]
+fn rows_past_the_first_stack_level_hang_straight_under_it(cx: &mut TestAppContext) {
+  let mut h = Harness::new(
+    cx,
+    snapshot(vec![
+      row(7, "root", 0),
+      row(8, "first", 1),
+      row(9, "second", 2),
+      row(10, "third", 3),
+    ]),
+  );
+  let first = h.bounds("workspace-8-icon").expect("first icon");
+  let second = h.bounds("workspace-9-icon").expect("second icon");
+  let third = h.bounds("workspace-10-icon").expect("third icon");
+  // Every level past the root shares the first level's indent.
+  assert_eq!(second.left(), first.left());
+  assert_eq!(third.left(), first.left());
+  assert!(h.bounds("workspace-8-elbow").is_some());
+  for (elbow, line, above, icon) in [
+    ("workspace-9-elbow", "workspace-9-line", first, second),
+    ("workspace-10-elbow", "workspace-10-line", second, third),
+  ] {
+    assert!(h.bounds(elbow).is_none());
+    let line = h.bounds(line).expect("straight line");
+    // A 1px line under the icons, from the row above's icon into this one's,
+    // leaving the same gap at both ends.
+    assert_eq!(line.size.width, gpui::px(1.));
+    assert!(line.left() > icon.left() && line.right() < icon.right());
+    let top_gap = line.top() - above.bottom();
+    assert!(top_gap >= gpui::px(0.), "top gap {top_gap:?}");
+    assert_eq!(top_gap, icon.top() - line.bottom());
+  }
+}
+
+#[gpui::test]
+fn a_stacked_rows_elbow_reaches_up_to_its_parents_icon(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "parent", 0), row(8, "child", 1)]));
+  let parent = h.bounds("workspace-7").expect("parent row");
+  let child = h.bounds("workspace-8").expect("child row");
+  let parent_icon = h.bounds("workspace-7-icon").expect("parent icon");
+  let child_icon = h.bounds("workspace-8-icon").expect("child icon");
+  let elbow = h.bounds("workspace-8-elbow").expect("elbow");
+  // Rows are 28px tall and sit flush.
+  assert_eq!(parent.size.height, gpui::px(28.));
+  assert_eq!(child.top() - parent.bottom(), gpui::px(0.));
+  // The elbow's gap above matches its gap beside, within 2px, so both ends look alike.
+  let above = elbow.top() - parent_icon.bottom();
+  let beside = child_icon.left() - elbow.right();
+  assert!(
+    above >= gpui::px(0.) && above <= beside + gpui::px(2.),
+    "above {above:?}, beside {beside:?}"
+  );
+}
+
+#[test]
+fn a_group_is_focused_while_its_repository_is_on_screen_with_a_selection() {
+  let mut s = two_repos();
+  // treq is on screen with its home selected; lib is not on screen.
+  assert!(group_focused(&s.repos[0]));
+  assert!(!group_focused(&s.repos[1]));
+  s.repos[0].home_selected = false;
+  assert!(!group_focused(&s.repos[0]));
+  s.repos[0].workspaces[0].selected = true;
+  assert!(group_focused(&s.repos[0]));
+  s.repos[1].workspaces[0].selected = true;
+  assert!(!group_focused(&s.repos[1]));
+}
+
+#[gpui::test]
+fn only_the_focused_group_has_an_edge_bar(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, two_repos());
+  assert!(h.bounds("edge-treq").is_some());
+  assert!(h.bounds("edge-lib").is_none());
+  assert!(h.bounds("edge-lib-0").is_none());
+}
+
+#[test]
+fn a_group_counts_its_workspaces_once_they_load() {
+  let mut s = two_repos();
+  s.repos[1].workspaces.push(row(8, "lib-fix", 0));
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Folded, it still says how many it hides.
+  s.repos[1].collapsed = true;
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Still loading: no count to give yet.
+  s.repos[1].workspaces.clear();
+  s.repos[1].loading = true;
+  assert_eq!(workspace_count(&s.repos[1]), None);
+}
+
+#[gpui::test]
+fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut snapshot = two_repos();
+  snapshot.repos[1].home_ref = Some("develop".into());
+  snapshot.repos[1]
+    .workspaces
+    .extend([row(8, "lib-fix", 0), row(9, "lib-docs", 0)]);
+  // Folded, it still says how many it hides.
+  snapshot.repos[1].collapsed = true;
+  let mut h = Harness::new(cx, snapshot);
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let header = |name: &str| screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  expect(
+    screen
+      .within(&header("main"))
+      .get_by_role(by::role(gpui::Role::Label).name("1 workspace")),
+  )
+  .to_be_visible();
+  expect(
+    screen
+      .within(&header("develop"))
+      .get_by_role(by::role(gpui::Role::Label).name("3 workspaces")),
+  )
+  .to_be_visible();
 }

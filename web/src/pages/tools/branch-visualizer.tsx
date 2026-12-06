@@ -21,8 +21,10 @@ function encodeState(state: GraphState): string {
 function decodeState(raw: string): GraphState | null {
   try {
     return JSON.parse(decodeURIComponent(atob(raw)));
-  } catch {
-    return null;
+  } catch (err) {
+    // A truncated or hand-edited share link: atob, decodeURIComponent or JSON.parse rejects it.
+    if (err instanceof DOMException || err instanceof URIError || err instanceof SyntaxError) return null;
+    throw err;
   }
 }
 
@@ -60,7 +62,7 @@ function BranchEditor({
   const add = () =>
     onChange([
       ...branches,
-      { name: `branch-${branches.length + 1}`, color: DEFAULT_COLORS[branches.length % DEFAULT_COLORS.length] },
+      { name: `branch-${branches.length + 1}`, color: DEFAULT_COLORS[branches.length % DEFAULT_COLORS.length] ?? '#888' },
     ]);
 
   const remove = (i: number) => onChange(branches.filter((_, idx) => idx !== i));
@@ -116,7 +118,9 @@ function CommitEditor({
     onChange(commits.map((c, idx) => (idx === i ? { ...c, [field]: val } : c)));
 
   const toggleParent = (i: number, parentId: string) => {
-    const current = commits[i].parents;
+    const commit = commits[i];
+    if (!commit) return;
+    const current = commit.parents;
     const next = current.includes(parentId)
       ? current.filter((p) => p !== parentId)
       : [...current, parentId];

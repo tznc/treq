@@ -442,9 +442,9 @@ fn opening_advanced_only_makes_the_dialog_taller(cx: &mut TestAppContext) {
   h.cx
     .simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
   h.cx.run_until_parked();
-  let closed = h.cx.debug_bounds("workspace-dialog").expect("dialog");
+  let closed = h.cx.debug_bounds("workspace-dialog-panel").expect("dialog");
   h.click("workspace-dialog-advanced");
-  let open = h.cx.debug_bounds("workspace-dialog").expect("dialog");
+  let open = h.cx.debug_bounds("workspace-dialog-panel").expect("dialog");
   assert_eq!(open.size.width, closed.size.width);
   assert!(open.size.height > closed.size.height);
 }
@@ -671,7 +671,7 @@ fn renames_once_the_dry_run_passes(cx: &mut TestAppContext) {
     ..host()
   });
   let mut h = Harness::with_host(cx, rename(), host.clone());
-  assert!(h.shows(gpui::Role::Dialog, "Rename workspace"));
+  assert!(h.shows(gpui::Role::Dialog, "Rename branch"));
   // The input starts focused with the branch selected at its end.
   h.cx.simulate_keystrokes("secondary-a backspace");
   h.cx.simulate_input("taken");
@@ -693,7 +693,7 @@ fn renames_once_the_dry_run_passes(cx: &mut TestAppContext) {
     .is_none());
   h.cx.simulate_keystrokes("enter");
   h.cx.run_until_parked();
-  assert!(!h.shows(gpui::Role::Dialog, "Rename workspace"));
+  assert!(!h.shows(gpui::Role::Dialog, "Rename branch"));
   assert_eq!(h.sent(), vec![press("renameWorkspace.close")]);
   assert_eq!(
     changes(&host),
@@ -892,7 +892,7 @@ fn the_dialog_closes_on_escape_and_creates_on_enter(cx: &mut TestAppContext) {
 #[gpui::test]
 fn rename_closes_on_escape(cx: &mut TestAppContext) {
   let mut h = Harness::with_host(cx, rename(), Arc::new(host()));
-  assert!(h.shows(gpui::Role::Dialog, "Rename workspace"));
+  assert!(h.shows(gpui::Role::Dialog, "Rename branch"));
   h.cx.simulate_keystrokes("escape");
   h.cx.run_until_parked();
   assert_eq!(h.sent(), vec![press("renameWorkspace.close")]);

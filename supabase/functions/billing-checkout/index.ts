@@ -16,6 +16,7 @@ import {
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
 import { createCheckout } from "./lib.ts";
 import { corsHeaders, json } from "../_shared/http/json.ts";
+import { errorMessage } from "../_shared/error-message.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -69,7 +70,7 @@ Deno.serve(async (req) => {
       console.error("[billing-checkout] test_coupon read failed:", configError.message);
     }
     const result = await createCheckout(body, {
-      user: { id: user.id, email: user.email },
+      user: { id: user.id, email: user.email ?? null },
       store: billingStoreFor(service, user.id),
       organizations: organizationBillingFor(service, user.id),
       stripe: createStripeClient(stripeKey),
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
   } catch (err) {
     console.error(
       "[billing-checkout] failed:",
-      err instanceof Error ? err.message : String(err),
+      errorMessage(err),
     );
     return json({ error: "Checkout failed" }, 500);
   }

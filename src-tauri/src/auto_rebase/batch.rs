@@ -1,7 +1,7 @@
 use super::{
   convert_to_jj_branch_format, fast_forward_branch_without_commits, get_full_workspace_path,
-  passes_guard, resolve_bookmark_conflict_if_needed, AutoRebaseResult, WorkspaceBookmarkConflict,
-  OTHER_WORKING_COPIES,
+  passes_guard, rebase_base_or_target, resolve_bookmark_conflict_if_needed, AutoRebaseResult,
+  WorkspaceBookmarkConflict, OTHER_WORKING_COPIES,
 };
 use crate::jj::{self, JjRebaseResult};
 use crate::local_db::{self, Workspace};
@@ -114,12 +114,8 @@ pub fn check_and_rebase_all(
             "Workspace '{}': moved up to '{}'",
             workspace.workspace_name, target_branch
           ));
-          local_db::update_workspace_last_rebased_commit(
-            repo_path,
-            workspace.id,
-            &current_target_commit,
-          )
-          .warn_on_err("update workspace last rebased commit");
+          local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)
+            .warn_on_err("update workspace last rebased commit");
           continue;
         }
         Err(e) => {
@@ -130,8 +126,7 @@ pub fn check_and_rebase_all(
       }
 
       // Rebase using roots() from workspace dir and only committed bookmark history.
-      let rebase_base = jj::jj_resolve_workspace_rebase_base(&full_path, &jj_target_branch)
-        .unwrap_or_else(|_| jj_target_branch.clone());
+      let rebase_base = rebase_base_or_target(&full_path, &jj_target_branch);
       let revset = format!(
         "roots(({}..{}) ~ {})",
         rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
@@ -185,11 +180,9 @@ pub fn check_and_rebase_all(
             }
           }
 
-          if let Err(e) = local_db::update_workspace_last_rebased_commit(
-            repo_path,
-            workspace.id,
-            &current_target_commit,
-          ) {
+          if let Err(e) =
+            local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)
+          {
             tracing::warn!(
               "Warning: Failed to update last rebased commit for workspace '{}': {}",
               workspace.workspace_name,

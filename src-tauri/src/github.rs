@@ -361,7 +361,7 @@ const ETXTBSY: i32 = 26;
 /// for good.
 const GH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-fn spawn_with_etxtbsy_retry(
+pub(crate) fn spawn_with_etxtbsy_retry(
   mut cmd: std::process::Command,
 ) -> Result<std::process::Output, String> {
   use std::process::Stdio;
@@ -470,9 +470,12 @@ fn run_gh_with_stdin(
   // Separate thread: a large body must not deadlock against gh's output pipes.
   let writer = std::thread::spawn(move || pipe.write_all(&data));
   let output = wait_with_deadline(child, GH_TIMEOUT)?;
-  let written = writer
-    .join()
-    .map_err(|_| "gh stdin writer panicked".to_string())?;
+  let written = writer.join().map_err(|payload| {
+    format!(
+      "gh stdin writer panicked: {}",
+      crate::telemetry::panic_message(payload.as_ref())
+    )
+  })?;
   // Broken pipe: gh exited unread; on failure check_gh_output reports gh's error.
   match written {
     Err(e) if output.status.success() && e.kind() != std::io::ErrorKind::BrokenPipe => {
@@ -485,7 +488,7 @@ fn run_gh_with_stdin(
 pub const GH_NOT_AUTHENTICATED: &str =
   "gh is not authenticated. Run `gh auth login` in a terminal, then try again.";
 
-fn check_gh_output(output: std::process::Output) -> Result<Vec<u8>, String> {
+pub(crate) fn check_gh_output(output: std::process::Output) -> Result<Vec<u8>, String> {
   if output.status.success() {
     Ok(output.stdout)
   } else {
@@ -1041,6 +1044,60 @@ pub fn gh_current_user_impl(gh_path: &str, extended_path: &str) -> Result<String
   Ok(String::from_utf8_lossy(&bytes).trim().to_string())
 }
 
+/// Each login once, collaborators first; apps (`app/…`) can't be mentioned.
+fn mentionable_logins(collaborators: &str, pr_authors: &str) -> Vec<String> {
+  let mut seen = std::collections::HashSet::new();
+  collaborators
+    .lines()
+    .chain(pr_authors.lines())
+    .map(str::trim)
+    .filter(|login| !login.is_empty() && !login.starts_with("app/"))
+    .filter(|login| seen.insert(login.to_lowercase()))
+    .map(str::to_string)
+    .collect()
+}
+
+/// Who `@` can mention in `repo`: its collaborators and whoever opened a
+/// pull request. Reading collaborators needs push access; without it, only
+/// the PR authors.
+pub fn gh_mentionable_users_impl(
+  gh_path: &str,
+  repo: &str,
+  extended_path: &str,
+) -> Result<Vec<String>, String> {
+  let endpoint = format!("repos/{repo}/collaborators");
+  let collaborators = run_gh(
+    gh_path,
+    &["api", &endpoint, "--paginate", "--jq", ".[].login"],
+    extended_path,
+  )
+  .and_then(check_gh_output)
+  .unwrap_or_default();
+  let authors = run_gh(
+    gh_path,
+    &[
+      "pr",
+      "list",
+      "--repo",
+      repo,
+      "--state",
+      "all",
+      "--limit",
+      "500",
+      "--json",
+      "author",
+      "--jq",
+      ".[].author.login",
+    ],
+    extended_path,
+  )?;
+  let authors = check_gh_output(authors)?;
+  Ok(mentionable_logins(
+    &String::from_utf8_lossy(&collaborators),
+    &String::from_utf8_lossy(&authors),
+  ))
+}
+
 /// Unified diff of a PR (`gh pr diff`), base...head as GitHub shows it.
 pub fn gh_pr_diff_impl(
   gh_path: &str,
@@ -1080,7 +1137,7 @@ pub fn gh_pr_file_impl(
 pub(crate) const REPLY_THREAD_MUTATION: &str = "mutation($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $threadId, body: $body}) { comment { id } } }";
 
 /// `gh api` exits 0 on GraphQL-level errors, so check the `errors` field.
-fn check_graphql_errors(bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn check_graphql_errors(bytes: &[u8]) -> Result<(), String> {
   let value: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
   match value.get("errors").and_then(|e| e.as_array()) {
     Some(errors) if !errors.is_empty() => Err(
@@ -1336,7 +1393,7 @@ pub enum GhMergeMethod {
 }
 
 impl GhMergeMethod {
-  fn flag(self) -> &'static str {
+  pub(crate) fn flag(self) -> &'static str {
     match self {
       GhMergeMethod::Merge => "--merge",
       GhMergeMethod::Squash => "--squash",
@@ -2474,6 +2531,14 @@ pub fn suggestion_commit_message(login: &str, user_id: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn mentionable_logins_merge_collaborators_and_pr_authors_once() {
+    assert_eq!(
+      super::mentionable_logins("ziinc\nbob\n", "bob\napp/dependabot\nCodingFabian\n\n"),
+      vec!["ziinc", "bob", "CodingFabian"]
+    );
+  }
+
   #[cfg(unix)]
   #[test]
   fn reports_an_unauthenticated_gh_apart_from_other_failures() {
@@ -2525,8 +2590,7 @@ mod tests {
 
   #[test]
   fn the_wip_app_check_run_matches_by_whichever_app_link_github_reports() {
-    // The app sets no details URL, so GitHub reports the app's homepage, or
-    // nothing; a real CI job named WIP links to its run.
+    // No details URL: GitHub links the app homepage or nothing. A real WIP CI job links its run.
     for link in [
       "",
       "https://github.com/apps/wip",

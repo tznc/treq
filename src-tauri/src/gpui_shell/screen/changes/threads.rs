@@ -5,10 +5,14 @@
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
+use gpui_kit::base::ObservedElement;
 use gpui_kit::base::TestSupportExt as _;
 use std::time::Duration;
+use treq_ui::SelectorExt as _;
 
 use gpui::{AnyElement, StrikethroughStyle, StyledText, Task};
+
+use crate::gpui_shell::screen::changes_threads::quoted_text;
 
 use super::*;
 
@@ -17,10 +21,10 @@ pub(super) const CARD_MAX_W: f32 = 820.;
 use crate::{
   github::{GhReviewComment, GhReviewThread},
   gpui_shell::screen::{
-    changes_review::{count_label, number_and_side, Pending, Quote, Side},
+    changes_review::{count_label, number_and_side, LineComment, Pending, Quote, Side},
     changes_threads::{
       agent_by_line, comment_date, github_suggestion, github_suggestion_original, original_text,
-      place_threads, preview, suggestion_diff, suggestion_span, Placed, RowKind,
+      place_threads, preview, suggestion_diff, suggestion_span, LineKey, Placed, RowKind,
     },
     commits_data::LineRef,
     reactions::{self, Reacts},
@@ -36,10 +40,13 @@ const GITHUB_EVERY: u32 = 12;
 #[derive(Default)]
 pub(in crate::gpui_shell::screen) struct Threads {
   github: Vec<GhReviewThread>,
-  /// Threads folded; resolved ones start folded the first time seen.
+  /// Threads folded; a thread folds when it is first read resolved.
   collapsed: HashSet<String>,
-  seen: HashSet<String>,
+  /// Threads resolved when last read.
+  resolved: HashSet<String>,
   pub(in crate::gpui_shell::screen) agent: Vec<AgentReviewComment>,
+  /// Resolved sent comments unfolded.
+  expanded: HashSet<String>,
   /// Agent comments with an action running.
   busy: HashSet<String>,
   placed: Placed,
@@ -52,6 +59,9 @@ pub(in crate::gpui_shell::screen) struct Threads {
   poll: Option<Task<()>>,
   /// The review comment whose reaction picker is open.
   reaction_picker: Option<String>,
+  /// The text selected when the pointer was last let go: a press clears
+  /// the selection before Quote's click reads it.
+  pub(super) selected: String,
 }
 
 impl ChangesView {
@@ -87,6 +97,13 @@ impl ChangesView {
     self.threads.poll = None;
   }
 
+  /// The pointer let go: ends a drag over the diff, and keeps what is
+  /// selected for Quote.
+  pub(super) fn end_pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.end_drag(cx);
+    self.threads.selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+  }
+
   fn read_threads(&mut self, github: bool, cx: &mut Context<Self>) {
     self.read_agent(cx);
     if !github {
@@ -116,18 +133,14 @@ impl ChangesView {
     );
   }
 
-  /// Resolved threads start folded the first time they are seen.
   pub(super) fn set_github_threads(&mut self, threads: Vec<GhReviewThread>) {
-    for t in &threads {
-      if self.threads.seen.insert(t.id.clone()) && t.is_resolved {
-        self.threads.collapsed.insert(t.id.clone());
-      }
-    }
+    let t = &mut self.threads;
+    fold_resolved(&mut t.collapsed, &mut t.resolved, &threads);
     self.threads.github = threads;
     self.threads.revision += 1;
   }
 
-  fn read_agent(&mut self, cx: &mut Context<Self>) {
+  pub(super) fn read_agent(&mut self, cx: &mut Context<Self>) {
     let Some(id) = self.parent.workspace_id() else {
       return;
     };
@@ -402,6 +415,13 @@ impl ChangesView {
     true
   }
 
+  fn toggle_sent(&mut self, id: &str, cx: &mut Context<Self>) {
+    if !self.threads.expanded.remove(id) {
+      self.threads.expanded.insert(id.to_string());
+    }
+    cx.notify();
+  }
+
   fn toggle_thread(&mut self, id: &str, cx: &mut Context<Self>) {
     if !self.threads.collapsed.remove(id) {
       self.threads.collapsed.insert(id.to_string());
@@ -430,7 +450,7 @@ impl ChangesView {
         at,
         start_line: line,
         end_line: line,
-        line_content: vec![comment.body.clone()],
+        line_content: vec![quoted_text(&comment.body, &self.threads.selected)],
         side,
         quote: Some(Quote {
           author: comment.author.login.clone(),
@@ -440,6 +460,58 @@ impl ChangesView {
       },
       cx,
     );
+  }
+
+  /// Whether a saved local review comment quotes the GitHub comment at `url`.
+  fn quoted_in_review(&self, url: &str) -> bool {
+    self
+      .review
+      .comments
+      .iter()
+      .any(|c| c.github_comment_url.as_deref() == Some(url))
+  }
+
+  /// Whether `c` quotes a comment of one of the threads on `key`'s line.
+  pub(super) fn quotes_a_thread(&self, c: &LineComment, key: &LineKey) -> bool {
+    (self.threads.placed.by_line.get(key).into_iter().flatten())
+      .filter_map(|&i| self.threads.github.get(i))
+      .any(|t| quotes(c, t))
+  }
+
+  /// The saved quotes of `thread` among `comments`, drawn as its replies.
+  fn quote_cards(
+    &self,
+    thread: &GhReviewThread,
+    comments: &[&LineComment],
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Vec<AnyElement> {
+    comments
+      .iter()
+      .filter(|c| quotes(c, thread))
+      .map(|c| {
+        // Sans like the line's own comment list; the thread list sits in the mono diff.
+        div()
+          .font_family(theme::SANS_FONT)
+          .child(self.comment_card(&c.id, &c.text, "inline-comment-card", p, cx))
+          .into_any_element()
+      })
+      .collect()
+  }
+
+  /// The thread on `key`'s line, or above `path` when `key` is `None`,
+  /// whose comment the open comment box quotes.
+  pub(super) fn quoted_thread(&self, path: &str, key: Option<&LineKey>) -> Option<&str> {
+    let url = &self.review.draft.as_ref()?.quote.as_ref()?.url;
+    let placed = &self.threads.placed;
+    let on = match key {
+      Some(key) => placed.by_line.get(key)?,
+      None => placed.unplaced.get(path)?,
+    };
+    on.iter()
+      .filter_map(|&i| self.threads.github.get(i))
+      .find(|t| t.comments.iter().any(|c| &c.url == url))
+      .map(|t| t.id.as_str())
   }
 
   // Drawing.
@@ -468,11 +540,9 @@ impl ChangesView {
       .filter(|c| c.status != "resolved")
       .count();
     (open > 0).then(|| {
-      // Short label (['count']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
       ui::text(div(), TextSize::Xs)
-        .id("agent-review-comment-count")
-        .debug_selector(|| "agent-review-comment-count".into())
+        .selector("agent-review-comment-count")
         .role(gpui::Role::Label)
         .aria_label(count_label(open, "local review comment"))
         .text_color(Tone::GitMerged.color(p))
@@ -492,6 +562,7 @@ impl ChangesView {
     h: usize,
     l: usize,
     numbers: (Option<u32>, Option<u32>),
+    quotes: &[&LineComment],
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> Vec<AnyElement> {
@@ -504,7 +575,7 @@ impl ChangesView {
       .get(&(path.to_string(), number, side))
     {
       let mut list = div()
-        .debug_selector(|| "agent-review-inline-list".into())
+        .selector("agent-review-inline-list")
         .border_y_1()
         .border_color(violet(p, 0.3))
         .bg(violet(p, 0.03))
@@ -520,6 +591,12 @@ impl ChangesView {
       out.push(list.into_any_element());
     }
     let key = (path.to_string(), hunk.id.clone(), number, side);
+    let here = self
+      .review
+      .draft
+      .as_ref()
+      .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunk.id);
+    let quoted = self.quoted_thread(path, Some(&key)).filter(|_| here);
     if let Some(threads) = self.threads.placed.by_line.get(&key) {
       let mut list = div()
         .border_y_1()
@@ -532,6 +609,10 @@ impl ChangesView {
       for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
         let anchor = Some((hunk.id.clone(), (h, l)));
         list = list.child(self.thread_card(t, path, anchor, number, side, p, cx));
+        list = list.children(self.quote_cards(t, quotes, p, cx));
+        if quoted == Some(t.id.as_str()) {
+          list = list.child(self.comment_input(p, cx));
+        }
       }
       out.push(list.into_any_element());
     }
@@ -547,10 +628,9 @@ impl ChangesView {
   ) -> Option<impl IntoElement> {
     let threads = self.threads.placed.unplaced.get(path)?;
     let mut section = div()
-      .id(SharedString::from(format!(
+      .selector(SharedString::from(format!(
         "github-outdated-threads-{path}"
       )))
-      .debug_selector(|| "github-outdated-threads".into())
       .role(gpui::Role::Group)
       .aria_label(format!("Outdated threads on {path}"))
       .border_b_1()
@@ -561,16 +641,25 @@ impl ChangesView {
       .flex()
       .flex_col()
       .gap_3();
-    for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
-      let line = t.line.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
-      section = section.child(self.thread_card(t, path, None, line, Side::New, p, cx));
-    }
     let drafting = self
       .review
       .draft
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.hunk_id.is_empty());
-    if drafting {
+    let quoted = self.quoted_thread(path, None).filter(|_| drafting);
+    // Quotes saved from these threads have no hunk, so only here draws them.
+    let saved: Vec<&LineComment> = (self.review.comments.iter())
+      .filter(|c| c.file_path == path && c.hunk_id.is_empty())
+      .collect();
+    for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
+      let line = t.line.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+      section = section.child(self.thread_card(t, path, None, line, Side::New, p, cx));
+      section = section.children(self.quote_cards(t, &saved, p, cx));
+      if quoted == Some(t.id.as_str()) {
+        section = section.child(self.comment_input(p, cx));
+      }
+    }
+    if drafting && quoted.is_none() {
       section = section.child(self.comment_input(p, cx));
     }
     Some(section.test_support())
@@ -593,81 +682,22 @@ impl ChangesView {
   ) -> AnyElement {
     let collapsed = self.threads.collapsed.contains(&thread.id);
     let first = thread.comments.first();
-    let muted = p.muted_foreground;
     let id = thread.id.clone();
-    let mut toggle = div()
-      .id(SharedString::from(format!("github-thread-{}", thread.id)))
-      .debug_selector(|| "github-thread-toggle".into())
-      .role(gpui::Role::Button)
-      .aria_label(if collapsed {
-        "Show review thread"
-      } else {
-        "Hide review thread"
-      })
-      .aria_expanded(!collapsed)
-      .min_w_0()
-      .flex()
-      .items_center()
-      .gap_2()
-      .cursor_pointer();
-    // Expanded: a compact pill above the comments. Collapsed: a full-width row
-    // holding the preview.
-    toggle = if collapsed {
-      toggle
-        .w_full()
-        .px_3()
-        .py_1p5()
-        .hover(move |s| s.bg(p.hover()))
-    } else {
-      toggle
-        .flex_none()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded(radius::SM)
-        .bg(sky(p, 0.1))
-        .hover(move |s| s.bg(p.hover()))
-    };
-    let muted = if collapsed {
-      muted
-    } else {
-      Tone::Primary.text(p)
-    };
-    toggle = toggle
-      .on_click(cx.listener(move |view, _, _, cx| view.toggle_thread(&id, cx)))
-      .child(ui::icon(
-        if collapsed {
-          theme::ICON_CHEVRON_RIGHT
-        } else {
-          theme::ICON_CHEVRON_DOWN
-        },
-        12.,
-        muted,
-      ));
+    let mut toggle = fold_toggle(
+      format!("github-thread-{}", thread.id),
+      "review thread",
+      collapsed,
+      Tone::Primary,
+      p,
+    )
+    .on_click(cx.listener(move |view, _, _, cx| view.toggle_thread(&id, cx)));
     if let (true, Some(first)) = (collapsed, first) {
       toggle = toggle
         .child(avatar(&first.author.login, 20., p))
         .child(profile_link(&first.author.login, p, cx));
     }
     // Expanded threads show the badge beside the pill rather than inside it.
-    let resolved = thread.is_resolved.then(|| {
-      let grey = p.muted_foreground;
-      // Short label (['status pill']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
-      ui::text(div(), TextSize::Xs)
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_1p5()
-        .py_0p5()
-        .rounded(radius::SM)
-        .bg(p.muted)
-        .text_color(grey)
-        .font_weight(FontWeight::MEDIUM)
-        .child(ui::icon(theme::ICON_CIRCLE_CHECK, 12., grey))
-        .child("Resolved")
-    });
+    let resolved = thread.is_resolved.then(|| resolved_badge(p));
     let resolved = if collapsed {
       toggle = toggle.children(resolved);
       None
@@ -677,42 +707,44 @@ impl ChangesView {
     if let (true, Some(first)) = (collapsed, first) {
       toggle = toggle.child(
         ui::text(div(), TextSize::Sm)
-          .id("github-thread-collapsed-preview")
-          .debug_selector(|| "github-thread-collapsed-preview".into())
+          .selector("github-thread-collapsed-preview")
           .role(gpui::Role::Paragraph)
           .aria_label(preview(&first.body))
           .min_w_0()
           .truncate()
-          .text_color(muted.opacity(0.7))
+          .text_color(p.muted_foreground.opacity(0.7))
           .child(preview(&first.body))
           .test_support(),
       );
     }
-    if !collapsed {
-      let n = thread.comments.len();
+    let n = thread.comments.len();
+    let count = format!("{n} comment{}", if n == 1 { "" } else { "s" });
+    if collapsed {
       toggle = toggle.child(
-        // Short label (['count']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        div()
+          .selector("github-thread-comment-count")
+          .role(gpui::Role::Label)
+          .aria_label(count)
+          .ml_auto()
+          .flex_none()
+          .flex()
+          .items_center()
+          .gap_1()
+          .text_color(p.muted_foreground)
+          // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+          .child(ui::text(div(), TextSize::Xs).child(n.to_string()))
+          .child(ui::icon(theme::ICON_MESSAGE, 12., p.muted_foreground))
+          .test_support(),
+      );
+    } else {
+      toggle = toggle.child(
+        // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
-          .text_color(muted)
-          .child(format!("{n} comment{}", if n == 1 { "" } else { "s" })),
+          .text_color(Tone::Primary.text(p))
+          .child(count),
       );
     }
-    let mut card = div()
-      .min_w_0()
-      .max_w(zpx(CARD_MAX_W))
-      .font_family(theme::SANS_FONT);
-    if collapsed {
-      card = card
-        .rounded(radius::MD)
-        .border_1()
-        .border_color(sky(p, 0.3))
-        .bg(sky(p, 0.05))
-        .overflow_hidden();
-    } else {
-      card = card.flex().flex_col().items_start().gap_1p5();
-    }
-    card = card.child(
+    let mut card = fold_frame(collapsed, Tone::Primary, p).child(
       div()
         .flex()
         .items_center()
@@ -723,7 +755,7 @@ impl ChangesView {
     if !collapsed {
       // One card per thread; replies follow flush, split by a rule.
       let mut comments = div()
-        .debug_selector(|| "github-thread-comments".into())
+        .selector("github-thread-comments")
         .min_w_0()
         .flex()
         .flex_col()
@@ -735,7 +767,7 @@ impl ChangesView {
       for (i, comment) in thread.comments.iter().enumerate() {
         let id = comment.id.clone();
         let mut c = div()
-          .debug_selector(move || format!("github-comment-{id}"))
+          .selector(format!("github-comment-{id}"))
           .child(self.thread_comment(
             thread,
             comment,
@@ -775,16 +807,23 @@ impl ChangesView {
 
   /// A GitHub comment's text, its ```` ```suggestion ```` block drawn as a
   /// diff against the line it replaces rather than as a code block.
-  fn github_comment_body(&self, comment: &GhReviewComment, lines: usize, p: &Palette) -> Div {
+  fn github_comment_body(
+    &self,
+    comment: &GhReviewComment,
+    lines: usize,
+    p: &Palette,
+  ) -> ObservedElement<gpui::Stateful<Div>> {
     let md = |key: &str, text: &str| {
       super::super::code::markdown(
         format!("github-comment-{}{key}", comment.id),
         text,
-        TextSize::Sm.metrics().0,
         self.dark,
       )
     };
-    let body = div().debug_selector(|| "github-comment-body".into());
+    let body = div()
+      .selector("github-comment-body")
+      .role(gpui::Role::Article)
+      .aria_label(preview(&comment.body));
     let Some(s) = crate::core::review::parse_suggestion(&comment.body) else {
       return body.child(md("", &comment.body));
     };
@@ -820,11 +859,10 @@ impl ChangesView {
     let quoted = comment.clone();
     let file = path.to_string();
     div()
-      .id(SharedString::from(format!(
+      .selector(SharedString::from(format!(
         "github-comment-card-{}",
         comment.id
       )))
-      .debug_selector(|| "github-comment-card".into())
       .role(gpui::Role::Group)
       .aria_label(format!("Comment by {}", comment.author.login))
       .min_w_0()
@@ -838,13 +876,13 @@ impl ChangesView {
           .child(avatar(&comment.author.login, 32., p))
           .child(profile_link(&comment.author.login, p, cx))
           .child(
-            // Short label (['timestamp']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (timestamp). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .text_color(p.muted_foreground)
               .child(comment_date(&comment.created_at, this_year)),
           )
-          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p))),
+          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p)))
+          .children(self.quoted_in_review(&comment.url).then(|| quoted_badge(p))),
       )
       .child(self.github_comment_body(comment, lines, p))
       .child(
@@ -857,23 +895,21 @@ impl ChangesView {
           cx,
         )
         .child(
-          div()
-            .debug_selector(|| "github-comment-quote".into())
-            .child(
-              self.tip(
-                format!("quote-{}", comment.id),
-                "Quote this comment",
-                Button::new(SharedString::from(format!("quote-{}", comment.id)), p)
-                  .variant(Variant::Outline)
-                  .size(Size::Xs)
-                  .icon(theme::ICON_BOT, 12.)
-                  .label("Quote")
-                  .on_click(cx.listener(move |view, _, _, cx| {
-                    view.quote(&quoted, &file, anchor.clone(), line, side, cx)
-                  })),
-                cx,
-              ),
+          div().selector("github-comment-quote").child(
+            self.tip(
+              format!("quote-{}", comment.id),
+              "Quote this comment",
+              Button::new(SharedString::from(format!("quote-{}", comment.id)), p)
+                .variant(Variant::Outline)
+                .size(Size::Xs)
+                .icon(theme::ICON_BOT, 12.)
+                .label("Quote")
+                .on_click(cx.listener(move |view, _, _, cx| {
+                  view.quote(&quoted, &file, anchor.clone(), line, side, cx)
+                })),
+              cx,
             ),
+          ),
         )
         .children(self.suggestion_actions(thread, comment, p, cx)),
       )
@@ -887,27 +923,37 @@ impl ChangesView {
     original: Option<String>,
     p: &Palette,
     cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  ) -> AnyElement {
     let busy = self.threads.busy.contains(&comment.id);
     let muted = p.muted_foreground;
+    // A comment from a review the user sent to an agent, not the agent's.
+    let sent = comment.source == crate::core::agent_review::SENT_REVIEW_SOURCE;
+    let resolved = comment.status == "resolved";
+    if sent && resolved && !self.threads.expanded.contains(&comment.id) {
+      return self.resolved_sent_card(comment, None, p, cx);
+    }
+    let (tone, label) = if sent {
+      (Tone::Primary, "Sent to agent")
+    } else {
+      (Tone::GitMerged, "Local")
+    };
     let range = if comment.end_line != comment.start_line {
       format!("{}-{}", comment.start_line, comment.end_line)
     } else {
       comment.start_line.to_string()
     };
     let mut card = div()
-      .id(SharedString::from(format!(
+      .selector(SharedString::from(format!(
         "agent-review-comment-card-{}",
         comment.id
       )))
-      .debug_selector(|| "agent-review-comment-card".into())
       .max_w(zpx(CARD_MAX_W))
       .role(gpui::Role::Group)
       .aria_label(format!(
-        "Agent comment on {} line {range}",
+        "{} comment on {} line {range}",
+        if sent { "Sent" } else { "Agent" },
         comment.file_path
       ))
-      .font_family(theme::MONO_FONT)
       .rounded(radius::MD)
       .border_1()
       .border_color(violet(p, 0.4))
@@ -921,15 +967,23 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_2()
-          .child(ui::icon(theme::ICON_BOT, 14., Tone::GitMerged.color(p)))
-          .child(
-            // Short label (['tag']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
-            ui::text(div(), TextSize::Xs)
-              .font_weight(FontWeight::MEDIUM)
-              .text_color(Tone::GitMerged.color(p))
-              .child("Local"),
-          )
+          // Resolved, the tag sits on the fold toggle's row instead.
+          .when(!resolved, |row| {
+            row.child(
+              div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(ui::icon(theme::ICON_BOT, 14., tone.color(p)))
+                .child(
+                  // Short label (tag). ast-grep-ignore: gpui-text-xs-short-label-only
+                  ui::text(div(), TextSize::Xs)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tone.color(p))
+                    .child(label),
+                ),
+            )
+          })
           .child(
             ui::text(div(), TextSize::Sm)
               .text_color(muted)
@@ -937,7 +991,7 @@ impl ChangesView {
           ),
       )
       .child(
-        div()
+        ui::text(div(), TextSize::Sm)
           .whitespace_normal()
           .child(comment.comment_text.clone()),
       );
@@ -945,7 +999,13 @@ impl ChangesView {
       card = card.child(suggestion_box(original.as_deref(), suggested, p));
     }
     let id = comment.id.clone();
-    let mut actions = div().flex().flex_wrap().items_center().gap_2();
+    // Buttons read in the UI font, not the card's mono.
+    let mut actions = div()
+      .flex()
+      .flex_wrap()
+      .items_center()
+      .gap_2()
+      .font_family(theme::SANS_FONT);
     if comment.suggested_replacement.is_some() {
       let id = id.clone();
       actions = actions.child(
@@ -960,18 +1020,22 @@ impl ChangesView {
           ),
       );
     }
-    let sent = comment.clone();
+    let comment_sent = comment.clone();
     actions = actions
-      .child(
-        Button::new(SharedString::from(format!("agent-send-{id}")), p)
-          .variant(Variant::Outline)
-          .size(Size::Sm)
-          .gap_1p5()
-          .disabled(busy)
-          .icon(theme::ICON_TERMINAL, 12.)
-          .label("Send to agent")
-          .on_click(cx.listener(move |view, _, _, cx| view.send_agent_comment(&sent, cx))),
-      )
+      .when(!sent, |a| {
+        a.child(
+          Button::new(SharedString::from(format!("agent-send-{id}")), p)
+            .variant(Variant::Outline)
+            .size(Size::Sm)
+            .gap_1p5()
+            .disabled(busy)
+            .icon(theme::ICON_SEND, 12.)
+            .label("Send to agent")
+            .on_click(
+              cx.listener(move |view, _, _, cx| view.send_agent_comment(&comment_sent, cx)),
+            ),
+        )
+      })
       .child({
         let id = id.clone();
         Button::new(SharedString::from(format!("agent-resolve-{id}")), p)
@@ -985,20 +1049,76 @@ impl ChangesView {
             cx.listener(move |view, _, _, cx| view.agent_action(&id, AgentAction::Resolve, cx)),
           )
       })
+      .when(!sent, |a| {
+        a.child(
+          Button::new(SharedString::from(format!("agent-delete-{id}")), p)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .gap_1p5()
+            .disabled(busy)
+            .icon(theme::ICON_TRASH, 12.)
+            .label("Delete")
+            .on_click(
+              cx.listener(move |view, _, _, cx| view.agent_action(&id, AgentAction::Delete, cx)),
+            ),
+        )
+      });
+    if resolved {
+      // A resolved sent comment, unfolded: no actions, only its fold toggle.
+      let card = card.test_support().into_any_element();
+      return self.resolved_sent_card(comment, Some(card), p, cx);
+    }
+    card.child(actions).test_support().into_any_element()
+  }
+
+  /// A resolved sent comment, folded like a review thread: a row with its
+  /// text's preview, or `card` under a separate toggle that folds it again.
+  fn resolved_sent_card(
+    &self,
+    comment: &AgentReviewComment,
+    card: Option<AnyElement>,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
+    let collapsed = card.is_none();
+    let id = comment.id.clone();
+    let mut toggle = fold_toggle(
+      format!("sent-review-toggle-{id}"),
+      "resolved comment",
+      collapsed,
+      Tone::GitMerged,
+      p,
+    )
+    .on_click(cx.listener(move |view, _, _, cx| view.toggle_sent(&id, cx)));
+    toggle = if collapsed {
+      toggle.child(sent_tag(p)).child(resolved_badge(p)).child(
+        ui::text(div(), TextSize::Sm)
+          .min_w_0()
+          .truncate()
+          .text_color(p.muted_foreground.opacity(0.7))
+          .child(preview(&comment.comment_text)),
+      )
+    } else {
+      toggle.child(
+        // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
+          .text_color(Tone::GitMerged.text(p))
+          .child("1 comment"),
+      )
+    };
+    fold_frame(collapsed, Tone::GitMerged, p)
       .child(
-        Button::new(SharedString::from(format!("agent-delete-{id}")), p)
-          .variant(Variant::Ghost)
-          .size(Size::Sm)
-          .gap_1p5()
-          .text_color(muted)
-          .disabled(busy)
-          .icon(theme::ICON_TRASH, 12.)
-          .label("Delete")
-          .on_click(
-            cx.listener(move |view, _, _, cx| view.agent_action(&id, AgentAction::Delete, cx)),
-          ),
-      );
-    card.child(actions).test_support()
+        div()
+          .flex()
+          .items_center()
+          .gap_2()
+          .child(toggle.test_support())
+          .when(!collapsed, |row| {
+            row.child(resolved_badge(p)).child(sent_tag(p))
+          }),
+      )
+      .children(card.map(|card| div().w_full().child(card)))
+      .into_any_element()
   }
 }
 
@@ -1007,6 +1127,143 @@ enum AgentAction {
   Resolve,
   Delete,
   Apply,
+}
+
+/// Folds the threads resolved now that were not when last read, so a thread
+/// resolved while on screen folds too, and one the user opened stays open.
+fn fold_resolved(
+  collapsed: &mut HashSet<String>,
+  resolved: &mut HashSet<String>,
+  threads: &[GhReviewThread],
+) {
+  for t in threads {
+    if !t.is_resolved {
+      resolved.remove(&t.id);
+    } else if resolved.insert(t.id.clone()) {
+      collapsed.insert(t.id.clone());
+    }
+  }
+}
+
+/// A comment card's fold toggle, named for what a click does ("Show
+/// {what}", "Hide {what}"). Folded, a full-width row inside the card's
+/// border; open, a `tone` pill above the card.
+fn fold_toggle(
+  selector: String,
+  what: &str,
+  collapsed: bool,
+  tone: Tone,
+  p: &Palette,
+) -> ObservedElement<gpui::Stateful<Div>> {
+  let verb = if collapsed { "Show" } else { "Hide" };
+  let toggle = div()
+    .selector(SharedString::from(selector))
+    .role(gpui::Role::Button)
+    .aria_label(format!("{verb} {what}"))
+    .aria_expanded(!collapsed)
+    .min_w_0()
+    .flex()
+    .items_center()
+    .gap_2()
+    .cursor_pointer()
+    .hover(move |s| s.bg(p.hover()));
+  if collapsed {
+    toggle.w_full().px_3().py_1p5().child(ui::icon(
+      theme::ICON_CHEVRON_RIGHT,
+      12.,
+      p.muted_foreground,
+    ))
+  } else {
+    toggle
+      .flex_none()
+      .gap_1()
+      .px_2()
+      .py_0p5()
+      .rounded(radius::SM)
+      .bg(tone.color(p).opacity(0.1))
+      .child(ui::icon(theme::ICON_CHEVRON_DOWN, 12., tone.text(p)))
+  }
+}
+
+/// A foldable comment card's frame. Folded, a `tone`-bordered box around
+/// the toggle's row; open, a column with the toggle above the card.
+fn fold_frame(collapsed: bool, tone: Tone, p: &Palette) -> Div {
+  let frame = div()
+    .min_w_0()
+    .max_w(zpx(CARD_MAX_W))
+    .font_family(theme::SANS_FONT);
+  if collapsed {
+    frame
+      .rounded(radius::MD)
+      .border_1()
+      .border_color(tone.color(p).opacity(0.3))
+      .bg(tone.color(p).opacity(0.05))
+      .overflow_hidden()
+  } else {
+    frame.flex().flex_col().items_start().gap_1p5()
+  }
+}
+
+/// A sent comment's tag: the robot icon and "Sent to agent".
+fn sent_tag(p: &Palette) -> impl IntoElement {
+  let sent = Tone::Primary.color(p);
+  div()
+    .flex_none()
+    .flex()
+    .items_center()
+    .gap_2()
+    .child(ui::icon(theme::ICON_BOT, 14., sent))
+    .child(
+      // Short label (tag). ast-grep-ignore: gpui-text-xs-short-label-only
+      ui::text(div(), TextSize::Xs)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(sent)
+        .child("Sent to agent"),
+    )
+}
+
+/// A resolved comment's "Resolved" badge.
+/// Whether local comment `c` quotes a comment of `thread`.
+fn quotes(c: &LineComment, thread: &GhReviewThread) -> bool {
+  let url = c.github_comment_url.as_deref();
+  url.is_some() && thread.comments.iter().any(|g| Some(g.url.as_str()) == url)
+}
+
+/// Marks a GitHub comment that a local review comment quotes.
+fn quoted_badge(p: &Palette) -> impl IntoElement {
+  let label = "Quoted in your review";
+  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+  ui::text(div(), TextSize::Xs)
+    .selector("github-comment-quoted")
+    .role(gpui::Role::Label)
+    .aria_label(label)
+    .flex_none()
+    .px_1p5()
+    .py_0p5()
+    .rounded(radius::SM)
+    .bg(violet(p, 0.1))
+    .text_color(Tone::GitMerged.text(p))
+    .font_weight(FontWeight::MEDIUM)
+    .child(label)
+    .test_support()
+}
+
+fn resolved_badge(p: &Palette) -> impl IntoElement {
+  let grey = p.muted_foreground;
+  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+  ui::text(div(), TextSize::Xs)
+    .flex_none()
+    .flex()
+    .items_center()
+    .gap_1()
+    .px_1p5()
+    .py_0p5()
+    .rounded(radius::SM)
+    .bg(p.muted)
+    .text_color(grey)
+    .font_weight(FontWeight::MEDIUM)
+    .child(ui::icon(theme::ICON_CIRCLE_CHECK, 12., grey))
+    .child("Resolved")
 }
 
 fn sky(p: &Palette, alpha: f32) -> Hsla {
@@ -1019,8 +1276,7 @@ fn violet(p: &Palette, alpha: f32) -> Hsla {
 
 /// `AuthorAvatar`'s fallback: the login's initial in a circle.
 fn avatar(login: &str, size: f32, p: &Palette) -> impl IntoElement {
-  // Short label (['avatar initial']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
+  // Short label (avatar initial). ast-grep-ignore: gpui-text-xs-short-label-only
   ui::text(div(), TextSize::Xs)
     .size(zpx(size))
     .flex_none()
@@ -1043,8 +1299,7 @@ fn avatar(login: &str, size: f32, p: &Palette) -> impl IntoElement {
 /// `AuthorProfileLink`: "@login", opening the GitHub profile.
 fn profile_link(login: &str, p: &Palette, cx: &mut Context<ChangesView>) -> impl IntoElement {
   let url = format!("https://github.com/{login}");
-  // Short label (['username']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
+  // Short label (username). ast-grep-ignore: gpui-text-xs-short-label-only
   ui::text(div(), TextSize::Xs)
     .id(SharedString::from(format!("profile-{login}")))
     .role(gpui::Role::Link)
@@ -1074,8 +1329,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
   suggested: &str,
   p: &Palette,
 ) -> impl IntoElement {
-  // Short label (['section heading']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
+  // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
   let header = ui::text(div(), TextSize::Xs)
     .id("suggested-change")
     .role(gpui::Role::Heading)
@@ -1091,8 +1345,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
   let body = match suggestion_diff(original, suggested) {
     Some(rows) => {
       let mut el = ui::text(div(), TextSize::Sm)
-        .id("agent-review-suggestion")
-        .debug_selector(|| "agent-review-suggestion".into())
+        .selector("agent-review-suggestion")
         .role(gpui::Role::Group)
         .aria_label("Suggestion")
         .font_family(theme::MONO_FONT);
@@ -1146,8 +1399,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
       el.test_support().into_any_element()
     }
     None => ui::text(div(), TextSize::Sm)
-      .id("agent-review-suggestion")
-      .debug_selector(|| "agent-review-suggestion".into())
+      .selector("agent-review-suggestion")
       .role(gpui::Role::Group)
       .aria_label("Suggestion")
       .font_family(theme::MONO_FONT)
@@ -1209,5 +1461,41 @@ impl Reacts for ChangesView {
       },
       cx,
     );
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn thread(id: &str, is_resolved: bool) -> GhReviewThread {
+    GhReviewThread {
+      id: id.into(),
+      is_resolved,
+      is_outdated: false,
+      path: "a.rs".into(),
+      line: Some(1),
+      start_line: None,
+      diff_side: "RIGHT".into(),
+      comments: Vec::new(),
+    }
+  }
+
+  #[test]
+  fn a_thread_folds_when_it_becomes_resolved() {
+    let (mut collapsed, mut resolved) = (HashSet::new(), HashSet::new());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", false)]);
+    assert!(collapsed.is_empty());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    assert!(collapsed.contains("t"));
+  }
+
+  #[test]
+  fn a_resolved_thread_the_user_opened_stays_open() {
+    let (mut collapsed, mut resolved) = (HashSet::new(), HashSet::new());
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    collapsed.remove("t");
+    fold_resolved(&mut collapsed, &mut resolved, &[thread("t", true)]);
+    assert!(collapsed.is_empty());
   }
 }

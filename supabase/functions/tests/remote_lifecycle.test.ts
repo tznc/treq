@@ -18,13 +18,21 @@ import { reensureServicesAfterWake } from "../_shared/remote/machine-setup.ts";
 import { deleteInstanceMachines } from "../_shared/remote/placement-store.ts";
 import { DAYTONA_CAPABILITIES } from "../_shared/remote/daytona-adapter.ts";
 import { ProviderError, type SandboxProvider } from "../_shared/remote/provider.ts";
-import { migrationRow, placementRow as placement, providerInstance } from "./helpers/remote_fakes.ts";
+import { migrationRow, placementRow as placement, providerInstance, unexpectedCall } from "./helpers/remote_fakes.ts";
 
-class FakeProvider {
+class FakeProvider implements SandboxProvider {
   calls: string[] = [];
   machines = new Map<string, "ready" | "suspended">();
   failWake = false;
   kind = "daytona" as const;
+  createInstance = unexpectedCall("createInstance");
+  replaceInstance = unexpectedCall("replaceInstance");
+  // A wake writes the trusted CAs.
+  execOnMachine(id: string) {
+    this.calls.push(`exec:${id}`);
+    return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
+  }
+  gatewayEndpoint = unexpectedCall("gatewayEndpoint");
   capabilities() {
     return { ...DAYTONA_CAPABILITIES, serviceSupervisor: false };
   }
@@ -55,11 +63,14 @@ class FakeProvider {
   }
 }
 
-const asProvider = (p: FakeProvider) => p as unknown as SandboxProvider;
+const asProvider = (p: FakeProvider): SandboxProvider => p;
 
 // ── Recorded wakes ──────────────────────────────────────────────────────
 
 Deno.test("a recorded wake marks the placement waking, restarts services, then ready", async () => {
+  Deno.env.set("REMOTE_SSH_CA_ED25519_SEED_BASE64", btoa("s".repeat(32)));
+  Deno.env.set("REMOTE_SSH_CA_ED25519_PUBLIC_KEY_BASE64", btoa("p".repeat(32)));
+  Deno.env.delete("REMOTE_SSH_CA_TRUSTED_PUBLIC_KEYS_BASE64");
   const p = new FakeProvider();
   p.machines.set("m1", "suspended");
   const states: Array<[string, string]> = [];

@@ -60,8 +60,7 @@ impl Model {
         self.remote.ambiguous = None;
         Vec::new()
       }
-      // Pending idempotency keys stay: a retry after the refresh must
-      // still carry the original key.
+      // Pending idempotency keys stay: a retry after the refresh must still carry the original key.
       "remote.ambiguous.refresh" => {
         self.remote.ambiguous = None;
         self.refresh_remote()
@@ -99,9 +98,7 @@ impl Model {
         Vec::new()
       }
       id if id.starts_with("remoteRepo.") => remote(self.remote.form_press(id)),
-      // The Overview screen's machines and recent repositories.
-      // The cloud row before its workspace runs: the setup dialog, on the
-      // cloud workspace's screen.
+      // Overview rows: until its workspace runs, the cloud row opens setup on the cloud screen.
       "machines.cloud" => {
         self.remote.setup = true;
         self.remote.setup_screen = Some("managed");
@@ -147,8 +144,7 @@ impl Model {
         let label = value["label"]
           .as_str()
           .map(str::to_string)
-          // A new session is always fresh: a label already running would
-          // attach to it.
+          // A new session is always fresh: a label already running would attach to it.
           .unwrap_or_else(|| remote::session_label(None, remote::now_ms()));
         let reattach = value["reattach"].as_bool().unwrap_or(false);
         let workspace = self.selected_workspace(data).cloned();
@@ -213,7 +209,14 @@ impl Model {
       Ok(mut target) => {
         target["label"] = label.into();
         target["title"] = title.into();
-        target["launch"] = serde_json::to_value(remote::launch_for(agent)).unwrap_or_default();
+        let (profile, mode_args) = agent
+          .map(|agent| self.remote_profile(agent))
+          .unwrap_or_default();
+        let mut launch = remote::launch_for(agent, profile);
+        if let crate::core::remote_pty::PtyLaunchSpec::Agent { args, .. } = &mut launch {
+          *args = mode_args;
+        }
+        target["launch"] = serde_json::to_value(launch).unwrap_or_default();
         target["reattach"] = reattach.into();
         self.terminal("openRemote", json!({"remote": target}));
         Vec::new()
@@ -222,6 +225,28 @@ impl Model {
         Toast::warning("Remote terminal unavailable").description(why),
       )],
     }
+  }
+
+  /// The app's default profile for `agent` and its default mode's arguments.
+  fn remote_profile(&self, agent: RemoteAgentId) -> (Option<String>, Vec<String>) {
+    use crate::core::agent_modes;
+    let id = match agent {
+      RemoteAgentId::Claude => "claude",
+      RemoteAgentId::Codex => "codex",
+      RemoteAgentId::Gemini => "gemini",
+      _ => return (None, Vec::new()),
+    };
+    let settings = &self.prefs.agent_settings;
+    let get = |k: &str| settings.get(k).cloned();
+    let Some(profile) = crate::core::agent_profiles::session_profile(get, |_| None, id, None)
+    else {
+      return (None, Vec::new());
+    };
+    let modes = agent_modes::parse(get(agent_modes::MODES_SETTING).as_deref());
+    let args = agent_modes::resolve(&modes, id, &profile.name, None)
+      .map(|mode| agent_modes::cli_args(id, &mode))
+      .unwrap_or_default();
+    (Some(profile.name), args)
   }
 
   /// `startRemoteAgent`: the app's default agent (a repository's setting
@@ -260,8 +285,7 @@ impl Model {
   pub fn remote_mutation(&mut self, status: &str, reason: Option<&str>) -> Vec<Effect> {
     if status == "ambiguous" {
       self.remote.ambiguous = reason.map(str::to_string);
-      // The cached view may miss a change that did land, and the user
-      // decides from it whether to retry.
+      // The cached view may miss a change that landed, and the user retries based on it.
       return self.refresh_remote();
     }
     self.remote.ambiguous = None;
@@ -295,6 +319,76 @@ mod tests {
       .as_str()
       .unwrap()
       .starts_with("codex-"));
+  }
+
+  #[test]
+  fn starts_the_default_profile_on_the_host() {
+    let mut model = remote_model();
+    model.prefs.default_agent = Some("claude".into());
+    model.prefs.agent_settings = [
+      (
+        "agent_profiles".to_string(),
+        r#"[{"agent":"claude","name":"work"}]"#.to_string(),
+      ),
+      ("default_profile_claude".to_string(), "work".to_string()),
+    ]
+    .into();
+    model.start_remote_agent(None, &Data::default());
+    assert_eq!(model.commands[0]["remote"]["launch"]["profile"], "work");
+    // An agent with no default profile uses the host's own sign-in.
+    model.prefs.default_agent = Some("codex".into());
+    model.start_remote_agent(None, &Data::default());
+    assert!(model.commands[1]["remote"]["launch"]
+      .get("profile")
+      .is_none());
+  }
+
+  #[test]
+  fn starts_the_default_profile_mode_on_the_host() {
+    let mut model = remote_model();
+    model.prefs.default_agent = Some("claude".into());
+    model.prefs.agent_settings = [
+      (
+        "agent_profiles".to_string(),
+        r#"[{"agent":"claude","name":"work"}]"#.to_string(),
+      ),
+      ("default_profile_claude".to_string(), "work".to_string()),
+      (
+        "agent_modes".to_string(),
+        r#"[{"agent":"claude","profile":"work","default":"deep","modes":[{"name":"deep","model":"opus","effort":"high"}]}]"#.to_string(),
+      ),
+    ]
+    .into();
+    model.start_remote_agent(None, &Data::default());
+    let launch = &model.commands[0]["remote"]["launch"];
+    assert_eq!(launch["profile"], "work");
+    assert_eq!(
+      launch["args"],
+      json!(["--model", "opus", "--effort", "high"])
+    );
+  }
+
+  #[test]
+  fn starts_gemini_on_its_default_profile_mode_on_the_host() {
+    let mut model = remote_model();
+    model.prefs.default_agent = Some("gemini".into());
+    model.prefs.agent_settings = [
+      (
+        "agent_profiles".to_string(),
+        r#"[{"agent":"gemini","name":"work"}]"#.to_string(),
+      ),
+      ("default_profile_gemini".to_string(), "work".to_string()),
+      (
+        "agent_modes".to_string(),
+        r#"[{"agent":"gemini","profile":"work","default":"pro","modes":[{"name":"pro","model":"gemini-3-pro-preview"}]}]"#.to_string(),
+      ),
+    ]
+    .into();
+    model.start_remote_agent(None, &Data::default());
+    let launch = &model.commands[0]["remote"]["launch"];
+    assert_eq!(launch["agent"], "gemini");
+    assert_eq!(launch["profile"], "work");
+    assert_eq!(launch["args"], json!(["-m", "gemini-3-pro-preview"]));
   }
 
   #[test]

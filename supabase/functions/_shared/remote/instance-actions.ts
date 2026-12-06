@@ -15,7 +15,7 @@ import {
 } from "./byos.ts";
 import type { MachineTypeRow } from "./migration-engine.ts";
 import { establishSshTrust, reensureServicesAfterWake, runBootManifest } from "./machine-setup.ts";
-import { manifestTreqRelease, resolveTreqRelease } from "./treq-release.ts";
+import { resolveTreqRelease, stubTreqRelease } from "./treq-release.ts";
 import {
   cancelOpenMigration,
   createActivePlacement,
@@ -55,6 +55,8 @@ import {
 import { logWithCorrelation } from "./correlation.ts";
 import { storedError } from "./error-scrub.ts";
 import { MANAGED_SSHD_HOST, MANAGED_SSHD_PORT } from "./ssh-vm-config.ts";
+import { caKeyMaterialFromEnv } from "./ssh-cert.ts";
+import { errorMessage } from "../error-message.ts";
 
 const MANAGED_SSH_USERNAME = "treq";
 const DEFAULT_TIER = "s";
@@ -65,6 +67,13 @@ export interface Reply {
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
+
+/**
+ * A .catch handler for a cleanup step on a path that is already failing: the
+ * caller rethrows its own error, so this one is logged rather than lost.
+ */
+const logCleanupFailure = (correlationId: string, step: string) => (err: unknown) =>
+  logWithCorrelation(correlationId, "warn", `${step} failed: ${err instanceof Error ? err.message : "non-Error rejection"}`);
 
 /** Thrown for a request the caller got wrong; lib.ts answers it with `status`. */
 export class HttpError extends Error {
@@ -138,7 +147,7 @@ const providerOf = (deps: RemoteInstanceDeps, instance: InstanceRow) =>
   deps.provider(kindOf(instance), instance.active_placement_id);
 
 // The stub runs no bootstrap script, so it never fetches treq.dev/releases.json.
-const treqReleaseFor = (deps: RemoteInstanceDeps) => deps.stub ? manifestTreqRelease : resolveTreqRelease;
+const treqReleaseFor = (deps: RemoteInstanceDeps) => deps.stub ? stubTreqRelease : resolveTreqRelease;
 
 // `size_preset` predates tiers; it stays filled for existing readers.
 function sizePresetForTier(tierId: string): SizePreset {
@@ -207,6 +216,23 @@ const ENSURE_FAILABLE = ["provisioning", "bootstrapping", "ready", "suspended", 
 
 const replay = (op: OperationRow): Reply => ok({ operation_id: op.id, status: op.status });
 
+// Without the CA a new machine gets no sshd and no certificate can be signed
+// for it, so it would be billed and never usable.
+const SSH_CA_NOT_CONFIGURED: Reply = {
+  status: 503,
+  body: { error: "Treq Cloud is not set up to sign SSH certificates yet", code: "ssh_ca_not_configured" },
+};
+
+function sshCaConfigured(): boolean {
+  try {
+    caKeyMaterialFromEnv();
+    return true;
+  } catch (err) {
+    console.warn(`SSH CA is not usable, so new machines are refused: ${errorMessage(err)}`);
+    return false;
+  }
+}
+
 function tierUnavailable(tierId: string, region: string): Reply {
   return {
     status: 400,
@@ -250,18 +276,20 @@ async function tracked(
   } catch (err) {
     // Nothing was recorded, so nothing would ever finish this instance. A
     // concurrent request with the same key owns it instead.
-    if (!(err instanceof OperationExists)) await onFailure?.().catch(() => {});
+    if (!(err instanceof OperationExists)) {
+      await onFailure?.().catch(logCleanupFailure(correlationId, "cleanup after an unrecorded operation"));
+    }
     throw err;
   }
   const audit = auditFor(supabase, { ownerUserId, instanceId: instance.id, correlationId });
   const event = (suffix: string) => `${op.event}_${suffix}` as RemoteAuditEventType;
-  await audit(event("requested"), { detail: op.detail, idempotencyKey });
+  await audit(event("requested"), { detail: op.detail ?? {}, idempotencyKey });
   try {
     const done = await work(row.id);
-    await completeOperation(supabase, row.id, { status: "succeeded", providerRequestId: done.providerRequestId });
+    await completeOperation(supabase, row.id, { status: "succeeded", providerRequestId: done.providerRequestId ?? null });
     await audit(event("succeeded"), {
-      detail: done.detail,
-      providerRequestId: done.providerRequestId,
+      detail: done.detail ?? {},
+      providerRequestId: done.providerRequestId ?? null,
       durationMs: elapsed(),
     });
     return row.id;
@@ -288,7 +316,7 @@ export async function handleStatus(_body: Record<string, unknown>, deps: RemoteI
       });
       instance = (await getInstanceForOwner(supabase, ownerUserId)) ?? instance;
     } catch (err) {
-      logWithCorrelation(deps.correlationId, "warn", `could not refresh machine status: ${(err as Error).message}`);
+      logWithCorrelation(deps.correlationId, "warn", `could not refresh machine status: ${errorMessage(err)}`);
     }
   }
 
@@ -327,6 +355,7 @@ export async function handleEnsure(body: Record<string, unknown>, deps: RemoteIn
 
 async function ensureOnce(body: Record<string, unknown>, deps: RemoteInstanceDeps): Promise<Reply> {
   const { supabase, ownerUserId, correlationId } = deps;
+  if (!deps.stub && !sshCaConfigured()) return SSH_CA_NOT_CONFIGURED;
   const idempotencyKey = requireIdempotencyKey(body);
   const region: RegionCode = isRegionCode(body.region) ? body.region : "us_east";
   if (body.tier_id !== undefined && (typeof body.tier_id !== "string" || body.tier_id.length === 0)) {
@@ -435,7 +464,10 @@ async function ensureOnce(body: Record<string, unknown>, deps: RemoteInstanceDep
           if (status) await setInstanceStatus(supabase, target, status);
           return;
         }
-        if (createdId) await provider.deleteInstance(createdId, { placementId: target.active_placement_id }).catch(() => {});
+        if (createdId) {
+          await provider.deleteInstance(createdId, { placementId: target.active_placement_id })
+            .catch(logCleanupFailure(deps.correlationId, `deleting half-provisioned machine ${createdId}`));
+        }
         throw new HttpError("The instance was deleted while it was being provisioned", 409, "instance_deleted");
       };
       const created = await provider.createInstance({
@@ -445,7 +477,7 @@ async function ensureOnce(body: Record<string, unknown>, deps: RemoteInstanceDep
         manifestVersion: CURRENT_MANIFEST_VERSION,
         idempotencyKey,
         machineType: mt.vendor_type,
-        placementId: target.active_placement_id ?? undefined,
+        placementId: target.active_placement_id,
       });
       const resourceId = created.providerResourceId;
       createdId = resourceId;
@@ -510,7 +542,14 @@ export async function handleWake(body: Record<string, unknown>, deps: RemoteInst
     await setInstanceStatus(supabase, instance, "waking");
     const provider = providerOf(deps, instance);
     await provider.wakeInstance(resourceId);
-    if (!deps.stub) await reensureServicesAfterWake(provider, resourceId, instance.active_placement_id ?? null);
+    if (!deps.stub) {
+      await reensureServicesAfterWake(
+        provider,
+        resourceId,
+        instance.active_placement_id ?? null,
+        () => finishMachineSetup(deps, instance, provider, resourceId),
+      );
+    }
     const observed = await provider.getInstance(resourceId);
     await setInstanceStatus(supabase, instance, observed.state, {
       ready_at: observed.state === "ready" ? new Date().toISOString() : instance.ready_at,
@@ -518,6 +557,37 @@ export async function handleWake(body: Record<string, unknown>, deps: RemoteInst
     return { detail: { observed_state: observed.state } };
   });
   return ok({ operation_id: opId, status: "succeeded" });
+}
+
+// Finishes a setup that create or repair left undone, as repair does: the
+// boot manifest, then sshd, CA trust, the host key and the placement's services.
+async function finishMachineSetup(
+  deps: RemoteInstanceDeps,
+  instance: InstanceRow,
+  provider: SandboxProvider,
+  resourceId: string,
+): Promise<void> {
+  const { supabase, ownerUserId, correlationId } = deps;
+  await runBootManifest(provider, resourceId, "repair", treqReleaseFor(deps));
+  const endpointId = await recordManagedEndpoint(supabase, {
+    ownerUserId,
+    instanceId: instance.id,
+    hostname: MANAGED_SSHD_HOST,
+    port: MANAGED_SSHD_PORT,
+    username: MANAGED_SSH_USERNAME,
+    existingEndpointId: instance.endpoint_id,
+  });
+  if (!instance.endpoint_id) await updateInstance(supabase, instance.id, { endpoint_id: endpointId });
+  await establishSshTrust(supabase, provider, {
+    ownerUserId,
+    instanceId: instance.id,
+    endpointId,
+    providerResourceId: resourceId,
+    generation: instance.generation,
+    correlationId,
+    stub: false,
+    placementId: instance.active_placement_id,
+  });
 }
 
 export async function handleReprovision(body: Record<string, unknown>, deps: RemoteInstanceDeps): Promise<Reply> {
@@ -636,7 +706,9 @@ export async function handleDelete(body: Record<string, unknown>, deps: RemoteIn
     },
     // 'deleting' keeps billing open (046_placements_and_usage.sql). The machine is
     // still there, so the instance goes back to the state it was in.
-    () => setInstanceStatus(supabase, instance, instance.status).catch(() => {}),
+    () =>
+      setInstanceStatus(supabase, instance, instance.status)
+        .catch(logCleanupFailure(deps.correlationId, "restoring the instance status")),
   );
   return ok({ operation_id: opId, status: "succeeded" });
 }

@@ -69,7 +69,7 @@ async function shot(page: Page, name: string, clip?: Clip): Promise<void> {
     name,
   );
   await rest(page);
-  await page.screenshot({ path: join(outDir, name), clip });
+  await page.screenshot({ path: join(outDir, name), ...(clip ? { clip } : {}) });
   written.add(name);
   mark(name);
 }
@@ -85,7 +85,7 @@ const SHELL: Clip = { x: 280, y: 603, width: 1120, height: 297 };
 async function settle(page: Page, clip?: Clip, before?: Buffer): Promise<void> {
   let last: Buffer | undefined;
   await expect(async () => {
-    const now = await page.screenshot({ clip });
+    const now = await page.screenshot(clip ? { clip } : {});
     const prev = last;
     last = now;
     if (before) expect(now.equals(before), "still unchanged").toBe(false);
@@ -111,15 +111,39 @@ function file(page: Page, path: string) {
   return page.getByRole("button", { name: path, exact: true });
 }
 
-function row(page: Page, branch: string) {
-  return page.getByRole("button", { name: branch, exact: true });
+// The fake `gh` PR titles; untitled workspaces take them on the first PR poll.
+const PR_TITLES: Record<string, string> = {
+  [MARKETING]: "feat: handle empty event messages",
+  [CACHE]: "feat: keyvalues cache",
+};
+
+/** A workspace's sidebar row: its branch until the PR poll, then its PR title. */
+function row(
+  page: Page,
+  branch: string | RegExp,
+  options: { selected?: boolean } = {},
+) {
+  const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
+  const title = typeof branch === "string" ? PR_TITLES[branch] : undefined;
+  if (!title) return byBranch;
+  // A commit can share the PR title; only a workspace row has "Start agent".
+  const byTitle = page
+    .getByRole("button", { name: title, exact: true, ...options })
+    .filter({ has: page.getByRole("button", { name: "Start agent" }) });
+  return byBranch.or(byTitle);
 }
 
-async function openWorkspace(page: Page, branch: string): Promise<void> {
+/** `branch` with the random suffix a new branch gets. */
+function suffixed(branch: string): RegExp {
+  return new RegExp(`^${branch}-[0-9a-z]{6}$`);
+}
+
+async function openWorkspace(
+  page: Page,
+  branch: string | RegExp,
+): Promise<void> {
   await row(page, branch).click();
-  await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
-  ).toBeVisible();
+  await expect(row(page, branch, { selected: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string): Promise<void> {
@@ -293,10 +317,11 @@ async function capture(page: Page): Promise<void> {
       .click();
     await page.getByLabel("Workspaces", { exact: true }).fill(branch);
     await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
-    await expect(row(page, branch)).toBeVisible({ timeout: 20_000 });
+    // A new branch gets a random suffix: `feat/agent-one-<6 chars>`.
+    await expect(row(page, suffixed(branch))).toBeVisible({ timeout: 20_000 });
     await rest(page);
   }
-  await openWorkspace(page, "feat/agent-one");
+  await openWorkspace(page, suffixed("feat/agent-one"));
   await shot(page, "spawn-after.png", SIDEBAR);
 
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.
@@ -374,11 +399,13 @@ try {
   console.error(error);
   const failure = resolve(here, "../test-results/landing/failure.png");
   mkdirSync(dirname(failure), { recursive: true });
-  await page?.screenshot({ path: failure }).catch(() => {});
+  await page?.screenshot({ path: failure }).catch((shotError: unknown) => console.error("failure screenshot failed:", shotError));
 } finally {
   // launch.ts and the app share the detached process group.
   try {
     process.kill(-app.pid!, "SIGTERM");
-  } catch {}
+  } catch {
+    // ESRCH: the process group has already exited.
+  }
 }
 process.exit(failed ? 1 : 0);

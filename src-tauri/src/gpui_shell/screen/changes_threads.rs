@@ -87,14 +87,17 @@ fn place<'a>(
   None
 }
 
-/// Open agent comments by the last line of their range and side, as
+/// Open agent comments, and resolved sent ones, by the last line of their range and side, as
 /// indices into `comments`.
 pub fn agent_by_line(comments: &[AgentReviewComment]) -> HashMap<(String, u32, Side), Vec<usize>> {
   let mut out: HashMap<_, Vec<_>> = HashMap::new();
   for (i, c) in comments
     .iter()
     .enumerate()
-    .filter(|(_, c)| c.status != "resolved")
+    // A resolved comment the user sent stays, folded.
+    .filter(|(_, c)| {
+      c.status != "resolved" || c.source == crate::core::agent_review::SENT_REVIEW_SOURCE
+    })
   {
     let side = if c.side.as_deref() == Some("old") {
       Side::Old
@@ -392,6 +395,23 @@ pub fn github_suggestion(
   })
 }
 
+/// What Quote quotes from a comment: the text selected in it, else all of it.
+/// The selection is drawn text, so it is matched without Markdown's marks.
+pub fn quoted_text(body: &str, selected: &str) -> String {
+  let words = |s: &str| {
+    s.split(|c: char| c.is_whitespace() || "`*_~>#[]()".contains(c))
+      .filter(|w| !w.is_empty())
+      .collect::<Vec<_>>()
+      .join(" ")
+  };
+  let selected = selected.trim();
+  if !words(selected).is_empty() && words(body).contains(&words(selected)) {
+    selected.to_string()
+  } else {
+    body.to_string()
+  }
+}
+
 /// A collapsed thread's one-line preview of its first comment, with
 /// shortcodes as emoji.
 pub fn preview(body: &str) -> String {
@@ -517,6 +537,14 @@ mod tests {
   }
 
   #[test]
+  fn resolved_sent_review_comments_stay_on_their_line() {
+    let mut sent = agent("a.rs", 4, 4, None, "resolved");
+    sent.source = crate::core::agent_review::SENT_REVIEW_SOURCE.into();
+    let by_line = agent_by_line(&[sent]);
+    assert!(by_line.contains_key(&("a.rs".into(), 4, Side::New)));
+  }
+
+  #[test]
   fn original_text_reads_the_range_from_the_hunk() {
     let h = hunk("h", "@@ -1,2 +1,3 @@", &[" a", "-b", "+c", "+d"]);
     assert_eq!(
@@ -639,5 +667,21 @@ mod tests {
     assert_eq!(comment_date("2026-03-04T10:00:00Z", 2026), "Mar 4");
     assert_eq!(comment_date("2025-12-31T10:00:00Z", 2026), "Dec 31, 2025");
     assert_eq!(preview(" a\n  b "), "a b");
+  }
+
+  #[test]
+  fn quotes_the_selection_when_it_is_part_of_the_comment() {
+    let body = "`Users.delete_user/1` calls this **inside** its transaction.";
+    assert_eq!(
+      quoted_text(body, " Users.delete_user/1 calls this inside \n"),
+      "Users.delete_user/1 calls this inside"
+    );
+  }
+
+  #[test]
+  fn quotes_the_whole_comment_without_a_selection_in_it() {
+    let body = "Why two lines?";
+    assert_eq!(quoted_text(body, ""), body);
+    assert_eq!(quoted_text(body, "elsewhere"), body);
   }
 }

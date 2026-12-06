@@ -8,6 +8,7 @@ use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use gpui_kit::base::TestSupportExt as _;
 use std::{
   cell::Cell,
@@ -15,6 +16,7 @@ use std::{
   path::{Path, PathBuf},
   rc::Rc,
 };
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use tauri_plugin_gpui::gpui::{
@@ -34,7 +36,9 @@ use super::{
   },
 };
 use crate::gpui_shell::{
+  popup::{PopupSink, Side, TooltipContent},
   theme::{self, Palette},
+  tooltips::{HasTooltips, Tooltips},
   ui::{self, Button, TextSize, Variant},
 };
 
@@ -119,6 +123,7 @@ pub struct Lightbox {
   next_id: u64,
   focus: FocusHandle,
   focus_root: bool,
+  tooltips: Tooltips,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -146,11 +151,9 @@ fn comment_card(comment: &LineComment, palette: &Palette) -> gpui::AnyElement {
     format!("Lines {}–{}", comment.start, comment.end)
   };
   ui::text(div(), TextSize::Sm)
-    .id(SharedString::from(format!("treq-send-line-comment-{id}")))
+    .selector(SharedString::from(format!("treq-send-line-comment-{id}")))
     .role(gpui::Role::Group)
     .aria_label(format!("Comment on {}", range.to_lowercase()))
-    .test_support()
-    .debug_selector(move || format!("treq-send-line-comment-{id}"))
     .flex()
     .flex_col()
     .gap_1()
@@ -164,9 +167,7 @@ fn comment_card(comment: &LineComment, palette: &Palette) -> gpui::AnyElement {
     .font_family(theme::SANS_FONT)
     .text_color(palette.foreground)
     .child(
-      // Short label (['line range']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
-      ui::text(div(), TextSize::Xs)
+      ui::text(div(), TextSize::Sm)
         .text_color(palette.muted_foreground)
         .child(range),
     )
@@ -209,6 +210,12 @@ const LONG_TEXT: usize = 300;
 
 impl EventEmitter<LightboxEvent> for Lightbox {}
 
+impl HasTooltips for Lightbox {
+  fn tooltips(&mut self) -> &mut Tooltips {
+    &mut self.tooltips
+  }
+}
+
 impl Lightbox {
   pub fn new(
     host: Host,
@@ -216,6 +223,7 @@ impl Lightbox {
     index: usize,
     can_review: bool,
     dark: bool,
+    popups: PopupSink,
     cx: &mut Context<Self>,
   ) -> Self {
     let mut this = Self {
@@ -253,6 +261,7 @@ impl Lightbox {
       next_id: 0,
       focus: cx.focus_handle(),
       focus_root: true,
+      tooltips: Tooltips::new(popups, dark),
       _subscriptions: Vec::new(),
     };
     this.set_assets(assets, cx);
@@ -363,10 +372,9 @@ impl Lightbox {
       .iter()
       .any(|c| start <= c.end && c.start <= end);
     let row = div()
-      .id(SharedString::from(format!("treq-send-block-{b}")))
+      .selector(SharedString::from(format!("treq-send-block-{b}")))
       .role(gpui::Role::Button)
       .aria_label(format!("Block {b}"))
-      .debug_selector(move || format!("treq-send-block-{b}"))
       .px_8()
       .py_1p5()
       .cursor_pointer()
@@ -383,21 +391,12 @@ impl Lightbox {
       .child(super::code::markdown(
         format!("treq-send-md-{}-{b}", asset.id),
         &resolve_relative_links(&text, &dir),
-        14.,
         self.dark,
       ));
-    // In the Preview the box is written in the margin, beside the first
-    // block it covers, so the text never moves.
-    let writing_here = self.composer.is_some()
-      && self
-        .pending
-        .is_some_and(|p| block_at_or_before(&self.blocks, p.start) == Some(b));
-    let composer = writing_here.then(|| self.composer_box(palette, false, cx));
     let blocks = &self.blocks;
     self.annotated(
       row.into_any_element(),
       |c| block_at_or_before(blocks, c.start) == Some(b),
-      composer,
       palette,
     )
   }
@@ -444,7 +443,23 @@ impl Lightbox {
     cx.notify();
   }
 
+  /// Copies a text attachment's text; an image has none, so its path.
   fn copy(&mut self, cx: &mut Context<Self>) {
+    let Some(asset) = self.current() else {
+      return;
+    };
+    if asset.is_image() {
+      return self.copy_path(cx);
+    }
+    let text = match self.texts.get(&asset.path) {
+      Some(lines) => lines.join("\n"),
+      None => self.host.read_send_asset(&asset.path).unwrap_or_default(),
+    };
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    cx.emit(LightboxEvent::Toast(Toast::success("Text copied")));
+  }
+
+  fn copy_path(&mut self, cx: &mut Context<Self>) {
     let Some(asset) = self.current() else {
       return;
     };
@@ -872,13 +887,21 @@ impl Lightbox {
 
 /// A click on the lightbox's content (`data-lightbox-content`), which
 /// leaves it open.
+/// Below this window width the previous/next buttons move into the actions row.
+const NAV_INLINE_BELOW: f32 = 1200.;
+
 fn content<E: InteractiveElement>(el: E) -> E {
   el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// `Button variant="ghost" size="icon-xs" className="h-8 w-8 text-white
 /// hover:bg-white/15"`.
-fn tool(id: &'static str, name: &'static str, icon: &'static str, disabled: bool) -> Stateful<Div> {
+fn tool(
+  id: &'static str,
+  name: &'static str,
+  icon: &'static str,
+  disabled: bool,
+) -> ObservedElement<Stateful<Div>> {
   tool_with(
     id,
     name,
@@ -892,12 +915,11 @@ fn tool_with(
   name: &'static str,
   icon: gpui::AnyElement,
   disabled: bool,
-) -> Stateful<Div> {
+) -> ObservedElement<Stateful<Div>> {
   div()
-    .id(id)
+    .selector(id)
     .role(gpui::Role::Button)
     .aria_label(name)
-    .debug_selector(move || id.into())
     .size_8()
     .flex()
     .items_center()
@@ -912,7 +934,7 @@ fn tool_with(
 }
 
 impl Lightbox {
-  fn controls(&self, cx: &mut Context<Self>) -> Div {
+  fn controls(&self, compact: bool, cx: &mut Context<Self>) -> Div {
     let image = self.current().is_some_and(SendAsset::is_image);
     let mut pill = div()
       .flex()
@@ -937,10 +959,8 @@ impl Lightbox {
             .test_support(),
         )
         .child(
-          // Short label (['zoom level']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .debug_selector(|| "treq-send-zoom-level".into())
+          ui::text(div(), TextSize::Sm)
+            .selector("treq-send-zoom-level")
             .min_w_10()
             .px_1()
             .flex()
@@ -957,6 +977,7 @@ impl Lightbox {
         )
         .child(div().mx_0p5().h_4().w_px().bg(chrome(0.2)));
     }
+    let copy_name = if image { "Copy path" } else { "Copy text" };
     let pill = content(
       pill
         .child(ui::copy_feedback::copyable("treq-send-copy-feedback", {
@@ -965,7 +986,7 @@ impl Lightbox {
             let success = theme::palette(true).success;
             let icon =
               ui::copy_feedback::copy_icon("treq-send-copy", copied, 16., chrome(1.), success);
-            tool_with("treq-send-copy", "Copy path", icon, false)
+            tool_with("treq-send-copy", copy_name, icon, false)
               .on_click(copy)
               .into_any_element()
           }
@@ -988,8 +1009,7 @@ impl Lightbox {
       let disabled = !self.can_review || self.sending;
       content(
         ui::text(div(), TextSize::Sm)
-          .id("treq-send-review-input")
-          .debug_selector(|| "treq-send-review-input".into())
+          .selector("treq-send-review-input")
           .min_w(zpx(224.))
           .max_w(zpx(448.))
           .flex_1()
@@ -1006,7 +1026,7 @@ impl Lightbox {
           .child(Input::new(&general).appearance(false).bordered(false)),
       )
     });
-    div()
+    let actions = div()
       .flex()
       .flex_wrap()
       .max_w_full()
@@ -1014,7 +1034,19 @@ impl Lightbox {
       .justify_center()
       .gap_2()
       .child(pill)
-      .children(input)
+      .children(input);
+    if !compact {
+      return actions;
+    }
+    // The arrows pin to the row's ends; the actions stay centered between.
+    div()
+      .w_full()
+      .flex()
+      .items_center()
+      .gap_2()
+      .child(self.nav(false, true, cx))
+      .child(actions.flex_1().min_w_0())
+      .child(self.nav(true, true, cx))
   }
 
   fn image_slide(&self, asset: &SendAsset, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1044,10 +1076,9 @@ impl Lightbox {
         .border_2()
     };
     let mut layer = div()
-      .id("treq-send-highlight-layer")
+      .selector("treq-send-highlight-layer")
       .role(gpui::Role::Group)
       .aria_label(format!("Image at {}%", (self.zoom * 100.).round()))
-      .debug_selector(|| "treq-send-highlight-layer".into())
       .relative()
       .flex_none()
       .w(zpx(w))
@@ -1059,11 +1090,9 @@ impl Lightbox {
       )
       .child(
         div()
-          .id("treq-send-highlight-surface")
+          .selector("treq-send-highlight-surface")
           .role(gpui::Role::Image)
           .aria_label("Drag to highlight a region")
-          .test_support()
-          .debug_selector(|| "treq-send-highlight-surface".into())
           .absolute()
           .inset_0()
           .cursor_crosshair()
@@ -1087,13 +1116,11 @@ impl Lightbox {
       let panel = (active == Some(id)).then(|| {
         let input = self.highlight_inputs.get(&id).cloned();
         div()
-          .id(SharedString::from(format!(
+          .selector(SharedString::from(format!(
             "treq-send-highlight-comment-{id}"
           )))
           .role(gpui::Role::Group)
           .aria_label(format!("Comment on region {id}"))
-          .test_support()
-          .debug_selector(move || format!("treq-send-highlight-comment-{id}"))
           .absolute()
           .left_full()
           .top_0()
@@ -1120,12 +1147,11 @@ impl Lightbox {
           .child(
             div().mt_1().flex().justify_end().child(
               div()
-                .id(SharedString::from(format!(
+                .selector(SharedString::from(format!(
                   "treq-send-highlight-remove-{id}"
                 )))
                 .role(gpui::Role::Button)
                 .aria_label("Remove highlight")
-                .debug_selector(|| "treq-send-highlight-remove".into())
                 .size_6()
                 .flex()
                 .items_center()
@@ -1159,8 +1185,7 @@ impl Lightbox {
     }
     let layer = content(layer).test_support();
     let scroll = div()
-      .id("treq-send-image-scroll")
-      .debug_selector(|| "treq-send-image-scroll".into())
+      .selector("treq-send-image-scroll")
       .w_full()
       .max_w_full()
       .overflow_scroll()
@@ -1188,8 +1213,17 @@ impl Lightbox {
       None => Vec::new(),
     };
     if self.rendered() {
-      // Comments and the comment box sit in the margin (`annotated`).
-      rows.extend((0..self.blocks.len()).map(|b| (self.index, TextRow::Block(b))));
+      // Comments sit in the margin (`annotated`); the comment box under the last block picked.
+      let under = self
+        .pending
+        .filter(|_| self.composer.is_some())
+        .and_then(|p| block_at_or_before(&self.blocks, p.end));
+      for b in 0..self.blocks.len() {
+        rows.push((self.index, TextRow::Block(b)));
+        if under == Some(b) {
+          rows.push((self.index, TextRow::Composer));
+        }
+      }
     } else if let Some(asset) = self.current().filter(|a| !a.is_image()) {
       let count = self.texts.get(&asset.path).map_or(1, |t| t.len());
       for n in 1..=count {
@@ -1220,9 +1254,8 @@ impl Lightbox {
           .iter()
           .any(|c| n >= c.start && n <= c.end);
         let row = div()
-          .id(SharedString::from(format!("treq-send-text-line-{n}")))
+          .selector(SharedString::from(format!("treq-send-text-line-{n}")))
           .cursor_text()
-          .debug_selector(move || format!("treq-send-text-line-{n}"))
           .role(gpui::Role::Row)
           .aria_label(format!("Line {n}"))
           .flex()
@@ -1242,9 +1275,8 @@ impl Lightbox {
             cx.listener(move |view, e: &MouseMoveEvent, _, cx| view.line_over(n, e, cx)),
           )
           .child(
-            // Line-number gutter: aligned digits.
-            // ast-grep-ignore: gpui-sans-text-min-size
             ui::text(div(), TextSize::Code)
+              .font_family(theme::MONO_FONT)
               .w_8()
               .flex_none()
               .flex()
@@ -1264,45 +1296,28 @@ impl Lightbox {
               }),
           )
           .test_support();
-        self.annotated(row.into_any_element(), |c| c.start == n, None, &palette)
+        self.annotated(row.into_any_element(), |c| c.start == n, &palette)
       }
-      TextRow::Composer => self.composer_box(&palette, true, cx),
+      TextRow::Composer => self.composer_box(&palette, cx),
     }
   }
 
-  /// The box a comment is written in: under the lines in the Markdown
-  /// tab, or a card in the comments column in the Preview.
-  fn composer_box(
-    &self,
-    palette: &Palette,
-    inline: bool,
-    cx: &mut Context<Self>,
-  ) -> gpui::AnyElement {
+  /// The box a comment is written in, under the lines or blocks picked,
+  /// as code review draws it.
+  fn composer_box(&self, palette: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
     let Some(composer) = &self.composer else {
       return div().into_any_element();
     };
     let blank = self.composer_text.trim().is_empty();
     div()
-      .id("treq-send-line-comment-composer")
+      .selector("treq-send-line-comment-composer")
       .role(gpui::Role::Group)
       .aria_label("New comment")
-      .test_support()
-      .debug_selector(|| "treq-send-line-comment-composer".into())
       .bg(palette.background)
-      .map(|this| {
-        if inline {
-          this.border_t_1().border_color(palette.border).px_4().py_3()
-        } else {
-          // A card in the comments column, like the comments in it.
-          this
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(palette.border)
-            .shadow_md()
-            .px_3()
-            .py_2()
-        }
-      })
+      .border_t_1()
+      .border_color(palette.border)
+      .px_4()
+      .py_3()
       .font_family(theme::SANS_FONT)
       .child(
         ui::text(div(), TextSize::Sm)
@@ -1353,11 +1368,9 @@ impl Lightbox {
       .into_any_element()
   }
 
-  /// Whether the comments column shows: once the text has a comment, or
-  /// while one is written in it in the Preview.
+  /// Whether the comments column shows: once the text has a comment.
   fn margin_shown(&self) -> bool {
-    let writing = self.rendered() && self.composer.is_some() && self.pending.is_some();
-    !self.current_lines().is_empty() || writing
+    !self.current_lines().is_empty()
   }
 
   /// A row of the text beside its margin, which holds the comments that
@@ -1366,34 +1379,28 @@ impl Lightbox {
     &self,
     content: gpui::AnyElement,
     starts_here: impl Fn(&LineComment) -> bool,
-    composer: Option<gpui::AnyElement>,
     palette: &Palette,
   ) -> gpui::AnyElement {
-    // The margin shows once the text has a comment, or one is being
-    // written in it; until then the text takes the whole width.
+    // The text takes the whole width until a comment exists.
     if !self.margin_shown() {
       return content;
     }
-    let mut cards: Vec<_> = self
+    let cards: Vec<_> = self
       .current_lines()
       .iter()
       .filter(|c| starts_here(c))
       .map(|c| comment_card(c, palette))
       .collect();
-    cards.extend(composer);
     div()
       .flex()
       .w_full()
       .child(div().flex_1().min_w_0().child(content))
       .child(
-        // The cards hang from the row without growing it, so the text keeps
-        // its spacing; the margin's empty rows let them show through.
+        // Cards hang from the row without growing it, so the text keeps its spacing.
         div()
-          .id("treq-send-margin")
+          .selector("treq-send-margin")
           .role(gpui::Role::Group)
           .aria_label("Comments")
-          .test_support()
-          .debug_selector(|| "treq-send-margin".into())
           .w(zpx(MARGIN_WIDTH))
           .flex_none()
           .relative()
@@ -1444,11 +1451,7 @@ impl Lightbox {
       .px_4()
       .py_1p5()
       .text_color(d.muted_foreground)
-      .child(
-        div()
-          .debug_selector(|| "treq-send-text-hint".into())
-          .child(hint),
-      )
+      .child(div().selector("treq-send-text-hint").child(hint))
       .when(markdown, |this| {
         let view = cx.entity().downgrade();
         this.child(
@@ -1477,11 +1480,9 @@ impl Lightbox {
     let d = theme::palette(text_panel_dark(rendered, self.dark));
     let max_h = f32::from(window.viewport_size().height) * 0.8;
     let panel = div()
-      .id("treq-send-text-preview")
+      .selector("treq-send-text-preview")
       .role(gpui::Role::Group)
       .aria_label("Text preview")
-      .test_support()
-      .debug_selector(|| "treq-send-text-preview".into())
       .w_full()
       .max_w(zpx(1152.))
       .max_h(zpx(max_h))
@@ -1504,14 +1505,8 @@ impl Lightbox {
           .test_support()
           .min_h_0()
           .flex_shrink(1.)
-          .when(rendered, |this| {
-            this
-              .debug_selector(|| "treq-send-markdown".into())
-              .py_4()
-              .font_family(theme::SANS_FONT)
-          })
-          // Room under the last block for the cards hanging in the margin,
-          // the same while writing and after, so the text never moves.
+          .when(rendered, |this| this.py_4().font_family(theme::SANS_FONT))
+          // Room below the last block for overhanging cards.
           .when(rendered && self.margin_shown(), |this| {
             this.pb(zpx(MARGIN_OVERHANG))
           })
@@ -1536,7 +1531,12 @@ impl Lightbox {
     div().w_full().flex().justify_center().child(content(panel))
   }
 
-  fn nav(&self, next: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+  fn nav(
+    &self,
+    next: bool,
+    compact: bool,
+    cx: &mut Context<Self>,
+  ) -> ObservedElement<Stateful<Div>> {
     let disabled = if next {
       self.index + 1 >= self.assets.len()
     } else {
@@ -1554,16 +1554,19 @@ impl Lightbox {
     };
     content(
       div()
-        .id(id)
+        .selector(id)
         .role(gpui::Role::Button)
         .aria_label(if next { "Next" } else { "Previous" })
-        .debug_selector(move || id.into())
-        .absolute()
-        .top(gpui::relative(0.5))
-        .mt_neg_8()
-        .when(next, |d| d.right_3())
-        .when(!next, |d| d.left_3())
-        .size_16()
+        // Narrow windows keep it in the actions row, clear of the slide.
+        .when(compact, |d| d.flex_none().size_8())
+        .when(!compact, |d| {
+          d.absolute()
+            .top(gpui::relative(0.5))
+            .mt_neg_8()
+            .when(next, |d| d.right_3())
+            .when(!next, |d| d.left_3())
+            .size_16()
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -1581,7 +1584,7 @@ impl Lightbox {
               }),
             )
         })
-        .child(ui::icon(icon, 32., chrome(1.))),
+        .child(ui::icon(icon, if compact { 16. } else { 32. }, chrome(1.))),
     )
   }
 
@@ -1624,6 +1627,7 @@ impl Lightbox {
 impl Render for Lightbox {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.ensure_inputs(window, cx);
+    self.tooltips.sync(cx);
     if std::mem::take(&mut self.focus_root) {
       window.focus(&self.focus, cx);
     }
@@ -1638,6 +1642,7 @@ impl Render for Lightbox {
     let p = theme::palette(true);
     let viewport = window.viewport_size();
     let current = self.current().cloned();
+    let compact = f32::from(viewport.width) < NAV_INLINE_BELOW;
     let header = div()
       .mb_3()
       .flex()
@@ -1645,16 +1650,37 @@ impl Render for Lightbox {
       .items_center()
       .gap_1p5()
       .children(current.as_ref().map(|asset| {
-        ui::text(div(), TextSize::Sm)
-          .id("treq-send-preview-title")
-          .debug_selector(|| "treq-send-preview-title".into())
-          .max_w_full()
+        let title = ui::text(div(), TextSize::Sm)
+          .selector("treq-send-preview-title")
+          .role(gpui::Role::Button)
+          .aria_label("Copy path")
           .truncate()
+          .px_4()
+          .py_2()
+          .rounded_full()
+          .border_1()
+          .border_color(chrome(0.15))
+          .bg(scrim(0.4))
+          .shadow_lg()
+          .cursor_pointer()
           .text_color(chrome(0.8))
-          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-          .child(asset.title.clone())
+          .hover(|s| {
+            s.text_color(chrome(1.))
+              .bg(theme::palette(true).hover_on_dark())
+          })
+          .on_click(cx.listener(|view, _, _, cx| view.copy_path(cx)))
+          .child(asset.title.clone());
+        let tip = Some(TooltipContent::Text("Click to copy path".into()));
+        content(
+          div().max_w_full().child(
+            self
+              .tooltips
+              .wrap("treq-send-preview-title", Side::Top, tip, title, cx)
+              .max_w_full(),
+          ),
+        )
       }))
-      .child(self.controls(cx));
+      .child(self.controls(compact, cx));
     let slide = current.as_ref().map(|asset| {
       if asset.is_image() {
         self.image_slide(asset, window, cx)
@@ -1664,8 +1690,7 @@ impl Render for Lightbox {
     });
     let vw = f32::from(viewport.width);
     div()
-      .id("treq-send-preview-lightbox")
-      .debug_selector(|| "treq-send-preview-lightbox".into())
+      .selector("treq-send-preview-lightbox")
       .role(gpui::Role::Dialog)
       .aria_label("Preview")
       .test_support()
@@ -1700,10 +1725,9 @@ impl Render for Lightbox {
       )
       .child(
         div()
-          .id("treq-send-preview-carousel-shell")
+          .selector("treq-send-preview-carousel-shell")
           // A dismiss target, not a control.
           .cursor_default()
-          .debug_selector(|| "treq-send-preview-carousel-shell".into())
           .relative()
           .w(zpx(vw * 0.9))
           .min_w(zpx(vw * 0.75))
@@ -1715,8 +1739,10 @@ impl Render for Lightbox {
           .child(header)
           .children(slide),
       )
-      .child(self.nav(false, cx))
-      .child(self.nav(true, cx))
+      .when(!compact, |d| {
+        d.child(self.nav(false, false, cx))
+          .child(self.nav(true, false, cx))
+      })
       .children(self.discard_dialog(&p, cx))
   }
 }

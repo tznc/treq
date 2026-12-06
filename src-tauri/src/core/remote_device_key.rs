@@ -66,6 +66,19 @@ fn device_key_info(key: &PrivateKey) -> Result<DeviceKeyInfo, String> {
   })
 }
 
+/// Whether to ask `tauri-plugin-biometric` before touching the keystore. Not
+/// on iOS: that plugin sets its status only in `load(webview:)`, which Tauri
+/// calls when a WKWebView is created, and the GPUI app has none, so
+/// `status()` unwraps nil and aborts the app. The keychain item is stored with
+/// `.userPresence`, so iOS itself requires Face ID or the passcode.
+#[cfg_attr(
+  not(any(mobile, test)),
+  expect(dead_code, reason = "only used on mobile builds and in tests")
+)]
+fn checks_biometrics_first(target_os: &str) -> bool {
+  target_os != "ios"
+}
+
 #[cfg(mobile)]
 mod mobile_storage {
   use super::{generate_private_key, PrivateKey};
@@ -103,12 +116,7 @@ mod mobile_storage {
   }
 
   fn require_biometrics(app: &tauri::AppHandle) -> Result<(), String> {
-    // A failure *calling* `status()` is a plugin/transport error (e.g. the
-    // native side didn't respond), not evidence that biometrics/secure
-    // storage are unavailable - that case is reported via `is_available`
-    // below, once the call actually succeeds. Don't prefix it as
-    // `SECURE_STORAGE_UNAVAILABLE_PREFIX`, or transient errors unrelated to
-    // biometric enrollment would show the "set up biometrics" UI.
+    // A failed `status()` call is a plugin error, so it must not show the "set up biometrics" UI.
     let status = app
       .biometric()
       .status()
@@ -127,7 +135,9 @@ mod mobile_storage {
   }
 
   pub async fn load_or_create(app: &tauri::AppHandle) -> Result<PrivateKey, String> {
-    require_biometrics(app)?;
+    if super::checks_biometrics_first(std::env::consts::OS) {
+      require_biometrics(app)?;
+    }
 
     let existing = app
       .keystore()
@@ -201,10 +211,7 @@ pub async fn ensure_device_key(_app: &tauri::AppHandle) -> Result<DeviceKeyInfo,
 
 #[cfg(test)]
 mod tests {
-  // Exercising `ensure_device_key` end to end requires a running mobile
-  // keystore/biometric plugin, which is not available in a unit test
-  // process - a device build covers that instead. This module keeps the platform-independent key-material
-  // helpers covered.
+  // End-to-end `ensure_device_key` needs the mobile keystore plugin, so device builds cover it.
   use super::*;
 
   #[test]
@@ -212,5 +219,11 @@ mod tests {
     let key = generate_private_key().unwrap();
     let info = device_key_info(&key).unwrap();
     assert!(info.public_key.starts_with("ssh-ed25519 "));
+  }
+
+  #[test]
+  fn skips_the_biometric_check_on_ios_only() {
+    assert!(!checks_biometrics_first("ios"));
+    assert!(checks_biometrics_first("android"));
   }
 }

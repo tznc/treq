@@ -7,7 +7,7 @@ description: Compare Treq's stack-native workflow with Orca's broader agent deve
 
 _Both isolate agents in worktrees. Orca expands the full environment. Treq deepens review and stack hygiene._
 
-Treq and Orca are open-source ADEs. Each gives coding agents isolated workspaces and a place to watch the work. Their workflow models differ when tasks depend on one another.
+Treq and Orca are open-source ADEs. Each gives coding agents isolated workspaces and a place to watch the work. Their workflow models differ when tasks depend on one another. If you are choosing between Orca and Superset, now called Paradev, read [Orca vs Paradev](./orca-vs-superset.mdx) instead. For Orca against a terminal runtime, read [Orca vs Herdr](./orca-vs-herdr.mdx).
 
 Orca presents a broad environment with support for any CLI agent, built-in editing, browser and design surfaces, mobile access, and enterprise packaging. Treq is a Stacking ADE. It connects dependent agent workspaces, reviews each layer, rebases the stack as lower layers change, and sends conflicts back to the agent.
 
@@ -20,7 +20,7 @@ Orca presents a broad environment with support for any CLI agent, built-in editi
 | Review surface | PR-style diffs, comments sent back to the agent | Diff and Git tracking inside a broader ADE |
 | Stacked changes | Core workflow | Not emphasized publicly |
 | Auto-rebase | Core workflow | Not emphasized publicly |
-| Provider support | Claude, Codex, Cursor, and Copilot | Any CLI agent |
+| Provider support | Claude, Codex, Cursor (now Grok Build), Copilot, Devin and Gemini | Any CLI agent |
 | Extra surfaces | Desktop review and terminals | File editor, browser or design mode, mobile companion |
 | Remote work | [Roadmap](/roadmap): SSH remote development | SSH worktrees and enterprise packaging |
 | License | Apache 2.0 | MIT |
@@ -64,11 +64,15 @@ Orca ships SSH worktrees now. Treq lists SSH remote development for later in 202
 
 Brand search is noisy for both. "Orca" collides with many unrelated products. "Treq" collides with an older Python package and other entities. Specific workflow pages matter more than bare brand queries.
 
+## Is Orca Free?
+
+Yes. Orca's site says it is "Free and open source," under the MIT license. The desktop app for macOS, Windows and Linux and the iOS and Android companion apps cost nothing. Orca's site links to an Enterprise offering but publishes no price for it. You still pay for the agents Orca runs, such as your Claude or ChatGPT plan. Checked December 5, 2026.
+
 ## Pricing and Licensing
 
 Both desktop products are free and open source. Treq uses Apache 2.0. Orca uses MIT.
 
-Orca also publishes enterprise packaging with a contact motion. Treq publishes [Free and Pro](/pricing). Pro is $15 per user per month. Local review stays on your machine on both Treq plans.
+Orca also publishes enterprise packaging with a contact motion. Treq publishes [Free, Pro and Team](/pricing). Pro is $15 per user per month. Team is $199 per month for 5 members plus $8 for each extra member. Local review stays on your machine on every Treq plan.
 
 Model and agent fees remain separate.
 
@@ -90,8 +94,9 @@ Choose **Orca** if you:
 
 ## Next Steps
 
+- [Orca vs Paradev, formerly Superset](./orca-vs-superset.mdx): Orca against the other MIT-licensed worktree app, on platforms, remote work and price.
 - [Treq vs Emdash](./treq-vs-emdash.mdx): another open-source ADE comparison.
-- [Treq vs Superset](./treq-vs-superset.mdx): packaging breadth versus review focus.
+- [Treq vs Paradev](./treq-vs-superset.mdx): packaging breadth versus review focus.
 - [Treq vs Graphite for AI teams](./treq-vs-graphite-for-ai-teams.mdx): why stacked workflows matter for agent output.
 - [Human-in-the-loop development](/learn/concepts/ai-engineering/human-in-the-loop-development): the review model behind Treq.
 - [Installation](/docs/getting-started/installation): install Treq and open a repository.

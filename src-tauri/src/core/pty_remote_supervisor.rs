@@ -75,9 +75,7 @@ impl PtyBackend {
 
 /// Whether tmux is installed, for [`PtyBackend::Tmux`].
 pub fn tmux_available() -> bool {
-  // Every remote attach is a new process, and the login shell that
-  // `detect_binary` asks for the full PATH takes a shell start. tmux found
-  // on the PATH the process already has needs no other answer.
+  // Each remote attach is a new process, so skip `detect_binary`'s login shell when PATH has tmux.
   #[cfg(unix)]
   if std::env::var_os("PATH")
     .and_then(|path| crate::binary_paths::detect_binary_in("tmux", path))
@@ -149,7 +147,8 @@ pub fn repo_scope(repo: &str) -> String {
   let trimmed = repo.trim();
   let canonical = std::fs::canonicalize(trimmed)
     .map(|path| path.to_string_lossy().into_owned())
-    .unwrap_or_else(|_| {
+    .unwrap_or_else(|error| {
+      tracing::debug!(%error, repo = trimmed, "scoping sessions by the path as written");
       let without_slash = trimmed.trim_end_matches('/');
       if without_slash.is_empty() {
         trimmed.to_string()
@@ -430,15 +429,13 @@ fn tmux_sessions() -> Vec<ListedSession> {
     return vec![];
   }
   let Ok(output) = Command::new("tmux")
-    // -u: print titles as UTF-8 whatever the host's locale; tmux replaces
-    // non-ASCII with `_` otherwise.
+    // -u: UTF-8 titles whatever the host locale. Otherwise tmux replaces non-ASCII with `_`.
     .args(["-u", "list-sessions", "-F", TMUX_LIST_FORMAT])
     .output()
   else {
     return vec![];
   };
-  // tmux exits non-zero ("no server running") when there are no sessions
-  // at all — that is an empty list, not an error.
+  // With no sessions tmux exits non-zero ("no server running"), which is an empty list.
   if !output.status.success() {
     return vec![];
   }
@@ -496,8 +493,7 @@ pub fn rename_session(
   match backend {
     PtyBackend::Daemon => {
       let paths = daemon::paths()?;
-      // A client names a new session right after attaching, which can be
-      // before the attach has created it: give it a moment to appear.
+      // A client may name a session before its attach creates it, so give it a moment to appear.
       for _ in 0..RENAME_WAIT_TRIES {
         match daemon::rename(&paths, &name, title.as_deref()) {
           Err(e) if e.starts_with("session_not_found") => std::thread::sleep(RENAME_WAIT_STEP),
@@ -515,8 +511,7 @@ pub fn rename_session(
         }
         std::thread::sleep(RENAME_WAIT_STEP);
       }
-      // `=` for an exact match; the trailing `:` makes it a session target,
-      // which set-option needs (a bare `=name` reads as a pane and fails).
+      // `=` is an exact match. The trailing `:` makes a session target, which set-option needs.
       let target = format!("={name}:");
       let mut args = vec!["set-option", "-t", target.as_str()];
       match &title {
@@ -565,8 +560,7 @@ pub fn stop_session(
 }
 
 fn tmux_kill(name: &str) {
-  // `=` asks tmux for an exact match. Without it tmux falls back to prefix
-  // matching, so stopping `...-shell` could kill `...-shell_2d2`.
+  // `=` forces an exact match, or prefix matching could kill `...-shell_2d2` for `...-shell`.
   Command::new("tmux")
     .args(["kill-session", "-t", &format!("={name}")])
     .status()
@@ -1244,6 +1238,7 @@ mod tests {
     let launch = PtyLaunchSpec::Agent {
       agent: RemoteAgentId::Claude,
       args: vec![malicious.to_string()],
+      profile: None,
     };
     let command = daemon_attach_command(
       "/opt/treq bin/treq",
@@ -1286,11 +1281,12 @@ mod tests {
         let paths = DaemonPaths::new(dir.path().join("pty"));
         let serving = paths.clone();
         let handle = std::thread::spawn(move || pty_daemon::serve(&serving));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while pty_daemon::connect(&paths).unwrap().is_none() {
-          assert!(std::time::Instant::now() < deadline, "daemon did not start");
-          std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        assert!(
+          crate::test_repo::wait_until(std::time::Duration::from_secs(5), || {
+            pty_daemon::connect(&paths).unwrap().is_some()
+          }),
+          "daemon did not start"
+        );
         Self {
           paths,
           handle: Some(handle),
@@ -1356,18 +1352,20 @@ mod tests {
         filter_sessions(names, &repo_scope(other.path().to_str().unwrap()), None, 0).is_empty()
       );
 
-      std::thread::sleep(std::time::Duration::from_millis(300));
+      // The shell's prompt is its first output: it reads input from then on.
+      assert!(
+        crate::test_repo::wait_until(std::time::Duration::from_secs(10), || {
+          daemon::sessions(&served.paths).unwrap()[0]
+            .last_output
+            .is_some()
+        }),
+        "the shell printed nothing"
+      );
       let command = format!("printf 'a\\nb' > {}", out.display());
       daemon::paste(&served.paths, &name, "shell", &command, true).unwrap();
-      let mut pasted = String::new();
-      for _ in 0..50 {
-        pasted = std::fs::read_to_string(&out).unwrap_or_default();
-        if !pasted.is_empty() {
-          break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-      }
-      assert_eq!(pasted, "a\nb");
+      let pasted = || std::fs::read_to_string(&out).unwrap_or_default();
+      crate::test_repo::wait_until(std::time::Duration::from_secs(5), || !pasted().is_empty());
+      assert_eq!(pasted(), "a\nb");
 
       daemon::resize(&served.paths, &name, 100, 40).unwrap();
       daemon::stop(&served.paths, &name).unwrap();
@@ -1393,24 +1391,22 @@ mod tests {
       )
       .unwrap();
       daemon::rename(&served.paths, &name, Some("Fix login")).unwrap();
-      let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-      let session = loop {
-        let listed = filter_sessions(
+      let listed = || {
+        filter_sessions(
           daemon::sessions(&served.paths).unwrap(),
           &repo_scope(repo_path),
           Some("3"),
           crate::core::pty_daemon::unix_now(),
-        );
-        // The shell's prompt is its first output.
-        if listed[0].idle_secs.is_some() {
-          break listed[0].clone();
-        }
-        assert!(
-          std::time::Instant::now() < deadline,
-          "the shell printed nothing"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        )
       };
+      // The shell's prompt is its first output.
+      assert!(
+        crate::test_repo::wait_until(std::time::Duration::from_secs(10), || {
+          listed()[0].idle_secs.is_some()
+        }),
+        "the shell printed nothing"
+      );
+      let session = listed()[0].clone();
       assert_eq!(session.title.as_deref(), Some("Fix login"));
       assert!(session.idle_secs.is_some_and(|s| s < 10));
       daemon::rename(&served.paths, &name, None).unwrap();
@@ -1498,6 +1494,7 @@ mod tests {
     let launch = PtyLaunchSpec::Agent {
       agent: RemoteAgentId::Claude,
       args: vec!["--prompt".to_string(), malicious_arg.to_string()],
+      profile: None,
     };
     let command = tmux_attach_command(
       &session_name("/srv/repo", "ws1", "term"),
@@ -1513,8 +1510,7 @@ mod tests {
 
   #[test]
   fn tmux_mode_errors_clearly_when_tmux_is_missing() {
-    // Cannot force `detect_binary` to fail where tmux exists, so this only
-    // runs on hosts that genuinely lack it.
+    // `detect_binary` can't be forced to fail, so this only runs on hosts without tmux.
     if tmux_available() {
       return;
     }
@@ -1565,7 +1561,19 @@ mod tests {
       24,
     )
     .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The shell's prompt is its first output: it reads input from then on.
+    let target = format!("={}:", session_name(repo_path, workspace, label));
+    let shown = || {
+      let pane = Command::new("tmux")
+        .args(["capture-pane", "-p", "-t", target.as_str()])
+        .output()
+        .expect("run tmux");
+      String::from_utf8_lossy(&pane.stdout).trim().to_string()
+    };
+    assert!(
+      crate::test_repo::wait_until(std::time::Duration::from_secs(10), || !shown().is_empty()),
+      "the shell printed nothing"
+    );
     let command = format!("printf 'a\\nb' > {}", out.display());
     paste_text(
       PtyBackend::Tmux,
@@ -1576,14 +1584,9 @@ mod tests {
       true,
     )
     .unwrap();
-    let mut pasted = String::new();
-    for _ in 0..50 {
-      pasted = std::fs::read_to_string(&out).unwrap_or_default();
-      if !pasted.is_empty() {
-        break;
-      }
-      std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    let read = || std::fs::read_to_string(&out).unwrap_or_default();
+    crate::test_repo::wait_until(std::time::Duration::from_secs(5), || !read().is_empty());
+    let pasted = read();
     stop_session(PtyBackend::Tmux, repo_path, workspace, label).unwrap();
     assert_eq!(pasted, "a\nb");
   }
@@ -1682,8 +1685,7 @@ mod tests {
     )
     .unwrap();
 
-    // `sh` encodes to a strict prefix of `sh-2`'s name. tmux's default
-    // prefix matching would otherwise resolve it to the running session.
+    // `sh` encodes to a strict prefix of `sh-2`'s name, which tmux prefix matching would resolve.
     stop_session(PtyBackend::Tmux, repo_path, workspace, "sh").unwrap();
     let sessions = list_sessions(PtyBackend::Tmux, repo_path, Some(workspace)).unwrap();
     assert!(sessions.iter().any(|s| s.label == "sh-2"));

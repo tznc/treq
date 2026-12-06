@@ -13,12 +13,10 @@ import {
   home,
   mod,
   openWorkspace,
-  popupBox,
   ready,
   row,
   settle,
-  xPointer,
-} from "./helpers.ts";
+  xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -26,7 +24,7 @@ const SCRATCH_TITLE = "QA scratch space";
 
 const heading = (p: Page) => p.getByRole("heading", { name: "New workspace" });
 
-test("dialogs: create workspace", async ({ page, context }) => {
+test("dialogs: create workspace", async ({ page }) => {
   await home(page);
   await page.keyboard.press(`${mod}+n`);
   await expect(heading(page)).toBeVisible();
@@ -102,7 +100,7 @@ test("dialogs: create workspace", async ({ page, context }) => {
   });
 });
 
-test("dialogs: delete workspace", async ({ page, context }) => {
+test("dialogs: delete workspace", async ({ page }) => {
   await home(page);
   await page.keyboard.press(`${mod}+k`);
   const palette = page;
@@ -130,7 +128,7 @@ test("dialogs: delete workspace", async ({ page, context }) => {
   });
   // Picking asks first, in the in-app confirmation: the question names
   // the workspace, and the buttons are Cancel and "Delete workspace".
-  await dialog.keyboard.press("Enter").catch(() => {});
+  await dialog.keyboard.press("Enter");
   const question = page.getByRole("dialog", { name: /^Delete .*qa-scratch.*\?$/ });
   const remove = page.getByTestId("confirm-confirm");
   await expect(question).toBeVisible();
@@ -162,7 +160,7 @@ test("dialogs: delete workspace", async ({ page, context }) => {
   await expect(page.getByRole("button", { name: /qa-scratch/ })).toHaveCount(0);
 });
 
-test("dialogs: stack workspace", async ({ page, context }) => {
+test("dialogs: stack workspace", async ({ page }) => {
   await openWorkspace(page, "feat/keyvalues-cache");
   await row(page, "feat/keyvalues-cache").hover();
   await row(page, "feat/keyvalues-cache").getByRole("button", { name: "Stack on this…" }).click();
@@ -197,12 +195,12 @@ test("dialogs: stack workspace", async ({ page, context }) => {
   await again.getByRole("button", { name: "Close" }).click();
 });
 
-test("dialogs: rename workspace from the context menu", async ({ page, context }) => {
+test("dialogs: rename branch from the context menu", async ({ page }) => {
   await ready(page);
   await row(page, "feat/alerting-logs").click({ button: "right" });
   await settle(page, 1000);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Open in…" (the sixth row) opens a submenu on hover.
   await xPointer(page, menu.x + 100, menu.y + 190);
@@ -215,9 +213,10 @@ test("dialogs: rename workspace from the context menu", async ({ page, context }
     expectations: [
       "Submenu opens beside its row, top aligned with it",
       "Editors listed with icons; nothing clipped at the screen edge",
+      "Third row reads 'Rename branch'",
     ],
   });
-  // "Rename workspace" is the third row.
+  // "Rename branch" is the third row.
   await xPointer(page, menu.x + 100, menu.y + 85, 1);
   const name = (p: Page) => p.getByRole("textbox", { name: "e.g., feat/new-name" });
   await expect(name(page)).toBeVisible();
@@ -225,7 +224,7 @@ test("dialogs: rename workspace from the context menu", async ({ page, context }
   await settle(page, 800);
   await capture(page, {
     name: "09-rename-dialog",
-    title: "Rename Workspace dialog",
+    title: "Rename branch dialog",
     screen: true,
     rest: false,
     expectations: [
@@ -237,7 +236,7 @@ test("dialogs: rename workspace from the context menu", async ({ page, context }
   await settle(page, 500);
   await capture(page, {
     name: "09-rename-dialog-tab-focus",
-    title: "Rename Workspace dialog after Tab",
+    title: "Rename branch dialog after Tab",
     screen: true,
     rest: false,
     expectations: [
@@ -250,7 +249,7 @@ test("dialogs: rename workspace from the context menu", async ({ page, context }
   await settle(page, 1000);
   await capture(page, {
     name: "09-rename-dialog-taken",
-    title: "Rename Workspace: name already taken",
+    title: "Rename branch: name already taken",
     screen: true,
     rest: false,
     expectations: ["An inline error says the branch exists; Rename disabled"],
@@ -259,16 +258,17 @@ test("dialogs: rename workspace from the context menu", async ({ page, context }
   await settle(page, 1000);
   await capture(page, {
     name: "09-rename-dialog-invalid",
-    title: "Rename Workspace: invalid branch name",
+    title: "Rename branch: invalid branch name",
     screen: true,
     rest: false,
     expectations: ["Invalid characters flagged before submit"],
   });
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // The dialog has no Cancel button: its ✕ closes it.
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(name(dialog)).toHaveCount(0);
 });
 
-test("dialogs: agent prompt (Ctrl+I) and its pickers", async ({ page, context }) => {
+test("dialogs: agent prompt (Ctrl+I) and its pickers", async ({ page }) => {
   await openWorkspace(page, "feat/keyvalues-cache");
   await page.keyboard.press(`${mod}+i`);
   const title = (p: Page) => p.getByRole("dialog", { name: "Start a new agent session" });

@@ -12,7 +12,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import { appBinary, port } from "../env.ts";
 import { appEnv, gitIn, makeFixture, writeFakeAgent } from "../harness.ts";
 import { capture, theme } from "./capture.ts";
-import { popupBox, settle, xPointer } from "./helpers.ts";
+import { settle, xPointer, menuBox } from "./helpers.ts";
 
 const appPort = port + 8;
 const SUPABASE = "http://127.0.0.1:54321";
@@ -51,11 +51,14 @@ function seedTeam(userId: string): string {
 
 async function waitForServer(): Promise<void> {
   const deadline = Date.now() + 120_000;
+  let lastError: unknown;
   for (;;) {
     try {
       if ((await fetch(`http://127.0.0.1:${appPort}/`)).ok) return;
-    } catch {}
-    if (Date.now() > deadline) throw new Error("team projects QA app did not start");
+    } catch (err) {
+      lastError = err;
+    }
+    if (Date.now() > deadline) throw new Error("team projects QA app did not start", { cause: lastError });
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -112,7 +115,7 @@ async function launch(session: Session, openRepo: boolean): Promise<App> {
 }
 
 async function stop({ app, browser }: App): Promise<void> {
-  await browser.close().catch(() => {});
+  await browser.close();
   const exited = new Promise((r) => app.once("exit", r));
   app.kill("SIGTERM");
   await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
@@ -138,7 +141,7 @@ test("team projects: save to a team, then Move to", async () => {
     for (let i = 0; i < 4 && (await dialog.count()) === 0; i++) {
       await button.click();
       await settle(page, 1500);
-      const menu = popupBox();
+      const menu = await menuBox(page);
       // Rows: synced projects, a separator, Save Project…, New Window….
       if (menu) await xPointer(page, menu.x + 60, menu.y + menu.h - 41, 1);
       await settle(page, 1500);
@@ -188,7 +191,7 @@ test("team projects: save to a team, then Move to", async () => {
       rest: false,
       expectations: ["The project menu shows an Acme submenu (team projects), then Rename Project…, Project Instructions…, Move to, New Window…"],
     });
-    const menu2 = popupBox();
+    const menu2 = await menuBox(page);
     if (menu2) {
       // Move to is the row above New Window…, the last row.
       await xPointer(page, menu2.x + 60, menu2.y + menu2.h - 41, false);

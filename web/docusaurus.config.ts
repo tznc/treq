@@ -50,26 +50,10 @@ const config: Config = {
               splitChunks: {
                 chunks: 'all' as const,
                 cacheGroups: {
-                  // three.js — only loaded on rubber-duck, vibe-idea-generator, and roadmap pages
+                  // three.js — only loaded on the roadmap page
                   three: {
                     test: /[\\/]node_modules[\\/]three[\\/]/,
                     name: 'chunk-three',
-                    chunks: 'all' as const,
-                    priority: 40,
-                    enforce: true,
-                  },
-                  // React Flow — only loaded on dag-visualizer page
-                  reactFlow: {
-                    test: /[\\/]node_modules[\\/]@xyflow[\\/]/,
-                    name: 'chunk-react-flow',
-                    chunks: 'all' as const,
-                    priority: 40,
-                    enforce: true,
-                  },
-                  // Dagre — only loaded on dag-visualizer page
-                  dagre: {
-                    test: /[\\/]node_modules[\\/]@dagrejs[\\/]/,
-                    name: 'chunk-dagre',
                     chunks: 'all' as const,
                     priority: 40,
                     enforce: true,
@@ -117,9 +101,7 @@ const config: Config = {
     faster: true, // Rspack/SWC/lightningcss build pipeline - smaller, faster bundles
   },
 
-  // Set the production url of your site here
   url: 'https://treq.dev',
-  // Set the /<baseUrl>/ pathname under which your site is served
   baseUrl: '/',
 
   // One canonical form per URL; /page 301s to /page/ instead of both being indexed.
@@ -162,6 +144,7 @@ const config: Config = {
             '/sign-in/**',
             '/auth/**',
             '/integrations/**',
+            '/search/**',
           ],
         },
       } satisfies Preset.Options,
@@ -190,6 +173,10 @@ const config: Config = {
               sidebarId: 'learnSidebar',
               docsPluginId: 'learn',
               label: 'Learn',
+            },
+            {
+              to: '/skills',
+              label: 'Skills',
             },
             {
               to: '/tools',
@@ -224,11 +211,6 @@ const config: Config = {
           ],
         },
         {
-          to: '/skills',
-          label: 'Skills',
-          position: 'left',
-        },
-        {
           to: '/pricing',
           label: 'Pricing',
           position: 'left',
@@ -251,7 +233,7 @@ const config: Config = {
       ],
     },
     footer: {
-      style: 'dark',
+      style: 'light',
       links: [
         {
           title: 'Product',

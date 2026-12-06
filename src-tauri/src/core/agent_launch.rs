@@ -116,6 +116,10 @@ pub struct SessionStart {
   /// `plan` or `acceptEdits`.
   pub permission_mode: Option<String>,
   pub agent: Option<String>,
+  /// The agent's account profile; `None` uses the default.
+  pub profile: Option<String>,
+  /// An AI review, whose agent loads the treq-review skill.
+  pub review: bool,
 }
 
 impl SessionStart {
@@ -125,6 +129,8 @@ impl SessionStart {
       permission_mode: self.permission_mode.clone(),
       agent: self.agent.clone(),
       workspace_path: self.workspace_path.clone(),
+      profile: self.profile.clone(),
+      review: self.review,
     }
   }
 }
@@ -137,6 +143,9 @@ pub struct PendingSession {
   pub permission_mode: Option<String>,
   pub agent: Option<String>,
   pub workspace_path: Option<String>,
+  pub profile: Option<String>,
+  /// An AI review, whose agent loads the treq-review skill.
+  pub review: bool,
 }
 
 impl PendingSession {
@@ -276,6 +285,7 @@ pub struct TaskRequest {
   pub agent: String,
   pub mode: String,
   pub save_as_repo_default: bool,
+  pub profile: Option<String>,
 }
 
 /// `startAgentTask`: saves the agent as the repository's default when
@@ -285,7 +295,16 @@ pub fn start_agent_task(
   store: &dyn LaunchStore,
   task: &TaskRequest,
 ) -> Result<Option<(SessionStart, Vec<Toast>)>, String> {
-  let trimmed = task.text.trim();
+  let profiles = super::agent_profiles::parse(
+    store
+      .app_setting(super::agent_profiles::PROFILES_SETTING)
+      .as_deref(),
+  );
+  let (agent, profile, trimmed) =
+    match super::agent_profiles::mention(&profiles, &task.agent, &task.text) {
+      Some((p, target, rest)) => (p.agent, Some(target), rest.trim()),
+      None => (task.agent.clone(), task.profile.clone(), task.text.trim()),
+    };
   if trimmed.is_empty() && task.issue.is_none() {
     return Ok(None);
   }
@@ -314,7 +333,9 @@ pub fn start_agent_task(
       repo_path: task.repo_path.clone(),
       pending_prompt: Some(prompt),
       permission_mode: Some(task.mode.clone()),
-      agent: Some(task.agent.clone()),
+      agent: Some(agent),
+      profile,
+      review: false,
     },
     toasts,
   )))
@@ -334,6 +355,9 @@ pub struct LaunchRequest {
   pub session_name: Option<String>,
   /// What the session works on (a reviewed PR's URL), linked from its header.
   pub link: Option<String>,
+  pub profile: Option<String>,
+  /// An AI review, whose agent loads the treq-review skill.
+  pub review: bool,
 }
 
 /// Creates the session `request` asks for.
@@ -367,6 +391,8 @@ pub fn launch_session(
     pending_prompt: request.prompt.clone(),
     permission_mode: request.mode.clone(),
     agent: request.agent.clone(),
+    profile: request.profile.clone(),
+    review: request.review,
   })
 }
 
@@ -477,8 +503,6 @@ pub fn pane_session_id(repo_path: &str, main_repo_path: &str, session_id: i64) -
 
 /// `AGENT_REVIEW_TARGET_WORKSPACE_DIFF`.
 pub const REVIEW_TARGET: &str = "workspace_diff";
-/// `DEFAULT_REVIEW_PROMPT`, as `lib/agent-review-prompt.ts` writes it.
-const DEFAULT_REVIEW_PROMPT: &str = include_str!("review_prompt.txt");
 
 /// `workspaceDiffSummary`.
 pub fn diff_summary(branch: Option<&str>, files: usize) -> String {
@@ -489,31 +513,15 @@ pub fn diff_summary(branch: Option<&str>, files: usize) -> String {
   }
 }
 
-/// The repository's prompt when set, else the built-in one, unfilled.
-pub fn review_template(custom: Option<&str>) -> &str {
-  custom
-    .filter(|c| !c.trim().is_empty())
-    .unwrap_or(DEFAULT_REVIEW_PROMPT)
-}
-
-/// `buildReviewPrompt`: the repository's prompt when set, else the
-/// built-in one, with its placeholders filled.
-pub fn review_prompt(custom: Option<&str>, target_id: &str, summary: &str) -> String {
-  review_prompt_for(custom, REVIEW_TARGET, target_id, summary)
+/// A review's task: what is under review and its comment target. The steps
+/// live in the treq-review skill its session loads.
+pub fn review_prompt(target_id: &str, summary: &str) -> String {
+  review_prompt_for(REVIEW_TARGET, target_id, summary)
 }
 
 /// [`review_prompt`] for another target type, as a PR review's `github_pr`.
-pub fn review_prompt_for(
-  custom: Option<&str>,
-  target_type: &str,
-  target_id: &str,
-  summary: &str,
-) -> String {
-  review_template(custom)
-    .replace("{target_type}", target_type)
-    .replace("{target_id}", target_id)
-    .replace("{workspace_id}", target_id)
-    .replace("{diff_summary}", summary)
+pub fn review_prompt_for(target_type: &str, target_id: &str, summary: &str) -> String {
+  format!("Review {summary}. Its target is --target-type {target_type} --target-id {target_id}.")
 }
 
 /// `autoReviewSummary`: names the operation that started an automatic
@@ -530,22 +538,18 @@ pub fn auto_review_summary(trigger: &str, branch: Option<&str>) -> String {
   }
 }
 
-/// `prepareWorkspaceReview`: the review prompt and agent, from the
-/// repository's `review_prompt` and `review_agent`.
+/// `prepareWorkspaceReview`: the review prompt, and the agent from the
+/// repository's `review_agent`.
 pub fn prepare_workspace_review(
   store: &dyn LaunchStore,
   repo_path: &str,
   workspace_id: i64,
   summary: &str,
 ) -> (String, Option<String>) {
-  let custom = store.repo_setting(repo_path, "review_prompt");
   let agent = store
     .repo_setting(repo_path, "review_agent")
     .filter(|a| !a.is_empty());
-  (
-    review_prompt(custom.as_deref(), &workspace_id.to_string(), summary),
-    agent,
-  )
+  (review_prompt(&workspace_id.to_string(), summary), agent)
 }
 
 /// `handleSendAgentReviewCommentToAgent`'s message for one review comment.
@@ -588,6 +592,7 @@ pub struct AgentDeepLinkRequest {
   pub mode: String,
   pub agent: String,
   pub request_id: String,
+  pub profile: Option<String>,
 }
 
 fn normalize_mode(value: &str) -> Option<&'static str> {
@@ -617,6 +622,7 @@ pub fn parse_agent_deep_link_url(url: &str) -> Option<AgentDeepLinkRequest> {
     mode: normalize_mode(&get("mode")?)?.to_string(),
     agent: agent_kind(get("agent").as_deref())?,
     request_id: get("request_id")?,
+    profile: get("profile"),
   })
 }
 
@@ -1016,7 +1022,11 @@ mod tests {
         use std::sync::atomic::Ordering::SeqCst;
         let now = self.0.fetch_add(1, SeqCst) + 1;
         self.1.fetch_max(now, SeqCst);
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Every kickoff holds the one lock while it opens the workspace.
+        assert!(matches!(
+          KICKOFF.try_lock(),
+          Err(std::sync::TryLockError::WouldBlock)
+        ));
         self.0.fetch_sub(1, SeqCst);
         Ok((1, true))
       }
@@ -1058,6 +1068,80 @@ mod tests {
     assert_eq!(start.permission_mode.as_deref(), Some("plan"));
     assert_eq!(start.agent.as_deref(), Some("codex"));
     assert_eq!(start.workspace_id, Some(3));
+  }
+
+  #[test]
+  fn carries_the_chosen_profile_to_the_terminal() {
+    let store = FakeStore::default();
+    let task = TaskRequest {
+      repo_path: "/repo".into(),
+      text: "fix it".into(),
+      agent: "claude".into(),
+      profile: Some("work".into()),
+      ..Default::default()
+    };
+    let (start, _) = start_agent_task(&store, &task).unwrap().unwrap();
+    assert_eq!(start.pending().profile.as_deref(), Some("work"));
+    let request = LaunchRequest {
+      repo_path: "/repo".into(),
+      profile: Some("personal".into()),
+      ..Default::default()
+    };
+    let launched = launch_session(&store, &request).unwrap();
+    assert_eq!(launched.pending().profile.as_deref(), Some("personal"));
+  }
+
+  #[test]
+  fn start_agent_task_routes_an_at_mention_to_its_profile() {
+    let store = FakeStore {
+      settings: HashMap::from([(
+        "agent_profiles".to_string(),
+        r#"[{"agent":"codex","name":"work"}]"#.to_string(),
+      )]),
+      ..Default::default()
+    };
+    let task = TaskRequest {
+      repo_path: "/repo".into(),
+      text: "@work fix it".into(),
+      agent: "claude".into(),
+      save_as_repo_default: true,
+      ..Default::default()
+    };
+    let (start, _) = start_agent_task(&store, &task).unwrap().unwrap();
+    assert_eq!(start.pending_prompt.as_deref(), Some("fix it"));
+    assert_eq!(start.agent.as_deref(), Some("codex"));
+    assert_eq!(start.profile.as_deref(), Some("work"));
+    // The dialog's own choice is still what becomes the default.
+    assert!(store
+      .calls
+      .borrow()
+      .contains(&"set default_agent=claude".to_string()));
+    // A bare mention has nothing to send.
+    let bare = TaskRequest {
+      text: "@work".into(),
+      ..task
+    };
+    assert!(start_agent_task(&store, &bare).unwrap().is_none());
+  }
+
+  #[test]
+  fn start_agent_task_routes_an_at_mention_to_a_profile_mode() {
+    let store = FakeStore {
+      settings: HashMap::from([(
+        "agent_profiles".to_string(),
+        r#"[{"agent":"claude","name":"work"}]"#.to_string(),
+      )]),
+      ..Default::default()
+    };
+    let task = TaskRequest {
+      repo_path: "/repo".into(),
+      text: "@work/deep fix it".into(),
+      agent: "claude".into(),
+      ..Default::default()
+    };
+    let (start, _) = start_agent_task(&store, &task).unwrap().unwrap();
+    assert_eq!(start.pending_prompt.as_deref(), Some("fix it"));
+    assert_eq!(start.profile.as_deref(), Some("work/deep"));
   }
 
   #[test]
@@ -1142,8 +1226,7 @@ mod tests {
 
   #[test]
   fn numbers_sessions_across_the_repository() {
-    // Other workspaces' sessions and deleted ones (gaps at 2-6) must not
-    // lead to a reused number.
+    // Other workspaces' sessions and deleted ones (gaps at 2-6) must not lead to a reused number.
     let store = FakeStore {
       sessions: vec!["Claude 1".into(), "Claude 7".into(), "Codex 9".into()],
       ..Default::default()
@@ -1284,22 +1367,42 @@ mod tests {
   }
 
   #[test]
-  fn workspace_review_uses_the_repository_prompt_and_agent() {
+  fn workspace_review_starts_from_a_short_prompt_with_the_repository_agent() {
     let mut store = FakeStore::default();
-    let (prompt, agent) = prepare_workspace_review(&store, "/r", 9, "the diff");
-    assert!(prompt.contains("--target-type workspace_diff"));
-    assert!(prompt.contains("--target-id 9"));
+    let (_, agent) = prepare_workspace_review(&store, "/r", 9, "the diff");
     assert_eq!(agent, None);
-    store.settings.insert(
-      "repo.review_prompt".into(),
-      "Review {workspace_id}: {diff_summary}".into(),
-    );
+    // The repository's instructions ride in the review skill, not the prompt.
+    store
+      .settings
+      .insert("repo.review_prompt".into(), "Flag N+1 queries".into());
     store
       .settings
       .insert("repo.review_agent".into(), "codex".into());
     let (prompt, agent) = prepare_workspace_review(&store, "/r", 9, "the diff");
-    assert_eq!(prompt, "Review 9: the diff");
+    assert_eq!(
+      prompt,
+      "Review the diff. Its target is --target-type workspace_diff --target-id 9."
+    );
     assert_eq!(agent.as_deref(), Some("codex"));
+  }
+
+  #[test]
+  fn launching_a_review_marks_its_session_as_one() {
+    let store = FakeStore::default();
+    let launch = |review| {
+      launch_session(
+        &store,
+        &LaunchRequest {
+          repo_path: "/repo".into(),
+          review,
+          ..Default::default()
+        },
+      )
+      .unwrap()
+    };
+    let start = launch(true);
+    assert!(start.review && start.pending().review);
+    assert!(!launch(false).pending().review);
   }
 
   #[test]
@@ -1343,8 +1446,13 @@ mod tests {
         mode: "acceptEdits".into(),
         agent: "codex".into(),
         request_id: "req-1".into(),
+        profile: None,
       })
     );
+    let with_profile = parse_agent_deep_link_url(
+      "treq://agent/start?repo=r&branch=b&prompt=p&mode=plan&agent=claude&request_id=1&profile=work",
+    );
+    assert_eq!(with_profile.unwrap().profile.as_deref(), Some("work"));
   }
 
   #[test]
@@ -1369,6 +1477,7 @@ mod tests {
       mode: "acceptEdits".into(),
       agent: "claude".into(),
       request_id: id.into(),
+      profile: None,
     }
   }
 

@@ -14,6 +14,7 @@ use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use std::{
   cell::{Cell, RefCell},
   collections::HashMap,
@@ -22,11 +23,12 @@ use std::{
   sync::{Arc, LazyLock},
   time::Duration,
 };
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{
   input::{Escape, Textarea, TextareaState},
-  text::{TextView, TextViewStyle},
+  text::{TextView, TextViewState, TextViewStyle},
 };
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
@@ -51,6 +53,8 @@ use crate::{
     running_checks::{CheckRun, ChecksTarget},
     WorkspaceEntry,
   },
+  github::PrInfo,
+  github_stack::GhStack,
   gpui_shell::{
     checks_run,
     native::NativeEvent,
@@ -150,6 +154,32 @@ pub struct StackRow {
   pub workspace: Workspace,
   pub current: bool,
   pub stats: (u32, u32),
+  pub pr: Option<PrInfo>,
+}
+
+/// A stack row's pull request: its number in its state's colour.
+fn pr_chip(pr: &PrInfo, p: &Palette) -> impl IntoElement {
+  let (state, tone) = match pr.state.to_uppercase().as_str() {
+    "OPEN" if pr.is_draft => ("draft", ui::Tone::Neutral),
+    "OPEN" => ("open", ui::Tone::GitOpen),
+    "MERGED" => ("merged", ui::Tone::GitMerged),
+    _ => ("closed", ui::Tone::GitClosed),
+  };
+  div()
+    .selector(format!("workspace-stack-pr-{}", pr.number))
+    .role(Role::Status)
+    .aria_label(format!("Pull request #{}, {state}", pr.number))
+    .child(ui::Badge::new(format!("#{}", pr.number), p).tone(tone))
+}
+
+/// The pull request the stack card speaks for: the shown workspace's, else
+/// the first row's that has one.
+fn stack_pr(rows: &[StackRow]) -> Option<&PrInfo> {
+  rows
+    .iter()
+    .filter(|r| r.current)
+    .chain(rows)
+    .find_map(|r| r.pr.as_ref())
 }
 
 /// What [`CodeView::load`] reads, all at once.
@@ -245,22 +275,28 @@ fn read_stack(host: &dyn CodeHost, parent: &Parent) -> Option<Vec<StackRow>> {
     let reads: Vec<_> = stack
       .into_iter()
       .map(|(workspace, current)| {
-        let id = workspace.id;
-        let stats = scope.spawn(move || {
-          host
+        let (id, branch) = (workspace.id, workspace.branch_name.clone());
+        let read = scope.spawn(move || {
+          let stats = host
             .commits(&parent.repo_path, Some(id), false, None)
             .map(|log| diff_stats(&log.commits))
-            .unwrap_or_default()
+            .unwrap_or_default();
+          let pr = host.pr_cache(&parent.repo_path, &branch).pr.flatten();
+          (stats, pr)
         });
-        (workspace, current, stats)
+        (workspace, current, read)
       })
       .collect();
     reads
       .into_iter()
-      .map(|(workspace, current, stats)| StackRow {
-        workspace,
-        current,
-        stats: super::joined(stats),
+      .map(|(workspace, current, read)| {
+        let (stats, pr) = super::joined(read);
+        StackRow {
+          workspace,
+          current,
+          stats,
+          pr,
+        }
       })
       .collect()
   }))
@@ -272,6 +308,8 @@ pub enum Menu {
   SaveDescription,
   /// The description's Sync options: keep the local text or GitHub's.
   SyncDescription,
+  /// The stack card's level button: the stack on GitHub.
+  Stack,
 }
 
 /// Which side of a local draft the title and description card shows.
@@ -310,6 +348,8 @@ pub struct CodeView {
   /// Whether the alerts button has its popover open.
   status_open: bool,
   pub(super) stack: Option<Vec<StackRow>>,
+  /// The native GitHub stack the stack's pull requests are in.
+  github_stack: Option<GhStack>,
   pub(super) settings: Option<TaskSettings>,
   pub(super) menu: Option<Menu>,
   /// The title being edited, and its editor.
@@ -408,6 +448,7 @@ impl CodeView {
       files_error_open: false,
       status_open: false,
       stack: None,
+      github_stack: None,
       settings: None,
       menu: None,
       chrome,
@@ -441,13 +482,11 @@ impl CodeView {
     if current == &parent {
       return;
     }
-    // The conflicted files or the workspace's record changing alone (the
-    // header's read landing after the window's listing) don't read again.
+    // Conflicted files or the workspace record changing alone (a late header read) don't reread.
     let reread = current.key() != parent.key()
       || current.revision != parent.revision
       || current.default_branch != parent.default_branch;
-    // A new title or description (an edit, or the PR's text synced in)
-    // can start or stop following the pull request.
+    // A new title or description, edited or synced from the PR, can start or stop following it.
     let text = |p: &Parent| {
       p.workspace
         .as_ref()
@@ -455,9 +494,7 @@ impl CodeView {
     };
     let resync = !reread && text(current) != text(&parent);
     if parent.key() != self.parent.key() {
-      // Another workspace: keep drawing this one until the new one is read,
-      // then swap them in one frame (`apply`), so the tab never draws empty.
-      // Read ahead, it swaps now, and reads again behind.
+      // Another workspace swaps in one frame once read (`apply`), so the tab never draws empty.
       let now = cx.background_executor().now();
       let ahead = self
         .prefetched
@@ -563,8 +600,7 @@ impl CodeView {
       None if self.parent.key() == parent.key() => false,
       _ => return,
     };
-    // A read again that found what shows already (a revalidation) draws
-    // nothing new.
+    // A revalidation that finds what already shows draws nothing new.
     let unchanged = !moved
       && !(self.history_loading && self.history_limit > HISTORY_PAGE)
       && self.overview.as_ref() == Some(&read.overview)
@@ -581,7 +617,11 @@ impl CodeView {
     self.logs_enabled = read.logs;
     self.set_setup(read.setup, cx);
     self.set_history(read.history);
+    if moved {
+      self.github_stack = None;
+    }
     self.stack = read.stack;
+    self.load_github_stack(cx);
     self.settings = Some(read.settings);
     self.take_pr_sync(read.pr_sync);
     self.rebase_hold = read.rebase_hold;
@@ -589,6 +629,31 @@ impl CodeView {
     if !unchanged {
       cx.notify();
     }
+  }
+
+  /// Reads the stack's GitHub stack after the rest: it waits on the network.
+  /// Draws only when it changed, so an unchanged revalidation draws nothing.
+  fn load_github_stack(&mut self, cx: &mut Context<Self>) {
+    let Some(number) = self.stack.as_deref().and_then(stack_pr).map(|pr| pr.number) else {
+      self.github_stack = None;
+      return;
+    };
+    let (host, parent) = (self.host.clone(), self.parent.clone());
+    let key = parent.key();
+    cx.spawn(async move |this, cx| {
+      let stack = cx
+        .background_spawn(async move { host.github_stack(&parent.repo_path, number) })
+        .await;
+      this
+        .update(cx, |view, cx| {
+          if view.parent.key() == key && view.github_stack != stack {
+            view.github_stack = stack;
+            cx.notify();
+          }
+        })
+        .ignore_closed();
+    })
+    .detach();
   }
 
   /// Runs `read` off the main thread, then `apply`s it unless the tab moved
@@ -824,8 +889,7 @@ impl CodeView {
     let sync = self.pr_sync()?;
     let note = |id: &'static str, text: String| {
       ui::text(div(), TextSize::Sm)
-        .id(id)
-        .debug_selector(move || id.into())
+        .selector(id)
         .role(Role::Label)
         .aria_label(SharedString::from(text.clone()))
         .test_support()
@@ -1061,7 +1125,11 @@ impl CodeView {
     );
   }
 
-  fn close_menu_on_outside(&self, panel: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+  fn close_menu_on_outside(
+    &self,
+    panel: ObservedElement<Stateful<Div>>,
+    cx: &mut Context<Self>,
+  ) -> ObservedElement<Stateful<Div>> {
     panel.dismiss_with("code-menu", cx, |view, cx| {
       let open = view.menu.take().is_some();
       if open {
@@ -1098,10 +1166,9 @@ fn section(p: &Palette) -> Div {
 }
 
 /// A dropdown's panel (`DropdownMenuContent`), drawn over the tab.
-pub(super) fn menu_panel(id: &'static str, p: &Palette) -> Stateful<Div> {
+pub(super) fn menu_panel(id: &'static str, p: &Palette) -> ObservedElement<Stateful<Div>> {
   div()
-    .id(id)
-    .debug_selector(move || id.into())
+    .selector(id)
     .absolute()
     .p_1()
     .rounded(radius::MD)
@@ -1124,61 +1191,35 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
   }
 }
 
-/// `MarkdownContent`'s prose, at the type scale step nearest `size` (`Lg`
-/// for `prose`, `Sm` for `prose-sm`); the step sets the line height.
-pub(super) fn markdown(id: impl Into<SharedString>, text: &str, size: f32, dark: bool) -> Div {
-  markdown_view(id, text, size, dark, false)
+/// `MarkdownContent`'s prose on the app's type scale: body at `Sm`, code at
+/// `Code`, so it reads like the UI around it and follows its zoom.
+pub(super) fn markdown(id: impl Into<SharedString>, text: &str, dark: bool) -> Div {
+  let id: SharedString = id.into();
+  styled_markdown(TextView::markdown(id, prepared_markdown(text)), dark, false)
 }
 
 /// [`markdown`] that fills its parent and scrolls itself, drawing only the
-/// blocks on screen: for a whole document.
-pub(super) fn scrolling_markdown(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-) -> Div {
-  markdown_view(id, text, size, dark, true).size_full()
+/// blocks on screen: for a whole document. Drawn from `state`, which holds
+/// the text as [`prepared_markdown`] gives it, so ranges of it can be marked.
+pub(super) fn markdown_from_state(state: &Entity<TextViewState>, dark: bool) -> Div {
+  styled_markdown(TextView::new(state), dark, true).size_full()
 }
 
-fn markdown_text_size(size: f32) -> TextSize {
-  match size {
-    // Short label (["maps the user's font-size setting onto the scale"]): 11px is fine.
-    // ast-grep-ignore: gpui-text-xs-short-label-only
-    s if s <= 11. => TextSize::Xs,
-    // Maps the user's font-size setting onto the scale.
-    // ast-grep-ignore: gpui-sans-text-min-size
-    s if s <= 12. => TextSize::Code,
-    s if s <= 14. => TextSize::Sm,
-    s if s <= 17. => TextSize::Lg,
-    _ => TextSize::Xl,
-  }
-}
-
-fn markdown_view(
-  id: impl Into<SharedString>,
-  text: &str,
-  size: f32,
-  dark: bool,
-  scrollable: bool,
-) -> Div {
-  let id: SharedString = id.into();
-  let text_size = markdown_text_size(size);
-  let size = text_size.metrics().0;
+fn styled_markdown(view: TextView, dark: bool, scrollable: bool) -> Div {
+  let body = TextSize::Sm.metrics().0;
+  // Mono parent. ast-grep-ignore: gpui-sans-text-min-size
+  let code = TextSize::Code.metrics().0;
   let style = TextViewStyle {
     is_dark: dark,
     ..TextViewStyle::default()
   }
-  .paragraph_gap(rems(1.25 * size / 16.))
-  .heading_font_size(|level, base| match level {
-    1 => px(30.),
-    2 => px(20.),
-    3 => px(17.),
-    _ => base,
-  });
-  ui::text(div(), text_size).child(
-    TextView::markdown(id, prepared_markdown(text))
+  .paragraph_gap(rems(1.25 * body / 16.))
+  .code_block(gpui::StyleRefinement::default().text_size(zpx(code)));
+  ui::text(div(), TextSize::Sm).child(
+    view
       .style(style)
+      .code_scale(code / body)
+      .table_scale(1.)
       .selectable(true)
       .scrollable(scrollable)
       .on_link_click(|url, event, _, cx| {
@@ -1215,7 +1256,7 @@ thread_local! {
 /// shortcodes show as emoji, as on GitHub. Kept by source, since every frame
 /// draws it again: a long README cost a regex pass, `emojify` and a copy per
 /// frame, and the same string lets `TextView` skip comparing the text.
-fn prepared_markdown(text: &str) -> SharedString {
+pub(super) fn prepared_markdown(text: &str) -> SharedString {
   if let Some(hit) = PREPARED.with(|p| p.borrow().get(text).cloned()) {
     return hit;
   }
@@ -1263,8 +1304,7 @@ impl Render for CodeView {
           .children(self.readme(&p)),
       );
     div()
-      .id("workspace-code")
-      .debug_selector(|| "workspace-code".into())
+      .selector("workspace-code")
       .role(gpui::Role::Group)
       .aria_label("Code")
       .size_full()
@@ -1327,7 +1367,7 @@ fn rebase_alert(hold: &RebaseHold, p: &Palette) -> ui::Alert {
 fn skeleton(p: &Palette) -> impl IntoElement {
   let bar = |h: f32| div().h(zpx(h)).rounded(radius::SM).bg(p.muted.opacity(0.4));
   div()
-    .debug_selector(|| "workspace-overview-skeleton".into())
+    .selector("workspace-overview-skeleton")
     .flex()
     .flex_col()
     .gap_4()
@@ -1395,8 +1435,7 @@ impl CodeView {
   /// and Go to file on the right.
   fn action_row(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     div()
-      .id("code-action-row")
-      .debug_selector(|| "code-action-row".into())
+      .selector("code-action-row")
       .role(gpui::Role::Toolbar)
       .aria_label("Code actions")
       .flex()
@@ -1701,8 +1740,7 @@ impl CodeView {
   /// The pull request's title and body as GitHub has them, read-only.
   fn github_text(&self, p: &Palette) -> impl IntoElement {
     let panel = div()
-      .id("workspace-about-github")
-      .debug_selector(|| "workspace-about-github".into())
+      .selector("workspace-about-github")
       .role(gpui::Role::Group)
       .aria_label("Pull request on GitHub")
       .flex()
@@ -1730,7 +1768,7 @@ impl CodeView {
           .message("The pull request has no description.")
           .into_any_element()
       } else if looks_like_markdown(&body) {
-        markdown("workspace-about-github-md", &body, 14., self.dark).into_any_element()
+        markdown("workspace-about-github-md", &body, self.dark).into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
           .whitespace_normal()
@@ -1748,8 +1786,7 @@ impl CodeView {
   ) -> Option<impl IntoElement> {
     let text = self.parent.workspace.as_ref().and_then(description)?;
     let card = div()
-      .id("workspace-description")
-      .debug_selector(|| "workspace-description".into())
+      .selector("workspace-description")
       .role(gpui::Role::Group)
       .aria_label("Description")
       .relative();
@@ -1757,7 +1794,7 @@ impl CodeView {
       let shown = if looks_like_markdown(&text) {
         div()
           .pr_8()
-          .child(markdown("workspace-description-md", &text, 14., self.dark))
+          .child(markdown("workspace-description-md", &text, self.dark))
           .into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
@@ -1805,8 +1842,7 @@ impl CodeView {
             .flex()
             .flex_col()
             .gap_2()
-            // ⌘/Ctrl+Enter is unbound in inputs (`treq_ui::theme`), so
-            // read the key itself.
+            // ⌘/Ctrl+Enter is unbound in inputs (`treq_ui::theme`), so the key is read directly.
             .capture_key_down(cx.listener(|view, e: &KeyDownEvent, _, cx| {
               let k = &e.keystroke;
               if k.key == "enter" && k.modifiers.secondary() {
@@ -1821,7 +1857,7 @@ impl CodeView {
             }))
             .child(
               ui::text(div(), TextSize::Sm)
-                .debug_selector(|| "workspace-description-input".into())
+                .selector("workspace-description-input")
                 .child(Textarea::new(&draft).aria_label("Workspace description")),
             )
             .child(
@@ -1901,14 +1937,7 @@ impl CodeView {
       .child("Stack")
       .child(help)
       .children(self.stack_button(p, cx))
-      .child(
-        // Short label (['position count']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
-        ui::text(div(), TextSize::Xs)
-          .ml_auto()
-          .font_weight(FontWeight::NORMAL)
-          .child(format!("{} of {}", current + 1, stack.len())),
-      );
+      .child(self.stack_level_button(stack.len() - current, stack.len(), p, cx));
     let base = div()
       .relative()
       .flex()
@@ -1989,7 +2018,7 @@ impl CodeView {
           .min_w_0()
           .max_w(zpx(220.))
           .truncate()
-          .debug_selector(|| "workspace-branch".into())
+          .selector("workspace-branch")
           .child(card.branch.clone()),
       );
     if let Some(target) = &card.target {
@@ -2080,6 +2109,73 @@ impl CodeView {
     )
   }
 
+  /// The workspace's level in the stack, counted from the bottom as GitHub
+  /// does. Its icon says whether the stack is on GitHub, whose menu it opens.
+  fn stack_level_button(
+    &mut self,
+    level: usize,
+    total: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
+    let number = self.github_stack.as_ref().map(|s| s.number);
+    let (icon, status, tip) = match number {
+      Some(n) => (
+        theme::ICON_GITHUB,
+        format!("GitHub stack #{n}"),
+        format!("Stack #{n} on GitHub"),
+      ),
+      None => (
+        theme::ICON_LAYERS,
+        "not stacked on GitHub".into(),
+        "Not stacked on GitHub".into(),
+      ),
+    };
+    // Styled like the Stack new workspace button beside it.
+    let button = Button::new("workspace-stack-level", p)
+      .variant(Variant::Outline)
+      .size(Size::Sm)
+      .gap_1()
+      .px_2()
+      .font_weight(FontWeight::NORMAL)
+      .aria_label(format!("Stack level {level} of {total}, {status}"))
+      .disabled(number.is_none())
+      .icon(icon, 16.)
+      .label(format!("{level}/{total}"))
+      .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::Stack, cx)));
+    let panel = menu_panel("workspace-stack-menu", p)
+      .top(zpx(28.))
+      .right_0()
+      .w(zpx(240.))
+      .child(
+        ui::MenuItem::new("workspace-stack-open", "Open on GitHub", p)
+          .description("See the stack on its pull request")
+          .on_click(cx.listener(|view, _, _, cx| view.open_stack_on_github(cx))),
+      );
+    let open = self.menu == Some(Menu::Stack) && number.is_some();
+    let el = div().relative().child(button).when(open, |this| {
+      this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
+    });
+    div()
+      .ml_auto()
+      .child(self.tips.wrap(
+        "workspace-stack-level",
+        Side::Top,
+        Some(TooltipContent::Text(tip.into())),
+        el,
+        cx,
+      ))
+      .into_any_element()
+  }
+
+  fn open_stack_on_github(&mut self, cx: &mut Context<Self>) {
+    self.menu = None;
+    if let Some(pr) = self.stack.as_deref().and_then(stack_pr) {
+      self.host.open_url(&pr.url);
+    }
+    cx.notify();
+  }
+
   fn stack_row(
     &mut self,
     row: StackRow,
@@ -2095,8 +2191,7 @@ impl CodeView {
       format!("stack-time-{}", row.workspace.id),
       Side::Top,
       Some(TooltipContent::Text(time::full(&created).into())),
-      // Short label (['timestamp']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (timestamp). ast-grep-ignore: gpui-text-xs-short-label-only
       ui::text(div(), TextSize::Xs)
         .text_color(p.muted_foreground)
         .child(time::relative(&created)),
@@ -2130,6 +2225,7 @@ impl CodeView {
               .mt_0p5()
               .flex_wrap()
               .child(time)
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
               .when(ins > 0 || del > 0, |this| {
                 this.child(div().ml_auto().child(loc_indicator(
                   ins,
@@ -2241,9 +2337,7 @@ impl CodeView {
       .overview
       .as_ref()
       .map_or(&[][..], |o| o.entries.as_slice());
-    // Untouched entries fold behind a toggle, below the changed ones;
-    // submodule rows carry their own controls, and an entry without a status
-    // may have changed, so both stay up top.
+    // Untouched entries fold behind a toggle, but submodules and status-less entries stay on top.
     let untouched =
       |e: &WorkspaceEntry| e.submodule_pin.is_none() && e.status.as_deref() == Some("untouched");
     let (rest, mut entries): (Vec<&WorkspaceEntry>, Vec<&WorkspaceEntry>) =
@@ -2299,11 +2393,6 @@ impl CodeView {
       // A row has something above it: an earlier row, or the toggle.
       let divided = i > 0 || (i >= changed && untouched_count > 0);
       let id = SharedString::from(format!("code-entry-{}", entry.name));
-      let selector = if submodule {
-        format!("submodule-row-{}", entry.name)
-      } else {
-        id.to_string()
-      };
       let open = (*entry).clone();
       let synced = entry.submodule_synced.unwrap_or(false);
       let path = entry.name.clone();
@@ -2311,8 +2400,11 @@ impl CodeView {
       let row_label = format!("Submodule {}", entry.name);
       list = list.child(
         div()
-          .id(SharedString::from(format!("code-entry-row-{}", entry.name)))
-          .debug_selector(move || selector)
+          .selector(if submodule {
+            format!("submodule-row-{}", entry.name)
+          } else {
+            format!("code-entry-{}", entry.name)
+          })
           .when(submodule, |row| {
             row.role(gpui::Role::Group).aria_label(row_label)
           })
@@ -2382,8 +2474,7 @@ impl CodeView {
             this.child(
               ui::text(
                 ui::Checkbox::new(format!("submodule-sync-{path}"), p),
-                // Short label (['checkbox label']): 11px is fine.
-                // ast-grep-ignore: gpui-text-xs-short-label-only
+                // Short label (checkbox label). ast-grep-ignore: gpui-text-xs-short-label-only
                 TextSize::Xs,
               )
               .checked(synced)
@@ -2404,8 +2495,7 @@ impl CodeView {
           .test_support(),
       );
     }
-    // The toggle closes the list when nothing drawn follows it; one scrolled
-    // above the drawn rows stays undrawn with them.
+    // The toggle ends the list only when no drawn row follows. Scrolled above, it stays undrawn.
     if changed >= shown.end {
       list = list.children(toggle);
     }
@@ -2450,11 +2540,9 @@ impl CodeView {
     } else {
       format!("Show {count} unchanged files")
     };
-    // Short label (['toggle label']): 11px is fine.
-    // ast-grep-ignore: gpui-text-xs-short-label-only
+    // Short label (toggle label). ast-grep-ignore: gpui-text-xs-short-label-only
     ui::text(div(), TextSize::Xs)
-      .id("code-unchanged-toggle")
-      .debug_selector(|| "code-unchanged-toggle".into())
+      .selector("code-unchanged-toggle")
       .role(Role::Button)
       .aria_label(label.clone())
       .aria_expanded(show)
@@ -2515,7 +2603,7 @@ impl CodeView {
                 .child("README.md")
                 .test_support(),
             )
-            .child(markdown("code-readme-md", &text, 16., self.dark))
+            .child(markdown("code-readme-md", &text, self.dark))
             .into_any_element(),
           None => ui::EmptyState::new("code-readme-none", "No README.md", p)
             .icon(theme::ICON_FILE_MARKDOWN)
@@ -2619,8 +2707,7 @@ impl CodeView {
     deferred(
       anchored().snap_to_window_with_margin(px(8.)).child(
         div()
-          .id(id)
-          .debug_selector(move || id.into())
+          .selector(id)
           .mt_1()
           .w(zpx(360.))
           .p_2()
@@ -2726,8 +2813,7 @@ impl CodeView {
     }
     let mut first = true;
     for (label, commits) in group_by_day(own.iter().copied()) {
-      // `first:mt-0` never applies (the track line is the first child);
-      // block layout collapses the margin as Chromium does.
+      // `first:mt-0` never applies, as the track line is first. Block layout collapses the margin.
       let mut group = div().mt_5();
       group = group.child(day_label(&label, p));
       for commit in &commits {
@@ -2838,8 +2924,7 @@ impl CodeView {
       format!("commit-time-{}", commit.commit_id),
       Side::Top,
       Some(TooltipContent::Text(time::full(&ts).into())),
-      // Short label (['timestamp']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (timestamp). ast-grep-ignore: gpui-text-xs-short-label-only
       ui::text(div(), TextSize::Xs)
         .text_color(p.muted_foreground)
         .child(time::relative(&ts)),
@@ -2848,13 +2933,11 @@ impl CodeView {
     let (green, red) = (ui::Tone::DiffAdded.text(p), ui::Tone::DiffRemoved.text(p));
     let change = commit.change_id.clone();
     let id = SharedString::from(format!("commit-item-{}", commit.commit_id));
-    let selector = id.to_string();
     let column = p.background.blend(p.muted.opacity(0.2));
     let body = div()
-      .id(id)
+      .selector(id)
       .role(gpui::Role::Button)
       .aria_label(title.clone())
-      .debug_selector(move || selector)
       .flex_1()
       .min_w_0()
       .pt_0p5()
@@ -2902,8 +2985,7 @@ impl CodeView {
           .child(time)
           .when(commit.insertions > 0 || commit.deletions > 0, |this| {
             this.child(
-              // Short label (['timestamp and diff counts']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
+              // Timestamp and diff counts. ast-grep-ignore: gpui-text-xs-short-label-only
               ui::text(div(), TextSize::Xs)
                 .ml_auto()
                 .flex()
@@ -2965,8 +3047,7 @@ enum Kind {
 }
 
 fn day_label(label: &str, p: &Palette) -> impl IntoElement {
-  // Short label (['section heading']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
+  // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
   ui::text(div(), TextSize::Xs)
     .mb_1()
     .pl_7()
@@ -2993,8 +3074,7 @@ fn separator(label: Div, p: &Palette) -> impl IntoElement {
       .gap_2()
       .child(dashes())
       .child(
-        // Short label (['divider label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (divider label). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(label, TextSize::Xs)
           .whitespace_nowrap()
           .px_2()
@@ -3042,8 +3122,7 @@ fn loc_indicator(
   let (added, removed) = (ui::Tone::DiffAdded, ui::Tone::DiffRemoved);
   let (green, red) = (added.color(p), removed.color(p));
   let count = |text: String, color: Hsla, ch: usize| {
-    // Short label (['diff count']): 11px is fine.
-    // ast-grep-ignore: gpui-text-xs-short-label-only
+    // Short label (diff count). ast-grep-ignore: gpui-text-xs-short-label-only
     ui::text(div(), TextSize::Xs)
       .flex_none()
       .whitespace_nowrap()
@@ -3053,7 +3132,7 @@ fn loc_indicator(
       .child(text)
   };
   div()
-    .debug_selector(|| "workspace-loc-indicator".into())
+    .selector("workspace-loc-indicator")
     .flex()
     .items_center()
     .gap_1p5()

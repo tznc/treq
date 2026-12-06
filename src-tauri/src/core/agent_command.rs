@@ -2,7 +2,10 @@
 //! system prompt, filesystem settings and skills, wrapped so its temp files
 //! are removed and Treq hears when it exits.
 
-use super::agent_cli::{write_agent_cli_files, write_agent_task_file, AgentCliFiles};
+use super::agent_cli::{
+  review_skill_md, write_agent_cli_files, write_agent_start_script, write_agent_task_file,
+  AgentCliFiles,
+};
 use super::remote::shell_quote;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -26,6 +29,17 @@ pub struct AgentPaths<'a> {
   pub app_instructions: Option<&'a str>,
   /// Instructions from the repository's settings.
   pub repo_instructions: Option<&'a str>,
+  /// Instructions from the session's profile mode.
+  pub mode_instructions: Option<&'a str>,
+  /// Set for an AI review session, which loads the treq-review skill.
+  pub review: Option<Review<'a>>,
+}
+
+/// What an AI review session adds to the treq-review skill.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Review<'a> {
+  /// The repository's review instructions (its `review_prompt` setting).
+  pub instructions: Option<&'a str>,
 }
 
 /// What a project adds to its agents (`core::projects`).
@@ -97,7 +111,7 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
     parts.extend(
       [
         "You may read files in supporting repositories but must not write to them directly.",
-        "To change a supporting repository, create a workspace in it with `treq add -r <repo> <branch>` and start a scoped agent there with `treq agent start -r <repo> <branch> \"<prompt>\"`.",
+        "To change a supporting repository, create a workspace in it with `treq add -r <repo> <branch>`, which prints the branch it created (with a random suffix), and start a scoped agent there with `treq agent start -r <repo> <created-branch> \"<prompt>\"`.",
         "Check its progress with `treq st -r <repo> <branch>`.",
       ]
       .map(String::from),
@@ -106,6 +120,7 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
   for (label, text) in [
     ("Application", paths.app_instructions),
     ("Repository", paths.repo_instructions),
+    ("Mode", paths.mode_instructions),
   ] {
     let text = one_line(text.unwrap_or_default());
     if !text.is_empty() {
@@ -252,6 +267,12 @@ pub struct AutoCommand<'a> {
   pub session_model: Option<&'a str>,
   pub pending_prompt: Option<&'a str>,
   pub treq_bin_dir: Option<&'a str>,
+  /// Exported inside the agent's subshell, such as a profile's config dir.
+  pub env: &'a [(String, String)],
+  /// A profile mode's model, over the session's; Codex gets it too.
+  pub model: Option<&'a str>,
+  /// A profile mode's reasoning effort.
+  pub effort: Option<&'a str>,
 }
 
 /// The PTY auto-command for an agent CLI.
@@ -275,10 +296,18 @@ pub fn build_auto_command(
 
   let mut command = match options.agent {
     "codex" => {
-      let command = format!(
-        "codex -c \"developer_instructions={}\"",
+      let mut command = "codex".to_string();
+      if let Some(model) = options.model.filter(|m| !m.is_empty()) {
+        command.push_str(&format!(" -m {}", shell_quote(model)));
+      }
+      if let Some(effort) = options.effort.filter(|e| !e.is_empty()) {
+        let setting = format!("model_reasoning_effort={effort}");
+        command.push_str(&format!(" -c {}", shell_quote(&setting)));
+      }
+      command.push_str(&format!(
+        " -c \"developer_instructions={}\"",
         shell_cat(&files.prompt_path)
-      );
+      ));
       with_task(command)
     }
     "cursor" => {
@@ -306,8 +335,14 @@ pub fn build_auto_command(
       } else {
         "auto_edit"
       };
+      // Gemini takes no effort at launch: only a mode's model applies.
+      let model = options
+        .model
+        .filter(|m| !m.is_empty())
+        .map(|m| format!(" -m {}", shell_quote(m)))
+        .unwrap_or_default();
       format!(
-        "gemini --approval-mode {mode} --allowed-tools 'run_shell_command(gh pr diff)' -i \"{}\"",
+        "gemini{model} --approval-mode {mode} --allowed-tools 'run_shell_command(gh pr diff)' -i \"{}\"",
         shell_cat(&files.prompt_path)
       )
     }
@@ -325,14 +360,22 @@ pub fn build_auto_command(
         "acceptEdits"
       };
       let mut command = format!("claude --permission-mode {mode}");
-      if let Some(model) = options.session_model.filter(|m| !m.is_empty()) {
+      let model = options.model.or(options.session_model);
+      if let Some(model) = model.filter(|m| !m.is_empty()) {
         command.push_str(&format!(" --model={}", shell_quote(model)));
+      }
+      if let Some(effort) = options.effort.filter(|e| !e.is_empty()) {
+        command.push_str(&format!(" --effort {}", shell_quote(effort)));
       }
       let settings = files
         .settings_path
         .as_deref()
         .ok_or("Claude auto-command requires a settings file path")?;
       command.push_str(&format!(" --settings {}", shell_quote(settings)));
+      if files.claude_skill_path.is_none() {
+        // No workspace copy: let Claude load and read the bundled one.
+        command.push_str(&format!(" --add-dir {}", shell_quote(&files.skill_dir)));
+      }
       command.push_str(&format!(
         " --append-system-prompt-file {}",
         shell_quote(&files.prompt_path)
@@ -342,8 +385,14 @@ pub fn build_auto_command(
   };
 
   let quoted: Vec<String> = cleanup.iter().map(|p| shell_quote(p)).collect();
+  let exports: String = options
+    .env
+    .iter()
+    // Each value is a profile's config dir; Codex won't start without it.
+    .map(|(key, value)| format!("export {key}={}; mkdir -p \"${key}\"; ", shell_quote(value)))
+    .collect();
   command = format!(
-    "( trap \"rm -rf {}\" EXIT; {}{command} ); {NOTIFY_ON_AGENT_EXIT}",
+    "( trap \"rm -rf {}\" EXIT; {exports}{}{command} ); {NOTIFY_ON_AGENT_EXIT}",
     quoted.join(" "),
     files
       .task_path
@@ -399,12 +448,14 @@ pub fn prepare_auto_command(
     _ => (system, None),
   };
 
+  let review_skill = paths.review.map(|r| review_skill_md(r.instructions));
+  let review_skill = review_skill.as_deref();
   let mut skipped_project_skills = false;
-  let files = match write_agent_cli_files(&prompt, settings.as_deref(), Some(cwd)) {
+  let files = match write_agent_cli_files(&prompt, settings.as_deref(), Some(cwd), review_skill) {
     Ok(files) => files,
     Err(_) => {
       skipped_project_skills = true;
-      write_agent_cli_files(&prompt, settings.as_deref(), None)?
+      write_agent_cli_files(&prompt, settings.as_deref(), None, review_skill)?
     }
   };
   let pending_prompt = if matches!(options.agent, "cursor" | "devin" | "gemini") {
@@ -433,6 +484,11 @@ pub fn prepare_auto_command(
     },
     &files,
   )?;
+  // Sourced, so it runs in the user's shell as if typed; the trap removes it.
+  let command = format!(
+    ". {}",
+    shell_quote(&write_agent_start_script(&files.dir, &command)?)
+  );
   Ok(Prepared {
     command,
     file_paths,
@@ -477,6 +533,16 @@ mod tests {
       .collect()
   }
 
+  /// The full command the typed line sources from the launch's temp dir.
+  fn script(prepared: &Prepared) -> String {
+    let path = Path::new(&prepared.file_paths[0]).join("start.sh");
+    assert_eq!(
+      prepared.command,
+      format!(". {}", shell_quote(path.to_str().unwrap()))
+    );
+    std::fs::read_to_string(path).unwrap()
+  }
+
   fn opts(agent: &str) -> AutoCommand<'_> {
     AutoCommand {
       agent,
@@ -484,10 +550,107 @@ mod tests {
       session_model: None,
       pending_prompt: None,
       treq_bin_dir: None,
+      env: &[],
+      model: None,
+      effort: None,
     }
   }
 
   const NONE: &[String] = &[];
+
+  #[test]
+  fn a_mode_sets_claudes_model_and_effort() {
+    let command = build_auto_command(
+      &AutoCommand {
+        session_model: Some("sonnet"),
+        model: Some("opus"),
+        effort: Some("high"),
+        ..opts("claude")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      command.contains(" --model='opus' --effort 'high' "),
+      "{command}"
+    );
+    assert!(!command.contains("sonnet"));
+    let plain = build_auto_command(&opts("claude"), &files()).unwrap();
+    assert!(!plain.contains("--effort"));
+  }
+
+  #[test]
+  fn a_mode_sets_codexs_model_and_effort() {
+    let command = build_auto_command(
+      &AutoCommand {
+        // The session model names a Claude model; Codex ignores it.
+        session_model: Some("sonnet"),
+        model: Some("gpt-6"),
+        effort: Some("xhigh"),
+        ..opts("codex")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      command.contains("codex -m 'gpt-6' -c 'model_reasoning_effort=xhigh' -c "),
+      "{command}"
+    );
+    let plain = build_auto_command(
+      &AutoCommand {
+        session_model: Some("sonnet"),
+        ..opts("codex")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      plain.contains("codex -c \"developer_instructions="),
+      "{plain}"
+    );
+  }
+
+  #[test]
+  fn a_mode_sets_geminis_model() {
+    let command = build_auto_command(
+      &AutoCommand {
+        model: Some("gemini-3-pro-preview"),
+        // Gemini takes no effort at launch.
+        effort: Some("high"),
+        ..opts("gemini")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      command.contains("gemini -m 'gemini-3-pro-preview' --approval-mode auto_edit "),
+      "{command}"
+    );
+    assert!(!command.contains("high"));
+    let plain = build_auto_command(&opts("gemini"), &files()).unwrap();
+    assert!(plain.contains("gemini --approval-mode"), "{plain}");
+  }
+
+  #[test]
+  fn exports_profile_env_inside_the_agent_subshell() {
+    let env = [("CLAUDE_CONFIG_DIR".to_string(), "/data/it's".to_string())];
+    let command = build_auto_command(
+      &AutoCommand {
+        env: &env,
+        ..opts("claude")
+      },
+      &files(),
+    )
+    .unwrap();
+    let export =
+      "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; mkdir -p \"$CLAUDE_CONFIG_DIR\"; claude ";
+    assert!(command.contains(export), "{command}");
+    // Inside the subshell, so the terminal's own shell keeps its config.
+    assert!(command.find(" EXIT; ").unwrap() < command.find(export).unwrap());
+    assert!(!build_auto_command(&opts("claude"), &files())
+      .unwrap()
+      .contains("export CLAUDE_CONFIG_DIR"));
+  }
 
   #[test]
   fn appends_prompts_as_positional_arguments() {
@@ -510,6 +673,8 @@ mod tests {
       project: None,
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("You are operating inside a Treq workspace."));
     assert!(prompt.contains(
@@ -531,11 +696,13 @@ mod tests {
       project: None,
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("You are operating in the Treq home repository."));
     assert!(!prompt.contains("sibling workspaces"));
     assert!(prompt.contains("Supporting repositories: /repos/api, /repos/web."));
-    assert!(prompt.contains("treq agent start -r <repo> <branch> \"<prompt>\""));
+    assert!(prompt.contains("treq agent start -r <repo> <created-branch> \"<prompt>\""));
   }
 
   #[test]
@@ -549,6 +716,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       }),
       json!({
         "denyRead": ["/repos/app"],
@@ -564,6 +733,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       }),
       json!({ "allowRead": ["/repos/app"], "allowWrite": ["/repos/app"] })
     );
@@ -587,6 +758,8 @@ mod tests {
       project: Some(&project),
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("Treq project \"Checkout\""));
     assert!(prompt.contains("treq project status"));
@@ -605,6 +778,8 @@ mod tests {
       project: None,
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(!prompt.contains("Treq project"));
     assert!(!prompt.contains("treq project status"));
@@ -621,6 +796,8 @@ mod tests {
       project: Some(&project),
       app_instructions: Some("Be terse.\nPrefer TDD."),
       repo_instructions: Some("Use cargo nextest."),
+      mode_instructions: Some("Think it\nthrough."),
+      review: None,
     });
     let app = prompt
       .find("Application instructions: Be terse. Prefer TDD.")
@@ -629,7 +806,8 @@ mod tests {
       .find("Repository instructions: Use cargo nextest.")
       .unwrap();
     let proj = prompt.find("Project instructions:").unwrap();
-    assert!(app < repo && repo < proj);
+    let mode = prompt.find("Mode instructions: Think it through.").unwrap();
+    assert!(app < repo && repo < mode && mode < proj);
     assert!(!prompt.contains('\n'));
   }
 
@@ -642,6 +820,8 @@ mod tests {
       project: None,
       app_instructions: Some(" \n "),
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(!prompt.contains("Application instructions"));
     assert!(!prompt.contains("Repository instructions"));
@@ -661,6 +841,8 @@ mod tests {
       project: Some(&project),
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("Treq project \"Checkout\""));
     assert!(!prompt.contains("Project instructions"));
@@ -703,6 +885,8 @@ mod tests {
         project: Some(&project),
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       },
       &opts("claude"),
     )
@@ -743,6 +927,8 @@ mod tests {
         project: Some(&project),
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       }),
       json!({ "allowRead": ["/repos/app", "/docs/style.md"], "allowWrite": ["/repos/app"] })
     );
@@ -789,6 +975,21 @@ mod tests {
       "sys do the thing"
     );
     assert_eq!(cursor_prompt_file_contents("sys", None), "sys");
+  }
+
+  #[test]
+  fn adds_bundled_skill_dir_for_claude_only_without_project_skill() {
+    let fallback = build_auto_command(&opts("claude"), &files()).unwrap();
+    assert!(fallback.contains(" --add-dir '/tmp/treq-agent-1/skills'"));
+    let installed = build_auto_command(
+      &opts("claude"),
+      &AgentCliFiles {
+        claude_skill_path: Some("/ws/.claude/skills/treq".into()),
+        ..files()
+      },
+    )
+    .unwrap();
+    assert!(!installed.contains("--add-dir"));
   }
 
   #[test]
@@ -917,6 +1118,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some("hi"),
@@ -924,8 +1127,9 @@ mod tests {
       },
     )
     .unwrap();
-    assert!(prepared.command.contains(TASK_ARG));
-    assert!(!prepared.command.contains("hi'"));
+    let command = script(&prepared);
+    assert!(command.contains(TASK_ARG));
+    assert!(!command.contains("hi'"));
     let files = launch_files(&prepared);
     let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
     let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
@@ -949,6 +1153,8 @@ mod tests {
       project: None,
       app_instructions: None,
       repo_instructions: None,
+      mode_instructions: None,
+      review: None,
     };
     for _ in 0..2 {
       let prepared = prepare_auto_command(&paths, &opts("codex")).unwrap();
@@ -977,6 +1183,8 @@ mod tests {
           project: None,
           app_instructions: None,
           repo_instructions: None,
+          mode_instructions: None,
+          review: None,
         },
         &AutoCommand {
           pending_prompt: Some(&task),
@@ -989,24 +1197,22 @@ mod tests {
         "{agent}: {}",
         prepared.command
       );
+      let command = script(&prepared);
       let files = launch_files(&prepared);
       let task_file = files
         .iter()
         .find(|p| std::fs::read_to_string(p).ok().as_deref() == Some(task.as_str()))
         .unwrap_or_else(|| panic!("{agent}: no file holds the task"));
       assert!(
-        prepared.command.contains(&format!(
+        command.contains(&format!(
           "treq_task=$(cat -- {}; printf .); ",
           shell_quote(task_file)
         )),
-        "{agent}: {}",
-        prepared.command
+        "{agent}: {command}"
       );
-      assert!(prepared.command.contains(TASK_ARG), "{agent}");
-      assert!(prepared
-        .command
-        .contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
-      assert!(prepared.command.contains(&shell_quote(task_file)));
+      assert!(command.contains(TASK_ARG), "{agent}");
+      assert!(command.contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
+      assert!(command.contains(&shell_quote(task_file)));
       #[cfg(unix)]
       for (path, expected) in [(task_file, 0o600), (&prepared.file_paths[0], 0o700)] {
         use std::os::unix::fs::PermissionsExt;
@@ -1015,6 +1221,45 @@ mod tests {
       }
       super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
     }
+  }
+
+  /// Long workspace paths, a profile's config dir and the treq bin dir all
+  /// ride in the command; none of them may push the typed line past 1024.
+  #[test]
+  fn keeps_the_typed_command_short_with_long_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("w".repeat(200)).join("x".repeat(200));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let env = [("CLAUDE_CONFIG_DIR".to_string(), "c".repeat(300))];
+    let bin = "b".repeat(300);
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: workspace.to_str(),
+        repo_path: dir.path().to_str().unwrap(),
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &AutoCommand {
+        pending_prompt: Some("fix the bug"),
+        treq_bin_dir: Some(&bin),
+        env: &env,
+        model: Some("opus"),
+        effort: Some("medium"),
+        ..opts("claude")
+      },
+    )
+    .unwrap();
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+    assert!(
+      prepared.command.len() < 256,
+      "{}: {}",
+      prepared.command.len(),
+      prepared.command
+    );
   }
 
   /// The typed `trap` names each temp path, and macOS's `$TMPDIR` is long, so
@@ -1030,6 +1275,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some("fix the bug"),
@@ -1037,7 +1284,8 @@ mod tests {
       },
     )
     .unwrap();
-    let temp = std::env::temp_dir();
+    // Launch paths resolve symlinks: macOS's `/var` is `/private/var`.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
     let in_temp = prepared
       .file_paths
       .iter()
@@ -1045,6 +1293,47 @@ mod tests {
       .count();
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
     assert_eq!(in_temp, 1, "{:?}", prepared.file_paths);
+  }
+
+  #[test]
+  fn points_a_review_session_at_the_review_skill_with_repository_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = |review: Option<Review<'_>>| {
+      let prepared = prepare_auto_command(
+        &AgentPaths {
+          workspace_path: None,
+          repo_path: dir.path().to_str().unwrap(),
+          supporting_repo_paths: NONE,
+          project: None,
+          app_instructions: None,
+          repo_instructions: None,
+          mode_instructions: None,
+          review,
+        },
+        &opts("claude"),
+      )
+      .unwrap();
+      let temp = Path::new(&prepared.file_paths[0]);
+      let read = |p: &str| std::fs::read_to_string(temp.join(p)).ok();
+      let texts = (
+        read("prompt.txt").unwrap(),
+        read("skills/skills/treq-review/SKILL.md"),
+      );
+      super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+      texts
+    };
+
+    let (prompt, skill) = launch(Some(Review {
+      instructions: Some("Flag N+1 queries."),
+    }));
+    assert!(prompt.contains("load the treq-review skill"), "{prompt}");
+    let skill = skill.expect("a review session gets the review skill");
+    assert!(skill.contains("name: treq-review"));
+    assert!(skill.ends_with("Flag N+1 queries.\n"), "{skill}");
+
+    let (prompt, skill) = launch(None);
+    assert!(!prompt.contains("treq-review"), "{prompt}");
+    assert!(skill.is_none());
   }
 
   #[test]
@@ -1059,6 +1348,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       },
       &opts("claude"),
     )
@@ -1083,6 +1374,8 @@ mod tests {
         project: None,
         app_instructions: None,
         repo_instructions: None,
+        mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some(prompt),
@@ -1121,9 +1414,10 @@ mod tests {
   #[cfg(unix)]
   fn start_in_pty(shell: &str, prompt: &str) -> Option<String> {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
@@ -1132,7 +1426,8 @@ mod tests {
     let agent = bin.join("claude");
     std::fs::write(
       &agent,
-      "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nprintf %s \"$2\" > \"$TREQ_TEST_OUT\"\n",
+      // Renamed into place, so the file is whole once it exists.
+      "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nprintf %s \"$2\" > \"$TREQ_TEST_OUT.part\"\nmv \"$TREQ_TEST_OUT.part\" \"$TREQ_TEST_OUT\"\n",
     )
     .unwrap();
     std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1156,18 +1451,25 @@ mod tests {
     let mut child = pair.slave.spawn_command(cmd).unwrap();
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().unwrap();
-    std::thread::spawn(move || std::io::copy(&mut reader, &mut std::io::sink()));
+    let printed = std::sync::Arc::new(AtomicBool::new(false));
+    let shell_printed = printed.clone();
+    std::thread::spawn(move || {
+      let mut buf = [0u8; 4096];
+      while reader.read(&mut buf).is_ok_and(|n| n > 0) {
+        shell_printed.store(true, Ordering::SeqCst);
+      }
+    });
     let mut writer = pair.master.take_writer().unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    // The prompt is the shell's first output: it reads input from then on.
+    assert!(
+      crate::test_repo::wait_until(Duration::from_secs(10), || printed.load(Ordering::SeqCst)),
+      "{shell} printed no prompt"
+    );
     writer
       .write_all(normalize_command(&prepared.command).as_bytes())
       .unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !out.exists() && Instant::now() < deadline {
-      std::thread::sleep(Duration::from_millis(20));
-    }
-    std::thread::sleep(Duration::from_millis(50));
+    crate::test_repo::wait_until(Duration::from_secs(10), || out.exists());
     child.kill().ok();
     std::fs::read(&out)
       .ok()

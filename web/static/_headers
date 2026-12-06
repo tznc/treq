@@ -6,3 +6,7 @@
 /releases.json
   Cache-Control: public, max-age=300
   Access-Control-Allow-Origin: *
+
+# A generated dump of pages that are indexed on their own URLs.
+/llms-full.txt
+  X-Robots-Tag: noindex

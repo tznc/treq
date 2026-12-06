@@ -81,6 +81,9 @@ impl StateFilter {
 #[serde(rename_all = "camelCase")]
 pub struct Route {
   pub repo_path: String,
+  /// The project's repositories the view can switch between.
+  #[serde(default)]
+  pub repos: Vec<String>,
   pub tab: Tab,
   pub filter: StateFilter,
   /// The issue or pull request whose detail shows.
@@ -169,6 +172,8 @@ pub trait GithubHost: WorkspaceHost {
   fn change_pr(&self, repo: &str, number: u64, change: &PrChange) -> Result<(), String>;
   /// Adds (`on`) or removes the user's `content` reaction on a comment.
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String>;
+  /// Who `@` can mention in `repo` besides the thread's participants.
+  fn mentionable_users(&self, repo: &str) -> Result<Vec<String>, String>;
   fn create_issue(&self, repo: &str, title: &str, body: &str) -> Result<u64, String>;
   fn create_pr(
     &self,
@@ -269,6 +274,10 @@ impl GithubHost for Backend {
       PrChange::Reopen => gh::reopen_pr(repo, number),
       PrChange::Draft(draft) => gh::set_pr_draft(repo, number, *draft),
     }
+  }
+
+  fn mentionable_users(&self, repo: &str) -> Result<Vec<String>, String> {
+    core::github_cli::mentionable_users(repo)
   }
 
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String> {

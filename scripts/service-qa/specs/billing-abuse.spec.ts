@@ -17,6 +17,7 @@ import { clearBilling, grantPro } from "../billing";
 import { getAnonClient, getServiceClient } from "../clients";
 import { recordOutcome } from "../record";
 import {
+  cleanUpTestUser,
   createTestUser,
   deleteTestUser,
   signInWithEmailPassword,
@@ -559,6 +560,7 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
     const grant = await grantPro(admin, id);
     const { deleteAccount, deleteAccountStoreFor } =
       await import("../../../supabase/functions/delete-account/lib");
+    const { supabaseUsageReportStore } = await import("../../../supabase/functions/_shared/billing/usage-report");
     const { data: inst, error } = await admin
       .from("remote_instances")
       .insert({
@@ -609,7 +611,8 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
       method: "POST",
       authorization: "Bearer jwt",
       verifyUser: async () => ({ id }),
-      storeFor: (userId) => deleteAccountStoreFor(admin as never, userId),
+      storeFor: (userId) =>
+        deleteAccountStoreFor(admin as never, userId, (ownerUserId) => supabaseUsageReportStore(admin, { ownerUserId })),
       stripe: {
         request: async <T>(
           method: string,
@@ -663,7 +666,7 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
   } finally {
     if (!deleted) {
       await admin.from("remote_instances").delete().eq("owner_user_id", id);
-      await deleteTestUser(admin, id).catch(() => {});
+      await cleanUpTestUser(admin, id);
     }
     await clearBilling(admin, [id]);
   }

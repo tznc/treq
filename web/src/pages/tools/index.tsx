@@ -22,36 +22,12 @@ const tools = [
     tags: ['git', 'visualization'],
   },
   {
-    name: 'DAG Visualizer',
-    slug: 'dag-visualizer',
-    description:
-      'Map AI-aided engineering workflows as interactive DAGs. Edit prompts and slash skills per node.',
-    icon: '🔀',
-    tags: ['ai', 'workflow', 'dag'],
-  },
-  {
     name: 'Gherkin BDD Editor',
     slug: 'gherkin-editor',
     description:
       'Write BDD specs using a structured form. Organise features and scenarios, then export to .feature files. Saved locally in your browser.',
     icon: '🥒',
     tags: ['bdd', 'testing', 'gherkin'],
-  },
-  {
-    name: 'Vibe Idea Generator',
-    slug: 'vibe-idea-generator',
-    description:
-      'Throw buzzword-packed vibe coding ideas at the wall and see what sticks. A potato helps.',
-    icon: '🥔',
-    tags: ['fun', 'ideas', 'vibes'],
-  },
-  {
-    name: 'Rubber Duck Debugger',
-    slug: 'rubber-duck',
-    description:
-      'Explain your bug to a giant rubber duck. The duck will quack. You will solve it yourself.',
-    icon: '🦆',
-    tags: ['fun', 'debugging', 'rubber-duck'],
   },
   {
     name: 'Markdown Annotator',
@@ -91,7 +67,7 @@ export default function ToolsPage() {
         </div>
         <div className={styles.grid}>
           {tools.map((tool) => (
-            <Link key={tool.slug} to={`/tools/${tool.slug}`} className={styles.card}>
+            <Link key={tool.slug} to={`/tools/${tool.slug}`} className={styles.card ?? ''}>
               <div className={styles.cardIcon}>{tool.icon}</div>
               <div className={styles.cardBody}>
                 <h2 className={styles.cardTitle}>{tool.name}</h2>

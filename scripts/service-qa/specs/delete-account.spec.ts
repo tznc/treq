@@ -16,6 +16,7 @@ import {
   StripeApiError,
   type StripeClient,
 } from "../../../supabase/functions/_shared/billing/stripe-api";
+import { supabaseUsageReportStore } from "../../../supabase/functions/_shared/billing/usage-report";
 import type { ManagedComputeProvider } from "../../../supabase/functions/_shared/remote/provider";
 import {
   deleteAccount,
@@ -32,7 +33,7 @@ import {
 import { recordOutcome } from "../record";
 import {
   createTestUser,
-  deleteTestUser,
+  cleanUpTestUser,
   linkGithubRepo,
   signInWithEmailPassword,
   type TestUser,
@@ -43,6 +44,23 @@ type Stubs = {
   machinesDeleted: string[];
   linearRevoked: string[];
 };
+
+// A provider that records deleted machines; delete-account makes no other call.
+function machineDeleter(deleted: string[]): ManagedComputeProvider {
+  const unexpected = () => Promise.reject(new Error("delete-account only deletes machines"));
+  return {
+    createInstance: unexpected,
+    getInstance: unexpected,
+    wakeInstance: unexpected,
+    stopInstance: unexpected,
+    replaceInstance: unexpected,
+    async deleteInstance(providerId) {
+      deleted.push(providerId);
+    },
+    execOnMachine: unexpected,
+    ensureService: unexpected,
+  };
+}
 
 function stubStripe(calls: string[], failDelete = false): StripeClient {
   const canceled = new Set<string>();
@@ -77,14 +95,10 @@ function callDeleteAccount(
       const { data, error } = await getAnonClient().auth.getUser(token);
       return error || !data.user ? null : { id: data.user.id };
     },
-    storeFor: (userId) => deleteAccountStoreFor(admin, userId),
+    storeFor: (userId) =>
+      deleteAccountStoreFor(admin, userId, (ownerUserId) => supabaseUsageReportStore(admin, { ownerUserId })),
     stripe: stubStripe(stubs.stripeCalls, opts.stripeFails),
-    provider: () =>
-      ({
-        async deleteInstance(providerId: string) {
-          stubs.machinesDeleted.push(providerId);
-        },
-      }) as unknown as ManagedComputeProvider,
+    provider: () => machineDeleter(stubs.machinesDeleted),
     revokeLinearToken: async (token) => {
       stubs.linearRevoked.push(token);
     },
@@ -182,7 +196,7 @@ it("rejects callers without a valid token and changes nothing", async () => {
       details: { missing, forged },
     });
   } finally {
-    await deleteTestUser(admin, target.user.id).catch(() => {});
+    await cleanUpTestUser(admin, target.user.id);
   }
 }, 60000);
 
@@ -394,7 +408,7 @@ it("deletes only the caller and releases their billing, machines and integration
     });
   } finally {
     for (const user of [owner, bystander, teammate]) {
-      await deleteTestUser(admin, user.user.id).catch(() => {});
+      await cleanUpTestUser(admin, user.user.id);
     }
     for (const orgId of orgIds) {
       await admin.from("organizations").delete().eq("id", orgId);
@@ -460,7 +474,7 @@ it("keeps the account when Stripe fails and finishes on retry", async () => {
       details: { done, again, signInError: signInError?.message },
     });
   } finally {
-    await deleteTestUser(admin, user.user.id).catch(() => {});
+    await cleanUpTestUser(admin, user.user.id);
     await clearBilling(admin, [user.user.id]);
   }
 }, 60000);
@@ -501,7 +515,7 @@ it("serves delete-account over HTTP through the real Edge runtime", async () => 
       details: { anon: anon.status, ok: ok.status },
     });
   } finally {
-    await deleteTestUser(admin, user.user.id).catch(() => {});
-    await deleteTestUser(admin, bystander.user.id).catch(() => {});
+    await cleanUpTestUser(admin, user.user.id);
+    await cleanUpTestUser(admin, bystander.user.id);
   }
 }, 60000);

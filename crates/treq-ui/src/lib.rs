@@ -11,6 +11,7 @@ pub mod checkbox;
 pub mod copy_feedback;
 pub mod dialog;
 pub mod empty_state;
+pub mod fold_toggle;
 pub mod form;
 pub mod icon_button;
 pub mod image;
@@ -26,6 +27,7 @@ pub mod popover;
 pub mod press;
 pub mod row;
 pub mod section_header;
+pub mod selector;
 pub mod split_button;
 pub mod tabs;
 pub mod theme;
@@ -37,6 +39,7 @@ pub use card::{Card, CardFooter, CardHeader, CardVariant};
 pub use checkbox::{CheckKind, CheckState, Checkbox};
 pub use dialog::{handler, tab_key, trap_tab, ConfirmDialog, Dialog};
 pub use empty_state::{error_actions, EmptyState, Loading, Skeleton};
+pub use fold_toggle::FoldToggle;
 pub use form::{Field, FieldLayout, Form, FormActions, FormLayout, FormRow, FormSection};
 pub use icon_button::{IconButton, IconButtonSize};
 pub use input_group::InputGroup;
@@ -48,6 +51,7 @@ pub use picker::{Picker, PickerPlacement};
 pub use popover::{floating, Popover};
 pub use row::{Row, RowDensity, TOUCH_ROW_HEIGHT};
 pub use section_header::SectionHeader;
+pub use selector::SelectorExt;
 pub use split_button::SplitButton;
 pub use tabs::{Tab, Tabs, TabsStyle};
 
@@ -296,6 +300,8 @@ pub struct Button {
   selected: bool,
   /// On or off, for a toggle.
   pressed: Option<bool>,
+  /// Whether the menu it opens is open.
+  expanded: Option<bool>,
   style: StyleRefinement,
   hover_bg: Option<Hsla>,
   /// The accessible name: the first label, unless set with `aria_label`.
@@ -318,6 +324,7 @@ impl Button {
       on_hover: None,
       selected: false,
       pressed: None,
+      expanded: None,
       style: StyleRefinement::default(),
       hover_bg: None,
       name: None,
@@ -350,6 +357,12 @@ impl Button {
   /// trigger of a menu that is open.
   pub fn selected(mut self, selected: bool) -> Self {
     self.selected = selected;
+    self
+  }
+
+  /// Whether the menu it opens is open, read out as expanded or not.
+  pub fn expanded(mut self, open: bool) -> Self {
+    self.expanded = Some(open);
     self
   }
 
@@ -593,6 +606,7 @@ impl RenderOnce for Button {
         b.button_style(gpui_bootstrap::button::ButtonStyle::Link)
       })
       .when_some(self.name, |b, name| b.accessibility_label(name))
+      .when_some(self.expanded, |b, open| b.aria_expanded(open))
       .when_some(self.pressed, |b, on| {
         b.aria_toggled(if on {
           gpui::accesskit::Toggled::True
@@ -602,6 +616,8 @@ impl RenderOnce for Button {
       })
       .debug_selector(move || selector)
       .whitespace_nowrap()
+      // Sans, even under a mono parent such as a diff row.
+      .font_family(theme::SANS_FONT)
       .font_weight(gpui::FontWeight::MEDIUM)
       .rounded(zpx(theme::RADIUS_MD))
       .p_0()

@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { focusMain, openWorkspace, popupBox, settle, xPointer } from "./helpers.ts";
+import { focusMain, openWorkspace, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -21,15 +21,11 @@ function repoDir(): string {
   const roots = readdirSync(tmpdir())
     .filter((d) => d.startsWith("treq-qa-"))
     .map((d) => join(tmpdir(), d))
-    .filter((d) => {
-      try {
-        return statSync(join(d, "qa-extra.json")).isFile();
-      } catch {
-        return false;
-      }
-    })
+    .filter((d) => statSync(join(d, "qa-extra.json"), { throwIfNoEntry: false })?.isFile() ?? false)
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  return JSON.parse(readFileSync(join(roots[0], "qa-extra.json"), "utf8")).repo;
+  const root = roots[0];
+  if (!root) throw new Error("no QA fixture");
+  return JSON.parse(readFileSync(join(root, "qa-extra.json"), "utf8")).repo;
 }
 
 test("reset-to-remote: More menu item and its question", async ({ page }) => {
@@ -45,7 +41,7 @@ test("reset-to-remote: More menu item and its question", async ({ page }) => {
   await page.getByRole("button", { name: "More workspace actions" }).click();
   await settle(page, 900);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no More menu");
   await capture(page, {
     name: "20-reset-to-remote-menu",

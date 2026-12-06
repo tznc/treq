@@ -78,6 +78,8 @@ pub struct Github {
   pub review: Option<u64>,
   /// Bumped to read the selected PR again once a review was submitted.
   pub reload: u64,
+  /// The project's repository the view shows, when not the window's.
+  pub repo: Option<String>,
 }
 
 impl Github {
@@ -89,6 +91,7 @@ impl Github {
       creating: false,
       review: None,
       reload: 0,
+      repo: None,
     }
   }
 }
@@ -243,6 +246,8 @@ pub struct Prefs {
   pub sidebar_width: f32,
   /// `default_agent`, which a remote repository's sessions start.
   pub default_agent: Option<String>,
+  /// The agent profiles and each agent's default profile, by setting key.
+  pub agent_settings: std::collections::HashMap<String, String>,
 }
 
 impl Default for Prefs {
@@ -253,6 +258,7 @@ impl Default for Prefs {
       zoom: DEFAULT_ZOOM,
       sidebar_width: DEFAULT_SIDEBAR_WIDTH,
       default_agent: None,
+      agent_settings: Default::default(),
     }
   }
 }
@@ -488,6 +494,8 @@ pub struct Model {
   pub skill_install: Option<String>,
   /// The confirmation on screen, over everything else.
   pub confirm: Option<Confirm>,
+  /// Where back and forward go.
+  pub history: super::history::History,
 }
 
 /// A workspace to select once the window's data lists it.
@@ -508,6 +516,30 @@ impl Model {
       main_repo: repo.unwrap_or_default(),
       ..Self::default()
     }
+  }
+
+  /// The project's repositories: the main one, then the supporting ones
+  /// that still exist.
+  pub fn project_repos(&self, data: &Data) -> Vec<String> {
+    std::iter::once(self.main_repo.clone())
+      .chain(
+        data
+          .supporting()
+          .iter()
+          .filter(|r| r.exists)
+          .map(|r| r.path.clone()),
+      )
+      .collect()
+  }
+
+  /// The repository the GitHub view shows: the one picked in its header
+  /// while the project still has it, else the window's.
+  pub fn github_repo(&self, github: &Github, data: &Data) -> String {
+    github
+      .repo
+      .clone()
+      .filter(|r| self.project_repos(data).contains(r))
+      .unwrap_or_else(|| self.repo().to_string())
   }
 
   /// `repoPath`: the repository on screen.
@@ -723,8 +755,7 @@ impl Model {
     }
     self.last_index = Some(index);
     if toggle {
-      // The open workspace's row is highlighted too, so the first Ctrl+click
-      // adds to it rather than starting a selection without it.
+      // The open row counts as selected, so the first Ctrl+click adds to it, not a new selection.
       let shown = !matches!(
         self.page,
         Page::Github(_) | Page::Linear | Page::Settings { .. }
@@ -1062,6 +1093,9 @@ impl Model {
       self.prefs.sidebar_width = width.round().clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
     }
     self.prefs.default_agent = get("default_agent").filter(|a| !a.is_empty());
+    self.prefs.agent_settings = profile_setting_keys()
+      .filter_map(|key| Some((key.clone(), get(&key)?)))
+      .collect();
     self.collapsed = get(&collapsed_key(&self.main_repo))
       .and_then(|raw| serde_json::from_str(&raw).ok())
       .unwrap_or_default();
@@ -1082,6 +1116,22 @@ impl Model {
 /// A workspace's checkout (`getFullWorkspacePath`).
 pub fn full_path(workspace: &Workspace) -> String {
   crate::core::context_menu::full_workspace_path(workspace)
+}
+
+/// The settings that name agent profiles and each agent's default profile.
+pub fn profile_setting_keys() -> impl Iterator<Item = String> {
+  use crate::core::agent_profiles;
+  [
+    agent_profiles::PROFILES_SETTING.to_string(),
+    crate::core::agent_modes::MODES_SETTING.to_string(),
+  ]
+  .into_iter()
+  .chain(
+    crate::core::agent_launch::AGENTS
+      .iter()
+      .filter(|(id, _)| agent_profiles::supports_profiles(id))
+      .map(|(id, _)| agent_profiles::default_setting(id)),
+  )
 }
 
 /// The setting the folded groups of a main repository are kept under.
