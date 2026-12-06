@@ -5365,8 +5365,7 @@ fn resolve_workspace_diff_base_revision(
     let current_tip = repo
       .commit_id(&workspace_revision)
       .map_err(|e| format!("Failed to resolve workspace tip: {}", e))?;
-    // A stored base rewritten outside treq is hidden or off the branch, and its
-    // fork point with the tip is an old base or several commits.
+    // A base rewritten outside treq is hidden or off the branch; its fork point is old or commits back.
     if current_tip != base_revision
       && repo
         .is_ancestor(&base_revision, &workspace_revision)

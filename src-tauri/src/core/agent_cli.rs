@@ -542,8 +542,7 @@ mod tests {
   #[cfg(unix)]
   #[test]
   fn temp_dir_paths_are_canonical() {
-    // macOS TMPDIR is /var/folders/..., a symlink to /private/var/...; agents
-    // resolve it, so allow rules on the unresolved path would not match.
+    // macOS TMPDIR /var/folders/... links to /private/var/...; agents resolve it, so rules use that path.
     let files = write_agent_cli_files("prompt", None, None, None).expect("write");
     let canonical = Path::new(&files.dir).canonicalize().expect("canonicalize");
     assert_eq!(Path::new(&files.dir), canonical);
