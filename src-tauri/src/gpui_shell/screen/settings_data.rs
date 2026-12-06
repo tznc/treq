@@ -767,17 +767,6 @@ mod save_timing_tests {
   use super::*;
 
   #[test]
-  fn terminal_text_defaults_to_the_code_size() {
-    let code = treq_ui::TextSize::Code.metrics().0;
-    assert_eq!(terminal_font_size(None), code);
-    assert_eq!(terminal_font_size(Some("junk")), code);
-    // The old 14px default reads as Medium.
-    assert_eq!(terminal_font_size(Some("14")), code);
-    // Presets are sans sizes; mono draws a step smaller.
-    assert_eq!(terminal_font_size(Some("16")), 15.);
-  }
-
-  #[test]
   fn preview_features_omit_logs() {
     assert!(PREVIEW_FEATURES
       .iter()

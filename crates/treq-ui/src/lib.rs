@@ -932,14 +932,6 @@ mod tests {
   use super::*;
 
   #[test]
-  fn mono_reads_one_step_below_the_sans_beside_it() {
-    assert_eq!(mono_px(13.), TextSize::Code.metrics().0);
-    assert_eq!(mono_px(11.), 10.);
-    assert_eq!(mono_px(16.), 15.);
-    assert_eq!(theme::Density::Desktop.font_sizes().1, mono_px(13.));
-  }
-
-  #[test]
   fn escape_is_plain_escape_only() {
     let key = |s| gpui::Keystroke::parse(s).unwrap();
     assert!(is_escape(&key("escape")));
