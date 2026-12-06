@@ -2312,7 +2312,9 @@ fn terminal_height_drag_fits_the_grid_in_one_frame(cx: &mut TestAppContext) {
 /// than the end of the row, so a sidebar shell sits beside its agent.
 #[gpui::test]
 fn a_new_shell_sits_after_its_workspaces_terminals(cx: &mut TestAppContext) {
-  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  use gpui_testing_library::{by, within, TextMatch};
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // The agent opens first, so the shells come after it.
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   set_terminal(
     &mut h,
@@ -2324,34 +2326,27 @@ fn a_new_shell_sits_after_its_workspaces_terminals(cx: &mut TestAppContext) {
       ],
     }),
   );
-  let shells: Vec<String> = host
-    .calls()
+  // Each column, in reading order, with the workspace its chip names.
+  let columns: Vec<(String, String)> = h
+    .rendered()
+    .get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))
     .iter()
-    .filter_map(|c| c.strip_prefix("spawn ").and_then(|c| c.split(' ').next()))
-    .filter(|id| id.starts_with("shell-"))
-    .map(str::to_string)
+    .map(|column| {
+      let chip =
+        within(column).get_by_role(by::role(gpui::Role::Button).name(TextMatch::regex("^Go to ")));
+      (
+        column.name().unwrap_or_default(),
+        chip.name().unwrap_or_default(),
+      )
+    })
     .collect();
-  let left = |h: &mut Harness, id: &str| {
-    f32::from(
-      h.cx
-        .debug_bounds(Box::leak(format!("terminal-column-{id}").into_boxed_str()))
-        .expect("column")
-        .left(),
-    )
-  };
-  let login = shells
-    .iter()
-    .find(|s| s.contains("-login-"))
-    .expect("login shell");
-  let home = shells
-    .iter()
-    .find(|s| !s.contains("-login-"))
-    .expect("home shell");
-  let agent = left(&mut h, "agent-3");
-  let login_x = left(&mut h, login);
-  let home_x = left(&mut h, home);
-  assert!(
-    agent < login_x && login_x < home_x,
-    "{agent} {login_x} {home_x}"
+  let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+  assert_eq!(
+    columns,
+    vec![
+      pair("Claude 1 terminal", "Go to Add login"),
+      pair("Shell terminal", "Go to Add login"),
+      pair("Shell terminal", "Go to main"),
+    ]
   );
 }
