@@ -926,7 +926,7 @@ fn checks_label(status: Option<&str>, passed: usize, total: usize) -> String {
 
 #[cfg(test)]
 mod remote_header_tests {
-  use std::{sync::Arc, time::Duration};
+  use std::sync::Arc;
 
   use super::*;
   use crate::gpui_shell::remote_repo::tests::{repository, workspace_json, FakeTransport};
@@ -945,9 +945,8 @@ mod remote_header_tests {
     .unwrap()
   }
 
-  fn answered(latency: Duration) -> (Remote, Arc<FakeTransport>) {
+  fn answered() -> (Remote, Arc<FakeTransport>) {
     let transport = Arc::new(FakeTransport::default());
-    *transport.latency.lock().unwrap() = latency;
     transport.answer(
       "ListWorkspaces",
       serde_json::json!([workspace_json(3, "feat", "feat/x")]),
@@ -981,8 +980,15 @@ mod remote_header_tests {
 
   #[test]
   fn a_workspace_header_reads_everything_side_by_side() {
-    let (remote, transport) = answered(Duration::from_millis(40));
-    let header = read_remote_header(&remote, &route(Some(3)));
+    let (remote, transport) = answered();
+    // Reads stay in flight until released, so two are in flight at once only if they run side by side.
+    transport.hold(true);
+    let header = std::thread::scope(|scope| {
+      let header = scope.spawn(|| read_remote_header(&remote, &route(Some(3))));
+      transport.wait_for_reads(2);
+      transport.hold(false);
+      header.join().unwrap()
+    });
     assert_eq!(header.workspace.map(|w| w.id), Some(3));
     assert_eq!(
       kinds(&transport),
@@ -1003,7 +1009,7 @@ mod remote_header_tests {
 
   #[test]
   fn a_workspace_on_the_default_branch_counts_changed_files_instead() {
-    let (remote, transport) = answered(Duration::ZERO);
+    let (remote, transport) = answered();
     transport.answer(
       "ListWorkspaces",
       serde_json::json!([workspace_json(3, "main", "main")]),
@@ -1015,7 +1021,7 @@ mod remote_header_tests {
 
   #[test]
   fn the_home_header_reads_the_changed_files_with_the_rest() {
-    let (remote, transport) = answered(Duration::ZERO);
+    let (remote, transport) = answered();
     transport.answer("ListChanges", serde_json::json!([]));
     read_remote_header(&remote, &route(None));
     assert_eq!(
