@@ -2751,6 +2751,66 @@ fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
   assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
 }
 
+fn changes_host_with_markdown() -> FakeHost {
+  let mut host = changes_host();
+  if let Some(diff) = host.working.as_mut() {
+    let mut md = diff.uncommitted_files[0].clone();
+    md.path = "README.md".into();
+    diff.uncommitted_files.push(md);
+    let mut md = diff.hunks_by_file[0].clone();
+    md.path = "README.md".into();
+    md.hunks[0].header = "@@ -1,2 +1,2 @@".into();
+    md.hunks[0].lines = vec![
+      " # Title".into(),
+      "-Old **text**".into(),
+      "+New **text**".into(),
+    ];
+    diff.hunks_by_file.push(md);
+  }
+  host
+}
+
+/// A Markdown file's card switches between its diff and its hunks drawn as
+/// Markdown, removed and added text marked; other files offer no preview.
+#[gpui::test]
+fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let preview = || by::role(gpui::Role::Group).name("Preview of README.md");
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  assert!(!h.shows(gpui::Role::Tab, "Preview"));
+
+  let (mut h, host) = workspace_harness(cx, changes_host_with_markdown(), changes_route());
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(h.rendered().query_by_role(preview()).is_none());
+  h.click("markdown-preview-README.md");
+  let screen = h.rendered();
+  let card = screen.get_by_role(preview());
+  let blocks: Vec<String> = within(&card)
+    .get_all_by_role(by::role(gpui::Role::Group))
+    .iter()
+    .filter_map(|block| block.name())
+    .collect();
+  assert_eq!(
+    blocks,
+    vec![
+      "Unchanged: # Title".to_string(),
+      "Removed: Old **text**".to_string(),
+      "Added: New **text**".to_string(),
+    ]
+  );
+  // The preview draws the hunks it has, not the whole file.
+  assert!(
+    !host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read lines README.md")),
+    "{:?}",
+    host.calls()
+  );
+  h.click("markdown-code-README.md");
+  assert!(h.rendered().query_by_role(preview()).is_none());
+}
+
 /// The tooltips that showed after resting on the element `id`.
 fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
   use crate::gpui_shell::popup::PopupRequest;
