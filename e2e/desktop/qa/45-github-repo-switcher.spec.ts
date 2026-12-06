@@ -31,7 +31,7 @@ test("github-repo-switcher: header menu switches the repository", async ({ page 
     name: "45-github-repo-switcher-02-open",
     title: "Repository switcher open",
     expectations: [
-      "A menu under the picker, headed Repository, lists the main repository and docs-site, each with its path",
+      "A menu under the picker, headed Repository, lists the main repository and docs-site by name, with no paths",
       "The repository on screen has a check",
     ],
   });
@@ -43,7 +43,7 @@ test("github-repo-switcher: header menu switches the repository", async ({ page 
     name: "45-github-repo-switcher-03-switched",
     title: "GitHub view on docs-site",
     expectations: [
-      "The menu is closed and the picker shows docs-site, which has no GitHub remote",
+      "The menu is closed and the picker shows docs-site at the same fixed width",
       "The sidebar's selection is unchanged: only the GitHub view switched",
     ],
   });

@@ -505,7 +505,7 @@ impl GithubView {
           .aria_label("Repository")
           .top(zpx(32.))
           .left_0()
-          .min_w(zpx(256.))
+          .right_0()
           .dismiss_with("github-repo-switcher", cx, |view, cx| {
             view.close_popover(Popover::Repos, cx)
           })
@@ -517,7 +517,6 @@ impl GithubView {
               self.repo_label(path),
               p,
             )
-            .description(path.clone())
             .checked(*path == current)
             .on_click(cx.listener(move |view, _, _, cx| {
               view.popover = None;
@@ -529,8 +528,11 @@ impl GithubView {
       .with_priority(3)
     });
     Some(
+      // A fixed width, so the header doesn't shift between repositories.
       div()
         .relative()
+        .w(zpx(240.))
+        .flex_none()
         .child(picker)
         .children(menu)
         .into_any_element(),
