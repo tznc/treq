@@ -19,7 +19,7 @@ Treq is a Stacking ADE built around dependent workspaces, human review, automati
 
 | | Treq | Conductor |
 | --- | --- | --- |
-| Positioning | Stacking ADE, open-source Graphite alternative | Parallel Claude Code, Codex and Cursor agents in isolated workspaces on your Mac |
+| Positioning | Stacking ADE, open-source Graphite alternative | Parallel Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity agents in isolated workspaces on your Mac |
 | Platform | Desktop app for macOS, Windows, and Linux | Mac-first desktop app |
 | Isolation model | Jujutsu workspaces over a colocated Git repo | Per-task workspace, branch, files, terminal, and diff |
 | Review surface | PR-style diffs with comments sent back to the agent | Diff and review path per task |
@@ -28,7 +28,7 @@ Treq is a Stacking ADE built around dependent workspaces, human review, automati
 | Agent support | Claude, Codex, Cursor, Copilot, Devin and Gemini | Claude Code, Codex, Cursor, OpenCode, Muse Code, and Antigravity |
 | Cloud | Not shipped | Cloud workspaces on paid plans |
 | Open source | Apache 2.0 | No public OSS repo surfaced |
-| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Download-first, public self-serve pricing not disclosed |
+| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Free today; cloud workspaces need Pro, Team or Enterprise |
 
 ## What Each Product Does
 
@@ -59,7 +59,7 @@ Conductor's public strength is commercial and product momentum. It presents a cl
 
 Treq's workflow starts with the stack. A workspace can target another workspace, so dependent changes retain their merge order while agents work. That is how Treq splits a large feature into smaller PRs without letting them drift. Review comments return to the agent. Automatic rebasing keeps higher layers current when a lower layer changes. Conflicts stay inside [changes and reviews](/docs/concepts/changes-and-reviews), not a separate merge ritual.
 
-Platform scope also differs. Conductor's Mac-first story is the product. Treq ships desktop builds for macOS, Windows, and Linux, so teams with mixed machines can use the same workflow. Treq's open-source packaging makes inspection and contribution part of the adoption path. Cloud workspaces exist as early access in Conductor's public materials. Treq's public cloud story is GitHub integration on the [roadmap](/roadmap), not a hosted agent farm.
+Platform scope also differs. Conductor's Mac-first story is the product. Treq ships desktop builds for macOS, Windows, and Linux, so teams with mixed machines can use the same workflow. Treq's open-source packaging makes inspection and contribution part of the adoption path. Conductor offers cloud workspaces on its Pro, Team and Enterprise plans. Treq's public cloud story is GitHub integration on the [roadmap](/roadmap), not a hosted agent farm.
 
 Treq review drafts live in a local database on your machine. Conductor does not match that local-only review model in public copy. That matters if you do not want first-pass agent review sitting in a hosted product.
 
@@ -67,7 +67,7 @@ Treq review drafts live in a local database on your machine. Conductor does not 
 
 Treq's desktop app is free and open source under Apache 2.0. [Pricing](/pricing) lists Free, Pro at $15 per user per month, and Team at $199 per month for 5 members plus $8 for each extra member. The desktop workspace manager stays free on every plan.
 
-Conductor's site is download-first. Launch copy has described free use with an existing Claude login. Team and commercial terms also exist. Public self-serve pricing is not a clear bottom-funnel page in the same way as products with published Pro tiers.
+Conductor is free right now. Asked how it makes money, its [FAQ](https://www.conductor.build/docs/faq) says "Right now we don't" and that it plans to charge later for collaboration features for teams. Cloud workspaces need a Pro, Team or Enterprise plan. The [Cloud FAQ](https://www.conductor.build/docs/cloud/faq) says they cost no additional fee today, with usage-based pricing for cloud compute planned. Team plans are invite-only. Checked December 5, 2026.
 
 Model and agent usage fees remain separate in both cases.
 
