@@ -1425,6 +1425,8 @@ impl Sidebar {
                 .update(cx, |this, cx| {
                   this.menu_generation += 1;
                   this.project_menu_open = true;
+                  // A click closes the tooltip, as header buttons do.
+                  this.tooltip = None;
                   cx.notify();
                 })
                 .ignore_closed();
