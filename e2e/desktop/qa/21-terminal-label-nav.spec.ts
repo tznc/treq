@@ -2,7 +2,7 @@
 // `+N -N` counts go to its Changes tab.
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/alerting-logs";
@@ -15,7 +15,7 @@ const selectedRow = (page: Page, branch: string) =>
 test("terminal label: name and diff counts navigate", async ({ page }) => {
   await openWorkspace(page, OTHER);
   await row(page, OTHER).hover();
-  await row(page, OTHER).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, OTHER), "Start agent");
   await settle(page, 3000);
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");

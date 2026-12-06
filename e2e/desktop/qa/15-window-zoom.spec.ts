@@ -2,7 +2,7 @@
 // window's minimum size.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 
@@ -53,7 +53,7 @@ test("window-zoom: terminal text follows the UI zoom", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("PS1='$ '; clear; echo zoom-check-0123456789\n");
