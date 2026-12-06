@@ -1,0 +1,60 @@
+---
+sidebar_position: 16
+slug: /guides/amp-pricing
+title: "Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs"
+description: Amp Code pricing explained. Free Hobby tier with your own keys, Megawatt at $20 a month with credits and Orb minutes, team billing and Enterprise.
+---
+
+# Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs
+
+_Amp charges nothing to use your own keys or subscriptions. Paid tiers buy Amp credits for hosted models and minutes on Amp's cloud machines._
+
+Amp is a coding agent that runs threads on your machine, on cloud machines it calls Orbs, or on runners you connect. Its bill has two meters: Amp credits for models served by Amp, and Orb minutes for hosted compute. Prices below are from the [Amp pricing page](https://ampcode.com/pricing) and [pricing docs](https://ampcode.com/docs/pricing) as of December 5, 2026.
+
+## Plans
+
+| Plan | Price | Included each month | Adds |
+| --- | --- | --- | --- |
+| Hobby | $0 | Nothing. Amp credits and hosted Orbs at list price | Your own keys and subscriptions, free self-hosted Orbs and runners |
+| Megawatt | $20 per month | $20 of Amp credits and 45,000 Orb minutes | Unlimited repositories and your own domains for Portals |
+| Megawatt 50 | $50 per month | 2.5 times Megawatt's agent and Orb usage | The same features as Megawatt |
+| Gigawatt | Not listed | $200 of Amp credits | The same features as Megawatt |
+| Teams | No extra charge | Each member's own tier | Shared billing, pooled credits, admin controls and SAML or OIDC SSO |
+| Enterprise | Custom | Custom rates for Orbs and inference | SCIM, audit logs, SIEM, network and MCP controls |
+
+Students and teachers can get Megawatt for $10 per month. SSO on Teams needs at least one paid member.
+
+## Amp Credits
+
+Amp credits pay for models Amp serves from OpenAI, Anthropic, xAI, Google and open model providers. They also cover web search, page reading, image generation and dictation. For individuals and non-enterprise workspaces, Amp adds no markup to the provider's API price.
+
+Included usage resets each monthly billing period and does not roll over. Credits you buy on top expire twelve months after purchase.
+
+## Your Own Keys and Subscriptions
+
+On Hobby, Megawatt and Teams you can point Amp at your own API keys or at a ChatGPT, Claude or other subscription. Amp adds no fees or limits to that usage, and the provider bills you directly. Enterprise does not allow personal subscriptions.
+
+## Orbs
+
+Orbs are Amp's hosted cloud machines. Amp bills them by the minute while they run and stops when an idle Orb pauses. A paused Orb costs nothing. Self-hosted Orbs and runners are free on every tier except Enterprise, which pays per minute at custom rates. The pricing page does not publish the per-minute rate for hosted Orbs on Hobby.
+
+## Which Plan Fits
+
+- **You already pay for Claude or ChatGPT:** Hobby, with your subscription.
+- **You want hosted models and a cloud machine:** Megawatt.
+- **Several agents in Orbs most days:** Megawatt 50, or Gigawatt for more credits.
+
+[Best Coding Agent CLIs](/compare/best-coding-agent-clis) compares Amp with Claude Code, Codex and OpenCode. [Warp pricing](./warp-pricing.mdx) shows a similar split between a free client and paid agent usage.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Amp pricing](https://ampcode.com/pricing)
+- [Amp pricing docs](https://ampcode.com/docs/pricing)
+
+## Next Steps
+
+- [Claude Code pricing](./claude-code-pricing.mdx): the subscription Amp can sign in with
+- [Sandbox Providers for Coding Agents](/compare/sandbox-providers-for-coding-agents): other places to run agents in the cloud
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one

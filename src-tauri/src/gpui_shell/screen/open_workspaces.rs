@@ -14,6 +14,7 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::{
   base::TestSupportExt as _,
@@ -264,8 +265,7 @@ impl OpenWorkspacesDialog {
       errors: Vec::new(),
       dismissed: false,
     };
-    // A repository seen before lists its pull requests at once, without
-    // waiting for the remote to be read again.
+    // A repository seen before lists its PRs at once, without waiting to read the remote again.
     let repo = view.route.repo_path.clone();
     if let Some(name) = cache(cx).remote_names.get(&repo).cloned() {
       view.github = Some(name);
@@ -288,8 +288,7 @@ impl OpenWorkspacesDialog {
   /// the remote's latest.
   fn load(&mut self, cx: &mut Context<Self>) {
     let (host, route) = (self.host.clone(), self.route.clone());
-    // The pull request list needs only the remote, a file read: it does not
-    // wait for the branches and settings behind jj.
+    // The PR list needs only the remote, a file read, not jj's branches and settings.
     cx.spawn({
       let (host, route) = (host.clone(), route.clone());
       async move |this, cx| {
@@ -512,8 +511,7 @@ impl OpenWorkspacesDialog {
     }
     self.query = query;
     if self.github.is_some() {
-      // Searching from the first keystroke: the debounce counts as the wait,
-      // and an answer for the old query no longer lands.
+      // Searching from the first keystroke: the debounce is the wait. Stale answers don't land.
       self.prs.start();
       cx.notify();
     }
@@ -615,6 +613,7 @@ impl OpenWorkspacesDialog {
     });
     let from_issues = data::issue_targets(
       &self.route.repo_path,
+      &self.pattern,
       &self.chosen_issues,
       &self.open_branches,
       &self.linear_branches,
@@ -915,14 +914,10 @@ impl OpenWorkspacesDialog {
         .min_w_0()
         .gap_1p5()
         .child(field_label(label))
-        .child(
-          div()
-            .debug_selector(move || selector.into())
-            .child(ui::text(
-              Textarea::new(area).aria_label(label).disabled(self.pending),
-              TextSize::Sm,
-            )),
-        )
+        .child(div().selector(selector).child(ui::text(
+          Textarea::new(area).aria_label(label).disabled(self.pending),
+          TextSize::Sm,
+        )))
     };
     div()
       .flex()
@@ -941,8 +936,7 @@ impl OpenWorkspacesDialog {
           )
           .child(
             div()
-              .id("open-workspaces-stack-on")
-              .debug_selector(|| "open-workspaces-stack-on".into())
+              .selector("open-workspaces-stack-on")
               .w(zpx(240.))
               .map(|this| match select {
                 Some(state) => this.child(ui::text(
@@ -1025,7 +1019,7 @@ impl OpenWorkspacesDialog {
           .child(field_label("Workspaces"))
           .child(
             div()
-              .debug_selector(|| "open-workspaces-lines".into())
+              .selector("open-workspaces-lines")
               .child(ui::text(
                 Textarea::new(lines)
                   .aria_label("Workspaces")
@@ -1041,7 +1035,7 @@ impl OpenWorkspacesDialog {
       .when(!self.errors.is_empty(), |this| {
         this.child(
           ui::text(div(), TextSize::Sm)
-            .debug_selector(|| "open-workspaces-errors".into())
+            .selector("open-workspaces-errors")
             .flex()
             .flex_col()
             .gap_1()
@@ -1092,8 +1086,7 @@ impl OpenWorkspacesDialog {
   ) -> impl IntoElement {
     let muted = p.muted;
     let rows = checks.len() + self.chosen.len() + self.chosen_issues.len();
-    // The invalid count goes under the summary, so neither runs under the
-    // buttons.
+    // The invalid count goes under the summary, so neither runs under the buttons.
     div()
       .relative()
       .flex()
@@ -1113,8 +1106,7 @@ impl OpenWorkspacesDialog {
       })
       .child(
         ui::text(div(), TextSize::Sm)
-          .id("open-workspaces-status")
-          .debug_selector(|| "open-workspaces-status".into())
+          .selector("open-workspaces-status")
           .role(gpui::Role::Status)
           .aria_label(SharedString::from(status.clone()))
           .aria_expanded(self.lines_open)
@@ -1183,6 +1175,7 @@ impl OpenWorkspacesDialog {
       .chain(
         data::issue_targets(
           repo_path,
+          &self.pattern,
           &self.chosen_issues,
           &self.open_branches,
           &self.linear_branches,
@@ -1199,8 +1192,7 @@ impl OpenWorkspacesDialog {
     deferred(
       anchored().anchor(gpui::Anchor::BottomLeft).child(
         div()
-          .id("open-workspaces-lines-popover")
-          .debug_selector(|| "open-workspaces-lines-popover".into())
+          .selector("open-workspaces-lines-popover")
           .role(gpui::Role::List)
           .aria_label("Workspaces to open")
           .mb_1()
@@ -1265,8 +1257,7 @@ impl OpenWorkspacesDialog {
     };
     // A rule so the tabs do not read as one of the list's filters.
     let divider = div()
-      .id("open-workspaces-integrations-divider")
-      .debug_selector(|| "open-workspaces-integrations-divider".into())
+      .selector("open-workspaces-integrations-divider")
       .h(zpx(1.))
       .w_full()
       .flex_none()
@@ -1580,8 +1571,7 @@ fn pane(
         )
         .when(picked > 0, |this| {
           this.child(
-            // Short label (['count']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .text_color(p.muted_foreground)
               .child(format!("{picked} selected")),
@@ -1597,7 +1587,7 @@ fn pane(
           div()
             .flex_1()
             .min_w_0()
-            .debug_selector(move || format!("{id}-search"))
+            .selector(format!("{id}-search"))
             .child(ui::text(
               Styled::h(
                 search.prefix(ui::icon(theme::ICON_SEARCH, 14., p.muted_foreground)),
@@ -1914,8 +1904,7 @@ impl Render for OpenWorkspacesDialog {
         "Create a workspace for each line."
       })
       .focus(&self.focus)
-      // Escape closes the lines popover first; a click outside waits
-      // while workspaces are created.
+      // Escape closes the lines popover first. A click outside waits while workspaces are created.
       .on_close(ui::handler(cx, |view, _, cx| {
         if view.lines_open {
           view.close_lines(cx);

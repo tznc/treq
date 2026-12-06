@@ -113,9 +113,11 @@ export function parseCloudflareCredential(key: string): ParsedCredential {
   if (key.startsWith("https://")) return parseBridge(key);
   const bar = key.indexOf("|");
   const account = bar >= 0 ? key.slice(0, bar) : key;
-  const m = account.match(/^([0-9A-Za-z]{1,64}):([A-Za-z0-9_-]{1,512})$/);
-  if (!m) throw new ProviderError("invalid_request", "Cloudflare key must be <account id>:<api token>");
-  const base = { accountId: m[1], apiToken: m[2] };
+  const [, accountId, apiToken] = account.match(/^([0-9A-Za-z]{1,64}):([A-Za-z0-9_-]{1,512})$/) ?? [];
+  if (!accountId || !apiToken) {
+    throw new ProviderError("invalid_request", "Cloudflare key must be <account id>:<api token>");
+  }
+  const base = { accountId, apiToken };
   return bar >= 0 ? { ...base, ...parseBridge(key.slice(bar + 1)) } : base;
 }
 
@@ -181,7 +183,7 @@ export async function provisionBridge(
         Authorization: `Bearer ${account.apiToken}`,
         ...(isForm || body === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
+      body: isForm ? body : body === undefined ? null : JSON.stringify(body),
     }, 60_000);
     if (okStatuses.includes(response.status)) {
       await response.body?.cancel();
@@ -286,7 +288,7 @@ export class CloudflareProvider implements SandboxProvider {
     return providerFetch(this.fetchImpl, "Cloudflare bridge", this.url(path), {
       method,
       headers: { Authorization: `Bearer ${this.config.token}`, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
     }, timeoutMs);
   }
 

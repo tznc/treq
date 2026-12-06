@@ -71,7 +71,11 @@ function SearchBarInner() {
         onChange={e => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
         onFocus={() => {
-          if (!db) getDb().then(setDb).catch(() => {});
+          if (!db) {
+            getDb().then(setDb).catch(() => {
+              // Prefetch only: getDb resets after a failure, and runQuery retries and logs it.
+            });
+          }
           if (results.length > 0) setOpen(true);
         }}
         aria-label="Search..."
@@ -82,7 +86,7 @@ function SearchBarInner() {
             <Link
               key={i}
               to={r.url}
-              className={styles.result}
+              className={styles.result ?? ''}
               onClick={() => { setOpen(false); setQuery(''); }}
             >
               <div
@@ -100,7 +104,7 @@ function SearchBarInner() {
           {query.trim() && (
             <Link
               to={`/search?q=${encodeURIComponent(query.trim())}`}
-              className={styles.seeAll}
+              className={styles.seeAll ?? ''}
               onClick={() => setOpen(false)}
             >
               See all results for "{query}"

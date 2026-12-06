@@ -1,0 +1,50 @@
+---
+sidebar_position: 6
+slug: /guides/windsurf-pricing
+title: "Windsurf pricing: Devin Desktop plans and limits"
+description: Windsurf pricing after the rename to Devin Desktop. Free, Pro at $20, Max at $200 and Teams at $80 a month, and how the usage quota works.
+---
+
+# Windsurf pricing: Devin Desktop plans and limits
+
+_Windsurf is now Devin Desktop. It is sold on Devin's plans, and one quota covers the editor, the CLI and Devin's cloud sessions._
+
+Cognition renamed the Windsurf editor to Devin Desktop on June 2, 2026. windsurf.com/pricing now redirects to [devin.ai/pricing](https://devin.ai/pricing). The [Devin Desktop FAQ](https://docs.devin.ai/desktop/devin-desktop-faq) says only the name and branding changed: existing plans keep working and their pricing is unchanged. Prices below are as of December 4, 2026. Check the pricing page before you buy.
+
+## Plans
+
+| Plan | Price | Usage |
+| --- | --- | --- |
+| Free | $0 | Limited quota and models |
+| Pro | $20 per month | A daily and a weekly quota |
+| Max | $200 per month | A larger weekly quota with no daily cap |
+| Teams | $80 per month flat, up to 100 members | No per-member quota. Everyone draws on shared credits |
+| Enterprise | Custom | Custom |
+
+Sources: [Devin pricing](https://devin.ai/pricing) and [Self-serve plans](https://docs.devin.ai/admin/billing/self-serve). The pricing page lists monthly prices only. Tab completions are unlimited on every plan.
+
+On Pro and Max, Devin Desktop, the Devin CLI and Devin cloud sessions all share one quota. Pro's daily allowance is more than a seventh of its weekly one, so you can work harder on some days than others. Max drops the daily cap.
+
+## When the Quota Runs Out
+
+Pro and Max continue on pay-as-you-go on-demand credits, which the pricing page bills at API pricing. Purchased credits roll over and never expire. If your credits also run out, sessions pause until the quota refreshes or you buy more. You can turn on auto-reload in **Settings › Usage & limits**.
+
+On Pro, Max and Teams you can link an eligible ChatGPT subscription. GPT model usage then bills to ChatGPT instead of your Devin quota.
+
+## Teams
+
+Teams costs a flat $80 per month for up to 100 members, with no per-seat price. The $80 is charged as prepaid on-demand credits that the whole team shares. Admins top up the balance and can set up to three usage tiers per member to control spend. Every member can use Devin Desktop, the CLI and cloud sessions.
+
+## Legacy Windsurf Plans
+
+Older Windsurf Enterprise contracts used prompt credits, where each message to a premium model uses credits at that model's multiplier. Add-on credits cost $120 for 1,000 pooled credits and do not expire while the subscription is active. Current Enterprise contracts bill in Agent Compute Units instead. Source: [Devin Desktop usage](https://docs.devin.ai/desktop/accounts/usage).
+
+## Running Several Agents
+
+Devin Desktop opens on an Agent Command Center for managing several agents at once. Every agent on a Pro or Max account draws from the same quota, so four agents in parallel reach the daily cap about four times as fast. [Devin pricing](./devin-pricing.mdx) explains how cloud sessions consume usage. Compare that with [Cursor pricing](./cursor-pricing.mdx), where Grok Build meters agents against a weekly pool.
+
+## Next Steps
+
+- [Devin pricing](./devin-pricing.mdx): how Devin's cloud sessions use the same plans
+- [Claude Code pricing](./claude-code-pricing.mdx): what Claude Code costs on each Claude plan
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one

@@ -3,6 +3,7 @@
 //! agent prompt dialog and the terminal pane each show one.
 
 use crate::gpui_shell::ui::zpx;
+use gpui_kit::base::ObservedElement;
 use tauri_plugin_gpui::gpui::{div, prelude::*, Context, Div, Stateful};
 
 use super::{code::menu_panel, code_data::Environment};
@@ -49,8 +50,7 @@ pub(crate) fn trigger(
     .px(zpx(size.padding))
     .gap_1p5()
     .child(ui::icon(icon, size.icon, p.foreground))
-    // Short label (['badge label']): 11px is fine.
-    // ast-grep-ignore: gpui-text-xs-short-label-only
+    // Short label (badge label). ast-grep-ignore: gpui-text-xs-short-label-only
     .child(ui::text(div(), TextSize::Xs).child(label))
     .when(devcontainer, |b| {
       if starting {
@@ -93,7 +93,7 @@ pub(crate) fn menu<V: 'static>(
   set: fn(&mut V, bool, &mut Context<V>),
   start: fn(&mut V, &mut Context<V>),
   cx: &mut Context<V>,
-) -> Stateful<Div> {
+) -> ObservedElement<Stateful<Div>> {
   let status = env.status.as_ref();
   let usable = status.is_some_and(|s| s.configured && s.cli_available);
   let detail = match status {

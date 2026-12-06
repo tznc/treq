@@ -1,3 +1,4 @@
+use crate::gpui_shell::test_helpers::WindowHarness;
 use std::{
   cell::RefCell,
   collections::HashMap,
@@ -17,6 +18,12 @@ struct Harness {
   screen: Entity<Screen>,
   sent: Rc<RefCell<Vec<ScreenAction>>>,
   popups: Rc<RefCell<Vec<crate::gpui_shell::popup::PopupRequest>>>,
+}
+
+impl WindowHarness for Harness {
+  fn cx(&mut self) -> &mut VisualTestContext {
+    &mut self.cx
+  }
 }
 
 type Sink = Arc<dyn Fn(&[u8]) + Send + Sync>;
@@ -64,6 +71,12 @@ struct FakeHost {
   /// What the workspace header reads.
   loaded: workspace_data::Loaded,
   pr: workspace_data::PrCache,
+  /// Syncing with the remote succeeds.
+  synced: bool,
+  /// Pull requests by branch, over `pr` (the stack card's rows).
+  branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
+  /// The native GitHub stack the pull request is in.
+  gh_stack: Option<crate::github_stack::GhStack>,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -95,6 +108,9 @@ struct FakeHost {
   working: Option<crate::jj::JjRevisionDiff>,
   /// Replaces `working` once set: the files edited on disk meanwhile.
   edited: Mutex<Option<crate::jj::JjRevisionDiff>>,
+  /// The working copy's own diff of files `working` lists by their branch
+  /// diff (both committed and dirty); others read `working`'s hunks.
+  working_hunks: Vec<crate::jj::JjFileDiff>,
   /// The files kept as viewed, with their diff hashes.
   viewed: Vec<(String, String)>,
   /// The token hunk reads report instead of the diff's: the disk moved on
@@ -228,9 +244,9 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn load_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<crate::local_db::FileBrowserPendingReview>, String> {
-    self.record(format!("read browser review {workspace_id}"));
+    self.record(format!("read browser review {workspace_id:?}"));
     Ok(self.browser_review.lock().unwrap().clone().map(|comments| {
       crate::local_db::FileBrowserPendingReview {
         id: 1,
@@ -246,17 +262,17 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn save_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String> {
-    self.record(format!("save browser review {workspace_id} {summary:?}"));
+    self.record(format!("save browser review {workspace_id:?} {summary:?}"));
     *self.browser_review.lock().unwrap() = Some(comments.to_string());
     Ok(())
   }
 
-  fn clear_browser_review(&self, _: &str, workspace_id: i64) -> Result<(), String> {
-    self.record(format!("clear browser review {workspace_id}"));
+  fn clear_browser_review(&self, _: &str, workspace_id: Option<i64>) -> Result<(), String> {
+    self.record(format!("clear browser review {workspace_id:?}"));
     *self.browser_review.lock().unwrap() = None;
     Ok(())
   }
@@ -594,7 +610,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn pr_cache(&self, _: &str, branch: &str) -> workspace_data::PrCache {
     self.record(format!("read pr {branch}"));
-    self.pr.clone()
+    match self.branch_prs.get(branch) {
+      Some(pr) => workspace_data::PrCache {
+        pr: Some(pr.clone()),
+        ci: None,
+      },
+      None => self.pr.clone(),
+    }
   }
 
   fn push(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
@@ -604,12 +626,20 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn sync(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
     self.record(format!("sync {workspace_id:?}"));
+    if self.synced {
+      return workspace_data::Outcome::ok("Synced", "Fetched and pushed".into());
+    }
     workspace_data::Outcome::failed("Sync failed", "offline".into())
   }
 
   fn reset_to_remote(&self, _: &str, workspace_id: i64) -> workspace_data::Outcome {
     self.record(format!("reset {workspace_id}"));
     workspace_data::Outcome::ok("Reset to remote", "Dropped 2 local commits".into())
+  }
+
+  fn close_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("close pr {number}"));
+    workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
   }
 
   fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
@@ -805,6 +835,11 @@ impl code_data::CodeHost for FakeHost {
     Ok(self.workspaces.clone())
   }
 
+  fn github_stack(&self, _: &str, pr_number: u64) -> Option<crate::github_stack::GhStack> {
+    self.record(format!("read github stack {pr_number}"));
+    self.gh_stack.clone()
+  }
+
   fn set_submodule_synced(&self, _: &str, path: &str, enabled: bool) -> Result<(), String> {
     self.record(format!("sync submodule {path} {enabled}"));
     Ok(())
@@ -994,9 +1029,10 @@ impl changes_data::ChangesHost for FakeHost {
         .iter()
         .map(|path| crate::core::WorkspaceFileHunksBatchFile {
           path: path.clone(),
-          hunks: working
-            .hunks_by_file
+          hunks: self
+            .working_hunks
             .iter()
+            .chain(&working.hunks_by_file)
             .find(|f| &f.path == path)
             .map(|f| f.hunks.clone())
             .unwrap_or_default(),
@@ -1159,6 +1195,23 @@ impl changes_data::ChangesHost for FakeHost {
   ) -> Result<Vec<crate::local_db::AgentReviewComment>, String> {
     self.record(format!("read agent comments {workspace_id}"));
     Ok(self.agent.lock().unwrap().clone())
+  }
+
+  fn keep_sent_comments(
+    &self,
+    _: &str,
+    workspace_id: i64,
+    comments: &[crate::core::review::LineComment],
+  ) -> Result<(), String> {
+    let kept: Vec<String> = comments
+      .iter()
+      .map(|c| format!("{}:{}", c.file_path, c.text))
+      .collect();
+    self.record(format!(
+      "keep sent comments {workspace_id} {}",
+      kept.join(",")
+    ));
+    Ok(())
   }
 
   fn resolve_agent_comment(&self, _: &str, id: &str) -> Result<(), String> {
@@ -1357,9 +1410,20 @@ impl terminal_data::TerminalHost for FakeHost {
     start: &terminal_data::AgentStart,
   ) -> Result<terminal_data::Prepared, String> {
     self.record(format!(
-      "prepare {} {:?}",
-      start.agent, start.pending_prompt
+      "prepare {} {:?}{}",
+      start.agent,
+      start.pending_prompt,
+      if start.review { " review" } else { "" }
     ));
+    if let Some(p) = &start.profile {
+      self.record(format!("prepare profile {} {}", p.agent, p.name));
+    }
+    if let Some(m) = &start.mode {
+      self.record(format!(
+        "prepare mode {} {:?}",
+        m.name, start.permission_mode
+      ));
+    }
     Ok(terminal_data::Prepared {
       command: format!("{} --start", start.agent),
       skill_write_warning: None,
@@ -1931,25 +1995,6 @@ impl Harness {
     self.cx.debug_bounds(selector).is_some()
   }
 
-  /// The window as the user sees it, once everything pending has run.
-  fn rendered(&mut self) -> gpui_testing_library::Screen {
-    self.cx.run_until_parked();
-    let window = self.cx.update(|window, _| window.window_handle());
-    let screen = gpui_testing_library::Screen::new(&self.cx, window);
-    screen.redraw();
-    screen
-  }
-
-  /// Whether the user sees an element of `role` named `name`.
-  fn shows(&mut self, role: gpui::Role, name: &str) -> bool {
-    !self
-      .rendered()
-      .query_all_by_role(
-        gpui_testing_library::by::role(role).name(gpui_testing_library::normalize(name)),
-      )
-      .is_empty()
-  }
-
   /// Clicks `button` in the confirmation on screen, found by role and
   /// name, as the user would.
   fn answer(&mut self, button: &str) {
@@ -1971,30 +2016,6 @@ impl Harness {
       .unwrap_or_else(|| panic!("no {button} button in the confirmation"));
     screen.user().click(&target);
     self.cx.run_until_parked();
-  }
-
-  fn click(&mut self, selector: &'static str) {
-    self.cx.run_until_parked();
-    let bounds = self
-      .cx
-      .debug_bounds(selector)
-      .unwrap_or_else(|| panic!("{selector} is not drawn"));
-    self.cx.simulate_click(bounds.center(), Modifiers::none());
-  }
-
-  fn right_click(&mut self, selector: &'static str) {
-    self.cx.run_until_parked();
-    let at = self
-      .cx
-      .debug_bounds(selector)
-      .unwrap_or_else(|| panic!("{selector} is not drawn"))
-      .center();
-    self
-      .cx
-      .simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
-    self
-      .cx
-      .simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
   }
 
   fn sent(&self) -> Vec<ScreenAction> {
@@ -2536,8 +2557,41 @@ fn selected_lines(h: &mut Harness) -> Option<(String, Vec<(usize, usize)>)> {
   })
 }
 
+/// Sets the UI zoom to `percent`, as the zoom setting does.
+fn zoom(h: &mut Harness, percent: u32) {
+  use crate::gpui_shell::ui::{apply_zoom, UiZoom};
+  h.cx.update(|window, cx| {
+    cx.set_global(UiZoom(percent));
+    apply_zoom(window, cx);
+    window.refresh();
+  });
+  h.cx.run_until_parked();
+}
+
+/// Asserts `popover` sits under `button` with their right edges aligned.
+fn assert_right_aligned_under(h: &mut Harness, button: &'static str, popover: &'static str) {
+  h.cx.run_until_parked();
+  let b = h.cx.debug_bounds(button).expect(button);
+  let p = h.cx.debug_bounds(popover).expect(popover);
+  assert!(
+    (f32::from(p.right()) - f32::from(b.right())).abs() < 1.,
+    "{b:?} {p:?}"
+  );
+  assert!(p.top() >= b.bottom(), "{b:?} {p:?}");
+}
+
+/// Rests the pointer on the diff line with element id `id`, which shows its
+/// Add comment button.
+fn hover_line(h: &mut Harness, id: &str) {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  let row = screen.get_by_element_id(gpui::SharedString::from(id.to_owned()));
+  screen.user().hover(&row);
+}
+
 /// Comments line `+b` of a.rs with `text`.
 fn comment_line(h: &mut Harness, text: &str) {
+  hover_line(h, "diff-line-a.rs-0-1");
   h.click("add-comment-a.rs-0-1");
   let screen = h.rendered();
   gpui_testing_library::expect(screen.get_by_role(
@@ -2875,6 +2929,41 @@ fn commit(id: &str, insertions: u32, deletions: u32) -> serde_json::Value {
 
 fn press(id: &str) -> ScreenAction {
   ScreenAction::Press { id: id.into() }
+}
+
+/// Clicks the element of `role` named `name`, found as the user finds it.
+fn click_named(h: &mut Harness, role: gpui::Role, name: &str) {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  let node = screen.get_by_role(gpui_testing_library::by::role(role).name(name));
+  screen.user().click(&node);
+  h.cx.run_until_parked();
+}
+
+/// The one element whose id starts with `prefix`: for elements named per
+/// item (a comment, a terminal column) where the test does not know the id.
+fn by_id_prefix(h: &mut Harness, prefix: &str) -> gpui_testing_library::Node {
+  use gpui_testing_library::prelude::*;
+  let mut nodes: Vec<_> = h
+    .rendered()
+    .elements()
+    .into_iter()
+    .filter(|n| matches!(n.element_id(), gpui::ElementId::Name(id) if id.starts_with(prefix)))
+    .collect();
+  assert_eq!(nodes.len(), 1, "one element with an id starting {prefix}");
+  nodes.remove(0)
+}
+
+/// Clicks the last terminal drawn, as the user clicks into the pane.
+fn click_terminal(h: &mut Harness) {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  let terminal = screen
+    .get_all_by_role(gpui_testing_library::by::role(gpui::Role::Terminal))
+    .pop()
+    .expect("a terminal");
+  screen.user().click(&terminal);
+  h.cx.run_until_parked();
 }
 
 fn type_into(h: &mut Harness, selector: &'static str, text: &str) {

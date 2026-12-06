@@ -20,16 +20,16 @@ Treq is a Stacking ADE built around linked workspaces, auto-rebase, and comments
 | Review surface | PR-style diffs, comments sent back to the agent | Review surfaces inside a broader ADE |
 | Stacked changes | Core workflow | Not emphasized publicly |
 | Auto-rebase | Core workflow | Not emphasized publicly |
-| Provider support | Claude, Codex, Cursor, and Copilot | 34 supported agent CLIs in public materials |
+| Provider support | Claude, Codex, Cursor (now Grok Build), Copilot, Devin and Gemini | 34 supported agent CLIs in public materials |
 | Remote work | [Roadmap](/roadmap): SSH remote development | SSH remote work, cloud workspaces, enterprise on-your-infra |
 | License | Apache 2.0 | Apache 2.0 |
-| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Free desktop app, enterprise and cloud contact motion |
+| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Open source desktop app, cloud in early access |
 
 ## What Each Product Does
 
 **Treq** keeps you in the merge path. Agents work in isolated workspaces. You review diffs, mark lines, and send comments back for planning or editing. A stack links workspaces that depend on each other. When a lower workspace updates, Treq rebases the layers above it. Unresolved conflicts stay visible in the review. You can attach resolution instructions and send that prompt to the agent.
 
-**Emdash** is an environment for multiple coding agents. Its public materials feature parallel tasks and broad CLI support. Prompts, skills, MCP tools, an in-app browser, file editing, and issue handoff expand that environment. Emdash also supports SSH remote work and cloud deployment.
+**Emdash** is an environment for multiple coding agents. Its public materials feature parallel tasks and broad CLI support. Prompts, skills, MCP tools, an in-app browser, file editing, and issue handoff expand that environment. Emdash also supports SSH remote work and cloud deployment. Its open-source desktop app is now called Emdash Classic.
 
 Both use Apache 2.0, so licensing does not separate them.
 
@@ -51,7 +51,7 @@ Both use Apache 2.0, so licensing does not separate them.
 
 ## Where They Differ
 
-Emdash covers more of the environment around each agent. It supports many providers, remote execution, cloud workspaces, and team deployment. This model fits teams whose agents run across different tools and machines. Treq lists Claude, Codex, and Cursor. If you need a long tail of CLI agents today, Emdash is the broader catalog.
+Emdash covers more of the environment around each agent. It supports many providers, remote execution, cloud workspaces, and team deployment. This model fits teams whose agents run across different tools and machines. Treq lists six: Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. If you need a long tail of CLI agents today, Emdash is the broader catalog.
 
 Treq makes the stack the main unit of work. Each workspace holds one reviewable layer and names the layer below it. Auto-rebase keeps higher workspaces current as lower workspaces change. That is how Treq handles stale branches while you iterate on reviews. Git worktree isolation, which most ADEs share, does not rebase a dependent chain by itself. See [git worktrees versus clones](/learn/concepts/git/git-worktrees-vs-clones) for the isolation tradeoffs, then [workspaces](/docs/concepts/workspaces) for why Treq uses Jujutsu on top of Git.
 
@@ -63,7 +63,7 @@ Emdash has used more than one public domain. Some search indexes still show page
 
 Both desktop apps are free and open source under Apache 2.0.
 
-Emdash adds enterprise and cloud packaging through a contact-sales style motion. Treq publishes [Free and Pro](/pricing). Pro is $15 per user per month. Local workspaces stay on your machine on both plans.
+[Emdash](https://emdash.com/) publishes no prices. It says you can run it locally, on your own servers or on Emdash cloud, and the cloud is open for early access only. Treq publishes [Free, Pro and Team](/pricing). Pro is $15 per user per month. Team is $199 per month for 5 members plus $8 for each extra member. Local workspaces stay on your machine on every plan.
 
 Agent and model costs remain outside either license.
 
@@ -86,7 +86,7 @@ Choose **Emdash** if you:
 ## Next Steps
 
 - [Treq vs Orca](./treq-vs-orca.mdx): another open-source ADE comparison with a different momentum profile.
-- [Treq vs Superset](./treq-vs-superset.mdx): packaging and breadth versus review focus.
+- [Treq vs Paradev](./treq-vs-superset.mdx): packaging and breadth versus review focus.
 - [Agent orchestration](/learn/concepts/ai-engineering/agent-orchestration): why isolation and review matter once agents run in parallel.
 - [Changes and reviews](/docs/concepts/changes-and-reviews): Treq's review loop in practice.
 - [Installation](/docs/getting-started/installation): install Treq and open a repository.

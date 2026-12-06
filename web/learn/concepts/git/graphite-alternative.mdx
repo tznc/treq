@@ -1,12 +1,14 @@
 ---
 sidebar_position: 9
 slug: /graphite-alternative
-description: Compare Treq and Graphite as stack-oriented workflows for reviewable changes, parallel agents, and local workspace management.
+title: "Graphite Alternative for Stacked Diffs and Local AI Agents"
+sidebar_label: Treq as a Graphite Alternative
+description: "A Graphite alternative for stacked diffs: Treq stacks local agent workspaces and rebases them when the base moves. Open source, Apache 2.0."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
 
-# Treq as a Graphite Alternative
+# Treq as a Graphite Alternative for Stacked Diffs
 
 _Treq is an open source (Apache 2.0) desktop app that stacks local agent workspaces and auto-rebases them. Graphite is a commercial platform for stacked pull requests on GitHub. Pick Treq when local agents are the bottleneck, Graphite when remote review is._
 
@@ -44,7 +46,7 @@ Neither model removes human review. Stacking only makes the review surface small
 
 ## Applying It in Practice
 
-Choose Graphite-style PR stacking when remote collaboration is the bottleneck. That often means many GitHub reviewers, long-lived stacks across teammates, and merge queues that already assume stacked PRs.
+Choose Graphite-style PR stacking when remote collaboration is the bottleneck. That often means many GitHub reviewers, long-lived stacks across teammates, and [merge queues](/learn/how-to/github-merge-queue) that already assume stacked PRs.
 
 Choose Treq when local agent throughput is the bottleneck. That often means several Claude Code or Codex sessions, colliding checkouts, stale agent branches, and review comments you want to send back to an agent in place.
 
@@ -56,7 +58,7 @@ A common split:
 
 If you already run Graphite, use Treq locally for agent isolation. Bring finished layers into your remote stack. If you start with Treq, open ordinary stacked PRs from workspace bookmarks. You do not need another stack client for that.
 
-For stack mechanics, read [Stacked PRs in AI-Assisted Development](/learn/stacked-prs). For Treq workspace behavior, read [Workspaces](/docs/concepts/workspaces).
+For stack mechanics, read [What are Stacked PRs?](./stacked-prs.mdx). For Treq workspace behavior, read [Workspaces](/docs/concepts/workspaces).
 
 ## Engineering Considerations
 
@@ -76,7 +78,7 @@ Use stacks only where dependencies are real. Independent agent tasks should stay
 
 ## Next Steps
 
-- [What Are Stacked PRs in AI-Assisted Development](/learn/stacked-prs): stack model for AI-generated features
+- [What are Stacked PRs?](./stacked-prs.mdx): stack model, GitHub setup, and agent-generated stacks
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents): local concurrency model
 - [Auto-Rebasing AI Workspaces](/learn/how-to/auto-rebase-ai-branches): keep dependent workspaces current
 - [Workspaces](/docs/concepts/workspaces): how Treq implements stacked workspaces

@@ -36,6 +36,8 @@ pub enum MenuAction {
   /// The window's branch switcher.
   /// Switch the branch of the repository at this path.
   OpenBranchSwitcher(String),
+  /// Fetches the repository at this path and rebases its workspaces.
+  SyncWithRemote(String),
   AddRepository,
   OpenRepoSettings(String),
   LocateRepo(String),
@@ -187,6 +189,8 @@ pub struct HomeMenu {
   pub supporting: bool,
   /// The window can let this repository go.
   pub removable: bool,
+  /// Read and changed over SSH, so there is no local clone to sync.
+  pub remote: bool,
 }
 
 /// `homeMenuEntries`, with the items `useGpuiSidebar` passes handlers for.
@@ -201,6 +205,12 @@ pub fn home_items(menu: &HomeMenu, editors: EditorApps) -> Vec<MenuItem> {
       )
       .icon(MenuIcon::GitBranch),
     );
+    if !menu.remote {
+      items.push(
+        MenuItem::item("Sync with remote", MenuAction::SyncWithRemote(path.clone()))
+          .icon(MenuIcon::RotateCcw),
+      );
+    }
     items.push(MenuItem::Separator);
   }
   if !menu.missing {
@@ -267,14 +277,12 @@ pub fn workspace_relative_path(workspace_path: &str, repo_path: &str) -> String 
   }
 }
 
-/// `workspaceMenuEntries`. `archive` is false for a repository that is not
-/// on screen.
+/// `workspaceMenuEntries`.
 pub fn workspace_items(
   workspace: &Workspace,
   repo_path: &str,
   pr_url: Option<&str>,
   editors: EditorApps,
-  archive: bool,
 ) -> Vec<MenuItem> {
   let mut items = vec![MenuItem::item(
     "Copy branch name",
@@ -288,7 +296,7 @@ pub fn workspace_items(
   }
   items.push(
     MenuItem::item(
-      "Rename workspace",
+      "Rename branch",
       MenuAction::RenameWorkspace {
         repo_path: repo_path.into(),
         workspace_id: workspace.id,
@@ -302,20 +310,18 @@ pub fn workspace_items(
     &full_workspace_path(workspace),
     editors,
   ));
-  if archive {
-    items.push(MenuItem::Separator);
-    items.push(
-      MenuItem::item(
-        "Archive Workspace",
-        MenuAction::ArchiveWorkspace {
-          repo_path: workspace.repo_path.clone(),
-          workspace_id: workspace.id,
-        },
-      )
-      .icon(MenuIcon::Archive)
-      .destructive(),
-    );
-  }
+  items.push(MenuItem::Separator);
+  items.push(
+    MenuItem::item(
+      "Archive Workspace",
+      MenuAction::ArchiveWorkspace {
+        repo_path: workspace.repo_path.clone(),
+        workspace_id: workspace.id,
+      },
+    )
+    .icon(MenuIcon::Archive)
+    .destructive(),
+  );
   items
 }
 
@@ -744,6 +750,7 @@ mod tests {
       labels(&home_items(&menu, NO_EDITORS)),
       [
         "Switch Branch...",
+        "Sync with remote",
         "---",
         "Copy relative path",
         "Copy full path",
@@ -755,12 +762,37 @@ mod tests {
   }
 
   #[test]
+  fn syncs_the_home_repository_with_its_remote() {
+    let menu = HomeMenu {
+      repo_path: "/r".into(),
+      ..Default::default()
+    };
+    assert!(matches!(
+      &home_items(&menu, NO_EDITORS)[1],
+      MenuItem::Item { action: MenuAction::SyncWithRemote(path), .. } if path == "/r"
+    ));
+  }
+
+  #[test]
+  fn hides_sync_for_a_repository_read_over_ssh() {
+    let menu = HomeMenu {
+      repo_path: "/r".into(),
+      remote: true,
+      ..Default::default()
+    };
+    assert!(!labels(&home_items(&menu, NO_EDITORS))
+      .iter()
+      .any(|l| l == "Sync with remote"));
+  }
+
+  #[test]
   fn drops_path_items_for_a_missing_supporting_repository() {
     let menu = HomeMenu {
       repo_path: "/r".into(),
       missing: true,
       supporting: true,
       removable: true,
+      remote: false,
     };
     let items = home_items(&menu, NO_EDITORS);
     assert_eq!(labels(&items), ["---", "Locate…", "Remove Repository"]);
@@ -779,7 +811,7 @@ mod tests {
     };
     let items = home_items(&menu, NO_EDITORS);
     assert_eq!(
-      labels(&items)[5..],
+      labels(&items)[6..],
       ["---", "Add Repository…", "Remove Repository"]
     );
     let fixed = HomeMenu {
@@ -801,7 +833,7 @@ mod tests {
     };
     let items = home_items(&menu, NO_EDITORS);
     assert_eq!(
-      labels(&items)[5..],
+      labels(&items)[6..],
       ["---", "Repository Settings", "Remove Repository"]
     );
   }
@@ -809,19 +841,13 @@ mod tests {
   #[test]
   fn matches_the_react_workspace_row_menu() {
     let ws = workspace("feat-a");
-    let items = workspace_items(
-      &ws,
-      "/r",
-      Some("https://github.com/o/r/pull/1"),
-      NO_EDITORS,
-      true,
-    );
+    let items = workspace_items(&ws, "/r", Some("https://github.com/o/r/pull/1"), NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
         "Copy branch name",
         "Copy link to GitHub PR",
-        "Rename workspace",
+        "Rename branch",
         "---",
         "Copy relative path",
         "Copy full path",
@@ -895,11 +921,26 @@ mod tests {
   }
 
   #[test]
-  fn leaves_out_the_pr_link_and_archive_when_absent() {
-    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS, false);
-    let labels = labels(&items);
-    assert!(!labels.contains(&"Copy link to GitHub PR".to_string()));
-    assert!(!labels.contains(&"Archive Workspace".to_string()));
+  fn leaves_out_the_pr_link_when_absent() {
+    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS);
+    assert!(!labels(&items).contains(&"Copy link to GitHub PR".to_string()));
+  }
+
+  #[test]
+  fn archives_a_workspace_of_a_repository_not_on_screen() {
+    let mut ws = workspace("feat-a");
+    ws.repo_path = "/other".into();
+    let items = workspace_items(&ws, "/other", None, NO_EDITORS);
+    let Some(MenuItem::Item { action, .. }) = items.last() else {
+      panic!("no archive item");
+    };
+    assert_eq!(
+      *action,
+      MenuAction::ArchiveWorkspace {
+        repo_path: "/other".into(),
+        workspace_id: ws.id,
+      }
+    );
   }
 
   #[test]

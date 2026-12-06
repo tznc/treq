@@ -1,13 +1,14 @@
 //! `@` mentions in the comment box: the issue's or pull request's
 //! participants, suggested as a login is typed after `@`.
 
+use gpui_kit::base::ObservedElement;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp};
 use tauri_plugin_gpui::gpui::{self, div, prelude::*, Context, Div, SharedString, Window};
+use treq_ui::SelectorExt as _;
 
 use super::GithubView;
 use crate::{
   core::pr_view,
-  github::GhAuthor,
   gpui_shell::{
     screen::code_data::{mention_at, replace_range},
     theme::Palette,
@@ -22,8 +23,9 @@ pub(super) struct CommentMention {
 }
 
 impl GithubView {
-  /// Everyone on the open thread, most recent first.
-  fn participants(&self) -> Vec<&GhAuthor> {
+  /// Everyone on the open thread, most recent first, then the repository's
+  /// collaborators and PR authors.
+  fn participants(&self) -> Vec<&str> {
     let (author, comments, reviews) = match (&self.detail.issue, &self.detail.pr) {
       (Some(issue), _) => (&issue.author, &issue.comments, &[][..]),
       (None, Some(pr)) => (&pr.author, &pr.comments, &pr.reviews[..]),
@@ -36,6 +38,8 @@ impl GithubView {
       .map(|c| &c.author)
       .chain(reviews.iter().rev().map(|r| &r.author))
       .chain(std::iter::once(author))
+      .map(|a| a.login.as_str())
+      .chain(self.mentionable.1.iter().map(String::as_str))
       .collect()
   }
 
@@ -124,11 +128,11 @@ impl GithubView {
     mention: CommentMention,
     p: &Palette,
     cx: &mut Context<Self>,
-  ) -> Div {
+  ) -> ObservedElement<gpui::Stateful<Div>> {
     let selected = self.mention_index % mention.logins.len();
     let anchor = mention.anchor;
     div()
-      .debug_selector(|| "github-mentions".into())
+      .selector("github-mentions")
       .rounded(radius::LG)
       .border_1()
       .border_color(p.border)

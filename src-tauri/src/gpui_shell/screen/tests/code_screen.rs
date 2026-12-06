@@ -502,6 +502,40 @@ fn the_header_shows_the_title_in_place_of_the_branch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_header_title_copies_the_part_dragged_over(cx: &mut TestAppContext) {
+  use gpui::{Modifiers, MouseButton};
+  let (mut h, _) = workspace_harness(cx, code_host(), code_route());
+  h.cx.run_until_parked();
+  let text = h
+    .cx
+    .debug_bounds("workspace-title-text")
+    .expect("title text");
+  let y = text.center().y;
+  let (start, end) = (
+    gpui::point(text.left() + gpui::px(1.), y),
+    gpui::point(text.center().x, y),
+  );
+  h.cx
+    .simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+  h.cx
+    .simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+  h.cx
+    .simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+  h.cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+    "cmd-c"
+  } else {
+    "ctrl-c"
+  });
+  h.cx.run_until_parked();
+  let copied = h.cx.read_from_clipboard().and_then(|c| c.text());
+  let copied = copied.as_deref().unwrap_or_default();
+  assert!(
+    !copied.is_empty() && copied.len() < "Add login".len() && "Add login".starts_with(copied),
+    "copied {copied:?}"
+  );
+}
+
+#[gpui::test]
 fn code_tab_saves_the_title(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, code_host(), code_route());
   h.click("workspace-title-edit");
@@ -685,14 +719,6 @@ fn code_tab_shows_no_deleted_branch_alert_while_the_branch_exists(cx: &mut TestA
   assert!(host.calls().contains(&"read branch deleted 7".to_string()));
 }
 
-fn screen(h: &mut Harness) -> gpui_testing_library::Screen {
-  h.cx.run_until_parked();
-  let window = h.cx.update(|window, _| window.window_handle());
-  let screen = gpui_testing_library::Screen::new(&h.cx, window);
-  screen.redraw();
-  screen
-}
-
 /// Trunk commits sit under one "On main (read-only)" divider, not an
 /// "Immutable" pill on every row.
 #[gpui::test]
@@ -710,7 +736,7 @@ fn code_tab_groups_trunk_commits_under_a_read_only_divider(cx: &mut TestAppConte
   .ok();
   let (mut h, _) = workspace_harness(cx, host, code_route());
   assert!(h.shows(gpui::Role::Button, "Release 1.2"));
-  let screen = screen(&mut h);
+  let screen = h.rendered();
   expect(screen.get_by_text("On main (read-only)")).to_be_visible();
   assert!(screen.query_by_text("Recent on main").is_none());
   assert!(screen.query_by_text("Immutable").is_none());
@@ -745,7 +771,7 @@ fn a_failed_read_shows_errors_not_empty_boxes(cx: &mut TestAppContext) {
     ..code_host()
   };
   let (mut h, _) = workspace_harness(cx, host, code_route());
-  let screen = screen(&mut h);
+  let screen = h.rendered();
   expect(screen.get_by_role(by::role(Role::Status).name("Couldn't load commits"))).to_be_visible();
   expect(screen.get_by_role(by::role(Role::Status).name("Can't show this workspace's files")))
     .to_be_visible();
@@ -774,7 +800,7 @@ fn the_files_panel_error_is_plain_with_show_error_and_no_retry(cx: &mut TestAppC
   );
   assert!(!h.shows(gpui::Role::MultilineTextInput, "File read error"));
   {
-    let screen = screen(&mut h);
+    let screen = h.rendered();
     expect(screen.get_by_role(by::role(Role::Status).name("Can't show this workspace's files")))
       .to_be_visible();
     expect(screen.get_by_text("Its folder is missing or can't be read.")).to_be_visible();
@@ -796,7 +822,7 @@ fn the_files_panel_error_is_plain_with_show_error_and_no_retry(cx: &mut TestAppC
     h.shows(gpui::Role::MultilineTextInput, "File read error"),
     "Show error opens the error"
   );
-  let screen = screen(&mut h);
+  let screen = h.rendered();
   assert_eq!(
     screen
       .get_by_label_text("File read error")
@@ -822,7 +848,7 @@ fn the_commits_panel_error_has_show_error_but_no_retry_or_message(cx: &mut TestA
     !h.shows(gpui::Role::Button, "Retry"),
     "no Retry in the Commits panel"
   );
-  let screen = screen(&mut h);
+  let screen = h.rendered();
   assert!(screen.query_by_text("could not be read").is_none());
   assert!(screen
     .query_by_text("Its commit history could not be read.")

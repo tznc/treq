@@ -17,15 +17,16 @@ use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
 use crate::lock_ext::LockExt as _;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use std::{
   cell::Cell,
   rc::Rc,
   sync::Arc,
   time::{Duration, Instant},
 };
+use treq_ui::SelectorExt as _;
 
 use futures::StreamExt as _;
-use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{
   input::{Escape, Input, InputEvent, InputState},
   Sizable,
@@ -67,6 +68,9 @@ const DIVIDER_HEIGHT: f32 = 4.;
 const HEADER_HEIGHT: f32 = 28.;
 /// A column never gets narrower than this share of the row (or 300px).
 const MIN_COLUMN_SHARE: f32 = 0.4;
+/// A resized grid reaches the PTY once it stays this long, as VS Code's
+/// terminal debounces: each resize makes the program redraw its screen.
+const PTY_SETTLE: Duration = Duration::from_millis(100);
 /// `onTerminalIdle` fires this long after the process last wrote.
 const IDLE_AFTER: Duration = Duration::from_millis(2000);
 /// The chat log snapshots the screen at most this often while it changes.
@@ -100,6 +104,7 @@ pub struct Pending {
   pub permission_mode: Option<String>,
   pub agent: Option<String>,
   pub workspace_path: Option<String>,
+  pub profile: Option<String>,
 }
 
 impl Pending {
@@ -109,6 +114,8 @@ impl Pending {
       permission_mode: self.permission_mode.clone(),
       agent: self.agent.clone(),
       workspace_path: self.workspace_path.clone(),
+      profile: self.profile.clone(),
+      review: false,
     }
   }
 }
@@ -250,13 +257,14 @@ pub fn edge_scroll(y: f32, top: f32, bottom: f32) -> i32 {
   }
 }
 
-/// The pane height for a drag to `y` in a view spanning `top..bottom`.
-pub fn drag_height(top: f32, bottom: f32, y: f32) -> f32 {
-  let height = bottom - top;
-  if height <= 0. {
-    return HEIGHT_DEFAULT;
+/// The pane height after its edge, at `from` percent of a `view` tall view,
+/// is dragged `up` pixels: relative to where it was grabbed, so a click
+/// leaves it as it was.
+pub fn drag_height(from: f32, up: f32, view: f32) -> f32 {
+  if view <= 0. {
+    return from;
   }
-  ((bottom - y) / height * 100.).clamp(HEIGHT_MIN, HEIGHT_MAX)
+  (from + up / view * 100.).clamp(HEIGHT_MIN, HEIGHT_MAX)
 }
 
 /// The row's scrollbar thumb, as its left edge and width, for a row
@@ -308,12 +316,11 @@ pub fn cursor_div(
   (w, h): (f32, f32),
   (focused, on): (bool, bool),
   color: gpui::Hsla,
-) -> Div {
-  // Plain pixels: the cell already carries the zoom, so rems would apply
-  // it twice and move the cursor off its row.
+) -> ObservedElement<gpui::Stateful<Div>> {
+  // Plain pixels: the cell carries the zoom, so rems would apply it twice and shift the cursor.
   let origin = cell_origin(row, col, (w, h));
   let base = div()
-    .debug_selector(|| "terminal-cursor".into())
+    .selector("terminal-cursor")
     .absolute()
     .top(origin.y)
     .left(origin.x)
@@ -447,6 +454,8 @@ pub struct TerminalView {
   status: Status,
   /// The size last given to the PTY, which follows the grid once it runs.
   pty_size: Option<(usize, usize)>,
+  /// The grid size waiting [`PTY_SETTLE`] to reach the PTY.
+  pty_settle: Option<((usize, usize), Task<()>)>,
   focus: FocusHandle,
   /// The unzoomed font size; the window's rem size scales it.
   font_size: f32,
@@ -568,6 +577,7 @@ impl TerminalView {
       live: None,
       status: Status::Preparing,
       pty_size: None,
+      pty_settle: None,
       focus: cx.focus_handle(),
       font_size,
       measured_font_size: font_size,
@@ -619,8 +629,7 @@ impl TerminalView {
     else {
       return;
     };
-    // An agent runs once its shell starts the typed command; until then
-    // `treq agent msg` neither lists it nor types into its shell.
+    // Until its shell starts the typed command, `treq agent msg` can't list or type to the agent.
     if !self.host.agent_started(&self.pty) {
       self._tasks.push(cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(AGENT_START_POLL).await;
@@ -820,20 +829,29 @@ impl TerminalView {
     };
     match self.live.clone() {
       Some(live) => {
-        if let Ok(mut emulator) = live.emulator.lock() {
-          emulator.resize(cols, rows);
-        }
-        // A resize while the PTY starts reaches it once it runs; otherwise
-        // the program draws for a size the grid isn't.
-        if self.status == Status::Ready && self.pty_size != Some((cols, rows)) {
-          self
-            .host
-            .resize_pty(&self.pty, rows as u16, cols as u16)
-            .ignore_closed();
-          self
-            .host
-            .agent_msg_resize(&self.pty, cols as u16, rows as u16);
-          self.pty_size = Some((cols, rows));
+        let ready = self.status == Status::Ready;
+        // Once the PTY runs, a new width (a full scrollback rewrap) waits for the size to settle.
+        let width = live.emulator.lock().ok().map(|mut emulator| {
+          let width = if ready { emulator.size().cols } else { cols };
+          emulator.resize(width, rows);
+          width
+        });
+        // A resize during PTY start lands once it runs, or the program draws for the wrong size.
+        let size = Some((cols, rows));
+        if self.pty_size == size && width == Some(cols) {
+          self.pty_settle = None;
+        } else if ready && self.pty_settle.as_ref().map(|(s, _)| *s) != size {
+          let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PTY_SETTLE).await;
+            this
+              .update(cx, |view, cx| {
+                view.pty_settle = None;
+                view.settle(cols, rows);
+                cx.notify();
+              })
+              .ignore_closed();
+          });
+          self.pty_settle = Some(((cols, rows), task));
         }
       }
       None => {
@@ -846,6 +864,21 @@ impl TerminalView {
         self.launch(cols, rows, cx);
       }
     }
+  }
+
+  /// The grid's settled size: the emulator's width and the PTY follow it.
+  fn settle(&mut self, cols: usize, rows: usize) {
+    if let Some(Ok(mut emulator)) = self.live.as_ref().map(|live| live.emulator.lock()) {
+      emulator.resize(cols, rows);
+    }
+    self
+      .host
+      .resize_pty(&self.pty, rows as u16, cols as u16)
+      .ignore_closed();
+    self
+      .host
+      .agent_msg_resize(&self.pty, cols as u16, rows as u16);
+    self.pty_size = Some((cols, rows));
   }
 
   fn watch(&mut self, live: &Arc<Live>, cx: &mut Context<Self>) {
@@ -1094,19 +1127,16 @@ impl TerminalView {
         .size(ui::Size::Xs)
         .h_6()
         .px_2(),
-      // Short label (['button label']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
       TextSize::Xs,
     )
     .label("Deliver")
     .on_click(move |_, _, _| deliver_host.agent_msg_deliver_now(&deliver_pty));
     Some(
       div()
-        .id("terminal-msg-banner")
+        .selector("terminal-msg-banner")
         .role(gpui::Role::Status)
         .aria_label(summary.clone())
-        .test_support()
-        .debug_selector(|| "terminal-msg-banner".into())
         .absolute()
         .top_0()
         .left_0()
@@ -1245,9 +1275,7 @@ impl TerminalView {
     if paste {
       let item = cx.read_from_clipboard();
       let mut pasted = Vec::new();
-      // A copied image goes in as the path of a file holding it: Claude Code
-      // and Codex attach a pasted image path, and nothing else reaches them
-      // through a PTY. A remote host can't read a local file.
+      // An image pastes as a file path, which Claude Code and Codex attach. Remotes can't read it.
       let text = item.as_ref().and_then(|item| item.text()).or_else(|| {
         let image = item?.into_entries().find_map(|entry| match entry {
           gpui::ClipboardEntry::Image(image) => Some(image),
@@ -1279,7 +1307,7 @@ impl TerminalView {
     }
     // Shift+Enter continues the line, as React's terminal did.
     if k.key == "enter" && m.shift && !m.control && !m.alt && !m.platform {
-      self.write("\\", cx);
+      self.write("\\\r", cx);
       return;
     }
     let app_cursor = self.with_emulator(|e| e.app_cursor()).unwrap_or(false);
@@ -1544,8 +1572,7 @@ impl TerminalView {
     let bg = p.background;
     let button = |id: &'static str, icon: &'static str, disabled: bool| {
       div()
-        .id(id)
-        .debug_selector(move || id.into())
+        .selector(id)
         .size_5()
         .flex()
         .items_center()
@@ -1594,11 +1621,9 @@ impl TerminalView {
     );
     Some(
       div()
-        .id("terminal-search")
+        .selector("terminal-search")
         .role(gpui::Role::Search)
         .aria_label("Find in terminal")
-        .test_support()
-        .debug_selector(|| "terminal-search".into())
         .absolute()
         .top_2()
         .right_2()
@@ -1719,11 +1744,9 @@ impl TerminalView {
       });
       return Some(
         ui::text(div(), TextSize::Sm)
-          .id("remote-terminal-lost")
+          .selector("remote-terminal-lost")
           .role(gpui::Role::Alert)
           .aria_label(message.clone())
-          .test_support()
-          .debug_selector(|| "remote-terminal-lost".into())
           .absolute()
           .inset_0()
           .flex()
@@ -1776,11 +1799,9 @@ impl TerminalView {
     };
     Some(
       ui::text(div(), TextSize::Sm)
-        .id("remote-terminal-attaching")
+        .selector("remote-terminal-attaching")
         .role(gpui::Role::Status)
         .aria_label(label)
-        .test_support()
-        .debug_selector(|| "remote-terminal-attaching".into())
         .absolute()
         .inset_0()
         .flex()
@@ -1803,15 +1824,15 @@ impl TerminalView {
     if let Some(target) = self.remote_target() {
       return self.remote_overlay(&target.clone(), p, cx);
     }
-    self.local_overlay(p, cx).map(IntoElement::into_any_element)
+    self.local_overlay(p, cx)
   }
 
-  fn local_overlay(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+  fn local_overlay(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
     match &self.status {
       Status::Ready => None,
       Status::Preparing => Some(
         div()
-          .debug_selector(|| "terminal-preparing".into())
+          .selector("terminal-preparing")
           .absolute()
           .inset_0()
           .flex()
@@ -1825,7 +1846,8 @@ impl TerminalView {
             16.,
             p.muted_foreground,
           ))
-          .child(ui::text(div(), TextSize::Sm).child("Preparing terminal…")),
+          .child(ui::text(div(), TextSize::Sm).child("Preparing terminal…"))
+          .into_any_element(),
       ),
       Status::AgentFailed(error) => Some(
         div()
@@ -1844,13 +1866,14 @@ impl TerminalView {
               .text_center()
               .text_color(p.muted_foreground)
               .child(format!("Failed to start agent: {error}")),
-          ),
+          )
+          .into_any_element(),
       ),
       Status::Failed(error) => {
         let error = error.clone();
         Some(
           div()
-            .debug_selector(|| "terminal-error".into())
+            .selector("terminal-error")
             .absolute()
             .inset_0()
             .p_6()
@@ -1896,7 +1919,8 @@ impl TerminalView {
                         ),
                     ),
                 ),
-            ),
+            )
+            .into_any_element(),
         )
       }
     }
@@ -1918,8 +1942,9 @@ impl Render for TerminalView {
     let entity = cx.entity().downgrade();
     let search = self.search_bar(&p, cx);
     div()
-      .id(SharedString::from(format!("terminal-{}", self.pty)))
-      .debug_selector(|| "terminal-body".into())
+      .selector(SharedString::from(format!("terminal-{}", self.pty)))
+      .role(gpui::Role::Terminal)
+      .aria_label("Terminal")
       .key_context(TERMINAL_CONTEXT)
       .track_focus(&self.focus)
       .relative()
@@ -1931,9 +1956,7 @@ impl Render for TerminalView {
       .cursor_text()
       .on_key_down(cx.listener(Self::on_key))
       .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-      // A click anywhere else blurs the terminal, as it does xterm's
-      // textarea; its cursor turns to an outline. It also drops the
-      // selection, so no stale highlight is left behind.
+      // A click elsewhere blurs the terminal, as with xterm's textarea, and drops its selection.
       .on_mouse_down_out(cx.listener(|view, _, window, cx| {
         if view.focus.is_focused(window) {
           window.blur(cx);
@@ -2030,7 +2053,11 @@ enum Kind {
 /// A divider or the pane's edge being dragged.
 #[derive(Clone, Copy)]
 enum Drag {
-  Height,
+  /// The pane's edge, grabbed at `y` with the pane at `from` percent.
+  Height {
+    y: f32,
+    from: f32,
+  },
   Divider {
     left: usize,
     x: f32,
@@ -2206,8 +2233,7 @@ impl TerminalPane {
     place: Place,
     _: &mut Context<Self>,
   ) -> Self {
-    // Unzoomed: each view scales it by the window's rem size, so zoom
-    // changes reach open terminals.
+    // Unzoomed: each view scales it by the window's rem size, so zoom reaches open terminals.
     let font_size = host
       .settings(&["terminal_font_size".to_string()])
       .unwrap_or_default()
@@ -2531,11 +2557,9 @@ impl TerminalPane {
   fn title(&self, id: &str, text: String, color: gpui::Hsla, cx: &mut Context<Self>) -> AnyElement {
     if let Some(renaming) = self.renaming.as_ref().filter(|r| r.id == id) {
       return div()
-        .id("terminal-rename-input")
+        .selector("terminal-rename-input")
         .role(gpui::Role::Group)
         .aria_label("Rename terminal")
-        .test_support()
-        .debug_selector(|| "terminal-rename-input".into())
         .w(zpx(200.))
         .min_w_0()
         .text_color(color)
@@ -2555,11 +2579,9 @@ impl TerminalPane {
     let id = id.to_string();
     let tip = format!("terminal-title-tip-{id}");
     let title = div()
-      .id(SharedString::from(format!("terminal-title-{id}")))
+      .selector(SharedString::from(format!("terminal-title-{id}")))
       .role(gpui::Role::Label)
       .aria_label(SharedString::from(text.clone()))
-      .test_support()
-      .debug_selector(|| "terminal-title".into())
       .min_w_0()
       .truncate()
       .font_weight(gpui::FontWeight::MEDIUM)
@@ -2597,9 +2619,7 @@ impl TerminalPane {
     let moved = self.place.working_directory != place.working_directory;
     self.adopt_due |= self.place.repo_path != place.repo_path;
     self.place = place;
-    // A newly selected workspace's first terminal becomes the active one,
-    // unless the active one is already there (a click on it switched
-    // workspace): the row then stays where the click left it.
+    // A new workspace's first terminal goes active, unless a click there already picked one.
     let dir = &self.place.working_directory;
     let active_here = self
       .columns
@@ -2662,8 +2682,7 @@ impl TerminalPane {
       || route.pending != previous.pending
     {
       if let Some(id) = route.active_session_id {
-        // A session that just became active shows: the pane expands to at
-        // least its default height.
+        // A newly active session shows, so the pane expands to at least its default height.
         if previous.active_session_id != Some(id) {
           self.reveal_pane();
         }
@@ -2752,8 +2771,7 @@ impl TerminalPane {
     };
     if let Some(view) = self.view(&column) {
       view.update(cx, |view, cx| view.write(text, cx));
-      // Enter as its own later write: a TUI reads a burst ending in it
-      // as a paste and leaves the text unsent.
+      // Enter goes as a later write: a TUI reads a burst ending in it as a paste and won't send.
       let view = view.downgrade();
       cx.spawn(async move |_, cx| {
         cx.background_executor().timer(SUBMIT_DELAY).await;
@@ -2994,8 +3012,7 @@ impl TerminalPane {
   fn open_agent(&mut self, pane_id: i64, window: &mut Window, cx: &mut Context<Self>) {
     let id = agent_column_id(pane_id);
     if self.columns.iter().any(|c| c.id == id) {
-      // Clicking a column makes it the active session, which React echoes
-      // back: focus stays where the click put it (the search input, say).
+      // React echoes a clicked column back as active: focus stays where the click put it.
       if self.active.as_deref() != Some(id.as_str()) {
         self.focus_column(&id, window, cx);
       }
@@ -3051,8 +3068,7 @@ impl TerminalPane {
   fn add_shell(&mut self, dir: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     let dir = dir.unwrap_or_else(|| self.active_dir());
     if self.route.remote_shell {
-      // A remote repository's paths exist only on the host: the window resolves
-      // the session and opens it with `openRemote`.
+      // Remote paths exist only on the host: the window resolves the session and uses `openRemote`.
       self.send("terminal.newRemoteShell", dir.into(), cx);
       return;
     }
@@ -3248,8 +3264,8 @@ impl TerminalPane {
       return;
     };
     let review = matches!(column.kind, Kind::Agent { .. });
-    let (host, dark) = (self.host.clone(), self.dark);
-    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, cx));
+    let (host, dark, popups) = (self.host.clone(), self.dark, self.popups.clone());
+    let lightbox = cx.new(|cx| Lightbox::new(host, assets, index, review, dark, popups, cx));
     let id = column_id.to_string();
     let subscription = cx.subscribe(&lightbox, move |pane, _, event: &LightboxEvent, cx| {
       pane.on_lightbox(&id, event.clone(), cx)
@@ -3335,8 +3351,7 @@ impl TerminalPane {
           .gap_1()
           .child(ui::icon(icon, 16., dark.foreground))
           .child(
-            // Clipped at the end, so the name's start shows; hovering it
-            // shows the whole name.
+            // Clipped at the end, so the name's start shows. Hovering shows the whole name.
             self
               .tooltips
               .wrap(
@@ -3344,14 +3359,9 @@ impl TerminalPane {
                 Side::Bottom,
                 Some(TooltipContent::Text(asset.title.clone().into())),
                 div()
-                  .id(SharedString::from(format!("terminal-send-name-{id}")))
+                  .selector(SharedString::from(format!("terminal-send-name-{id}")))
                   .role(gpui::Role::Label)
                   .aria_label(asset.title.clone())
-                  .test_support()
-                  .debug_selector({
-                    let id = id.clone();
-                    move || format!("terminal-send-title-{id}")
-                  })
                   .max_w_full()
                   .truncate()
                   .child(asset.title.clone()),
@@ -3366,15 +3376,9 @@ impl TerminalPane {
         title: asset.title,
       };
       div()
-        .id(SharedString::from(format!("terminal-send-preview-{id}")))
+        .selector(SharedString::from(format!("terminal-send-preview-{id}")))
         .role(gpui::Role::Button)
         .aria_label(open_name)
-        .test_support()
-        .debug_selector({
-          let id = id.clone();
-          move || format!("terminal-send-preview-{id}")
-        })
-        .test_support()
         .relative()
         .flex_none()
         .size_20()
@@ -3402,14 +3406,9 @@ impl TerminalPane {
         .when(shown, |d| {
           d.child(
             div()
-              .id(SharedString::from(format!("terminal-send-dismiss-{id}")))
+              .selector(SharedString::from(format!("terminal-send-dismiss-{id}")))
               .role(gpui::Role::Button)
               .aria_label(remove_name)
-              .test_support()
-              .debug_selector({
-                let id = id.clone();
-                move || format!("terminal-send-dismiss-{id}")
-              })
               .absolute()
               .top(zpx(-8.))
               .right(zpx(-8.))
@@ -3440,11 +3439,9 @@ impl TerminalPane {
     });
     Some(
       div()
-        .id("terminal-send-previews")
+        .selector("terminal-send-previews")
         .role(gpui::Role::Group)
         .aria_label("Attachments")
-        .test_support()
-        .debug_selector(|| "terminal-send-previews".into())
         .absolute()
         .top_0()
         .left_0()
@@ -3468,10 +3465,9 @@ impl TerminalPane {
         )
         .child(
           div()
-            .id(SharedString::from(format!(
+            .selector(SharedString::from(format!(
               "terminal-send-previews-drop-{column_id}"
             )))
-            .debug_selector(|| "terminal-send-previews-drop".into())
             .relative()
             .px_3()
             .pb_8()
@@ -3510,10 +3506,9 @@ impl TerminalPane {
     let hover = p.muted_foreground;
     Some(
       div()
-        .id("terminal-row-scrollbar")
+        .selector("terminal-row-scrollbar")
         .role(gpui::Role::ScrollBar)
         .aria_label("Scroll terminals")
-        .debug_selector(|| "terminal-row-scrollbar".into())
         .absolute()
         .bottom_0()
         .left(px(left))
@@ -3533,8 +3528,7 @@ impl TerminalPane {
             cx.stop_propagation();
             cx.notify();
           }),
-        )
-        .test_support(),
+        ),
     )
   }
 
@@ -3557,13 +3551,12 @@ impl TerminalPane {
     }
     let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
     match drag {
-      Drag::Height => {
+      Drag::Height { y: grabbed, from } => {
         if self.maximized {
           return;
         }
         if let Some(b) = self.container.get() {
-          let top = f32::from(b.origin.y);
-          self.height = drag_height(top, top + f32::from(b.size.height), y);
+          self.height = drag_height(from, grabbed - y, f32::from(b.size.height));
         }
       }
       Drag::Divider { left, x: from } => {
@@ -3600,8 +3593,7 @@ impl TerminalPane {
     let fg = p.foreground;
     let button = |id: &'static str, icon: &'static str, name: &'static str| {
       div()
-        .id(id)
-        .debug_selector(move || id.into())
+        .selector(id)
         .role(gpui::Role::Button)
         .aria_label(name)
         .size_5()
@@ -3630,13 +3622,7 @@ impl TerminalPane {
       buttons.push(
         self
           .tooltips
-          .wrap(
-            "terminal-expand",
-            Side::Top,
-            tip("Expand", "⌘ + J"),
-            b.test_support(),
-            cx,
-          )
+          .wrap("terminal-expand", Side::Top, tip("Expand", "⌘ + J"), b, cx)
           .into_any_element(),
       );
     } else {
@@ -3668,8 +3654,7 @@ impl TerminalPane {
             let open = std::mem::take(&mut pane.environment_menu);
             cx.notify();
             open
-          })
-          .test_support();
+          });
           deferred(panel).with_priority(1)
         });
         buttons.push(
@@ -3690,7 +3675,7 @@ impl TerminalPane {
               "terminal-restore",
               Side::Top,
               tip("Restore", MAXIMIZE_KEYS),
-              b.test_support(),
+              b,
               cx,
             )
             .into_any_element(),
@@ -3705,7 +3690,7 @@ impl TerminalPane {
               "terminal-maximize",
               Side::Top,
               tip("Maximize", MAXIMIZE_KEYS),
-              b.test_support(),
+              b,
               cx,
             )
             .into_any_element(),
@@ -3725,18 +3710,16 @@ impl TerminalPane {
             "terminal-collapse",
             Side::Top,
             tip("Collapse", "⌘ + J"),
-            b.test_support(),
+            b,
             cx,
           )
           .into_any_element(),
       );
     }
     div()
-      .id("terminal-pane-controls")
+      .selector("terminal-pane-controls")
       .role(gpui::Role::Toolbar)
       .aria_label("Terminal pane controls")
-      .test_support()
-      .debug_selector(|| "terminal-pane-controls".into())
       .flex()
       .items_center()
       .gap_px()
@@ -3759,8 +3742,7 @@ impl TerminalPane {
     let column = &self.columns[index];
     let active = self.active.as_deref() == Some(column.id.as_str());
     let id = column.id.clone();
-    // Agent headers, and in the dark theme a shell's while selected, sit on
-    // a dark fill, so their text and badge go light to stay readable.
+    // Agent headers, and a selected shell's in dark theme, sit on a dark fill, so text goes light.
     let on_dark = !matches!(column.kind, Kind::Shell { .. }) || (active && self.dark);
     let d = theme::palette(true);
     let (title_fg, icon_fg): (gpui::Hsla, gpui::Hsla) = if on_dark {
@@ -3775,7 +3757,7 @@ impl TerminalPane {
       let loc = place.workspace_loc(&key).map(|loc| {
         let (key, react) = changes;
         div()
-          .id(SharedString::from(format!("terminal-workspace-loc-{id}")))
+          .selector(SharedString::from(format!("terminal-workspace-loc-{id}")))
           .role(gpui::Role::Button)
           .aria_label("Open changes")
           .flex()
@@ -3795,7 +3777,6 @@ impl TerminalPane {
               cx,
             )
           })
-          .debug_selector(|| "terminal-workspace-loc".into())
           .child(super::workspace::loc_count(
             format!("+{}", loc.insertions),
             ui::Tone::DiffAdded.text(tones),
@@ -3805,14 +3786,11 @@ impl TerminalPane {
             ui::Tone::DiffRemoved.text(tones),
           ))
       });
-      // Short label (['workspace label']): 11px is fine.
-      // ast-grep-ignore: gpui-text-xs-short-label-only
+      // Short label (workspace label). ast-grep-ignore: gpui-text-xs-short-label-only
       ui::text(div(), TextSize::Xs)
-        .id(SharedString::from(format!("terminal-workspace-label-{id}")))
+        .selector(SharedString::from(format!("terminal-workspace-label-{id}")))
         .role(gpui::Role::Button)
         .aria_label(format!("Go to {name}"))
-        .test_support()
-        .debug_selector(|| "terminal-workspace-label".into())
         .max_w(zpx(360.))
         .min_w_0()
         .overflow_hidden()
@@ -3843,15 +3821,13 @@ impl TerminalPane {
           )
         })
         .child(div().min_w_0().truncate().child(name))
-        .children(loc.map(|loc| loc.test_support()))
-        .test_support()
+        .children(loc)
     };
     let close_id = column.id.clone();
     let close = div()
-      .id(SharedString::from(format!("terminal-close-{}", column.id)))
+      .selector(SharedString::from(format!("terminal-close-{}", column.id)))
       .role(gpui::Role::Button)
       .aria_label("Close terminal")
-      .debug_selector(|| "terminal-close".into())
       .flex()
       .items_center()
       .justify_center()
@@ -3884,17 +3860,14 @@ impl TerminalPane {
         let link = link.clone().map(|url| {
           let host = self.host.clone();
           let open = url.clone();
-          // Short label (['link label']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (link label). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
-            .id(SharedString::from(format!(
+            .selector(SharedString::from(format!(
               "terminal-link-label-{}",
               column.id
             )))
             .role(gpui::Role::Link)
             .aria_label(url.clone())
-            .test_support()
-            .debug_selector(|| "terminal-link-label".into())
             .flex()
             .flex_none()
             .items_center()
@@ -3918,7 +3891,6 @@ impl TerminalPane {
             })
             .child(ui::icon(theme::ICON_GITHUB, 12., d.foreground))
             .child(link_label(&url))
-            .test_support()
         });
         let waiting = self
           .host
@@ -3931,10 +3903,9 @@ impl TerminalPane {
           .unwrap_or_else(|| self.home_branch());
         let view = column.view.clone();
         let search = div()
-          .id(SharedString::from(format!("terminal-search-{}", column.id)))
+          .selector(SharedString::from(format!("terminal-search-{}", column.id)))
           .role(gpui::Role::Button)
           .aria_label("Search terminal")
-          .debug_selector(|| "terminal-search-button".into())
           .h_6()
           .px_2()
           .flex()
@@ -4015,15 +3986,13 @@ impl TerminalPane {
               .children(waiting.map(|waiting| {
                 let count = waiting.count;
                 div()
-                  .id("terminal-msg-badge")
+                  .selector("terminal-msg-badge")
                   .role(gpui::Role::Status)
                   .aria_label(if count == 1 {
                     "1 message waiting".to_string()
                   } else {
                     format!("{count} messages waiting")
                   })
-                  .test_support()
-                  .debug_selector(|| "terminal-msg-badge".into())
                   .child(ui::Count::new(waiting.count, &d))
               }))
               .child(search)
@@ -4044,8 +4013,7 @@ impl TerminalPane {
             .disabled(stopping)
             .h_6()
             .px_2(),
-          // Short label (['button label']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
           TextSize::Xs,
         )
         .label("Stop")
@@ -4074,11 +4042,9 @@ impl TerminalPane {
         // Wrapped so the active column's selector does not replace this one.
         div().flex_shrink_0().child(
           ui::text(div(), TextSize::Sm)
-            .id("remote-terminal-header")
+            .selector("remote-terminal-header")
             .role(gpui::Role::Group)
             .aria_label(format!("{} session", target.endpoint.hostname))
-            .test_support()
-            .debug_selector(|| "remote-terminal-header".into())
             .h(zpx(REMOTE_HEADER_HEIGHT))
             .min_h(zpx(REMOTE_HEADER_HEIGHT))
             .flex_shrink_0()
@@ -4110,14 +4076,11 @@ impl TerminalPane {
                     Some(code) => format!("(session ended, exit {code})"),
                     None => "(session ended)".into(),
                   };
-                  // Short label (['status label']): 11px is fine.
-                  // ast-grep-ignore: gpui-text-xs-short-label-only
+                  // Short label (status label). ast-grep-ignore: gpui-text-xs-short-label-only
                   ui::text(div(), TextSize::Xs)
-                    .id("remote-terminal-ended")
+                    .selector("remote-terminal-ended")
                     .role(gpui::Role::Status)
                     .aria_label(text.clone())
-                    .test_support()
-                    .debug_selector(|| "remote-terminal-ended".into())
                     .text_color(ui::Tone::Warning.text(p))
                     .child(text)
                 })),
@@ -4195,8 +4158,7 @@ impl TerminalPane {
       column.bounds.clone(),
     );
     let active = self.active.as_deref() == Some(id.as_str());
-    // Every workspace's terminals show: the shown workspace's stand out,
-    // the others dim until hovered or focused.
+    // Every workspace's terminals show, and other workspaces' dim until hovered or focused.
     let current = self.column_key(column) == self.place.working_directory;
     let dimmed = !current && !active && self.hovered_column.as_deref() != Some(id.as_str());
     let state = format!(
@@ -4223,7 +4185,7 @@ impl TerminalPane {
       Kind::Remote { .. } => "Remote terminal".into(),
     };
     div()
-      .id(SharedString::from(format!("terminal-column-{id}")))
+      .selector(SharedString::from(format!("terminal-column-{id}")))
       .role(gpui::Role::Group)
       .aria_label(name)
       .aria_selected(active)
@@ -4233,17 +4195,6 @@ impl TerminalPane {
         "Another workspace's terminal, dimmed"
       } else {
         "Another workspace's terminal"
-      })
-      .test_support()
-      .debug_selector(move || {
-        format!(
-          "terminal-column-{}",
-          if id.starts_with("agent-") {
-            "agent"
-          } else {
-            "shell"
-          }
-        )
       })
       .flex()
       .flex_col()
@@ -4269,6 +4220,10 @@ impl TerminalPane {
           .size_full(),
       )
       .on_hover(cx.listener(move |pane, hovered: &bool, _, cx| {
+        // A drag step lands in a column before the divider catches up; hovering would cost a frame per step.
+        if pane.drag.is_some() {
+          return;
+        }
         let id = Some(hover_id.clone());
         if *hovered {
           pane.hovered_column = id;
@@ -4286,9 +4241,8 @@ impl TerminalPane {
             d.debug_selector(|| "terminal-column-active".into())
           }),
       )
-      // The shown workspace's terminals: an accent along the top, over
-      // the header, which keeps its own colours.
-      .when(current, |d| {
+      // The focused terminal gets a top accent over the header, which keeps its own colours.
+      .when(active, |d| {
         d.child(
           div()
             .absolute()
@@ -4302,7 +4256,7 @@ impl TerminalPane {
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
         div()
-          .debug_selector(move || state)
+          .selector(state)
           .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
           .relative()
           .flex_1()
@@ -4325,10 +4279,31 @@ impl TerminalPane {
               on_files.update(cx, |view, cx| view.insert(&text.join(" "), cx));
             }
           })
-          // Its own redraws (output, the blink) leave the other
-          // terminals' drawing as it was.
+          // Measured before the view draws: a resized view would otherwise fit its grid a frame late.
+          .child({
+            let bounds = view.read(cx).bounds.clone();
+            gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+              .absolute()
+              .inset_0()
+          })
+          // Its redraws (output, the blink) leave other terminals' drawing untouched.
           .child(view.cached(gpui::StyleRefinement::default().size_full()))
           .children(previews)
+          // Lights up while files or an attachment hover it. A remote session takes no drops.
+          .when(!remote, |d| {
+            d.child(
+              div()
+                .selector(SharedString::from(format!("terminal-drop-target-{id}")))
+                .absolute()
+                .inset_0()
+                .border_2()
+                .border_color(p.primary)
+                .bg(p.primary.opacity(0.1))
+                .invisible()
+                .drag_over::<ExternalPaths>(|s, _, _, _| s.visible())
+                .drag_over::<SendAssetDrag>(|s, _, _, _| s.visible()),
+            )
+          })
       })
       // `ring-1 ring-inset ring-primary/40` on the active remote session.
       .when(remote && active, |d| {
@@ -4584,8 +4559,7 @@ fn agent_session(
     else {
       continue;
     };
-    // What the session starts with: the backend's, for a session it
-    // started, else React's.
+    // The session's start state: the backend's for a session it started, else React's.
     let pending = host.pending_session(pane_id).or_else(|| {
       route_pending
         .iter()
@@ -4607,13 +4581,26 @@ fn agent_session(
       .and_then(|p| p.agent.clone())
       .unwrap_or_else(|| default_agent(host, &repo));
     let pty = terminal_data::agent_pty_id(&repo, session.id);
+    let (profile, mode) = agent_profile_mode(
+      host,
+      &repo,
+      &agent,
+      pending.and_then(|p| p.profile.as_deref()),
+    );
     let start = AgentStart {
       agent: agent.clone(),
       repo_path: repo.clone(),
       workspace_path: workspace_path.clone(),
       session_id: session.id,
       pending_prompt: pending.and_then(|p| p.pending_prompt.clone()),
-      permission_mode: pending.and_then(|p| p.permission_mode.clone()),
+      // A mode's permission mode wins over the request's.
+      permission_mode: mode
+        .as_ref()
+        .and_then(|m| m.permission_mode.clone())
+        .or_else(|| pending.and_then(|p| p.permission_mode.clone())),
+      profile,
+      mode,
+      review: pending.is_some_and(|p| p.review),
     };
     let kind = Kind::Agent {
       pane_id,
@@ -4660,6 +4647,39 @@ fn default_agent(host: &dyn terminal_data::TerminalHost, repo: &str) -> String {
   read(host.repo_settings(repo, &key))
     .or_else(|| read(host.settings(&key)))
     .unwrap_or_else(|| "claude".into())
+}
+
+/// The session's profile and mode from `chosen` (`profile` or `profile/mode`), else the defaults.
+fn agent_profile_mode(
+  host: &dyn terminal_data::TerminalHost,
+  repo: &str,
+  agent: &str,
+  chosen: Option<&str>,
+) -> (
+  Option<crate::core::agent_profiles::AgentProfile>,
+  Option<crate::core::agent_modes::Mode>,
+) {
+  use crate::core::agent_modes;
+  let read = |v: Result<super::settings_data::Values, String>, key: &str| {
+    v.ok().and_then(|v| v.get(key).cloned().flatten())
+  };
+  let app = |key: &str| read(host.settings(&[key.to_string()]), key);
+  let (chosen_profile, chosen_mode) = match chosen.map(agent_modes::split_target) {
+    Some((profile, mode)) => (Some(profile), mode),
+    None => (None, None),
+  };
+  let profile = crate::core::agent_profiles::session_profile(
+    app,
+    |key| read(host.repo_settings(repo, &[key.to_string()]), key),
+    agent,
+    chosen_profile,
+  );
+  let mode = profile.as_ref().and_then(|p| {
+    let modes = agent_modes::parse(app(agent_modes::MODES_SETTING).as_deref());
+    let chosen = chosen_mode.filter(|_| chosen_profile == Some(p.name.as_str()));
+    agent_modes::resolve(&modes, agent, &p.name, chosen)
+  });
+  (profile, mode)
 }
 
 /// The emulator's name for a mouse button xterm reports.
@@ -4710,11 +4730,9 @@ impl Render for TerminalPane {
     }
     if self.collapsed {
       return div()
-        .id("workspace-terminal-pane")
+        .selector("workspace-terminal-pane")
         .role(gpui::Role::Region)
         .aria_label("Terminal pane")
-        .test_support()
-        .debug_selector(|| "workspace-terminal-pane".into())
         .flex()
         .justify_end()
         .m_1p5()
@@ -4777,8 +4795,7 @@ impl Render for TerminalPane {
     let scrollbar = self.row_scrollbar(&p, cx);
     let controls = self.controls(&p, cx);
     let maximized = self.maximized;
-    // `height%` of the workspace view, as React sizes the pane, with the
-    // divider above it.
+    // `height%` of the workspace view, as React sizes the pane, with the divider above it.
     let view_height = self.container.get().map(|b| f32::from(b.size.height));
     div()
       .flex()
@@ -4802,8 +4819,7 @@ impl Render for TerminalPane {
           cx.notify();
         }
       }))
-      // A drag follows the mouse anywhere in the window, as React's
-      // document listeners do, not only over the pane.
+      // A drag follows the mouse anywhere in the window, as React's document listeners do.
       .when(self.drag.is_some(), |d| {
         let pane = cx.entity().downgrade();
         d.child(
@@ -4840,7 +4856,7 @@ impl Render for TerminalPane {
             .relative()
             .h_1()
             .flex_shrink_0()
-            .bg(if matches!(self.drag, Some(Drag::Height)) {
+            .bg(if matches!(self.drag, Some(Drag::Height { .. })) {
               p.primary
             } else {
               p.border
@@ -4848,7 +4864,7 @@ impl Render for TerminalPane {
             .hover(|s| s.bg(p.handle_hover()))
             .child(
               div()
-                .id("terminal-height-divider")
+                .selector("terminal-height-divider")
                 .absolute()
                 .left_0()
                 .right_0()
@@ -4857,8 +4873,11 @@ impl Render for TerminalPane {
                 .cursor_ns_resize()
                 .on_mouse_down(
                   MouseButton::Left,
-                  cx.listener(|pane, _, _, cx| {
-                    pane.drag = Some(Drag::Height);
+                  cx.listener(|pane, e: &MouseDownEvent, _, cx| {
+                    pane.drag = Some(Drag::Height {
+                      y: f32::from(e.position.y),
+                      from: pane.height.min(HEIGHT_MAX),
+                    });
                     cx.stop_propagation();
                     cx.notify();
                   }),
@@ -4868,11 +4887,9 @@ impl Render for TerminalPane {
       })
       .child(
         div()
-          .id("workspace-terminal-pane")
+          .selector("workspace-terminal-pane")
           .role(gpui::Role::Region)
           .aria_label("Terminal pane")
-          .test_support()
-          .debug_selector(|| "workspace-terminal-pane".into())
           .relative()
           .flex_1()
           .min_h_0()
@@ -4883,11 +4900,9 @@ impl Render for TerminalPane {
           .bg(p.background)
           .child(
             div()
-              .id("terminal-scroll-container")
+              .selector("terminal-scroll-container")
               .role(gpui::Role::Group)
               .aria_label("Terminals")
-              .test_support()
-              .debug_selector(|| "terminal-scroll-container".into())
               .flex_1()
               .min_h_0()
               .flex()
@@ -4897,12 +4912,10 @@ impl Render for TerminalPane {
                 terminal_emu::scheme(self.dark).background,
               ))
               .children(row)
-              // After the columns, so a column's index in the row stays
-              // what `scroll_to_item` counts.
+              // After the columns, so a column's row index stays what `scroll_to_item` counts.
               .child(
                 gpui::canvas(
-                  // Inside the scrolled row: undo the scroll so the bounds stay the
-                  // row's own, not its scrolled content's.
+                  // Inside the scrolled row: the scroll is undone so the bounds are the row's own.
                   move |b, _, _| {
                     row_bounds.set(Some(Bounds::new(
                       b.origin - measured_scroll.offset(),
@@ -4910,8 +4923,7 @@ impl Render for TerminalPane {
                     )))
                   },
                   move |b, _, window, _| {
-                    // Painted inside the scrolled row: undo the scroll to get
-                    // the row's own bounds.
+                    // Painted inside the scrolled row: undoing the scroll gives the row's bounds.
                     let b = Bounds::new(b.origin - row_scroll.offset(), b.size);
                     // Ahead of GPUI's own scroll, which maps shift+down left.
                     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
@@ -4984,8 +4996,7 @@ mod tests {
 
   #[test]
   fn places_the_cursor_on_the_cell_the_text_paints() {
-    // Cells are zoomed pixels already (the font size carries `ui_zoom`), so
-    // the cursor's offset from the grid's origin is plain pixels.
+    // Cells are already zoomed pixels (the font size carries `ui_zoom`), so offsets are plain px.
     let cell = (7.5, 17.);
     assert_eq!(cell_origin(0, 0, cell), point(px(0.), px(TOP_PAD)));
     assert_eq!(cell_origin(40, 2, cell), point(px(15.), px(TOP_PAD + 680.)));
@@ -5082,9 +5093,10 @@ mod tests {
 
   #[test]
   fn clamps_the_pane_height() {
-    assert!((drag_height(0., 1000., 700.) - 30.).abs() < 0.01);
-    assert_eq!(drag_height(0., 1000., 990.), HEIGHT_MIN);
-    assert_eq!(drag_height(0., 1000., 0.), HEIGHT_MAX);
+    assert_eq!(drag_height(33., 0., 1000.), 33.);
+    assert!((drag_height(20., 100., 1000.) - 30.).abs() < 0.01);
+    assert_eq!(drag_height(20., -100., 1000.), HEIGHT_MIN);
+    assert_eq!(drag_height(20., 1000., 1000.), HEIGHT_MAX);
   }
 
   #[test]

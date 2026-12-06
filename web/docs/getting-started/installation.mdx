@@ -7,7 +7,7 @@ description: Install Treq on macOS, Windows, or Linux from GitHub Releases, then
 
 _How to install and set up Treq on your machine._
 
-Download the latest version for your platform from the GitHub Releases page.
+To install Treq, download the latest build for your platform from GitHub Releases. Builds exist for macOS on Apple silicon and Intel, Windows and Linux. Then click **Open repository…** and select any Git repository. You do not need to install Jujutsu.
 
 | Platform | Release target |
 |---|---|
@@ -17,12 +17,6 @@ Download the latest version for your platform from the GitHub Releases page.
 | Linux | `x86_64-unknown-linux-gnu` |
 
 [View Releases](https://github.com/tznc/treq/releases/latest)
-
-### Nightly builds
-
-A nightly build of `main` is published each day there are new commits. It has the same desktop targets plus an arm64 Android debug APK (`treq-nightly-android-arm64.apk`). Nightly builds are untested prereleases, so expect bugs.
-
-[Download the nightly build](https://github.com/tznc/treq/releases/tag/nightly)
 
 Treq works with ordinary Git repositories. You do not need to install or learn [Jujutsu](https://docs.jj-vcs.dev/latest/install-and-setup/) to use it. Treq initializes colocated Jujutsu metadata itself when you open a repo, and it runs Git and Jujutsu operations [under the hood](/docs/under-the-hood).
 

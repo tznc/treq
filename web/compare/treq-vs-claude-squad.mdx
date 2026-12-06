@@ -30,7 +30,7 @@ Treq is a desktop Stacking ADE with PR-style review, automatic rebasing, and age
 
 **Treq** gives each agent workspace its own working copy, terminal, and review surface. A target relationship connects dependent workspaces into a stack. You inspect each layer, send comments back to the agent, and let Treq rebase higher layers when their base changes. Conflicts stay in the review. You can send resolution instructions to the agent instead of editing markers by hand.
 
-**Claude Squad** keeps you in the terminal. It manages multiple AI agent sessions through tmux, isolates work with git worktrees, supports background work, and expects review before push. The appeal is low abstraction and fast install for power users who already live in shell workflows.
+**Claude Squad** keeps you in the terminal. It manages multiple AI agent sessions through tmux, isolates work with [git worktrees](/learn/concepts/git/git-worktrees), supports background work, and expects review before push. The appeal is low abstraction and fast install for power users who already live in shell workflows.
 
 Both tools reject the idea that several agents should share one dirty working tree. Both keep the human responsible for what gets pushed. See [parallel development](/learn/workflows/git/parallel-development) for the isolation pattern they share.
 

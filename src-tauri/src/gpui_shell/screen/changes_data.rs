@@ -139,6 +139,13 @@ pub trait ChangesHost: CommitsHost {
     repo_path: &str,
     workspace_id: i64,
   ) -> Result<Vec<AgentReviewComment>, String>;
+  /// Keeps a sent review's line comments on the workspace's diff.
+  fn keep_sent_comments(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    comments: &[crate::core::review::LineComment],
+  ) -> Result<(), String>;
   fn resolve_agent_comment(&self, repo_path: &str, id: &str) -> Result<(), String>;
   fn delete_agent_comment(&self, repo_path: &str, id: &str) -> Result<(), String>;
   /// Splices the comment's suggested change into its file.
@@ -332,6 +339,19 @@ impl ChangesHost for Backend {
     crate::core::agent_review::workspace_comments(&self.state_scope(repo_path), workspace_id)
   }
 
+  fn keep_sent_comments(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    comments: &[crate::core::review::LineComment],
+  ) -> Result<(), String> {
+    crate::core::agent_review::keep_sent_comments(
+      &self.state_scope(repo_path),
+      workspace_id,
+      comments,
+    )
+  }
+
   fn resolve_agent_comment(&self, repo_path: &str, id: &str) -> Result<(), String> {
     crate::core::agent_review::resolve_comment(&self.state_scope(repo_path), id)
   }
@@ -436,6 +456,8 @@ pub struct ChangedFile {
   /// jj's status letter: `M`, `A`, `D`, `R`, `C`...
   pub status: String,
   pub old_path: Option<String>,
+  /// [`JjFileChange::mode_change`].
+  pub mode_change: Option<(String, String)>,
 }
 
 impl ChangedFile {
@@ -447,6 +469,7 @@ impl ChangedFile {
         path: f.path.clone(),
         status: f.status.clone(),
         old_path: f.previous_path.clone(),
+        mode_change: f.mode_change.clone(),
       })
       .collect()
   }
@@ -468,7 +491,8 @@ pub struct Snapshot {
   /// Each file's `content_id` in that diff, where known.
   pub content_ids: HashMap<String, String>,
   /// Dirty files also committed, shown as one diff from the fork point to
-  /// the working copy (their `committed_hunks`) while Committed is on.
+  /// the working copy (their `committed_hunks`) wherever Committed is
+  /// offered: hidden, its committed hunks start shut.
   pub branch_diff: HashSet<String>,
 }
 
@@ -493,7 +517,7 @@ impl Snapshot {
   }
 
   /// What `loadChangedFiles` keeps of a workspace's diff.
-  pub fn from_workspace_diff(diff: JjRevisionDiff, show_committed: bool) -> Self {
+  pub fn from_workspace_diff(diff: JjRevisionDiff, show_committed: Option<bool>) -> Self {
     let files = ChangedFile::parse(&diff.uncommitted_files);
     let content_ids = diff
       .uncommitted_files
@@ -512,10 +536,11 @@ impl Snapshot {
           changed_line_count: 0,
           diff_deferred: false,
           content_id: None,
+          mode_change: None,
         });
       }
     }
-    let branch_diff = if show_committed {
+    let branch_diff = if show_committed.is_some() {
       diff
         .hunks_by_file
         .iter()
@@ -529,7 +554,9 @@ impl Snapshot {
       .hunks_by_file
       .into_iter()
       .filter(|f| {
-        show_committed || uncommitted.contains(f.path.as_str()) || conflicted.contains(&f.path)
+        show_committed == Some(true)
+          || uncommitted.contains(f.path.as_str())
+          || conflicted.contains(&f.path)
       })
       .map(|f| {
         let hunks = FileHunks {
@@ -757,6 +784,20 @@ impl Staging {
     }
   }
 
+  /// The paths a row's viewed mark applies to: the selection, staged or
+  /// not, that the row is in, else the row.
+  pub fn viewed_targets(&self, path: &str) -> Vec<String> {
+    let set = [&self.selected, &self.selected_staged]
+      .into_iter()
+      .find(|s| s.contains(path));
+    let mut all: Vec<String> = match set {
+      Some(set) => set.iter().cloned().collect(),
+      None => vec![path.to_string()],
+    };
+    all.sort();
+    all
+  }
+
   /// Drops paths no longer listed.
   pub fn retain(&mut self, files: &[ChangedFile]) {
     let listed: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
@@ -844,8 +885,7 @@ pub fn full_path(workspace_path: &str, path: &str) -> String {
 /// `computeHunksHash`: djb2 over each hunk's header and lines, in hex.
 pub fn hunks_hash(hunks: &[JjDiffHunk]) -> String {
   let mut hash: u64 = 5381;
-  // JavaScript's `charCodeAt` counts UTF-16 units. Hashed piece by piece,
-  // as the hunks' text joined with `|`, without building that string.
+  // Hashes UTF-16 units, as JS `charCodeAt` counts, over the `|`-joined hunks without joining.
   let mut add = |text: &str| {
     for unit in text.encode_utf16() {
       hash = (hash * 33 + u64::from(unit)) % (1 << 32);
@@ -877,6 +917,50 @@ pub fn line_counts(hunks: &[JjDiffHunk]) -> (usize, usize) {
     })
 }
 
+/// The hunks of a file's branch diff (fork point to working copy) that
+/// hold no change of its working-copy diff (`working`): already committed.
+/// Both diffs number the working copy's lines alike, so a hunk is matched
+/// by the lines it spans there, context included: a diff may place a
+/// change anywhere among identical lines.
+pub fn committed_hunks(branch: &[JjDiffHunk], working: &[JjDiffHunk]) -> HashSet<usize> {
+  let dirty: Vec<u32> = working.iter().flat_map(changed_lines).collect();
+  branch
+    .iter()
+    .enumerate()
+    .filter(|(_, hunk)| {
+      let (_, start) = core::review::hunk_starts(&hunk.header);
+      let len = hunk
+        .lines
+        .iter()
+        .filter(|l| !l.starts_with(['-', '\\']))
+        .count() as u32;
+      !dirty.iter().any(|n| (start..=start + len).contains(n))
+    })
+    .map(|(h, _)| h)
+    .collect()
+}
+
+/// Where a hunk's changes land in the working copy: an added line's number,
+/// and a removed line's as the number of the line it was removed before.
+fn changed_lines(hunk: &JjDiffHunk) -> impl Iterator<Item = u32> + '_ {
+  let (_, mut new) = core::review::hunk_starts(&hunk.header);
+  hunk
+    .lines
+    .iter()
+    .filter_map(move |line| match line.as_bytes().first() {
+      Some(b'+') => {
+        new += 1;
+        Some(new - 1)
+      }
+      Some(b'-') => Some(new),
+      Some(b'\\') => None,
+      _ => {
+        new += 1;
+        None
+      }
+    })
+}
+
 /// A file's diff as read.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileHunks {
@@ -897,6 +981,9 @@ pub enum Body {
   Loading,
   Error,
   Empty,
+  /// The diff was read and holds no hunks, such as a mode change: the card
+  /// is its header alone, with nothing to collapse.
+  Bare,
   /// A generated file whose diff waits behind "Load diff".
   Generated,
   /// Changed lines past [`LARGE_FILE_LINES`].
@@ -919,9 +1006,31 @@ pub struct BodyInput<'a> {
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
-/// and a deleted one a placeholder, so their hunks are not read.
+/// and a deleted one a placeholder, so their hunks are not read. A
+/// working-copy move has no edits to read.
 pub fn draws_hunks(path: &str, status: &str) -> bool {
-  !is_binary(path) && status != "D"
+  !is_binary(path) && status != "D" && status != "R"
+}
+
+/// Whether the card is its header alone ([`Body::Bare`]): the diff was read
+/// and holds no hunks. A conflicted file keeps its note instead.
+pub fn is_bare(input: &BodyInput, conflicted: bool) -> bool {
+  !conflicted
+    && draws_hunks(input.path, input.status)
+    && input
+      .data
+      .is_some_and(|d| !d.loading && d.error.is_none() && d.hunks.is_empty())
+}
+
+/// What a bare card's header says changed, since it shows no lines.
+pub fn bare_note(status: &str, mode_change: Option<&(String, String)>) -> Option<String> {
+  match (mode_change, status) {
+    (Some((old, new)), _) => Some(format!("File mode {old} → {new}")),
+    (None, "A") => Some("Empty file".into()),
+    // The header already names a rename.
+    (None, "R") => None,
+    (None, _) => Some("No line changes".into()),
+  }
 }
 
 /// Whether the file card is shut: comments keep it open; binary files and
@@ -1204,6 +1313,43 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
+/// A rename's new path, with the folders it shares with `old` shown as `…/`.
+pub fn renamed_to(old: &str, new: &str) -> String {
+  let shared: usize = old
+    .split_inclusive('/')
+    .zip(new.split_inclusive('/'))
+    .take_while(|(a, b)| a == b && a.ends_with('/'))
+    .map(|(a, _)| a.len())
+    .sum();
+  match new.get(shared..) {
+    Some(tail) if shared > 0 => format!("…/{tail}"),
+    _ => new.to_string(),
+  }
+}
+
+/// A file header's full path text, for a tooltip, when the header hides
+/// some of it: a rename shortened to `…/`, or text that `overflows` its box.
+pub fn path_tip(old: Option<&str>, path: &str, arrow: &str, overflows: bool) -> Option<String> {
+  let shortened = old.is_some_and(|old| renamed_to(old, path) != path);
+  (shortened || overflows).then(|| match old {
+    Some(old) => format!("{old} {arrow} {path}"),
+    None => path.trim_end_matches('/').to_string(),
+  })
+}
+
+/// `paths` and the path each moved file among them left, so an action on
+/// a move covers both sides.
+pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
+  let mut all = paths.to_vec();
+  all.extend(
+    files
+      .iter()
+      .filter(|f| paths.contains(&f.path))
+      .filter_map(|f| f.old_path.clone()),
+  );
+  all
+}
+
 /// The Discard toast's description.
 pub fn discarded(paths: &[String]) -> String {
   match paths {
@@ -1233,7 +1379,59 @@ mod tests {
       path: path.into(),
       status: "M".into(),
       old_path: None,
+      mode_change: None,
     }
+  }
+
+  #[test]
+  fn an_action_on_a_moved_file_covers_the_path_it_left() {
+    let moved = ChangedFile {
+      path: "new/x.rs".into(),
+      status: "R".into(),
+      old_path: Some("old/x.rs".into()),
+      mode_change: None,
+    };
+    let listed = vec![file("a.rs"), moved];
+    assert_eq!(
+      with_moved_from(&["a.rs".into(), "new/x.rs".into()], &listed),
+      vec!["a.rs", "new/x.rs", "old/x.rs"]
+    );
+  }
+
+  #[test]
+  fn a_rename_shortens_the_folders_both_paths_share() {
+    assert_eq!(
+      renamed_to(
+        "pulumi/o11y-access/Pulumi.yaml",
+        "pulumi/o11y-team/Pulumi.yaml"
+      ),
+      "…/o11y-team/Pulumi.yaml"
+    );
+    assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
+    assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
+    assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
+  }
+
+  #[test]
+  fn a_path_heading_offers_its_full_text_only_when_some_is_hidden() {
+    assert_eq!(
+      path_tip(Some("src/old/x.ts"), "src/new/x.ts", "->", false).as_deref(),
+      Some("src/old/x.ts -> src/new/x.ts"),
+      "shortened to …/"
+    );
+    assert_eq!(path_tip(Some("x/a.rs"), "y/a.rs", "=>", false), None);
+    assert_eq!(
+      path_tip(Some("x/a.rs"), "y/a.rs", "=>", true).as_deref(),
+      Some("x/a.rs => y/a.rs")
+    );
+    assert_eq!(path_tip(None, "a.rs", "", false), None);
+    assert_eq!(path_tip(None, "a.rs", "", true).as_deref(), Some("a.rs"));
+  }
+
+  #[test]
+  fn a_working_copy_move_reads_no_hunks() {
+    assert!(!draws_hunks("new/x.rs", "R"));
+    assert!(draws_hunks("x.rs", "M"));
   }
 
   fn files(paths: &[&str]) -> Vec<ChangedFile> {
@@ -1253,6 +1451,30 @@ mod tests {
 
   fn set(paths: &[&str]) -> HashSet<String> {
     paths.iter().map(|p| p.to_string()).collect()
+  }
+
+  /// A branch hunk whose span holds no working-copy change is committed;
+  /// one that holds an added or a removed working-copy line is not.
+  #[test]
+  fn committed_hunks_are_those_the_working_copy_does_not_touch() {
+    let branch = [
+      hunk("@@ -8,3 +8,6 @@", &[" a", "+b", "+c", "+d", " e", " f"]),
+      hunk("@@ -40,3 +43,4 @@", &[" g", "+h", " i", " j"]),
+      hunk("@@ -90,4 +94,3 @@", &[" k", "-l", " m", " n"]),
+    ];
+    let working = [
+      hunk("@@ -43,2 +43,3 @@", &[" g", "+h", " i"]),
+      hunk("@@ -94,3 +94,2 @@", &[" k", "-l", " m"]),
+    ];
+    assert_eq!(committed_hunks(&branch, &working), HashSet::from([0]));
+  }
+
+  /// With nothing changed in the working copy, every branch hunk is committed.
+  #[test]
+  fn committed_hunks_are_all_of_them_without_a_working_copy_change() {
+    let branch = [hunk("@@ -1 +1 @@", &["-a", "+b"])];
+    assert_eq!(committed_hunks(&branch, &[]), HashSet::from([0]));
+    assert!(committed_hunks(&[], &branch).is_empty());
   }
 
   #[test]
@@ -1411,6 +1633,19 @@ mod tests {
   }
 
   #[test]
+  fn bare_note_names_what_changed() {
+    let mode = ("100644".to_string(), "100755".to_string());
+    assert_eq!(
+      bare_note("M", Some(&mode)).as_deref(),
+      Some("File mode 100644 → 100755")
+    );
+    assert_eq!(bare_note("A", None).as_deref(), Some("Empty file"));
+    assert_eq!(bare_note("M", None).as_deref(), Some("No line changes"));
+    // The header already names a rename.
+    assert_eq!(bare_note("R", None), None);
+  }
+
+  #[test]
   fn body_waits_for_load_diff_on_a_generated_file() {
     let generated = BodyInput {
       path: "Cargo.lock",
@@ -1440,6 +1675,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let snapshot = Snapshot {
       files: ChangedFile::parse(&[change("Cargo.lock"), change("src/a.rs")]),
@@ -1581,6 +1817,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("done.rs", "M")],
@@ -1591,7 +1828,7 @@ mod tests {
       render_block_reason: None,
       working_copy_token: None,
     };
-    let snap = Snapshot::from_workspace_diff(diff, false);
+    let snap = Snapshot::from_workspace_diff(diff, None);
     let committed: Vec<&str> = snap.committed.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(committed, ["done.rs", "clash.rs"]);
     assert_eq!(snap.committed[1].status, "C");
@@ -1614,6 +1851,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("done.rs"), change("both.rs")],
@@ -1624,17 +1862,18 @@ mod tests {
       render_block_reason: None,
       working_copy_token: None,
     };
-    let snap = Snapshot::from_workspace_diff(diff, false);
+    let snap = Snapshot::from_workspace_diff(diff, None);
     assert!(snap.purely_committed("done.rs"));
     assert!(!snap.purely_committed("both.rs"));
     assert!(!snap.purely_committed("dirty.rs"));
   }
 
-  /// With Committed on, a file both committed and dirty shows the branch
-  /// diff (fork point to working copy), not the working copy's own diff;
-  /// with it off, or for dirty-only and conflicted files, the working copy's.
+  /// Where the Committed group is offered, shown or hidden, a file both
+  /// committed and dirty shows the branch diff (fork point to working
+  /// copy), not the working copy's own diff; elsewhere, or for dirty-only
+  /// and conflicted files, the working copy's.
   #[test]
-  fn dirty_committed_file_shows_the_branch_diff_with_committed_on() {
+  fn dirty_committed_file_shows_the_branch_diff_where_committed_is_offered() {
     let change = |path: &str| JjFileChange {
       path: path.into(),
       status: "M".into(),
@@ -1642,6 +1881,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let hunks = |path: &str| crate::jj::JjFileDiff {
       path: path.into(),
@@ -1658,12 +1898,14 @@ mod tests {
       render_block_reason: None,
       working_copy_token: None,
     };
-    let on = Snapshot::from_workspace_diff(diff(), true);
+    let on = Snapshot::from_workspace_diff(diff(), Some(true));
     assert!(on.shows_branch_diff("both.rs"));
     assert!(!on.shows_branch_diff("dirty.rs"));
     assert!(!on.shows_branch_diff("clash.rs"));
-    let off = Snapshot::from_workspace_diff(diff(), false);
-    assert!(!off.shows_branch_diff("both.rs"));
+    let hidden = Snapshot::from_workspace_diff(diff(), Some(false));
+    assert!(hidden.shows_branch_diff("both.rs"));
+    let unoffered = Snapshot::from_workspace_diff(diff(), None);
+    assert!(!unoffered.shows_branch_diff("both.rs"));
   }
 
   /// A jj workspace whose working copy is empty but whose branch has
@@ -1677,6 +1919,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("a.rs"), change("b.rs"), change("c.rs")],
@@ -1687,34 +1930,26 @@ mod tests {
       render_block_reason: None,
       working_copy_token: None,
     };
-    let snap = Snapshot::from_workspace_diff(diff, false);
+    let snap = Snapshot::from_workspace_diff(diff, None);
     assert_eq!(snap.review_file_count(), 3);
   }
 
   /// A jj workspace has no `.git` of its own, so `git diff` there reads
-  /// the home repository's working copy. The prompt must not suggest it.
+  /// the home repository's working copy. The review skill must not suggest it.
   #[test]
-  fn built_in_review_prompt_does_not_send_the_agent_to_git_diff() {
-    let prompt = review_prompt(None, "7", "");
-    assert!(!prompt.contains("git diff"), "prompt suggests `git diff`");
-    assert!(prompt.contains("treq changes workspace-diff"));
+  fn review_skill_does_not_send_the_agent_to_git_diff() {
+    let skill = crate::core::agent_cli::review_skill_md(None);
+    assert!(!skill.contains("git diff"), "skill suggests `git diff`");
+    assert!(skill.contains("treq changes workspace-diff"));
   }
 
   #[test]
-  fn review_prompt_fills_the_built_in_template() {
+  fn review_prompt_names_what_is_under_review_and_its_target() {
     let summary = diff_summary(Some("feat/a"), 2);
     assert_eq!(summary, "the feat/a workspace diff (2 changed files)");
-    let prompt = review_prompt(None, "7", &summary);
-    assert!(prompt.starts_with("You are reviewing the current changes in this repository."));
-    assert!(prompt.contains("--target-type workspace_diff --target-id 7"));
-    assert!(prompt.contains("What is under review: the feat/a workspace diff"));
-    // In a Treq workspace git reads the home repo, so never point at it.
-    assert!(!prompt.contains("git diff"));
-    assert!(prompt.contains("treq changes workspace-diff"));
     assert_eq!(
-      review_prompt(Some("Look at {workspace_id}"), "7", ""),
-      "Look at 7"
+      review_prompt("7", &summary),
+      "Review the feat/a workspace diff (2 changed files). Its target is --target-type workspace_diff --target-id 7."
     );
-    assert!(review_prompt(Some("  "), "7", "").starts_with("You are reviewing"));
   }
 }

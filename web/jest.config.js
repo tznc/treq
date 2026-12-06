@@ -3,7 +3,7 @@
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'node',
-  testMatch: ['<rootDir>/src/**/*.test.{js,ts}', '<rootDir>/plugins/**/*.test.{js,ts}'],
+  testMatch: ['<rootDir>/src/**/*.test.{js,ts}', '<rootDir>/plugins/**/*.test.{js,ts}', '<rootDir>/scripts/**/*.test.{js,ts}'],
   transform: {
     '^.+\\.[jt]sx?$': [
       'babel-jest',

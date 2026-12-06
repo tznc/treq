@@ -408,6 +408,15 @@ if (group === "pr" && command === "edit") {
   }
   process.exit(0);
 }
+// `gh pr close`: later calls see the PR closed, as GitHub would.
+if (group === "pr" && command === "close") {
+  const number = args[2];
+  if (prEditsFile) {
+    const edit = { ...prEdits[number], state: "CLOSED" };
+    writeFileSync(prEditsFile, JSON.stringify({ ...prEdits, [number]: edit }));
+  }
+  process.exit(0);
+}
 if (group === "pr" && command === "view") {
   const key = has("--") ? branch : args[2];
   const pr = prs.find((p) => p.headRefName === key || String(p.number) === key);
@@ -498,6 +507,27 @@ if (group === "api" && command === "graphql") {
         },
       },
     });
+  }
+  if (query.includes("stack {")) {
+    // The demo's two stacked pull requests are GitHub stack #7.
+    const stacked = [412, 418];
+    const stack = stacked.includes(Number(field("number")))
+      ? {
+          number: 7,
+          baseRefName: "main",
+          entries: {
+            nodes: stacked.map((number, i) => ({
+              position: i + 1,
+              pullRequest: {
+                number,
+                headRefName: prs.find((pr) => pr.number === number).headRefName,
+                state: "OPEN",
+              },
+            })),
+          },
+        }
+      : null;
+    out({ data: { repository: { pullRequest: { stack } } } });
   }
   if (query.includes("issues(")) {
     out({

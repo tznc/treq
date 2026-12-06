@@ -9,7 +9,7 @@
 
 .title {
   margin: 0 0 0.35rem;
-  font-weight: 700;
+  font-weight: 500;
   font-size: 1.1rem;
 }
 
@@ -22,9 +22,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-}
-
-.other {
-  margin: 0.75rem 0 0;
-  color: var(--ifm-color-emphasis-700);
 }

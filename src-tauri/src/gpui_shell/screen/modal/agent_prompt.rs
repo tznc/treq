@@ -8,6 +8,8 @@ use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
+use treq_ui::SelectorExt as _;
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{
@@ -162,6 +164,8 @@ pub struct AgentPromptView {
   focused: bool,
   pub(in crate::gpui_shell::screen) settings: Option<TaskSettings>,
   pub(in crate::gpui_shell::screen) agent_override: Option<Agent>,
+  /// The chosen `profile` or `profile/mode`; `None` uses the agent's defaults.
+  target: Option<String>,
   /// Agents whose command-line tool isn't installed, left out of the menu.
   missing: Vec<Agent>,
   save_default: bool,
@@ -229,6 +233,7 @@ impl AgentPromptView {
       focused: false,
       settings: None,
       agent_override: None,
+      target: None,
       missing: Vec::new(),
       save_default: false,
       show_save_default: false,
@@ -263,8 +268,7 @@ impl AgentPromptView {
     if self.route.starting != route.starting {
       self.submitted = false;
     }
-    // Keeps the chosen workspace and the text while React refreshes its
-    // lists; a workspace that went away falls back to the default branch.
+    // Workspace and text survive React's list refresh. A removed workspace falls back to default.
     if self
       .selected
       .is_some_and(|id| !route.workspaces.iter().any(|w| w.id == id))
@@ -326,6 +330,15 @@ impl AgentPromptView {
           .collect()
       }
     );
+  }
+
+  /// What the agent picker shows: the agent, with its profile and mode.
+  pub(in crate::gpui_shell::screen) fn target_label(&self) -> String {
+    let (_, agent) = self.agents();
+    match &self.target {
+      Some(target) => format!("{} · {}", agent.label(), target.replace('/', " · ")),
+      None => agent.label().to_string(),
+    }
   }
 
   /// `selectedAgent` and `configuredDefaultAgent`.
@@ -671,7 +684,13 @@ impl AgentPromptView {
   // The toolbar.
 
   fn choose_agent(&mut self, agent: Agent, cx: &mut Context<Self>) {
+    self.choose_target(agent, None, cx);
+  }
+
+  /// Picks `agent` on a profile or profile mode, or on its defaults.
+  fn choose_target(&mut self, agent: Agent, target: Option<String>, cx: &mut Context<Self>) {
     let (configured, _) = self.agents();
+    self.target = target;
     self.agent_override = Some(agent);
     self.save_default = false;
     self.show_save_default = agent != configured;
@@ -770,6 +789,7 @@ impl AgentPromptView {
       agent: agent.id().into(),
       mode: "acceptEdits".into(),
       save_as_repo_default: self.save_default && agent != configured,
+      profile: self.target.clone(),
     };
     read!(
       self,
@@ -802,10 +822,9 @@ impl AgentPromptView {
       };
       let note = format!("Opens a workspace for {}{noun}", issue.key);
       return ui::text(div(), TextSize::Sm)
-        .id("agent-prompt-issue-note")
+        .selector("agent-prompt-issue-note")
         .role(gpui::Role::Paragraph)
         .aria_label(note.clone())
-        .debug_selector(|| "agent-prompt-issue-note".into())
         .flex()
         .items_center()
         .gap_2()
@@ -851,10 +870,9 @@ impl AgentPromptView {
             let chosen = self.selected == id;
             let selector = SharedString::from(format!("agent-prompt-workspace-{}", label));
             ui::text(div(), TextSize::Sm)
-              .id(selector.clone())
+              .selector(selector)
               .role(gpui::Role::MenuItemCheckBox)
               .aria_label(label.clone())
-              .debug_selector(move || selector.to_string())
               .flex()
               .items_center()
               .gap_2()
@@ -880,10 +898,9 @@ impl AgentPromptView {
       };
       deferred(
         div()
-          .id("agent-prompt-workspace-popover")
+          .selector("agent-prompt-workspace-popover")
           .role(gpui::Role::Dialog)
           .aria_label("Choose a workspace")
-          .debug_selector(|| "agent-prompt-workspace-popover".into())
           .absolute()
           .top(zpx(44.))
           .left_0()
@@ -959,13 +976,11 @@ impl AgentPromptView {
       .px_3()
       .pt_3()
       .child(
-        // Short label (['chip']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (chip). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
-          .id("issue-chip")
+          .selector("issue-chip")
           .role(gpui::Role::Group)
           .aria_label(format!("{} {}", issue.source.label(), issue.key))
-          .debug_selector(|| "issue-chip".into())
           .flex()
           .items_center()
           .gap_1()
@@ -983,10 +998,9 @@ impl AgentPromptView {
           )))
           .child(
             div()
-              .id("issue-chip-remove")
+              .selector("issue-chip-remove")
               .role(gpui::Role::Button)
               .aria_label("Remove issue")
-              .debug_selector(|| "issue-chip-remove".into())
               .ml_0p5()
               .p_0p5()
               .rounded(radius::SM)
@@ -1015,81 +1029,77 @@ impl AgentPromptView {
     let border = if self.focused { p.primary } else { p.border };
     let mention = self.mention.clone().filter(|m| !m.results.is_empty());
     let issue = self.issue.clone();
-    div()
-      .debug_selector(|| "agent-task-input".into())
-      .w_full()
-      .child(
-        div()
-          .id("task-card")
-          .min_h(zpx(112.))
-          .rounded(radius::LG)
-          .border_1()
-          .border_color(border)
-          .bg(p.background)
-          .text_color(p.foreground)
-          .relative()
-          .flex()
-          .flex_col()
-          .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
-            if view.mention_open() {
-              view.step_mention(1, cx);
-              cx.stop_propagation();
-            }
-          }))
-          .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
-            if view.mention_open() {
-              view.step_mention(-1, cx);
-              cx.stop_propagation();
-            }
-          }))
-          .capture_action(cx.listener(|view, action: &Enter, window, cx| {
-            if view.mention_open() && !action.secondary {
-              let index = view.mention.as_ref().map_or(0, |m| m.index);
-              view.select_mention(index, window, cx);
-              cx.stop_propagation();
-            }
-          }))
-          // ⌘/Ctrl+Enter is unbound in inputs (treq-ui `init`), so it
-          // arrives as a key, not an `Enter` action.
-          .capture_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
-            let k = &e.keystroke;
-            let held = crate::gpui_shell::keys::held(k.modifiers);
-            if k.key == "enter" && (held.platform || held.control) && !held.shift {
-              view.submit(cx);
-              cx.stop_propagation();
-            }
-          }))
-          .capture_action(cx.listener(|view, _: &Escape, _, cx| {
-            if view.mention.take().is_some() {
-              cx.notify();
-            }
-          }))
-          .capture_action(cx.listener(|view, _: &IndentInline, _, cx| {
-            if view.mention.take().is_some() {
-              cx.notify();
-            }
-          }))
-          .children(issue.map(|issue| self.issue_chip(&issue, p, cx)))
-          .child(
-            ui::text(div(), TextSize::Sm)
-              .debug_selector(|| "task-input".into())
-              // The textarea's own 4px inset makes up React's `px-4`.
-              .px_3()
-              .pt_3()
-              .pb_1()
-              .min_h(zpx(44.))
-              .max_h(zpx(200.))
-              .child(ui::text(
-                Textarea::new(&task)
-                  .appearance(false)
-                  .bordered(false)
-                  .xsmall(),
-                TextSize::Sm,
-              )),
-          )
-          .children(mention.map(|m| self.mention_dropdown(&m, p, cx)))
-          .child(div().mt_auto().child(self.toolbar(p, cx))),
-      )
+    div().selector("agent-task-input").w_full().child(
+      div()
+        .id("task-card")
+        .min_h(zpx(112.))
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(border)
+        .bg(p.background)
+        .text_color(p.foreground)
+        .relative()
+        .flex()
+        .flex_col()
+        .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
+          if view.mention_open() {
+            view.step_mention(1, cx);
+            cx.stop_propagation();
+          }
+        }))
+        .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
+          if view.mention_open() {
+            view.step_mention(-1, cx);
+            cx.stop_propagation();
+          }
+        }))
+        .capture_action(cx.listener(|view, action: &Enter, window, cx| {
+          if view.mention_open() && !action.secondary {
+            let index = view.mention.as_ref().map_or(0, |m| m.index);
+            view.select_mention(index, window, cx);
+            cx.stop_propagation();
+          }
+        }))
+        // ⌘/Ctrl+Enter is unbound in inputs (treq-ui `init`): a key event, not an `Enter` action.
+        .capture_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
+          let k = &e.keystroke;
+          let held = crate::gpui_shell::keys::held(k.modifiers);
+          if k.key == "enter" && (held.platform || held.control) && !held.shift {
+            view.submit(cx);
+            cx.stop_propagation();
+          }
+        }))
+        .capture_action(cx.listener(|view, _: &Escape, _, cx| {
+          if view.mention.take().is_some() {
+            cx.notify();
+          }
+        }))
+        .capture_action(cx.listener(|view, _: &IndentInline, _, cx| {
+          if view.mention.take().is_some() {
+            cx.notify();
+          }
+        }))
+        .children(issue.map(|issue| self.issue_chip(&issue, p, cx)))
+        .child(
+          ui::text(div(), TextSize::Sm)
+            .selector("task-input")
+            // The textarea's own 4px inset makes up React's `px-4`.
+            .px_3()
+            .pt_3()
+            .pb_1()
+            .min_h(zpx(44.))
+            .max_h(zpx(200.))
+            .child(ui::text(
+              Textarea::new(&task)
+                .appearance(false)
+                .bordered(false)
+                .xsmall(),
+              TextSize::Sm,
+            )),
+        )
+        .children(mention.map(|m| self.mention_dropdown(&m, p, cx)))
+        .child(div().mt_auto().child(self.toolbar(p, cx))),
+    )
   }
 
   fn mention_dropdown(
@@ -1099,7 +1109,7 @@ impl AgentPromptView {
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
     div()
-      .debug_selector(|| "task-mentions".into())
+      .selector("task-mentions")
       .mx_2()
       .mb_1()
       .rounded(radius::LG)
@@ -1108,8 +1118,7 @@ impl AgentPromptView {
       .bg(p.muted.opacity(0.5))
       .overflow_hidden()
       .child(
-        // Short label (['section heading']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .px_3()
           .py_1()
@@ -1162,8 +1171,7 @@ impl AgentPromptView {
           .px_2()
           .gap_1()
           .child(
-            // Short label (['button label']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .flex()
               .items_center()
@@ -1220,14 +1228,12 @@ impl AgentPromptView {
         .flex()
         .items_center()
         .child(
-          // The wrapper keeps the combobox name, value and click; the
-          // picker inside draws it.
+          // The wrapper keeps the combobox name, value and click. The picker inside draws it.
           div()
-            .id("task-agent")
-            .debug_selector(|| "task-agent".into())
+            .selector("task-agent")
             .role(gpui::Role::ComboBox)
             .aria_label("Agent")
-            .aria_value(agent.label())
+            .aria_value(self.target_label())
             .aria_expanded(self.menu == Some(Menu::Agent))
             .test_support()
             .cursor_pointer()
@@ -1235,7 +1241,7 @@ impl AgentPromptView {
               ui::Picker::new("task-agent-picker", p)
                 .placement(ui::PickerPlacement::Toolbar)
                 .icon(agent_icon(agent))
-                .value(agent.label())
+                .value(self.target_label())
                 .open(self.menu == Some(Menu::Agent)),
             )
             .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::Agent, cx))),
@@ -1277,9 +1283,9 @@ impl AgentPromptView {
 
   fn close_menu_on_outside(
     &self,
-    panel: Stateful<gpui::Div>,
+    panel: ObservedElement<Stateful<gpui::Div>>,
     cx: &mut Context<Self>,
-  ) -> Stateful<gpui::Div> {
+  ) -> ObservedElement<Stateful<gpui::Div>> {
     panel.on_mouse_down_out(cx.listener(|view, _, _, cx| {
       if view.menu.take().is_some() {
         cx.notify();
@@ -1316,12 +1322,36 @@ impl AgentPromptView {
         Agent::ALL
           .into_iter()
           .filter(|agent| *agent == selected || !self.missing.contains(agent))
-          .map(|agent| {
-            ui::MenuItem::new(format!("task-agent-{}", agent.id()), agent.label(), p)
+          .flat_map(|agent| {
+            let picked =
+              |target: Option<&str>| agent == selected && self.target.as_deref() == target;
+            let item = ui::MenuItem::new(format!("task-agent-{}", agent.id()), agent.label(), p)
               .icon(agent_icon(agent))
-              .checked(agent == selected)
-              .aria_selected(agent == selected)
-              .on_click(cx.listener(move |view, _, _, cx| view.choose_agent(agent, cx)))
+              .checked(picked(None))
+              .aria_selected(picked(None))
+              .on_click(cx.listener(move |view, _, _, cx| view.choose_agent(agent, cx)));
+            // The agent's profiles and their modes, after it.
+            let targets = self
+              .settings
+              .iter()
+              .flat_map(|s| s.targets.iter())
+              .filter(move |t| t.agent == agent)
+              .map(|t| {
+                let target = t.target.clone();
+                ui::MenuItem::new(
+                  format!("task-agent-{}/{}", agent.id(), t.target),
+                  t.label.clone(),
+                  p,
+                )
+                .icon(agent_icon(agent))
+                .checked(picked(Some(&t.target)))
+                .aria_selected(picked(Some(&t.target)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                  view.choose_target(agent, Some(target.clone()), cx)
+                }))
+              })
+              .collect::<Vec<_>>();
+            std::iter::once(item).chain(targets)
           }),
       );
     deferred(self.close_menu_on_outside(panel, cx)).with_priority(3)
@@ -1375,8 +1405,7 @@ impl Render for AgentPromptView {
     let viewport = window.viewport_size();
     let card = self.task_card(&p, window, cx);
     let picker = self.workspace_picker(&p, cx);
-    // Escape closes the open menu, picker or mention list first; the file
-    // picker hears its own.
+    // Escape closes an open menu, picker or mention list first. The file picker hears its own.
     let close = ui::handler(cx, |view, window, cx| {
       if view.file_picker.is_some() {
         return;

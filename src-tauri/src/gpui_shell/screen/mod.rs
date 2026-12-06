@@ -63,6 +63,7 @@ mod open_workspaces;
 mod open_workspaces_data;
 mod reactions;
 pub(in crate::gpui_shell) mod rows;
+mod selectable_code;
 pub(super) use onboarding::open_repo_at;
 mod onboarding_remote;
 mod pr_review;
@@ -420,10 +421,18 @@ impl Screen {
   /// asks for (the sidebar's hover or spinning status dot) reuses the last
   /// drawing instead of rendering the whole screen again. The screen and
   /// the views inside it notify themselves for everything they draw.
+  /// The screen, cached, after the window's text-selection layer, without
+  /// which no `SelectableText` in it can be selected. The layer paints every
+  /// frame, so it stays outside the cache.
   pub fn element(this: &Entity<Self>) -> impl IntoElement {
-    this
-      .clone()
-      .cached(gpui::StyleRefinement::default().size_full())
+    div()
+      .size_full()
+      .child(gpui_kit::base::TextSelectionLayer)
+      .child(
+        this
+          .clone()
+          .cached(gpui::StyleRefinement::default().size_full()),
+      )
   }
 
   /// Whether the screen may run `action` itself ([`Screen::run`]).
@@ -799,9 +808,10 @@ impl Render for Screen {
       .bg(palette.background)
       .text_color(palette.foreground)
       .font_family(theme::SANS_FONT)
-      // A mouse-down blurs the focused input, as in a browser; an input
-      // under the pointer takes focus again in the bubble phase.
+      // A mouse-down blurs inputs, as in a browser. One under the pointer refocuses on bubbling.
       .capture_any_mouse_down(|_, window, cx| window.blur(cx))
+      // Lets text drawn with gpui-kit (Markdown, comments) be selected.
+      .child(gpui_kit::base::TextSelectionLayer)
       .child(body)
       .children(remote)
       .children(workspace_modal.map(|m| window_layer(m, 1, window)))

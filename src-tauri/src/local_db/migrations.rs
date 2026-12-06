@@ -21,6 +21,8 @@ use rusqlite::Connection;
 mod agent_messages;
 #[path = "migrations/1793162598_baseline.rs"]
 mod baseline;
+#[path = "migrations/1796412926_home_file_browser_review.rs"]
+mod home_file_browser_review;
 #[path = "migrations/1794873600_session_link.rs"]
 mod session_link;
 
@@ -50,6 +52,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_794_873_600,
     transactional: true,
     apply: session_link::apply,
+  },
+  Migration {
+    version: 1_796_412_926,
+    transactional: true,
+    apply: home_file_browser_review::apply,
   },
 ];
 
@@ -263,9 +270,7 @@ mod tests {
 
   #[test]
   fn user_version_from_earlier_releases_counts_as_applied() {
-    // Releases before the table recorded the last migration in
-    // `user_version`: 2 for the pre-timestamp baseline, then the baseline's
-    // timestamp. Only migrations at or below it count as applied.
+    // Older releases kept the last migration in `user_version`: 2, then the baseline's timestamp.
     let baseline = MIGRATIONS[0].version;
     for (user_version, applied) in [(0, vec![]), (2, vec![]), (baseline, vec![baseline])] {
       let conn = fresh_db();
@@ -278,8 +283,7 @@ mod tests {
 
   #[test]
   fn each_migration_file_is_named_by_its_unix_timestamp_version() {
-    // `migrations/<unix seconds>_<name>.rs`, as Rails, sqlx and Supabase name
-    // theirs: branches adding migrations in parallel cannot pick the same one.
+    // `<unix seconds>_<name>.rs`, like Rails, sqlx and Supabase: parallel branches can't collide.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/local_db/migrations");
     let mut stamps: Vec<i64> = std::fs::read_dir(&dir)
       .expect("migrations dir")
@@ -295,7 +299,7 @@ mod tests {
         assert!(rest.ends_with(".rs"), "{name}: not a .rs file");
         stamp
           .parse()
-          .unwrap_or_else(|_| panic!("{name}: prefix is not a unix timestamp"))
+          .unwrap_or_else(|e| panic!("{name}: prefix is not a unix timestamp: {e}"))
       })
       .collect();
     stamps.sort_unstable();

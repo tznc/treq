@@ -286,6 +286,7 @@ fn agent_prompt_starts_the_session_in_the_backend(cx: &mut TestAppContext) {
       agent: "claude".into(),
       mode: "acceptEdits".into(),
       save_as_repo_default: false,
+      profile: None,
     }]
   );
   // Started: React closes the dialog; nothing else goes to React.
@@ -339,6 +340,48 @@ fn agent_prompt_runs_the_default_agent_unless_changed(cx: &mut TestAppContext) {
   let start = &tasks(&mut h, &host)[0];
   assert_eq!(start.agent, "cursor");
   assert!(start.save_as_repo_default);
+}
+
+#[gpui::test]
+fn agent_prompt_picks_a_profile_mode_from_the_agent_list(cx: &mut TestAppContext) {
+  let host = FakeHost::with_settings(&[
+    ("agent_profiles", r#"[{"agent":"claude","name":"work"}]"#),
+    (
+      "agent_modes",
+      r#"[{"agent":"claude","profile":"work","modes":[{"name":"deep"}]}]"#,
+    ),
+  ]);
+  let (mut h, host) = modal_harness(cx, host, agent_modal());
+  h.click("task-agent");
+  for name in ["Claude", "Claude · work", "Claude · work · deep", "Codex"] {
+    assert!(h.shows(gpui::Role::MenuItem, name), "{name}");
+  }
+  h.click("task-agent-claude/work/deep");
+  // The toolbar names the account and mode; it's still Claude.
+  assert!(h.shows(gpui::Role::ComboBox, "Agent"));
+  assert_eq!(agent_view(&h, |v| v.target_label()), "Claude · work · deep");
+  assert!(!h.shows(gpui::Role::CheckBox, "Set as default for this repo"));
+  h.click("task-submit");
+  let start = &tasks(&mut h, &host)[0];
+  assert_eq!(start.agent, "claude");
+  assert_eq!(start.profile.as_deref(), Some("work/deep"));
+}
+
+#[gpui::test]
+fn agent_prompt_drops_the_profile_when_another_agent_is_picked(cx: &mut TestAppContext) {
+  let host =
+    FakeHost::with_settings(&[("agent_profiles", r#"[{"agent":"claude","name":"work"}]"#)]);
+  let (mut h, host) = modal_harness(cx, host, agent_modal());
+  h.click("task-agent");
+  h.click("task-agent-claude/work");
+  h.click("task-agent");
+  h.click("task-agent-codex");
+  h.click("task-submit");
+  let start = &tasks(&mut h, &host)[0];
+  assert_eq!(
+    (start.agent.as_str(), start.profile.as_deref()),
+    ("codex", None)
+  );
 }
 
 #[gpui::test]
@@ -685,7 +728,7 @@ fn setup_dialog_closes_from_its_backdrop_only(cx: &mut TestAppContext) {
   );
   assert!(h.shows(gpui::Role::Dialog, "Connect a remote repository"));
   // A click in the panel stays in the dialog.
-  h.click("remote-setup-dialog");
+  h.click("remote-setup-dialog-panel");
   assert!(h.sent().is_empty());
   h.cx
     .simulate_click(gpui::point(gpui::px(5.), gpui::px(5.)), Modifiers::none());
@@ -890,7 +933,7 @@ fn terminal_dialog_lists_again_for_another_workspace(cx: &mut TestAppContext) {
       "sessions devbox.example:/srv/project:feature"
     ]
   );
-  h.click("remote-terminal-dialog");
+  h.click("remote-terminal-dialog-panel");
   assert!(h.sent().is_empty());
   h.cx
     .simulate_click(gpui::point(gpui::px(5.), gpui::px(5.)), Modifiers::none());

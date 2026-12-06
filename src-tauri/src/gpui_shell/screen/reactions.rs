@@ -3,6 +3,7 @@
 
 use crate::gpui_shell::ui::radius;
 use tauri_plugin_gpui::gpui::{deferred, div, img, prelude::*, Context, Div, SharedString};
+use treq_ui::SelectorExt as _;
 
 use crate::{
   github::GhReactionGroup,
@@ -155,8 +156,7 @@ fn chip<V: Reacts>(
   ))
   .child(emoji_img(emoji, 14.))
   .child(
-    // Short label (['count']): 11px is fine.
-    // ast-grep-ignore: gpui-text-xs-short-label-only
+    // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
     ui::text(div(), TextSize::Xs)
       .text_color(if mine { sky } else { p.muted_foreground })
       .child(group.count.to_string()),
@@ -178,8 +178,7 @@ fn picker<V: Reacts>(
   let sky = Tone::Primary.color(p);
   deferred(
     div()
-      .id(SharedString::from(format!("reaction-picker-{id}")))
-      .debug_selector(|| "reaction-picker".into())
+      .selector(SharedString::from(format!("reaction-picker-{id}")))
       .absolute()
       .top(zpx(28.))
       .left_0()

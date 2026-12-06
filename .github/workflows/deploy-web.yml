@@ -13,7 +13,7 @@ on:
   # Rebuild so /version and the download links pick up the new release.
   release:
     types: [published]
-  # Nightly production rebuild, an hour after the nightly build.
+  # Daily production rebuild.
   schedule:
     - cron: "0 10 * * *"
   pull_request:
@@ -65,11 +65,14 @@ jobs:
 
       # The same packages and cache entry as ci.yml's test-desktop-e2e: the
       # app's build dependencies, Xvfb, and Mesa's software Vulkan.
+      # A stale runner apt index resolves versions the mirror no longer has (404s).
+      - name: Refresh apt index
+        run: sudo apt-get update
       - name: Install system packages
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers
-          version: webkit-4.1-gpui-e2e-1
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
+          version: webkit-4.1-gpui-e2e-5
           execute_install_scripts: true
 
       # Reads test-rust's cache (warm-caches.yml saves it on main).
@@ -229,6 +232,17 @@ jobs:
           command: pages deploy build --project-name=treq --branch=main
           workingDirectory: web
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      # Tells Bing and the other IndexNow engines which pages this push
+      # changed. Best effort: a failure never fails the deploy.
+      - name: Submit changed pages to IndexNow
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then echo "No previous commit"; exit 0; fi
+          git fetch --no-tags --depth=1 origin "$BEFORE"
+          node scripts/indexnow.js "$BEFORE" "$GITHUB_SHA"
       - name: Publish Preview
         if: github.event_name == 'pull_request'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

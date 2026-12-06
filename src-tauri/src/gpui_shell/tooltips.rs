@@ -8,9 +8,18 @@
 use crate::result_ext::ResultExt;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use tauri_plugin_gpui::gpui::{self, div, prelude::*, App, Context, Div, SharedString, Stateful};
+use tauri_plugin_gpui::gpui::{
+  self, anchored, deferred, div, prelude::*, px, relative, Anchor, App, Context, Div, SharedString,
+  Stateful,
+};
 
-use super::popup::{PopupRequest, PopupSink, Side, TooltipContent};
+use treq_ui::SelectorExt as _;
+
+use super::{
+  popup::{self, PopupRequest, PopupSink, Side, TooltipContent},
+  theme,
+  ui::zpx,
+};
 
 /// React's base-ui tooltips open after 200ms (`TooltipProvider delay={200}`).
 pub const DELAY: Duration = Duration::from_millis(200);
@@ -63,11 +72,8 @@ impl Tooltips {
       cx.background_executor().timer(DELAY).await;
       this
         .update(cx, |view, cx| {
-          if let Some((k, shown)) = view.tooltips().current.as_mut() {
-            if *k == key && !*shown {
-              *shown = true;
-              cx.notify();
-            }
+          if settle(&mut view.tooltips().current, &key, popup::menu_open()) {
+            cx.notify();
           }
         })
         .ignore_closed();
@@ -136,15 +142,87 @@ impl Tooltips {
   }
 }
 
+/// A shown tooltip, drawn in the window on top of everything, on `side` of
+/// its parent (which must be `relative`), `border` px wide borders
+/// included. A tooltip has no hitbox: the pointer keeps hovering what is
+/// under it, and a click goes through.
+pub fn overlay(
+  side: Side,
+  content: &TooltipContent,
+  dark: bool,
+  border: f32,
+  cx: &App,
+) -> impl IntoElement {
+  let gap = zpx(popup::TOOLTIP_OFFSET);
+  // A point `gap` off the middle of the parent's `side`.
+  let at = div().absolute().size_0();
+  let (at, anchor) = match side {
+    Side::Bottom => (at.left(relative(0.5)).top_full().mt(gap), Anchor::TopCenter),
+    Side::Top => (
+      at.left(relative(0.5)).top_0().mt(-gap),
+      Anchor::BottomCenter,
+    ),
+    Side::Right => (
+      at.top(relative(0.5)).left_full().ml(gap),
+      Anchor::LeftCenter,
+    ),
+  };
+  let tooltip = popup::tooltip_box(content, &theme::palette(dark), cx)
+    .selector("tooltip")
+    .role(gpui::Role::Tooltip)
+    .aria_label(content.label());
+  div()
+    .absolute()
+    .top(zpx(-border))
+    .left(zpx(-border))
+    .right(zpx(-border))
+    .bottom(zpx(-border))
+    .child(
+      at.child(
+        deferred(
+          anchored()
+            .anchor(anchor)
+            .snap_to_window_with_margin(px(popup::EDGE_PADDING))
+            .child(tooltip),
+        )
+        .with_priority(TOOLTIP_PRIORITY),
+      ),
+    )
+}
+
+/// Above the screen's popovers and dialogs (`deferred` priorities 1 to 3).
+const TOOLTIP_PRIORITY: usize = 10;
+
 /// Marks `key` pending on hover-enter. Returns `false` when `key` is already
 /// pending or shown: a repeat enter (as the popup window opening sends) must
 /// not reset a shown tooltip, which hides and re-shows it in a loop.
-fn enter(current: &mut Option<(SharedString, bool)>, key: &SharedString) -> bool {
+pub(crate) fn enter(current: &mut Option<(SharedString, bool)>, key: &SharedString) -> bool {
   if current.as_ref().is_some_and(|(k, _)| k == key) {
     return false;
   }
   *current = Some((key.clone(), false));
   true
+}
+
+/// `key`'s hover delay ran out: shows its pending tooltip, or drops it
+/// while a menu is open, since the menu's popup window would cover it.
+/// Returns whether `current` changed.
+pub(crate) fn settle(
+  current: &mut Option<(SharedString, bool)>,
+  key: &SharedString,
+  menu_open: bool,
+) -> bool {
+  match current {
+    Some((k, shown)) if k == key && !*shown => {
+      if menu_open {
+        *current = None;
+      } else {
+        *shown = true;
+      }
+      true
+    }
+    _ => false,
+  }
 }
 
 #[cfg(test)]
@@ -157,6 +235,29 @@ mod tests {
     let mut current = Some((key.clone(), true));
     assert!(!enter(&mut current, &key));
     assert_eq!(current, Some((key, true)));
+  }
+
+  #[test]
+  fn settle_shows_the_pending_tooltip() {
+    let key = SharedString::from("a");
+    let mut current = Some((key.clone(), false));
+    assert!(settle(&mut current, &key, false));
+    assert_eq!(current, Some((key, true)));
+  }
+
+  #[test]
+  fn settle_drops_the_tooltip_while_a_menu_is_open() {
+    let key = SharedString::from("a");
+    let mut current = Some((key.clone(), false));
+    assert!(settle(&mut current, &key, true));
+    assert_eq!(current, None);
+  }
+
+  #[test]
+  fn settle_leaves_another_key_alone() {
+    let mut current = Some((SharedString::from("b"), false));
+    assert!(!settle(&mut current, &SharedString::from("a"), true));
+    assert_eq!(current, Some((SharedString::from("b"), false)));
   }
 
   #[test]

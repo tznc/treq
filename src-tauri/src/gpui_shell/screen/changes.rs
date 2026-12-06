@@ -18,6 +18,7 @@ use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
+use gpui_kit::base::ObservedElement;
 use std::{
   cell::RefCell,
   collections::{HashMap, HashSet},
@@ -25,6 +26,7 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
+use treq_ui::SelectorExt as _;
 
 /// Prefix of a viewed hash taken from a file's content id, for files with
 /// no diff lines to hash (binary, empty, mode-only, or not yet loaded).
@@ -43,11 +45,11 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
-    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, pending_label,
-    review_prompt, section_label, select_all_label, split_path, stashed, total_lines,
-    visible_committed_at, Body, BodyInput, ChangedFile, ChangesHost, CommitAction, Conflict,
-    ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging, BATCH, EXPAND_ALL_MAX,
-    FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, path_tip,
+    pending_label, renamed_to, review_prompt, section_label, select_all_label, split_path, stashed,
+    total_lines, visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost,
+    CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging,
+    BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
@@ -127,14 +129,16 @@ enum SideRow {
     error: bool,
     pending: bool,
   },
-  /// Where the uncommitted groups would be, when nothing is uncommitted.
-  NothingToCommit,
   /// By index into the list's files in [`SideData`].
   File(List, usize),
-  CommittedHeader,
+  /// `flush` under the Changes group's placeholder, which brings its own
+  /// gap.
+  CommittedHeader {
+    flush: bool,
+  },
   /// By index into [`SideData::committed`].
   Committed(usize),
-  /// Nothing changed, nothing committed.
+  /// The Changes group's placeholder, when nothing is uncommitted.
   Empty,
 }
 
@@ -174,6 +178,8 @@ pub struct ChangesView {
   pub(super) options: Options,
   dark: bool,
   tips: Tooltips,
+  /// Files whose header path overflowed its box when last drawn.
+  overflowing_paths: HashSet<String>,
   /// `None` until the first read (`initialLoading`).
   pub(super) snapshot: Option<Snapshot>,
   loading: bool,
@@ -197,6 +203,8 @@ pub struct ChangesView {
   committed_collapsed: bool,
   pub(super) collapsed_files: HashSet<String>,
   pub(super) expanded_large: HashSet<String>,
+  /// Committed hunks opened while Committed is hidden, by path and header.
+  pub(super) opened_hunks: HashSet<(String, String)>,
   /// Generated files whose diff "Load diff" read.
   pub(super) loaded_generated: HashSet<String>,
   /// The file list's filter: generated files left out of the list and diff.
@@ -289,6 +297,7 @@ impl ChangesView {
       host,
       react,
       tips: Tooltips::new(popups.clone(), dark),
+      overflowing_paths: HashSet::new(),
       popups,
       parent,
       options,
@@ -308,6 +317,7 @@ impl ChangesView {
       committed_collapsed: false,
       collapsed_files: HashSet::new(),
       expanded_large: HashSet::new(),
+      opened_hunks: HashSet::new(),
       loaded_generated: HashSet::new(),
       hide_generated: false,
       changeset_expanded: false,
@@ -359,12 +369,14 @@ impl ChangesView {
       return;
     }
     let moved = self.parent.key() != parent.key();
-    // Not on `parent.revision`: React bumps that after every read this tab
-    // reports (`handleRefreshingChange` invalidates the commit caches), so
-    // it would read forever. Its own `options.revision` covers file changes.
+    // Not on `parent.revision`, which React bumps after every read here: it would loop forever.
     let reread = moved
       || self.options.revision != options.revision
       || self.options.show_committed != options.show_committed;
+    // Hiding Committed shuts every committed hunk again.
+    if moved || self.options.show_committed != options.show_committed {
+      self.opened_hunks.clear();
+    }
     // The status's conflicts stand in until the diff lists its own.
     if moved || self.parent.conflicted_files != parent.conflicted_files {
       self.layout_gen += 1;
@@ -614,7 +626,7 @@ impl ChangesView {
       return;
     }
     self.loading = true;
-    let show = self.show_committed();
+    let show = self.options.show_committed;
     // What shows now, so the read compares against it off the main thread.
     let shown = self.snapshot.clone();
     self.run_changed(
@@ -646,13 +658,13 @@ impl ChangesView {
             true
           }
           Ok(snapshot) if view.park(&snapshot) => true,
-          // The reviewed hunks were read from this same diff.
+          // The reviewed hunks were read from this same diff: only the committed side can differ.
           Ok(snapshot)
             if view.in_review()
               && snapshot.token.is_some()
               && snapshot.token == view.hunks_token =>
           {
-            false
+            view.apply(snapshot, cx)
           }
           Ok(snapshot) if view.in_review() && view.snapshot.is_some() => {
             view.recheck(snapshot, cx);
@@ -696,8 +708,7 @@ impl ChangesView {
       .map(|f| f.path.clone())
       .filter(|p| !snapshot.generated.contains(p) || self.loaded_generated.contains(p))
       .collect();
-    // A refresh of an unchanged working copy (window focus, a watcher event
-    // for an ignored write) has no hunk to read again.
+    // A refresh of an unchanged working copy (focus, an ignored write) has no hunk to read again.
     let current = snapshot.token.is_some()
       && snapshot.token == self.hunks_token
       && paths.len() == self.hunks.len()
@@ -708,8 +719,7 @@ impl ChangesView {
           .is_some_and(|d| !d.loading && d.error.is_none())
       });
     let token = snapshot.token.clone();
-    // A refresh that finds the same files keeps the snapshot, and with it
-    // the committed hunks the rows were laid out from.
+    // The same files keep the snapshot, and with it the committed hunks the rows came from.
     if self.snapshot.as_ref() != Some(&snapshot) {
       self.snapshot = Some(snapshot);
       self.layout_gen += 1;
@@ -815,8 +825,7 @@ impl ChangesView {
       }
       None => (None, HashMap::new()),
     };
-    // What the batch's files show now, so the read compares against it off
-    // the main thread.
+    // What the batch's files show now, for the off-main-thread read to compare against.
     let shown: HashMap<String, (Arc<Vec<JjDiffHunk>>, Option<String>)> = batch
       .iter()
       .filter_map(|path| {
@@ -833,8 +842,7 @@ impl ChangesView {
           batch,
           read_from.as_deref(),
         )?;
-        // A refresh reads every file again; one that reads the same keeps
-        // its hunks, so its rows and marks are not redone.
+        // A file that reads the same keeps its hunks, so its rows and marks are not redone.
         let files: Vec<_> = read
           .files
           .into_iter()
@@ -1048,10 +1056,7 @@ impl ChangesView {
         }
         !hash.is_empty()
           && read.is_none_or(|read| read.contains(*path))
-          && self
-            .file_hunks(path)
-            .filter(|d| !d.loading && !d.hunks.is_empty())
-            .is_some_and(|d| hunks_hash(&d.hunks) != **hash)
+          && self.modified(path, hash)
       })
       .map(|(p, _)| p.clone())
       .collect();
@@ -1064,6 +1069,28 @@ impl ChangesView {
         cx,
       );
     }
+  }
+
+  /// Whether `path`'s diff differs from the one hashed to `hash`. A file
+  /// can be marked from its working-copy or its branch diff, so it is
+  /// modified only once its working-copy hunks are read and neither diff
+  /// hashes the same; before that the branch diff alone would differ.
+  fn modified(&self, path: &str, hash: &str) -> bool {
+    let loaded = |d: &&FileHunks| !d.loading && !d.hunks.is_empty();
+    let working = self.hunks.get(path).filter(|d| !d.loading);
+    let uncommitted = self
+      .snapshot
+      .as_ref()
+      .is_some_and(|s| s.files.iter().any(|f| f.path == path));
+    if uncommitted && working.is_none() {
+      return false;
+    }
+    let branch = self
+      .snapshot
+      .as_ref()
+      .and_then(|s| s.committed_hunks.get(path));
+    let diffs: Vec<&FileHunks> = working.into_iter().chain(branch).filter(loaded).collect();
+    !diffs.is_empty() && diffs.iter().all(|d| hunks_hash(&d.hunks) != hash)
   }
 
   // Sidebar.
@@ -1122,6 +1149,18 @@ impl ChangesView {
     cx.notify();
   }
 
+  /// A click outside the file list drops its selection and highlight.
+  fn click_away(&mut self, cx: &mut Context<Self>) {
+    let s = &mut self.staging;
+    if self.active.is_none() && s.selected.is_empty() && s.selected_staged.is_empty() {
+      return;
+    }
+    self.active = None;
+    s.selected.clear();
+    s.selected_staged.clear();
+    cx.notify();
+  }
+
   fn stage(&mut self, path: &str, cx: &mut Context<Self>) {
     self.staging.stage(path);
     cx.notify();
@@ -1135,13 +1174,14 @@ impl ChangesView {
   /// `handleDiscardFiles`: the row, or the selection it is in, with an Undo.
   fn discard_files(&mut self, path: &str, cx: &mut Context<Self>) {
     let paths = self.staging.targets(path);
+    let restore = with_moved_from(&paths, self.files());
     self.file_action = Some(path.to_string());
     cx.notify();
     self.run(
       move |host, parent| {
         let workspace = parent.working_directory();
         let snapshot = host.snapshot_working_copy(&workspace)?;
-        for path in &paths {
+        for path in &restore {
           host.discard_file(&workspace, path)?;
         }
         Ok::<_, String>((workspace, snapshot, paths))
@@ -1325,11 +1365,11 @@ impl ChangesView {
       .filter(|f| self.staging.staged.contains(&f.path))
       .map(|f| f.path.clone())
       .collect();
+    let staged = with_moved_from(&staged, self.files());
     let split = !staged.is_empty();
     let (host, parent) = (self.host.clone(), self.parent.clone());
     let key = parent.key();
-    // The commit is reported as soon as it lands; the push is a second stage
-    // with its own feedback, and runs even if the tab moved on meanwhile.
+    // The commit reports on landing. The push follows with its own feedback, even if the tab moved.
     cx.spawn(async move |this, cx| {
       let (work_host, work_parent) = (host.clone(), parent.clone());
       let committed = cx
@@ -1362,6 +1402,8 @@ impl ChangesView {
                   .into(),
               );
               view.committed_collapsed = true;
+              // Its own write: the read after it is not stale.
+              view.review.apply_next = true;
               if action == CommitAction::Pr {
                 view.send_react(
                   ScreenAction::Press {
@@ -1429,8 +1471,7 @@ impl ChangesView {
         if let InputEvent::Change = event {
           let was_empty = view.message.trim().is_empty();
           view.message = state.read(cx).value().to_string();
-          // The view draws only whether the message is empty, and the
-          // error a keystroke clears; the box redraws itself.
+          // Redraws only for emptiness or a cleared error: the input box redraws itself.
           if view.message_error.take().is_some() || was_empty != view.message.trim().is_empty() {
             cx.notify();
           }
@@ -1457,6 +1498,21 @@ impl ChangesView {
 
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
   fn toggle_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
+    let on = !self.viewed.contains_key(path);
+    self.set_viewed(&[path.to_string()], on, cx);
+  }
+
+  /// Marks `paths` viewed (`on`) or not; those already so are left be.
+  fn set_viewed(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
+    for path in paths {
+      if self.viewed.contains_key(path) != on {
+        self.flip_viewed(path, cx);
+      }
+    }
+    cx.notify();
+  }
+
+  fn flip_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
     let workspace = self.parent.working_directory();
     let path = path.to_string();
     // A pull request's viewed files are kept only while the screen shows.
@@ -1465,7 +1521,6 @@ impl ChangesView {
         self.viewed.insert(path.clone(), String::new());
         self.collapsed_files.insert(path);
       }
-      cx.notify();
       return;
     }
     if self.viewed.remove(&path).is_some() {
@@ -1494,7 +1549,6 @@ impl ChangesView {
         cx,
       );
     }
-    cx.notify();
   }
 
   /// `handleExpandContext`: twenty more lines above or below a hunk.
@@ -1551,8 +1605,7 @@ impl ChangesView {
 
   /// `handleExpandContext`; `all` reads the whole gap ("Expand all").
   fn expand_context(&mut self, path: &str, h: usize, dir: Dir, all: bool, cx: &mut Context<Self>) {
-    // A committed card's lines are read from the working copy, which only
-    // matches the branch head while the file has no uncommitted edits.
+    // Committed lines come from the working copy, which matches the head only without edits.
     if !self.hunks.contains_key(path)
       && self
         .snapshot
@@ -1630,17 +1683,16 @@ impl ChangesView {
     let files = self.snapshot.as_ref().map_or(0, |s| s.review_file_count());
     self.run(
       move |host, parent| {
-        let keys = ["review_prompt".to_string(), "review_agent".to_string()];
+        let keys = ["review_agent".to_string()];
         let settings = host
           .repo_settings(&parent.repo_path, &keys)
           .unwrap_or_default();
-        let custom = settings.get("review_prompt").and_then(|v| v.clone());
         let agent = settings
           .get("review_agent")
           .and_then(|v| v.clone())
           .filter(|a| !a.is_empty());
         let summary = diff_summary(Some(&workspace.branch_name), files);
-        let prompt = review_prompt(custom.as_deref(), &workspace.id.to_string(), &summary);
+        let prompt = review_prompt(&workspace.id.to_string(), &summary);
         (prompt, agent)
       },
       |view, (prompt, agent), cx| {
@@ -1726,6 +1778,24 @@ impl ChangesView {
         items: open,
       },
     ];
+    let marked = self.staging.viewed_targets(path);
+    let on = !marked.iter().all(|p| self.viewed.contains_key(p));
+    let label = match (marked.len(), on) {
+      (1, true) => "Mark as viewed".to_string(),
+      (1, false) => "Mark as not viewed".to_string(),
+      (n, true) => format!("Mark {n} files as viewed"),
+      (n, false) => format!("Mark {n} files as not viewed"),
+    };
+    items.push(NativeMenuItem::Separator);
+    items.push({
+      let entity = entity.clone();
+      NativeMenuItem::item(label, move |cx| {
+        entity
+          .update(cx, |view, cx| view.set_viewed(&marked, on, cx))
+          .ignore_closed();
+      })
+      .icon(MenuIcon::Check)
+    });
     let source = self
       .parent
       .workspace
@@ -1890,12 +1960,10 @@ fn header_button(
   label: impl Into<SharedString>,
   fg: Hsla,
   p: &Palette,
-) -> Stateful<Div> {
+) -> ObservedElement<Stateful<Div>> {
   let id: SharedString = id.into();
-  let selector = id.to_string();
   div()
-    .id(id)
-    .debug_selector(move || selector)
+    .selector(id)
     .role(gpui::Role::Button)
     .aria_label(label.into())
     .p_1()
@@ -1922,8 +1990,7 @@ impl Render for ChangesView {
     self.place_threads();
     self.index_matches();
     self.reveal_match(window, cx);
-    // Drawn lines record their layouts afresh each frame; a scrolled-off
-    // line must not be found under the pointer.
+    // Lines record layouts each frame, so a scrolled-off line is never found under the pointer.
     self.review.layouts.borrow_mut().clear();
     self.reveal_line(window, cx);
     self.scroll_to_file(window, cx);
@@ -1932,8 +1999,7 @@ impl Render for ChangesView {
     }
     let p = theme::palette(self.dark);
     let root = ui::text(div(), TextSize::Sm)
-      .id("changes-diff-viewer")
-      .debug_selector(|| "changes-diff-viewer".into())
+      .selector("changes-diff-viewer")
       .role(gpui::Role::Group)
       .aria_label("Changes")
       .size_full()
@@ -1977,11 +2043,11 @@ impl Render for ChangesView {
       }))
       .on_mouse_up(
         MouseButton::Left,
-        cx.listener(|view, _, _, cx| view.end_drag(cx)),
+        cx.listener(|view, _, window, cx| view.end_pointer(window, cx)),
       )
       .on_mouse_up_out(
         MouseButton::Left,
-        cx.listener(|view, _, _, cx| view.end_drag(cx)),
+        cx.listener(|view, _, window, cx| view.end_pointer(window, cx)),
       )
       .when(self.dragging(), |this| {
         // A drag follows the pointer anywhere in the window, off the rows.
@@ -2069,14 +2135,11 @@ impl ChangesView {
       error: self.message_error.is_some(),
       pending: self.pending.is_some(),
     };
-    if listed.is_empty() && (committed == 0 || committed_hidden) && data.conflicted.is_empty() {
-      rows.push(SideRow::Empty);
-    } else if listed.is_empty() {
-      // The filter button shares the "Nothing to commit" row.
-      if rows == [SideRow::Filter] {
-        rows.clear();
+    if listed.is_empty() {
+      rows.push(SideRow::Header(List::Changes));
+      if !self.collapsed_sections.contains(&Section::Changes) {
+        rows.push(SideRow::Empty);
       }
-      rows.push(SideRow::NothingToCommit);
     } else {
       if !data.staged.is_empty() {
         rows.push(SideRow::Header(List::Selected));
@@ -2094,7 +2157,8 @@ impl ChangesView {
       }
     }
     if committed > 0 {
-      rows.push(SideRow::CommittedHeader);
+      let flush = rows.last() == Some(&SideRow::Empty);
+      rows.push(SideRow::CommittedHeader { flush });
       if !self.committed_collapsed && !committed_hidden {
         data.committed = self.visible_committed_at();
         rows.extend((0..data.committed.len()).map(SideRow::Committed));
@@ -2132,18 +2196,6 @@ impl ChangesView {
           .justify_center()
           .child(ui::spinner("changes-sidebar-spin", 24., p.muted_foreground)),
       )
-    } else if self.side.get(self.side.len().wrapping_sub(1)) == Some(&SideRow::Empty) {
-      // Nothing to scroll: the empty state fills what the rows leave.
-      #[expect(
-        clippy::needless_collect,
-        reason = "the rows borrow self, which side_row needs mutably"
-      )]
-      let rows: Vec<SideRow> = (0..self.side.len())
-        .filter_map(|ix| self.side.get(ix).copied())
-        .collect();
-      scroll
-        .overflow_y_scroll()
-        .children(rows.into_iter().map(|row| self.side_row(row, p, cx)))
     } else {
       // Only the rows on screen are built, however many files changed.
       scroll.child(
@@ -2164,8 +2216,7 @@ impl ChangesView {
     let primary = p.primary;
     let palette = *p;
     let handle = div()
-      .id("changes-file-list-resize")
-      .debug_selector(|| "changes-file-list-resize".into())
+      .selector("changes-file-list-resize")
       .absolute()
       .top_0()
       .bottom_0()
@@ -2184,7 +2235,7 @@ impl ChangesView {
         }
       }));
     div()
-      .debug_selector(|| "changes-file-list".into())
+      .selector("changes-file-list")
       .relative()
       .w(zpx(self.side_width))
       .flex_none()
@@ -2208,6 +2259,7 @@ impl ChangesView {
           }
         }),
       )
+      .on_mouse_down_out(cx.listener(|this, _, _, cx| this.click_away(cx)))
       .on_mouse_up_out(
         MouseButton::Left,
         cx.listener(|this, _, _, cx| {
@@ -2279,35 +2331,13 @@ impl ChangesView {
           .into_any_element()
       }
       SideRow::CommitBox { .. } => self.commit_box(p, cx).into_any_element(),
-      SideRow::NothingToCommit => div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(
-          ui::text(div(), TextSize::Sm)
-            .id("changes-nothing-to-commit")
-            .debug_selector(|| "changes-nothing-to-commit".into())
-            .role(gpui::Role::Status)
-            .aria_label("Nothing to commit")
-            .test_support()
-            .py_2()
-            .text_color(p.muted_foreground)
-            .child("Nothing to commit"),
-        )
-        .children(self.filter_row(p, cx))
+      SideRow::CommittedHeader { flush } => self
+        .committed_header(p, cx)
+        .when(flush, |this| this.pt_0())
         .into_any_element(),
-      SideRow::CommittedHeader => {
-        // Flush under "Nothing to commit": no gap above the header.
-        let d = &self.side_data;
-        let flush = d.staged.is_empty() && d.unstaged.is_empty() && d.conflicted.is_empty();
-        self
-          .committed_header(p, cx)
-          .when(flush, |this| this.pt_0())
-          .into_any_element()
-      }
       SideRow::Committed(i) => self.committed_row(i, p, cx).into_any_element(),
       SideRow::Empty => div()
-        .size_full()
+        .w_full()
         .flex()
         .items_center()
         .justify_center()
@@ -2458,7 +2488,7 @@ impl ChangesView {
       }))
       .child(
         div()
-          .debug_selector(|| "commit-message".into())
+          .selector("commit-message")
           .when(error.is_some(), |this| {
             this
               .rounded(radius::MD)
@@ -2470,8 +2500,7 @@ impl ChangesView {
       .when_some(error, |this, err| {
         this.child(
           div()
-            .id("commit-message-error")
-            .debug_selector(|| "commit-message-error".into())
+            .selector("commit-message-error")
             .role(gpui::Role::Alert)
             .aria_label(err)
             .text_color(p.destructive)
@@ -2792,7 +2821,8 @@ impl ChangesView {
     };
     let (name, dir) = split_path(&file.path);
     let active = self.active.as_deref() == Some(file.path.as_str());
-    let dimmed = self.viewed.contains_key(&file.path);
+    let bare = self.diff.bare(&file.path, true);
+    let dimmed = bare || self.viewed.contains_key(&file.path);
     let path = file.path.clone();
     let menu = file.path.clone();
     let row = ui::Row::new(
@@ -2896,8 +2926,9 @@ impl ChangesView {
   ) -> impl IntoElement {
     let staged = list == List::Selected;
     let active = self.active.as_deref() == Some(file.path.as_str());
-    // Viewed files fade back, like GitHub's file tree.
-    let dimmed = self.viewed.contains_key(&file.path) && !selected;
+    // Viewed files fade back, like GitHub's file tree, as do files with nothing to view.
+    let bare = self.diff.bare(&file.path, false);
+    let dimmed = (bare || self.viewed.contains_key(&file.path)) && !selected;
     let (name, dir) = split_path(&file.path);
     let path = file.path.clone();
     let name_color = p.foreground;
@@ -2907,20 +2938,11 @@ impl ChangesView {
     };
     let red = Tone::Danger.text(p);
     let status_color = p.muted_foreground;
-    let mut actions = div()
-      .flex()
-      .items_center()
-      .gap_1()
-      .flex_none()
-      .child(self.status_letter(
-        format!("{list:?}-{}", file.path),
-        &file.status,
-        status_color,
-        cx,
-      ));
+    // The selection's last row keeps its buttons; the others show them on hover.
+    let shown = selected && (staged || last);
+    let hidden = !shown;
+    let mut actions = div().flex().items_center().gap_1().flex_none();
     if !staged {
-      // The selection's last row keeps its buttons; the others show them on hover.
-      let hidden = !(last && selected);
       let target = path.clone();
       let tip_key = format!("discard-tip-{}", file.path);
       let el = small(
@@ -2960,7 +2982,7 @@ impl ChangesView {
         format!("Unstage {}", file.path),
         theme::ICON_MINUS,
         name_color,
-        !selected,
+        hidden,
       )
       .on_click(cx.listener(move |view, _, _, cx| {
         cx.stop_propagation();
@@ -2969,6 +2991,26 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
+    // Over the last button, at the committed rows' right edge, and hidden
+    // while the buttons show. Visibility, not display: a hover that changes
+    // layout can skip a child's prepaint and then panic in paint.
+    let letter = div()
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .right_0()
+      .flex()
+      .items_center()
+      .child(self.status_letter(
+        format!("{list:?}-{}", file.path),
+        &file.status,
+        status_color,
+        cx,
+      ));
+    actions = actions.relative().child(match shown {
+      true => letter.invisible(),
+      false => letter.group_hover("file-row", |s| s.invisible()),
+    });
     let (click, menu) = (path.clone(), path);
     ui::Row::new(
       SharedString::from(format!(
@@ -2989,6 +3031,8 @@ impl ChangesView {
     .min_w_0()
     .gap_1()
     .px_0()
+    // The committed rows' right inset.
+    .pr_1p5()
     .rounded_none()
     .border_l_2()
     .border_color(gpui::transparent_black())
@@ -3068,8 +3112,7 @@ impl ChangesView {
     if let Some(err) = self.pr.as_ref().and_then(|pr| pr.error.clone()) {
       return area.child(
         ui::text(div(), TextSize::Sm)
-          .id("pr-diff-error")
-          .debug_selector(|| "pr-diff-error".into())
+          .selector("pr-diff-error")
           .role(gpui::Role::Alert)
           .aria_label(format!("Failed to load the PR diff: {err}"))
           .test_support()
@@ -3094,7 +3137,7 @@ impl ChangesView {
       };
       return area.child(
         div()
-          .debug_selector(|| "changes-loading-skeleton".into())
+          .selector("changes-loading-skeleton")
           .size_full()
           .p_4()
           .flex()
@@ -3185,36 +3228,31 @@ impl ChangesView {
 
   /// A card's header and file comments, then the threads and comments with
   /// no line above its hunks, or what it shows in their place.
-  fn card_head(&mut self, c: usize, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
+  /// `pinned`: its header is drawn pinned over the list, which covers this
+  /// one, so it is hidden.
+  fn card_head(
+    &mut self,
+    c: usize,
+    pinned: bool,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> gpui::AnyElement {
     let card = &self.diff.cards[c];
-    let (path, status, old_path) = (
-      card.path.clone(),
-      card.status.clone(),
-      card.old_path.clone(),
-    );
-    let (committed, shut, kind, conflicted_file) =
-      (card.committed, card.shut, card.body, card.conflicted);
-    let counts = self.card_counts(c);
-    let header = self.file_header(
-      &path,
-      &status,
-      old_path.as_deref(),
-      committed,
-      shut,
-      counts,
-      p,
-      cx,
-    );
+    let (path, kind) = (card.path.clone(), card.body);
+    let header = self.card_header(c, p, cx);
     let card = div()
-      .child(header)
+      .child(div().when(pinned, |this| this.invisible()).child(header))
       .children(self.file_comments(&path, p, cx));
     let muted = p.muted_foreground;
-    let placeholder = |el: Div| div().font_family(theme::MONO_FONT).child(el);
+    let placeholder =
+      |el: ObservedElement<gpui::Stateful<Div>>| div().font_family(theme::MONO_FONT).child(el);
     match kind {
       Body::Binary | Body::Deleted => card.child(placeholder(
         div()
-          .when(kind == Body::Deleted, |this| {
-            this.debug_selector(|| "deleted-file-placeholder".into())
+          .selector(if kind == Body::Deleted {
+            "deleted-file-placeholder"
+          } else {
+            "binary-file-placeholder"
           })
           .flex()
           .items_center()
@@ -3251,26 +3289,22 @@ impl ChangesView {
             .unwrap_or_default(),
         ),
       ),
+      // Only a conflicted file reaches here: any other without hunks is bare.
       Body::Empty => card.child(
-        div()
-          .debug_selector(|| "empty-diff-placeholder".into())
-          .child(if conflicted_file {
-            ui::EmptyState::new(
-              "empty-diff-conflicted",
-              "No diff for this conflicted file",
-              p,
-            )
-            .message("The file may have been deleted on one side of the conflict.")
-          } else {
-            ui::EmptyState::new("empty-diff-none", "No diff hunks", p)
-              .message("This change has no text lines to show, such as a mode change.")
-          }),
+        div().selector("empty-diff-placeholder").child(
+          ui::EmptyState::new(
+            "empty-diff-conflicted",
+            "No diff for this conflicted file",
+            p,
+          )
+          .message("The file may have been deleted on one side of the conflict."),
+        ),
       ),
       Body::Generated => {
         let file = path.clone();
         card.child(
           div()
-            .debug_selector(|| "generated-file-placeholder".into())
+            .selector("generated-file-placeholder")
             .py_6()
             .flex()
             .flex_col()
@@ -3312,9 +3346,34 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
-      Body::Collapsed => card,
+      Body::Collapsed | Body::Bare => card,
     }
     .into_any_element()
+  }
+
+  /// A card's file header: its path, actions and counts.
+  fn card_header(&mut self, c: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    let card = &self.diff.cards[c];
+    let (path, status, old_path) = (
+      card.path.clone(),
+      card.status.clone(),
+      card.old_path.clone(),
+    );
+    let (committed, shut, bare) = (card.committed, card.shut, card.body == Body::Bare);
+    let note = card.note.clone();
+    let counts = self.card_counts(c);
+    self.file_header(
+      &path,
+      &status,
+      old_path.as_deref(),
+      committed,
+      shut,
+      bare,
+      note.as_deref(),
+      counts,
+      p,
+      cx,
+    )
   }
 
   #[expect(
@@ -3328,6 +3387,8 @@ impl ChangesView {
     old_path: Option<&str>,
     committed: bool,
     shut: bool,
+    bare: bool,
+    note: Option<&str>,
     (additions, deletions): (usize, usize),
     p: &Palette,
     cx: &mut Context<Self>,
@@ -3335,10 +3396,11 @@ impl ChangesView {
     let muted = p.muted_foreground;
     let fg = p.foreground;
     let renamed = old_path.is_some();
+    let moved = renamed && additions == 0 && deletions == 0;
     let viewed = self.viewed.contains_key(path);
     let badge = |text: &'static str, tone: Tone| ui::Badge::new(text, p).tone(tone);
     let file = path.to_string();
-    let chevron = if renamed {
+    let chevron = if renamed || bare {
       div().size_3().flex_none().into_any_element()
     } else {
       div()
@@ -3361,9 +3423,68 @@ impl ChangesView {
         }))
         .into_any_element()
     };
-    let shown_path = match old_path {
-      Some(old) => format!("{old} => {path}"),
-      None => path.trim_end_matches('/').to_string(),
+    // A rename keeps its new path whole; the old one gives way, cut from its start.
+    let arrow = if moved { "->" } else { "=>" };
+    let (shown_path, shown_text, label) = match old_path {
+      Some(old) => {
+        let to = format!("{arrow} {}", renamed_to(old, path));
+        let text = format!("{old} {to}");
+        let parts = div()
+          .flex()
+          .gap_1()
+          .child(
+            div()
+              .min_w_0()
+              .overflow_hidden()
+              .whitespace_nowrap()
+              .text_ellipsis_start()
+              .child(old.to_string()),
+          )
+          .child(div().flex_none().whitespace_nowrap().child(to))
+          .into_any_element();
+        (parts, text, format!("{old} {arrow} {path}"))
+      }
+      None => {
+        let path = path.trim_end_matches('/').to_string();
+        (path.clone().into_any_element(), path.clone(), path)
+      }
+    };
+    let tip = path_tip(old_path, path, arrow, self.overflowing_paths.contains(path));
+    // Measures the drawn text against its box, so the tooltip shows only when some is hidden.
+    let measure = {
+      let view = cx.entity().downgrade();
+      let file = path.to_string();
+      gpui::canvas(
+        move |bounds, window, cx| {
+          let style = window.text_style();
+          let size = style.font_size.to_pixels(window.rem_size());
+          let run = style.to_run(shown_text.len());
+          let width = window
+            .text_system()
+            .shape_line(shown_text.into(), size, &[run], None)
+            .width;
+          let overflows = width > bounds.size.width + gpui::px(0.5);
+          cx.defer(move |cx| {
+            let updated = view.update(cx, |view, cx| {
+              let changed = if overflows {
+                view.overflowing_paths.insert(file)
+              } else {
+                view.overflowing_paths.remove(&file)
+              };
+              if changed {
+                cx.notify();
+              }
+            });
+            // The view closed before the deferred update ran: nothing left to mark.
+            if let Err(err) = updated {
+              log::debug!("Path overflow not recorded: {err}");
+            }
+          });
+        },
+        |_, _, _, _| {},
+      )
+      .absolute()
+      .inset_0()
     };
     let copy_path = path.to_string();
     let left = div()
@@ -3381,15 +3502,26 @@ impl ChangesView {
           .items_center()
           .gap_1p5()
           .child(
-            ui::text(div(), TextSize::Code)
-              .id(SharedString::from(format!("file-path-{path}")))
-              .role(gpui::Role::Heading)
-              .aria_label(shown_path.clone())
-              .truncate()
-              .font_family(theme::MONO_FONT)
-              .text_color(muted)
-              .child(shown_path)
-              .test_support(),
+            self
+              .tips
+              .wrap(
+                format!("path-tip-{path}"),
+                Side::Top,
+                tip.map(|tip| TooltipContent::Text(tip.into())),
+                ui::text(div(), TextSize::Code)
+                  .selector(SharedString::from(format!("file-path-{path}")))
+                  .role(gpui::Role::Heading)
+                  .aria_label(label)
+                  .relative()
+                  .truncate()
+                  .font_family(theme::MONO_FONT)
+                  .text_color(muted)
+                  .child(shown_path)
+                  .child(measure),
+                cx,
+              )
+              .min_w_0()
+              .overflow_hidden(),
           )
           .child(self.tip(
             format!("copy-path-tip-{path}"),
@@ -3420,6 +3552,17 @@ impl ChangesView {
             ),
             cx,
           ))
+          .children(note.map(|note| {
+            // A short tag, as the badge it replaces. ast-grep-ignore: gpui-text-xs-short-label-only
+            ui::text(div(), TextSize::Xs)
+              .id(SharedString::from(format!("bare-note-{path}")))
+              .role(gpui::Role::Label)
+              .aria_label(note.to_string())
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(muted)
+              .child(note.to_string())
+              .test_support()
+          }))
           .children(
             (committed
               && self
@@ -3427,7 +3570,16 @@ impl ChangesView {
                 .as_ref()
                 .is_some_and(|s| s.purely_committed(path)))
             .then(|| badge("Committed", Tone::Neutral)),
-          ),
+          )
+          .children(moved.then(|| {
+            div()
+              .id(SharedString::from(format!("moved-badge-{path}")))
+              .role(gpui::Role::Label)
+              .aria_label("Moved")
+              .flex_none()
+              .test_support()
+              .child(badge("Moved", Tone::Primary))
+          })),
       );
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
@@ -3436,10 +3588,9 @@ impl ChangesView {
           format!("add-file-comment-tip-{path}"),
           "Add file comment",
           div()
-            .id(SharedString::from(format!("add-file-comment-{path}")))
+            .selector(SharedString::from(format!("add-file-comment-{path}")))
             .role(gpui::Role::Button)
             .aria_label(format!("Add file comment on {path}"))
-            .debug_selector(|| "add-file-comment-button".into())
             .p_1()
             .rounded(radius::SM)
             .cursor_pointer()
@@ -3458,14 +3609,18 @@ impl ChangesView {
     right = right.child(
       self.tip(
         format!("viewed-tip-{path}"),
-        if viewed {
+        if bare {
+          "Nothing to view"
+        } else if viewed {
           "Mark as not viewed"
         } else {
           "Mark as viewed"
         },
         ui::Checkbox::new(format!("viewed-{path}"), p)
           .checked(viewed)
+          .disabled(bare)
           .label("Viewed")
+          .name(format!("Viewed {path}"))
           .gap_1()
           .px_2()
           .py_0p5()
@@ -3479,14 +3634,14 @@ impl ChangesView {
         cx,
       ),
     );
-    if renamed {
+    if renamed && !moved {
       right = right.child(badge("Renamed", Tone::Primary));
     }
     let deleted = status == "D";
     if deleted {
       right = right.child(
         div()
-          .debug_selector(|| "deleted-file-badge".into())
+          .selector("deleted-file-badge")
           .child(badge("Deleted", Tone::Danger)),
       );
     }
@@ -3539,6 +3694,7 @@ impl ChangesView {
       .flex()
       .items_center()
       .justify_between()
+      .gap_4()
       .px_4()
       .py_2()
       .bg(p.muted)
@@ -3619,10 +3775,9 @@ impl ChangesView {
           "Base" => Tone::Warning,
           _ => Tone::DiffAdded,
         };
-        // Short label (['badge']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (badge). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
-          .debug_selector(move || format!("conflict-label-{label}"))
+          .selector(format!("conflict-label-{label}"))
           .mr_2()
           .px_1p5()
           .py_0p5()
@@ -3636,7 +3791,7 @@ impl ChangesView {
       let line_id = format!("conflict-line-{}-{i}-{side:?}", conflict.id);
       pre = pre.child(
         div()
-          .debug_selector(move || line_id)
+          .selector(line_id)
           .flex()
           .when_some(bg, |this, bg| this.bg(bg))
           .when(kind == ConflictLineKind::Marker, |this| {
@@ -3653,8 +3808,7 @@ impl ChangesView {
       );
       let deleted_notice = |side: &'static str, tone: Tone| {
         div()
-          .id("conflict-deleted-side")
-          .debug_selector(|| "conflict-deleted-side".into())
+          .selector("conflict-deleted-side")
           .role(gpui::Role::Label)
           .aria_label(format!("{side} deleted this file"))
           .my_1()
@@ -3683,8 +3837,7 @@ impl ChangesView {
     };
     let card = format!("conflict-card-{}", conflict.id);
     div()
-      .id(SharedString::from(card.clone()))
-      .debug_selector(move || card)
+      .selector(SharedString::from(card))
       .role(gpui::Role::Group)
       .aria_label(number.clone())
       .bg(p.destructive.opacity(0.1))
@@ -3697,8 +3850,7 @@ impl ChangesView {
       .gap_2()
       .font_family(theme::SANS_FONT)
       .child(
-        // Short label (['line-range meta']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (line-range meta). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .flex()
           .items_center()
@@ -3775,11 +3927,9 @@ fn file_action(
   fg: Hsla,
   hidden: bool,
   p: &Palette,
-) -> Stateful<Div> {
-  let selector = id.clone();
+) -> ObservedElement<Stateful<Div>> {
   div()
-    .id(SharedString::from(id))
-    .debug_selector(move || selector)
+    .selector(SharedString::from(id))
     .role(gpui::Role::Button)
     .aria_label(name)
     .p_0p5()
@@ -3820,7 +3970,7 @@ fn context_row(
         .child(div().w_10().mr_1().flex().justify_end().child(number(old)))
         .child(
           div()
-            .debug_selector(move || selector)
+            .selector(selector)
             .w_10()
             .flex()
             .justify_end()
