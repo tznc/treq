@@ -4325,7 +4325,7 @@ mod tests {
   }
 
   #[test]
-  fn keeps_the_home_repositorys_file_browser_review_apart() {
+  fn keeps_the_home_repository_file_browser_review_apart() {
     let temp_dir = TempDir::new().expect("temp dir");
     let repo_path = temp_dir.path().to_str().unwrap();
     let id = add_workspace(
