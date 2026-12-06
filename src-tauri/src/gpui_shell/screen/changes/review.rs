@@ -1992,7 +1992,7 @@ impl ChangesView {
           )
           .when(!c.line_content.is_empty(), |this| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .bg(p.muted.opacity(0.6))
                 .rounded(radius::SM)
                 .px_2()
