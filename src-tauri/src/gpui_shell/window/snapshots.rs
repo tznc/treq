@@ -234,9 +234,14 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
   let repo = model.repo();
   let workspace = model.selected_workspace(data);
   let home_branch = model.default_branch(data);
+  let default_branch = data
+    .repo_default_branch(repo)
+    .filter(|b| !b.is_empty())
+    .unwrap_or_else(|| "main".into());
   let view = &model.view;
-  let committed_toggle =
-    workspace.is_some_and(crate::gpui_shell::screen::workspace_data::has_committed_changes);
+  let committed_toggle = workspace.is_some_and(|w| {
+    crate::gpui_shell::screen::workspace_data::has_committed_changes(w, &default_branch)
+  });
   let source = workspace.map_or(HOME_MOVE_ENDPOINT, |w| w.branch_name.as_str());
   let move_targets: Vec<Value> = std::iter::once(json!({
     "branch": HOME_MOVE_ENDPOINT,
@@ -260,6 +265,7 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
     "repoPath": repo,
     "workspaceId": workspace.map(|w| w.id),
     "homeBranch": home_branch,
+    "defaultBranch": default_branch,
     "homeRef": data.home_ref(repo),
     "tab": view.tab.value(),
     "retargeting": false,
@@ -529,6 +535,23 @@ mod tests {
       },
     );
     data
+  }
+
+  #[test]
+  fn the_workspace_route_carries_the_repo_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        default_branch: Some(Some("master".into())),
+        ..RepoRead::default()
+      },
+    );
+    let snapshot = screen(&Model::new(Some("/repo".into())), &data).unwrap();
+    let View::Workspace(route) = snapshot.view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.default_branch(), "master");
   }
 
   #[test]
