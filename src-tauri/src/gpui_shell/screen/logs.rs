@@ -191,7 +191,7 @@ pub struct LogsView {
   search_input: Option<Entity<InputState>>,
   /// `None` while reading.
   records: Option<Vec<LogRecordView>>,
-  /// The source `records` were read for, while they are lines of checks.
+  /// The source `records` were read for, so a new filter keeps them shown.
   records_for: Option<Source>,
   /// The chart above the feed, built once per read.
   chart: Chart,
@@ -351,16 +351,14 @@ impl LogsView {
     self.generation += 1;
     self.selection.clear();
     let query = self.query();
-    if self.source != Source::Checks {
+    // A new filter keeps the lines shown until the new ones arrive.
+    if self.records_for != Some(self.source) {
+      self.records = None;
       self.records_for = None;
     }
     match self.source {
       Source::Agent => return self.load_chats(cx),
       Source::Checks => {
-        // A new filter keeps the lines shown until the new ones arrive.
-        if self.records_for != Some(Source::Checks) {
-          self.records = None;
-        }
         let chart_query = query.clone();
         self.run(
           move |host, repo| host.repo_logs(repo, &query),
@@ -381,7 +379,6 @@ impl LogsView {
         );
       }
       Source::AppSetup | Source::System | Source::Reviews => {
-        self.records = None;
         self.chart = Chart::default();
         let source = self.source;
         self.run(
@@ -390,17 +387,29 @@ impl LogsView {
             Source::Reviews => host.review_history(repo, &query),
             _ => host.app_setup_logs(&query),
           },
-          |view, records, _| {
+          move |view, records, _| {
             view.records = Some(records.unwrap_or_else(|err| {
               log::warn!("Failed to read logs: {err}");
               Vec::new()
             }));
+            view.records_for = Some(source);
           },
           cx,
         );
       }
     }
     cx.notify();
+  }
+
+  #[cfg(test)]
+  pub(super) fn filter_levels(&mut self, levels: Vec<String>, cx: &mut Context<Self>) {
+    self.levels = levels;
+    self.load(cx);
+  }
+
+  #[cfg(test)]
+  pub(super) fn is_loading(&self) -> bool {
+    self.records.is_none()
   }
 
   fn load_chats(&mut self, cx: &mut Context<Self>) {
