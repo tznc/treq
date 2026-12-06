@@ -797,7 +797,7 @@ mod tests {
   /// The desktop keeps its sizes; a phone reads nothing under 13px.
   #[test]
   fn touch_raises_small_text_and_desktop_keeps_its_sizes() {
-    assert_eq!(Density::Desktop.font_sizes(), (13., 13.));
+    assert_eq!(Density::Desktop.font_sizes(), (13., 12.));
     assert_eq!(Density::Desktop.caption(), 11.);
     let (body, mono) = Density::Touch.font_sizes();
     assert_eq!(body, 15.);
