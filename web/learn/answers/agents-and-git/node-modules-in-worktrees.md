@@ -21,7 +21,7 @@ ln -s ../repo/node_modules ../repo-feature/node_modules
 
 ## Why It Happens
 
-A worktree checks out tracked files only. `node_modules`, `.env` files and build output are untracked, so a new worktree starts without them. Agents then fail on missing packages or install a full copy per worktree, which multiplies disk use.
+A [worktree](/learn/concepts/git/git-worktrees) checks out tracked files only. `node_modules`, `.env` files and build output are untracked, so a new worktree starts without them. Agents then fail on missing packages or install a full copy per worktree, which multiplies disk use.
 
 ## How Treq Handles It
 

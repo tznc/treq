@@ -8,7 +8,9 @@ description: Best open-weight coding models in 2026. Kimi, DeepSeek, GLM, Qwen, 
 
 _The current open-weight models for coding agents come from Moonshot AI, DeepSeek, Z.ai, Qwen, MiniMax and Mistral. Read the license before you build on one, because only some use MIT or Apache 2.0._
 
-An open-weight model publishes its trained weights. You can run it on your own GPUs, fine-tune it, or call the vendor's hosted API at a lower price than most closed models. This page compares the open-weight models that vendors position for coding and agent work. Figures were checked against each vendor's official model card, license file and pricing page in November 2026 and will change.
+As of December 4, 2026, the largest open-weight coding models are Kimi K3.1 Pro and Qwen3.8, at 2.4T to 2.8T parameters. For the cheapest hosted API, Qwen4-35B-A3B costs $0.06 per million input tokens. To ship a product on the weights, start with an MIT model such as DeepSeek-V4-Pro-0813 or an Apache 2.0 model such as Qwen4-35B-A3B.
+
+An open-weight model publishes its trained weights. You can run it on your own GPUs, fine-tune it, or call the vendor's hosted API at a lower price than most closed models. This page compares the open-weight models that vendors position for coding and agent work. Figures were checked against each vendor's official model card, license file and pricing page on December 4, 2026, and will change.
 
 ## Models at a Glance
 
@@ -23,11 +25,14 @@ Hosted prices are each vendor's own API list price in US dollars per million tok
 | GLM-5.3-Flash | Z.ai | Aug 2026 | 320B / 18B | 1M | $0.15 | $0.50 |
 | Qwen3.8-2.4T-A95B | Qwen | Aug 2026 | 2.4T / 95B | 262K native | $2 | $6 |
 | Qwen3.8-27B | Qwen | Aug 2026 | 27B dense | 262K native | Not yet hosted | Not yet hosted |
+| Qwen4-35B-A3B | Qwen | Dec 2026 | 35B / 3B | 1M native | $0.06 | $0.36 |
 | MiniMax-M3.1-Flash | MiniMax | Oct 2026 | About 428B / 23B | 1M | $0.15 | $0.60 |
 | Mistral Large 4 | Mistral AI | Sep 2026 | 1.05T / 52B | 1M | $0.70 | $2.10 |
 | gpt-oss-120b | OpenAI | Aug 2025 | 117B / 5.1B | 131K | Not listed | Not listed |
 
 DeepSeek prices are peak rates, and off-peak rates are half. Qwen's hosted price is for Qwen3.8-Max, the hosted version built on the 2.4T weights. It serves a 1M context window, while the weights support 262,144 tokens natively and up to 1,010,000 with extension. Qwen says Qwen3.8-27B will get a hosted version later.
+
+Qwen4-35B-A3B, released December 3, 2026, is the first open model of the Qwen4 series and supports 1,048,576 tokens natively.
 
 ## Licenses
 
@@ -36,7 +41,7 @@ The license decides whether you can ship a product on the weights. MIT and Apach
 | Model | License | Main conditions beyond MIT |
 | --- | --- | --- |
 | DeepSeek-V4-Pro-0813, DeepSeek-V4.1-Flash-1017, GLM-5.3-Flash | MIT | None |
-| Qwen3.8-27B, gpt-oss-120b | Apache 2.0 | None beyond Apache terms |
+| Qwen3.8-27B, Qwen4-35B-A3B, gpt-oss-120b | Apache 2.0 | None beyond Apache terms |
 | Kimi K3.1 Pro | Kimi K3.1 Pro License | A model-as-a-service business above $20M revenue in 12 months needs a separate agreement. Products above 100M monthly users or $20M monthly revenue must display the model name. |
 | GLM-5.3 | GLM-5.3 License | A model-as-a-service business above $10B revenue in 12 months must pass a Z.ai security review. |
 | Qwen3.8-2.4T-A95B | Qwen3.8-Max License | A model-as-a-service or AI coding or office-assistant business above $50M revenue in 12 months needs a separate license. Large products must display the model name. |
@@ -61,17 +66,29 @@ Each vendor publishes benchmark results on its model card. The table shows DeepS
 
 Self-hosting gives you control over data and rate limits, but the largest models need a multi-GPU server. Kimi K3.1 Pro and Qwen3.8 have 2.4T to 2.8T parameters. Moonshot ships Kimi K3.1 Pro weights in MXFP4 to shrink the memory footprint, and Mistral publishes an NVFP4 checkpoint of Large 4 for Blackwell GPUs. At the small end, OpenAI states that gpt-oss-120b fits on a single H100 GPU, and Qwen3.8-27B is a dense 27B model.
 
-Moonshot AI, Z.ai, Qwen and Mistral document vLLM and SGLang support on their model cards. Active parameters set the compute spent per token. GLM-5.3-Flash activates 18B and MiniMax-M3.1-Flash activates 23B, and both sit among the cheapest hosted options.
+Moonshot AI, Z.ai, Qwen and Mistral document vLLM and SGLang support on their model cards. Active parameters set the compute spent per token. Qwen4-35B-A3B activates 3B, GLM-5.3-Flash 18B and MiniMax-M3.1-Flash 23B, and all three sit among the cheapest hosted options.
 
 ## Using Them in Coding Tools
 
-You do not need to self-host to try these models in a coding agent. Moonshot AI, DeepSeek and MiniMax offer Anthropic-compatible endpoints, and Moonshot and DeepSeek publish setup guides for Claude Code. DeepSeek also documents Codex and OpenCode. Z.ai sells a coding plan for Claude Code, Cline, OpenCode and Kilo Code. GitHub Copilot lists Kimi K3, the predecessor of K3.1 Pro, as generally available.
+You do not need to self-host to try these models in a coding agent. Moonshot AI, DeepSeek and MiniMax offer Anthropic-compatible endpoints, and Moonshot and DeepSeek publish setup guides for Claude Code. DeepSeek also documents Codex and OpenCode. Z.ai sells a coding plan for Claude Code, [Cline](/learn/guides/cline-pricing), OpenCode and [Kilo Code](/learn/guides/kilo-code-pricing). GitHub Copilot lists Kimi K3, the predecessor of K3.1 Pro, as generally available.
 
 ## How to Choose
 
-The right model depends on what you will do with it. For a hosted API at the lowest price, GLM-5.3-Flash, MiniMax-M3.1-Flash and DeepSeek's `deepseek-flash` endpoint cost $0.15 to $0.30 per million input tokens. For the largest open models, Kimi K3.1 Pro and Qwen3.8 are the 2.4T-plus options. For a product that redistributes or serves the weights, start from the MIT and Apache 2.0 models and treat the others as needing legal review.
+The right model depends on what you will do with it. For a hosted API at the lowest price, Qwen4-35B-A3B costs $0.06 per million input tokens, and GLM-5.3-Flash, MiniMax-M3.1-Flash and DeepSeek's `deepseek-flash` endpoint cost $0.15 to $0.30. For the largest open models, Kimi K3.1 Pro and Qwen3.8 are the 2.4T-plus options. For a product that redistributes or serves the weights, start from the MIT and Apache 2.0 models and treat the others as needing legal review.
 
 Vendor scores do not transfer to your codebase. Run each candidate on 20 to 50 closed issues from your own repository, with a failing test for each, and compare pass rate and cost per passing task.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Moonshot AI: [pricing](https://platform.kimi.ai/docs/pricing/chat) and the [Kimi K3.1 Pro model card](https://huggingface.co/moonshotai/Kimi-K3.1-Pro)
+- DeepSeek: [pricing](https://api-docs.deepseek.com/quick_start/pricing) and the [DeepSeek-V4-Pro-0813](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813) and [DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) model cards
+- Z.ai: [pricing](https://docs.z.ai/guides/overview/pricing) and the [GLM-5.3](https://huggingface.co/zai-org/GLM-5.3) and [GLM-5.3-Flash](https://huggingface.co/zai-org/GLM-5.3-Flash) model cards
+- Qwen: [Qwen3.8-Max pricing](https://www.qwencloud.com/models/qwen3.8-max), [Qwen4-35B-A3B pricing](https://www.qwencloud.com/models/qwen4-35b-a3b) and the [Qwen3.8-2.4T-A95B](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B), [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) and [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) model cards
+- MiniMax: [pricing](https://platform.minimax.io/docs/guides/pricing-paygo) and the [MiniMax-M3.1-Flash model card](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash)
+- Mistral AI: [pricing](https://docs.mistral.ai/inference/pricing) and the [Mistral Large 4 model card](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)
+- OpenAI: [gpt-oss-120b model card](https://huggingface.co/openai/gpt-oss-120b)
 
 ## Related Concepts
 

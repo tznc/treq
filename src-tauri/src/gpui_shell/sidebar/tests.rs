@@ -97,6 +97,8 @@ fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
     project: None,
     project_home: None,
     modal: None,
+    can_back: false,
+    can_forward: false,
   }
 }
 
@@ -348,6 +350,25 @@ fn nav_rows_open_github_and_linear(cx: &mut TestAppContext) {
     h.sent(),
     vec![SidebarAction::OpenGithub, SidebarAction::OpenLinear]
   );
+}
+
+#[gpui::test]
+fn the_title_bar_arrows_go_back_and_forward(cx: &mut TestAppContext) {
+  let mut s = snapshot(vec![]);
+  s.can_back = true;
+  s.can_forward = true;
+  let mut h = Harness::new(cx, s);
+  h.click("nav-back");
+  h.click("nav-forward");
+  assert_eq!(h.sent(), vec![SidebarAction::Back, SidebarAction::Forward]);
+}
+
+#[gpui::test]
+fn the_title_bar_arrows_do_nothing_with_nowhere_to_go(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.click("nav-back");
+  h.click("nav-forward");
+  assert_eq!(h.sent(), vec![]);
 }
 
 #[gpui::test]
@@ -994,10 +1015,6 @@ fn rows_of_another_repository_have_no_actions(cx: &mut TestAppContext) {
 #[gpui::test]
 fn group_labels_fold_their_repository(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
-  let fold = h.bounds("group-lib").expect("fold chevron");
-  let home = h.bounds("home-lib").expect("home row");
-  // The chevron leads the name, in the gutter left of the header's text.
-  assert!(fold.right() <= home.left() + gpui::px(16.));
   h.click("group-lib");
   assert_eq!(
     h.sent(),
@@ -1422,28 +1439,6 @@ fn a_long_group_name_truncates_before_its_fold_chevron(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_group_chevron_sits_in_its_headers_top_left_corner(cx: &mut TestAppContext) {
-  let mut snapshot = two_repos();
-  snapshot.repos[1].home_ref = Some("main".into());
-  let mut h = Harness::new(cx, snapshot);
-  let fold = h.bounds("group-lib").expect("fold chevron");
-  let home = h.bounds("home-lib").expect("home row");
-  // Left of the name, inside the sidebar's edge, on the name's line.
-  assert!(
-    fold.left() >= home.left() - gpui::px(8.),
-    "fold {fold:?}, home {home:?}"
-  );
-  assert!(
-    fold.right() <= home.left() + gpui::px(16.),
-    "fold {fold:?}, home {home:?}"
-  );
-  assert!(
-    fold.center().y < home.center().y,
-    "fold {fold:?}, home {home:?}"
-  );
-}
-
-#[gpui::test]
 fn rows_past_the_first_stack_level_hang_straight_under_it(cx: &mut TestAppContext) {
   let mut h = Harness::new(
     cx,
@@ -1495,4 +1490,70 @@ fn a_stacked_rows_elbow_reaches_up_to_its_parents_icon(cx: &mut TestAppContext) 
     above >= gpui::px(0.) && above <= beside + gpui::px(2.),
     "above {above:?}, beside {beside:?}"
   );
+}
+
+#[test]
+fn a_group_is_focused_while_its_repository_is_on_screen_with_a_selection() {
+  let mut s = two_repos();
+  // treq is on screen with its home selected; lib is not on screen.
+  assert!(group_focused(&s.repos[0]));
+  assert!(!group_focused(&s.repos[1]));
+  s.repos[0].home_selected = false;
+  assert!(!group_focused(&s.repos[0]));
+  s.repos[0].workspaces[0].selected = true;
+  assert!(group_focused(&s.repos[0]));
+  s.repos[1].workspaces[0].selected = true;
+  assert!(!group_focused(&s.repos[1]));
+}
+
+#[gpui::test]
+fn only_the_focused_group_has_an_edge_bar(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, two_repos());
+  assert!(h.bounds("edge-treq").is_some());
+  assert!(h.bounds("edge-lib").is_none());
+  assert!(h.bounds("edge-lib-0").is_none());
+}
+
+#[test]
+fn a_group_counts_its_workspaces_once_they_load() {
+  let mut s = two_repos();
+  s.repos[1].workspaces.push(row(8, "lib-fix", 0));
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Folded, it still says how many it hides.
+  s.repos[1].collapsed = true;
+  assert_eq!(workspace_count(&s.repos[1]), Some(2));
+  // Still loading: no count to give yet.
+  s.repos[1].workspaces.clear();
+  s.repos[1].loading = true;
+  assert_eq!(workspace_count(&s.repos[1]), None);
+}
+
+#[gpui::test]
+fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut snapshot = two_repos();
+  snapshot.repos[1].home_ref = Some("develop".into());
+  snapshot.repos[1]
+    .workspaces
+    .extend([row(8, "lib-fix", 0), row(9, "lib-docs", 0)]);
+  // Folded, it still says how many it hides.
+  snapshot.repos[1].collapsed = true;
+  let mut h = Harness::new(cx, snapshot);
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let header = |name: &str| screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  expect(
+    screen
+      .within(&header("main"))
+      .get_by_role(by::role(gpui::Role::Label).name("1 workspace")),
+  )
+  .to_be_visible();
+  expect(
+    screen
+      .within(&header("develop"))
+      .get_by_role(by::role(gpui::Role::Label).name("3 workspaces")),
+  )
+  .to_be_visible();
 }

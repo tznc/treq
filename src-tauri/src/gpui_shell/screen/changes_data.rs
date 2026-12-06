@@ -456,6 +456,8 @@ pub struct ChangedFile {
   /// jj's status letter: `M`, `A`, `D`, `R`, `C`...
   pub status: String,
   pub old_path: Option<String>,
+  /// [`JjFileChange::mode_change`].
+  pub mode_change: Option<(String, String)>,
 }
 
 impl ChangedFile {
@@ -467,6 +469,7 @@ impl ChangedFile {
         path: f.path.clone(),
         status: f.status.clone(),
         old_path: f.previous_path.clone(),
+        mode_change: f.mode_change.clone(),
       })
       .collect()
   }
@@ -533,6 +536,7 @@ impl Snapshot {
           changed_line_count: 0,
           diff_deferred: false,
           content_id: None,
+          mode_change: None,
         });
       }
     }
@@ -977,6 +981,9 @@ pub enum Body {
   Loading,
   Error,
   Empty,
+  /// The diff was read and holds no hunks, such as a mode change: the card
+  /// is its header alone, with nothing to collapse.
+  Bare,
   /// A generated file whose diff waits behind "Load diff".
   Generated,
   /// Changed lines past [`LARGE_FILE_LINES`].
@@ -999,9 +1006,31 @@ pub struct BodyInput<'a> {
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
-/// and a deleted one a placeholder, so their hunks are not read.
+/// and a deleted one a placeholder, so their hunks are not read. A
+/// working-copy move has no edits to read.
 pub fn draws_hunks(path: &str, status: &str) -> bool {
-  !is_binary(path) && status != "D"
+  !is_binary(path) && status != "D" && status != "R"
+}
+
+/// Whether the card is its header alone ([`Body::Bare`]): the diff was read
+/// and holds no hunks. A conflicted file keeps its note instead.
+pub fn is_bare(input: &BodyInput, conflicted: bool) -> bool {
+  !conflicted
+    && draws_hunks(input.path, input.status)
+    && input
+      .data
+      .is_some_and(|d| !d.loading && d.error.is_none() && d.hunks.is_empty())
+}
+
+/// What a bare card's header says changed, since it shows no lines.
+pub fn bare_note(status: &str, mode_change: Option<&(String, String)>) -> Option<String> {
+  match (mode_change, status) {
+    (Some((old, new)), _) => Some(format!("File mode {old} → {new}")),
+    (None, "A") => Some("Empty file".into()),
+    // The header already names a rename.
+    (None, "R") => None,
+    (None, _) => Some("No line changes".into()),
+  }
 }
 
 /// Whether the file card is shut: comments keep it open; binary files and
@@ -1284,6 +1313,43 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
+/// A rename's new path, with the folders it shares with `old` shown as `…/`.
+pub fn renamed_to(old: &str, new: &str) -> String {
+  let shared: usize = old
+    .split_inclusive('/')
+    .zip(new.split_inclusive('/'))
+    .take_while(|(a, b)| a == b && a.ends_with('/'))
+    .map(|(a, _)| a.len())
+    .sum();
+  match new.get(shared..) {
+    Some(tail) if shared > 0 => format!("…/{tail}"),
+    _ => new.to_string(),
+  }
+}
+
+/// A file header's full path text, for a tooltip, when the header hides
+/// some of it: a rename shortened to `…/`, or text that `overflows` its box.
+pub fn path_tip(old: Option<&str>, path: &str, arrow: &str, overflows: bool) -> Option<String> {
+  let shortened = old.is_some_and(|old| renamed_to(old, path) != path);
+  (shortened || overflows).then(|| match old {
+    Some(old) => format!("{old} {arrow} {path}"),
+    None => path.trim_end_matches('/').to_string(),
+  })
+}
+
+/// `paths` and the path each moved file among them left, so an action on
+/// a move covers both sides.
+pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
+  let mut all = paths.to_vec();
+  all.extend(
+    files
+      .iter()
+      .filter(|f| paths.contains(&f.path))
+      .filter_map(|f| f.old_path.clone()),
+  );
+  all
+}
+
 /// The Discard toast's description.
 pub fn discarded(paths: &[String]) -> String {
   match paths {
@@ -1313,7 +1379,59 @@ mod tests {
       path: path.into(),
       status: "M".into(),
       old_path: None,
+      mode_change: None,
     }
+  }
+
+  #[test]
+  fn an_action_on_a_moved_file_covers_the_path_it_left() {
+    let moved = ChangedFile {
+      path: "new/x.rs".into(),
+      status: "R".into(),
+      old_path: Some("old/x.rs".into()),
+      mode_change: None,
+    };
+    let listed = vec![file("a.rs"), moved];
+    assert_eq!(
+      with_moved_from(&["a.rs".into(), "new/x.rs".into()], &listed),
+      vec!["a.rs", "new/x.rs", "old/x.rs"]
+    );
+  }
+
+  #[test]
+  fn a_rename_shortens_the_folders_both_paths_share() {
+    assert_eq!(
+      renamed_to(
+        "pulumi/o11y-access/Pulumi.yaml",
+        "pulumi/o11y-team/Pulumi.yaml"
+      ),
+      "…/o11y-team/Pulumi.yaml"
+    );
+    assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
+    assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
+    assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
+  }
+
+  #[test]
+  fn a_path_heading_offers_its_full_text_only_when_some_is_hidden() {
+    assert_eq!(
+      path_tip(Some("src/old/x.ts"), "src/new/x.ts", "->", false).as_deref(),
+      Some("src/old/x.ts -> src/new/x.ts"),
+      "shortened to …/"
+    );
+    assert_eq!(path_tip(Some("x/a.rs"), "y/a.rs", "=>", false), None);
+    assert_eq!(
+      path_tip(Some("x/a.rs"), "y/a.rs", "=>", true).as_deref(),
+      Some("x/a.rs => y/a.rs")
+    );
+    assert_eq!(path_tip(None, "a.rs", "", false), None);
+    assert_eq!(path_tip(None, "a.rs", "", true).as_deref(), Some("a.rs"));
+  }
+
+  #[test]
+  fn a_working_copy_move_reads_no_hunks() {
+    assert!(!draws_hunks("new/x.rs", "R"));
+    assert!(draws_hunks("x.rs", "M"));
   }
 
   fn files(paths: &[&str]) -> Vec<ChangedFile> {
@@ -1515,6 +1633,19 @@ mod tests {
   }
 
   #[test]
+  fn bare_note_names_what_changed() {
+    let mode = ("100644".to_string(), "100755".to_string());
+    assert_eq!(
+      bare_note("M", Some(&mode)).as_deref(),
+      Some("File mode 100644 → 100755")
+    );
+    assert_eq!(bare_note("A", None).as_deref(), Some("Empty file"));
+    assert_eq!(bare_note("M", None).as_deref(), Some("No line changes"));
+    // The header already names a rename.
+    assert_eq!(bare_note("R", None), None);
+  }
+
+  #[test]
   fn body_waits_for_load_diff_on_a_generated_file() {
     let generated = BodyInput {
       path: "Cargo.lock",
@@ -1544,6 +1675,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let snapshot = Snapshot {
       files: ChangedFile::parse(&[change("Cargo.lock"), change("src/a.rs")]),
@@ -1685,6 +1817,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("done.rs", "M")],
@@ -1718,6 +1851,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("done.rs"), change("both.rs")],
@@ -1747,6 +1881,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let hunks = |path: &str| crate::jj::JjFileDiff {
       path: path.into(),
@@ -1784,6 +1919,7 @@ mod tests {
       changed_line_count: 1,
       diff_deferred: false,
       content_id: None,
+      mode_change: None,
     };
     let diff = JjRevisionDiff {
       committed_files: vec![change("a.rs"), change("b.rs"), change("c.rs")],
@@ -1799,29 +1935,21 @@ mod tests {
   }
 
   /// A jj workspace has no `.git` of its own, so `git diff` there reads
-  /// the home repository's working copy. The prompt must not suggest it.
+  /// the home repository's working copy. The review skill must not suggest it.
   #[test]
-  fn built_in_review_prompt_does_not_send_the_agent_to_git_diff() {
-    let prompt = review_prompt(None, "7", "");
-    assert!(!prompt.contains("git diff"), "prompt suggests `git diff`");
-    assert!(prompt.contains("treq changes workspace-diff"));
+  fn review_skill_does_not_send_the_agent_to_git_diff() {
+    let skill = crate::core::agent_cli::review_skill_md(None);
+    assert!(!skill.contains("git diff"), "skill suggests `git diff`");
+    assert!(skill.contains("treq changes workspace-diff"));
   }
 
   #[test]
-  fn review_prompt_fills_the_built_in_template() {
+  fn review_prompt_names_what_is_under_review_and_its_target() {
     let summary = diff_summary(Some("feat/a"), 2);
     assert_eq!(summary, "the feat/a workspace diff (2 changed files)");
-    let prompt = review_prompt(None, "7", &summary);
-    assert!(prompt.starts_with("You are reviewing the current changes in this repository."));
-    assert!(prompt.contains("--target-type workspace_diff --target-id 7"));
-    assert!(prompt.contains("What is under review: the feat/a workspace diff"));
-    // In a Treq workspace git reads the home repo, so never point at it.
-    assert!(!prompt.contains("git diff"));
-    assert!(prompt.contains("treq changes workspace-diff"));
     assert_eq!(
-      review_prompt(Some("Look at {workspace_id}"), "7", ""),
-      "Look at 7"
+      review_prompt("7", &summary),
+      "Review the feat/a workspace diff (2 changed files). Its target is --target-type workspace_diff --target-id 7."
     );
-    assert!(review_prompt(Some("  "), "7", "").starts_with("You are reviewing"));
   }
 }

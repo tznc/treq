@@ -373,7 +373,6 @@ impl GithubView {
         .child(markdown(
           SharedString::from(id.to_string()),
           body,
-          13.,
           self.dark,
         )),
     )
@@ -429,7 +428,6 @@ impl GithubView {
               markdown(
                 SharedString::from(format!("github-comment-{}", c.id)),
                 &c.body,
-                13.,
                 self.dark,
               )
               .into_any_element(),

@@ -1,0 +1,86 @@
+---
+sidebar_position: 47
+title: Cursor vs Cline (2026)
+description: Cursor, now Grok Build, vs Cline compared on price, models, approvals, sandboxing and undo, as of December 4, 2026.
+---
+
+# Cursor (now Grok Build) vs Cline
+
+_Cursor is a paid editor with its own agent, sandbox and models. Cline is a free, open source agent that runs inside editors you already use, including Cursor._
+
+Cursor and Cline both put a [coding agent](/learn/concepts/ai-engineering/coding-agents) next to your open files. Cursor is a proprietary desktop editor with the agent built in. Cline is an Apache 2.0 extension for VS Code, Cursor, Windsurf, JetBrains IDEs and Zed, and it also ships a CLI and a desktop app. Facts on this page were checked against each tool's own docs, pricing page and repository as of December 4, 2026.
+
+On November 30, 2026, Cursor was renamed Grok Build. The announcement says the IDE, agent sessions and third-party models work as before, and its docs moved to docs.grok.com. This page keeps the name Cursor for the editor.
+
+## Decision Table
+
+| | Cursor | Cline |
+| --- | --- | --- |
+| What it is | A desktop editor with an agent built in | An agent that runs inside your editor, the terminal or its own desktop app |
+| License | Proprietary | Apache 2.0 |
+| Price | Free tier. Plus $8, Premium $30, Super $100, Ultra $200 per month | Free. You pay your model provider, or $9.99 per month for ClinePass |
+| Models | Grok and Composer models. Claude, GPT and Gemini from Premium up, at API list price | Any configured provider, OpenAI-compatible endpoints and local models |
+| Default safety | Auto-review: allowlisted calls run, other commands run in a sandbox | The extension asks before each edit and command |
+
+## At a Glance
+
+| | Cursor | Cline |
+| --- | --- | --- |
+| Pricing | Free with limited agent requests. Plus $8, Premium $30, Super $100, Ultra $200 per month. Enterprise through sales | Free extension. Pay-as-you-go Cline credits, ClinePass at $9.99 per month, or your own key. Enterprise at custom pricing |
+| Models | Grok 4.7, 4.6, 4.5 and Composer 2.5. Claude, Gemini, GPT and Meta models on Premium and above | Anthropic, OpenAI, Google, OpenRouter, Bedrock, Vertex and others, local models through Ollama or LM Studio |
+| Own API keys | On paid plans above Plus | Yes, the default way to run it |
+| Permission model | Run Modes: Auto-review, Allowlist, Run Everything | Auto Approve toggles per action type, and a YOLO mode that approves everything |
+| OS sandbox | Seatbelt on macOS, Landlock and seccomp on Linux | None documented for local runs |
+| Project instructions | `.cursor/rules` and `AGENTS.md` | `.clinerules/`, `AGENTS.md`, and existing `.cursorrules` and `.windsurfrules` files |
+| Terminal agent | Grok Build TUI, run as `grok` | `cline`, installed with npm |
+| Parallel work | Cloud agents on Grok Build's servers | Kanban board with a worktree per card, and cloud agents |
+
+## Models and Cost
+
+Cursor's plans center on its own models. Plus uses only Grok 4.7, Grok 4.6, Grok 4.5 and Composer 2.5, at fixed settings. Premium and above add Claude, Gemini, GPT and Meta models, billed at API list price from prepaid credit, on top of the plan. Plus does not accept your own API keys.
+
+Cline charges nothing for the agent. You choose a provider: Cline's pay-as-you-go credits, ClinePass at $9.99 per month for open coding models such as DeepSeek V4 Pro and Kimi K3, or your own key. Cline can also run on a Claude Pro or Max plan through its Claude Code provider, or on an OpenAI plan through Codex sign-in.
+
+If you want Claude or GPT models without paying Cursor's API list price on top of a plan, Cline lets you use a subscription you already have. If you want Grok models in a fixed monthly price, Cursor's Plus plan is the cheapest path.
+
+## Approvals and Sandboxing
+
+Cursor's recommended default is Auto-review. Allowlisted calls run at once, and other shell commands run in a sandbox. Calls that cannot use the sandbox go to a classifier that allows or blocks them. On macOS the sandbox uses Seatbelt. On Linux it uses Landlock and seccomp and needs kernel 6.2 or later. Sandboxed commands can write inside the workspace and reach your allowlist plus common package registries.
+
+The Cline extension asks before each file edit and terminal command until you turn on Auto Approve. Its docs recommend turning on only Read project files at first. YOLO mode approves every action, and Cline documents no sandbox for local runs. The Cline CLI defaults `--auto-approve` to `true`, so check it before you script Cline.
+
+Cline's checkpoints save your files to a shadow git repository after each tool use. You can restore the files, the conversation, or both to any step.
+
+## Using Them Together
+
+Cline runs inside Cursor, so you do not have to choose. Install the Cline extension in Cursor when you want a model your Cursor plan does not include, or approval before each step. Both read `AGENTS.md`, and Cline also reads `.cursorrules` files, so one set of project instructions serves both.
+
+## When to Pick Which
+
+- **Pick Cursor** if you want the editor and agent from one vendor, a sandbox and classifier on by default, Grok models in the plan price, or cloud agents.
+- **Pick Cline** if you want a free, open source agent, your own keys or subscriptions, local models, or checkpoints that undo each step.
+- **Pick both** if you use Cursor as your editor and want Cline's model choice for some tasks.
+
+## Alternatives
+
+- **Claude Code:** Anthropic's agent for Claude models. See [Cursor vs Claude Code](./cursor-vs-claude-code.mdx) and [Claude Code vs Cline](./claude-code-vs-cline.mdx).
+- **OpenCode:** an MIT-licensed terminal agent for almost any model. See [OpenCode vs Cursor](./opencode-vs-cursor.mdx) and [OpenCode vs Cline](./opencode-vs-cline.mdx).
+- **Roo Code:** a Cline fork that shut down on May 15, 2026. See [Cline vs Roo Code](./cline-vs-roo-code.mdx) and [Cursor vs Roo Code](./cursor-vs-roo-code.mdx).
+- **Kilo Code:** an MIT-licensed agent for VS Code, JetBrains and the terminal. See [Cursor vs Kilo Code](./cursor-vs-kilo-code.mdx).
+
+## Running Several Agents at Once
+
+Cline's Kanban board gives each card its own [git worktree](/learn/concepts/git/git-worktrees). Cursor runs cloud agents on its own servers. Treq runs local agents in isolated [workspaces](/docs/concepts/workspaces) and stacks dependent changes for review.
+
+## Sources
+
+Checked December 4, 2026:
+
+- [Cursor is now Grok Build](https://forum.cursor.com/t/cursor-is-now-grok-build/179623), [Grok pricing](https://grok.com/pricing), [Grok Build models and pricing](https://docs.grok.com/build/agents-window/models-and-pricing), [Run modes](https://docs.grok.com/build/agents-window/agent/security/run-modes), [Rules](https://docs.grok.com/build/agents-window/rules)
+- [Cline repository](https://github.com/cline/cline), [Cline overview](https://docs.cline.bot/cline-overview), [Cline pricing](https://cline.bot/pricing), [ClinePass](https://docs.cline.bot/getting-started/clinepass), [Auto Approve](https://docs.cline.bot/features/auto-approve), [Checkpoints](https://docs.cline.bot/core-workflows/checkpoints), [Rules](https://docs.cline.bot/customization/cline-rules), [CLI overview](https://docs.cline.bot/usage/cli-overview), [Claude Code provider](https://docs.cline.bot/provider-config/anthropic), [OpenAI Codex provider](https://docs.cline.bot/provider-config/openai)
+
+## Next Steps
+
+- [Cursor Alternatives](./cursor-alternatives.mdx): other editors and agents if you are leaving Cursor
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): every current terminal agent in one table
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges

@@ -417,6 +417,67 @@ const SOURCES = [
     skillsRoot: 'skills',
     excludeCategories: [],
   },
+  {
+    id: 'rebelytics',
+    name: 'Eoghan Henn',
+    org: 'rebelytics',
+    repo: 'one-skill-to-rule-them-all',
+    branch: 'main',
+    // Ships the task-observer skill.
+    skillsRoot: 'skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'qmd',
+    name: 'QMD',
+    org: 'tobi',
+    repo: 'qmd',
+    branch: 'main',
+    skillsRoot: 'skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'trace2skill',
+    name: 'Trace2Skill',
+    org: 'Qwen-Applications',
+    repo: 'Trace2Skill',
+    branch: 'main',
+    // The spreadsheet skills the paper released. spreadsheet_agent/skills holds
+    // working copies of the same skills.
+    skillsRoot: 'released_skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'tanstack',
+    name: 'TanStack',
+    org: 'TanStack',
+    repo: 'router',
+    branch: 'main',
+    // TanStack Router and Start skills, one folder per npm package.
+    skillsRoot: 'packages/*/skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'ast-grep',
+    name: 'ast-grep',
+    org: 'ast-grep',
+    repo: 'agent-skill',
+    branch: 'main',
+    // No license file (plugin.json and the README say MIT), so the catalog
+    // lists these without their SKILL.md text.
+    skillsRoot: 'ast-grep/skills',
+    excludeCategories: [],
+  },
+  {
+    id: 'ultimatile',
+    name: 'ultimatile',
+    org: 'ultimatile',
+    repo: 'arxiv-skills',
+    branch: 'main',
+    // Ships the arxiv-lookup and arxiv-doc-builder skills.
+    skillsRoot: 'skills',
+    excludeCategories: [],
+  },
 ];
 
 // Mirrors the isBinaryFile() extension list in src/components/FileBrowser.tsx

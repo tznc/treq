@@ -7,28 +7,28 @@ description: Compare Treq and Conductor for parallel coding agents on the deskto
 
 _Both run agents in isolated workspaces. Treq bets on stacked review. Conductor bets on a polished Mac workflow._
 
-:::note Conductor is joining Meta
-On November 4, 2026, Conductor [announced it is joining Meta](https://conductor.build/changelog/0.93.0-conductor-is-joining-meta). Conductor Cloud goes read-only on November 13 and shuts down on November 20, 2026. The local app keeps getting new models and critical bug fixes until early 2027. Conductor users can export their data from Settings, then Account, then Export data.
+:::note Conductor is not shutting down
+On November 4, 2026, Conductor [announced it was joining Meta](https://conductor.build/changelog/0.93.0-conductor-is-joining-meta) and set shutdown dates. On November 13, its changelog said "[Conductor isn't shutting down](https://conductor.build/changelog/0.94.2-conductor-is-back)," and releases have continued since. Checked December 5, 2026.
 :::
 
 Treq and Conductor solve the same first problem. Each coding agent gets its own workspace, branch, files, terminal, and review path. Their models diverge when tasks depend on one another.
 
-Treq is a Stacking ADE built around dependent workspaces, human review, automatic rebasing, and agent-driven conflict resolution. Conductor focuses on a Mac-native interface for running Claude, Codex, Cursor, and OpenCode agents as a team.
+Treq is a Stacking ADE built around dependent workspaces, human review, automatic rebasing, and agent-driven conflict resolution. Conductor focuses on a Mac-native interface for running Claude Code, Codex, Cursor (now Grok Build), OpenCode, Muse Code, and Antigravity agents as a team.
 
 ## At a Glance
 
 | | Treq | Conductor |
 | --- | --- | --- |
-| Positioning | Stacking ADE, open-source Graphite alternative | Parallel Claude Code, Codex and Cursor agents in isolated workspaces on your Mac |
+| Positioning | Stacking ADE, open-source Graphite alternative | Parallel Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity agents in isolated workspaces on your Mac |
 | Platform | Desktop app for macOS, Windows, and Linux | Mac-first desktop app |
 | Isolation model | Jujutsu workspaces over a colocated Git repo | Per-task workspace, branch, files, terminal, and diff |
 | Review surface | PR-style diffs with comments sent back to the agent | Diff and review path per task |
 | Stacked changes | Core workflow | Not emphasized publicly |
 | Auto-rebase | Core workflow | Not emphasized publicly |
-| Agent support | Claude, Codex, Cursor, and Copilot | Claude, Codex, Cursor, and OpenCode |
-| Cloud | Not shipped | Conductor Cloud shuts down November 20, 2026 |
+| Agent support | Claude, Codex, Cursor, Copilot, Devin and Gemini | Claude Code, Codex, Cursor, OpenCode, Muse Code, and Antigravity |
+| Cloud | Not shipped | Cloud workspaces on paid plans |
 | Open source | Apache 2.0 | No public OSS repo surfaced |
-| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Download-first, public self-serve pricing not disclosed |
+| Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Free today; cloud workspaces need Pro, Team or Enterprise |
 
 ## What Each Product Does
 
@@ -50,24 +50,24 @@ Both products assume agents need isolation. Both assume developers still need a 
 | Stacked PR or stacked workspace support | Yes | Not emphasized publicly |
 | Auto-rebase and conflict handling | Yes | Not emphasized publicly |
 | Issue tracker integration | Not public on the site today | Linear integration |
-| Cloud workspaces | Not public on the site today | Shutting down November 20, 2026 |
+| Cloud workspaces | Not public on the site today | On Pro, Team, and Enterprise plans |
 | Open source | Apache 2.0 | Closed source in public materials |
 
 ## Where They Differ
 
-Conductor's public strength is commercial and product momentum. It presents a clear Mac-native workflow, strong growth signals, and team-facing motion. If your team already lives in Claude, Codex, Cursor, or OpenCode on macOS, that focus can reduce setup cost. Treq lists Claude, Codex, and Cursor. Conductor also lists OpenCode.
+Conductor's public strength is commercial and product momentum. It presents a clear Mac-native workflow, strong growth signals, and team-facing motion. If your team already lives in Claude Code, Codex, Cursor, or OpenCode on macOS, that focus can reduce setup cost. Treq lists Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. Conductor also lists OpenCode, Muse Code, and Antigravity.
 
 Treq's workflow starts with the stack. A workspace can target another workspace, so dependent changes retain their merge order while agents work. That is how Treq splits a large feature into smaller PRs without letting them drift. Review comments return to the agent. Automatic rebasing keeps higher layers current when a lower layer changes. Conflicts stay inside [changes and reviews](/docs/concepts/changes-and-reviews), not a separate merge ritual.
 
-Platform scope also differs. Conductor's Mac-first story is the product. Treq ships desktop builds for macOS, Windows, and Linux, so teams with mixed machines can use the same workflow. Treq's open-source packaging makes inspection and contribution part of the adoption path. Cloud workspaces exist as early access in Conductor's public materials. Treq's public cloud story is GitHub integration on the [roadmap](/roadmap), not a hosted agent farm.
+Platform scope also differs. Conductor's Mac-first story is the product. Treq ships desktop builds for macOS, Windows, and Linux, so teams with mixed machines can use the same workflow. Treq's open-source packaging makes inspection and contribution part of the adoption path. Conductor offers cloud workspaces on its Pro, Team and Enterprise plans. Treq's public cloud story is GitHub integration on the [roadmap](/roadmap), not a hosted agent farm.
 
 Treq review drafts live in a local database on your machine. Conductor does not match that local-only review model in public copy. That matters if you do not want first-pass agent review sitting in a hosted product.
 
 ## Pricing and Licensing
 
-Treq's desktop app is free and open source under Apache 2.0. [Pricing](/pricing) lists Free and Pro. Pro is $15 per user per month. The desktop workspace manager stays free on both plans.
+Treq's desktop app is free and open source under Apache 2.0. [Pricing](/pricing) lists Free, Pro at $15 per user per month, and Team at $199 per month for 5 members plus $8 for each extra member. The desktop workspace manager stays free on every plan.
 
-Conductor's site is download-first. Launch copy has described free use with an existing Claude login. Team and commercial terms also exist. Public self-serve pricing is not a clear bottom-funnel page in the same way as products with published Pro tiers.
+Conductor is free right now. Asked how it makes money, its [FAQ](https://www.conductor.build/docs/faq) says "Right now we don't" and that it plans to charge later for collaboration features for teams. Cloud workspaces need a Pro, Team or Enterprise plan. The [Cloud FAQ](https://www.conductor.build/docs/cloud/faq) says they cost no additional fee today, with usage-based pricing for cloud compute planned. Team plans are invite-only. Checked December 5, 2026.
 
 Model and agent usage fees remain separate in both cases.
 
@@ -82,8 +82,7 @@ Choose **Treq** if you:
 
 Choose **Conductor** if you:
 
-- Want a polished Mac app centered on Claude, Codex, Cursor, and OpenCode.
-- Already use it locally and are fine with updates ending in early 2027.
+- Want a polished Mac app centered on Claude Code, Codex, Cursor, OpenCode, Muse Code, and Antigravity.
 - Care more about team orchestration narrative and commercial packaging than stacked PR tooling.
 - Are less concerned about open-source licensing for the orchestrator itself.
 

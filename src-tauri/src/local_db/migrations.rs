@@ -21,6 +21,8 @@ use rusqlite::Connection;
 mod agent_messages;
 #[path = "migrations/1793162598_baseline.rs"]
 mod baseline;
+#[path = "migrations/1796412926_home_file_browser_review.rs"]
+mod home_file_browser_review;
 #[path = "migrations/1794873600_session_link.rs"]
 mod session_link;
 
@@ -50,6 +52,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_794_873_600,
     transactional: true,
     apply: session_link::apply,
+  },
+  Migration {
+    version: 1_796_412_926,
+    transactional: true,
+    apply: home_file_browser_review::apply,
   },
 ];
 

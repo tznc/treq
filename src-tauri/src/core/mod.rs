@@ -11,6 +11,7 @@ pub mod agent_supervisor;
 pub mod app;
 pub mod app_setup_script;
 pub mod auth;
+pub mod branch_names;
 pub mod browser_url;
 pub mod changes;
 pub mod checks;
