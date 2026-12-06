@@ -3695,6 +3695,7 @@ impl ChangesView {
       .flex()
       .items_center()
       .justify_between()
+      .gap_4()
       .px_4()
       .py_2()
       .bg(p.muted)
