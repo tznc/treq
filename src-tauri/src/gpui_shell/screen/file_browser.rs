@@ -1932,8 +1932,7 @@ impl FileBrowserView {
             view
               .update(cx, |view, cx| {
                 view.code_view = code_view;
-                // Find searches what shows: the code or its preview,
-                // from its first match.
+                // Find searches what shows, the code or its preview, from its first match.
                 view.search.current = 0;
                 view.index_matches(cx);
                 cx.notify();
@@ -1997,8 +1996,7 @@ impl FileBrowserView {
       .relative()
       .flex()
       .items_start()
-      // Not clipped: a row's clip is what the text selection auto-scrolls
-      // against, and that must be the code view, not one line.
+      // Not clipped: selection auto-scroll runs against a row's clip, which must be the code view.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
       .on_mouse_move(cx.listener(move |view, _, _, cx| view.drag_line(n, cx)))
@@ -2053,8 +2051,7 @@ impl FileBrowserView {
           .test_support(),
       )
       .child(
-        // Zero wide, beside the gutter: the + centers on the gutter's edge,
-        // as on GitHub, and pressing the number still starts a drag.
+        // Zero wide beside the gutter: the + centers on its edge, as on GitHub; the number still drags.
         div()
           .w_0()
           .flex_none()

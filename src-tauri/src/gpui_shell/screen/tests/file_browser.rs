@@ -535,8 +535,7 @@ fn drag(
   for &at in via.iter().chain([&to]) {
     h.cx
       .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
-    // Time passes between moves, as under a hand: timers such as the
-    // selection's auto-scroll get to run.
+    // Time passes between moves, as under a hand, so timers like selection auto-scroll run.
     h.cx.executor().advance_clock(Duration::from_millis(100));
     h.cx.run_until_parked();
   }
