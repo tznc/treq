@@ -158,13 +158,13 @@ fn settings_disables_what_the_yaml_file_sets(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_saves_the_application_itself(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::with_settings(&[
-    ("terminal_font_size", "13"),
+    ("terminal_font_size", "15"),
     ("ui_zoom", "120"),
   ]));
   let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
   let app = drawn_settings(&mut h).application.expect("application tab");
   // A size older builds allowed shows as the nearest preset.
-  assert_eq!(app.font_size, "12");
+  assert_eq!(app.font_size, "16");
   assert_eq!(app.zoom, 120.);
   assert!(app.notify_agent_finished);
   assert_eq!(app.conflict_marker_style, "git");

@@ -163,6 +163,19 @@ pub fn text<E: Styled>(el: E, size: TextSize) -> E {
   el.text_size(zpx(font)).line_height(zpx(line))
 }
 
+/// `sans_px` for mono text. JetBrains Mono's fixed cells are wider than
+/// Inter's glyphs, so at the same size mono reads larger; one step down
+/// (13 to 12, `TextSize::Code`) matches them.
+pub fn mono_px(sans_px: f32) -> f32 {
+  (sans_px * 12. / 13.).round()
+}
+
+/// Sets `el` in the mono font at the code size.
+pub fn mono<E: Styled>(el: E) -> E {
+  el.font_family(theme::MONO_FONT)
+    .text_size(zpx(TextSize::Code.metrics().0))
+}
+
 /// A single-line input at `text-sm`. gpui-kit's own medium size is 14px,
 /// Tailwind's `text-sm` here 13px, so placeholders and text came out larger.
 pub fn input(state: &gpui::Entity<InputState>) -> Input {
