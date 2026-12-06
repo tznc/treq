@@ -639,6 +639,7 @@ impl TerminalHost for Backend {
         app_instructions: app_instructions.as_deref(),
         repo_instructions: repo_instructions.as_deref(),
         mode_instructions: start.mode.as_ref().and_then(|m| m.instructions.as_deref()),
+        review: None,
       },
       &AutoCommand {
         agent: &start.agent,
