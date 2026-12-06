@@ -1509,7 +1509,30 @@ fn a_group_counts_its_workspaces_once_they_load() {
 
 #[gpui::test]
 fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
-  let mut h = Harness::new(cx, two_repos());
-  assert!(h.bounds("count-lib").is_some());
-  assert!(h.bounds("count-treq").is_some());
+  use gpui_testing_library::prelude::*;
+  let mut snapshot = two_repos();
+  snapshot.repos[1].home_ref = Some("develop".into());
+  snapshot.repos[1]
+    .workspaces
+    .extend([row(8, "lib-fix", 0), row(9, "lib-docs", 0)]);
+  // Folded, it still says how many it hides.
+  snapshot.repos[1].collapsed = true;
+  let mut h = Harness::new(cx, snapshot);
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let header = |name: &str| screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  expect(
+    screen
+      .within(&header("main"))
+      .get_by_role(by::role(gpui::Role::Label).name("1 workspace")),
+  )
+  .to_be_visible();
+  expect(
+    screen
+      .within(&header("develop"))
+      .get_by_role(by::role(gpui::Role::Label).name("3 workspaces")),
+  )
+  .to_be_visible();
 }

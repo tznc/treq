@@ -5,7 +5,7 @@
 
 use crate::gpui_shell::ui::{self, zpx, A11yDisabledExt as _, TextSize, Tone};
 use crate::result_ext::ResultExt;
-use gpui_kit::base::ObservedElement;
+use gpui_kit::base::{ObservedElement, TestSupportExt as _};
 use std::{cell::Cell, rc::Rc, time::Duration};
 use treq_ui::SelectorExt as _;
 
@@ -1169,16 +1169,24 @@ impl Sidebar {
             // A group header says how many workspaces the group holds, folded or not.
             .when_some(
               workspace_count(repo).filter(|_| group_header),
-              |this, count| {
-                let count = ui::Count::new(count, palette).when(repo.home_selected, |c| {
+              |this, count_n| {
+                let count = ui::Count::new(count_n, palette).when(repo.home_selected, |c| {
                   c.on_selected(palette.sidebar_foreground)
                 });
+                let noun = if count_n == 1 {
+                  "workspace"
+                } else {
+                  "workspaces"
+                };
                 this.child(
                   div()
+                    .id(SharedString::from(format!("count-{name}")))
                     .flex_none()
                     .font_weight(gpui::FontWeight::NORMAL)
-                    .child(count)
-                    .selector(format!("count-{name}")),
+                    .role(gpui::Role::Label)
+                    .aria_label(format!("{count_n} {noun}"))
+                    .test_support()
+                    .child(count),
                 )
               },
             )
