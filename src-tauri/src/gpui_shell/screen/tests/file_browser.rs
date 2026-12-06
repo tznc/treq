@@ -266,7 +266,32 @@ fn file_browser_keeps_comments_and_finishes_the_review(cx: &mut TestAppContext) 
   );
   assert!(markdown.contains("Say who"), "{markdown}");
   assert!(!h.shows(gpui::Role::Status, "1 comment pending"));
-  assert!(host.calls().contains(&"clear browser review 7".to_string()));
+  assert!(host
+    .calls()
+    .contains(&"clear browser review Some(7)".to_string()));
+}
+
+/// The home repository has no workspace, yet keeps its comments too.
+#[gpui::test]
+fn file_browser_keeps_comments_in_the_home_repository(cx: &mut TestAppContext) {
+  let mut host = code_host();
+  host.loaded.workspace = None;
+  let mut a = entry("a.rs", false);
+  a.path = "/repo/a.rs".into();
+  host.dirs = HashMap::from([("/repo".to_string(), vec![a])]);
+  host.file_texts = HashMap::from([("/repo/a.rs".to_string(), "a\nb\nc".into())]);
+  let mut route = route_json(None, "main");
+  route["code"] = true.into();
+  route["frameHeight"] = 120.into();
+  route["fileBrowser"] = serde_json::json!({});
+  let route = serde_json::from_value(route).expect("home route");
+  let (mut h, host) = workspace_harness(cx, host, route);
+  h.click("file-tree-a.rs");
+  comment_line_one(&mut h, "Say who");
+  assert!(h.shows(gpui::Role::Status, "1 comment pending"));
+  assert!(host
+    .calls()
+    .contains(&"save browser review None None".to_string()));
 }
 
 /// Zoomed in, the popover still opens under Finish review, right edges
@@ -342,6 +367,50 @@ fn file_browser_finds_text_in_the_open_file(cx: &mut TestAppContext) {
   assert_eq!(count(&mut h), (0, 2));
   h.click("file-search-close");
   assert!(!h.shows(gpui::Role::TextInput, "Find"));
+}
+
+#[gpui::test]
+fn file_browser_finds_text_in_the_markdown_preview(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  let count = |h: &mut Harness| {
+    h.cx.executor().advance_clock(Duration::from_millis(150));
+    let browser = browser(h);
+    browser.read_with(&h.cx, |b, _| (b.search.current, b.search.total))
+  };
+  let screen = h.rendered();
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(Role::Tab).name("Preview")));
+  user.keyboard("{Meta>}f{/Meta}");
+  let screen = h.rendered();
+  let find = screen.get_by_role(by::role(Role::TextInput).name("Find"));
+  // The preview's text is searched, not its source: "# Login" shows as "Login".
+  screen.user().type_text(&find, "#");
+  assert_eq!(count(&mut h), (0, 0));
+  let screen = h.rendered();
+  let user = screen.user();
+  user.clear(&find);
+  user.type_text(&find, "in");
+  assert_eq!(count(&mut h), (0, 2));
+  let screen = h.rendered();
+  let user = screen.user();
+  user.keyboard("{Enter}");
+  assert_eq!(count(&mut h), (1, 2));
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Next match")));
+  assert_eq!(count(&mut h), (0, 2));
+  // Back to the code, the source is searched again, from its first match.
+  let browser_group = screen.get_by_role(by::role(Role::Group).name("File browser"));
+  user.click(&within(&browser_group).get_by_role(by::role(Role::Tab).name("Code")));
+  assert_eq!(count(&mut h), (0, 2));
+  let screen = h.rendered();
+  let user = screen.user();
+  let find = screen.get_by_role(by::role(Role::TextInput).name("Find"));
+  user.clear(&find);
+  user.type_text(&find, "#");
+  assert_eq!(count(&mut h), (0, 1));
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Close search")));
+  assert!(!h.shows(Role::TextInput, "Find"));
 }
 
 #[gpui::test]
@@ -438,5 +507,157 @@ fn added_file_dot_uses_the_diff_tone() {
   assert_eq!(
     status_dot("D"),
     Some(crate::gpui_shell::ui::Tone::DiffRemoved)
+  );
+}
+
+/// The open file's selected lines.
+fn line_selection(h: &mut Harness) -> Option<(u32, u32)> {
+  let browser = browser(h);
+  browser.read_with(&h.cx, |b, _| b.selection)
+}
+
+fn bounds_of(h: &mut Harness, id: &str) -> gpui::Bounds<gpui::Pixels> {
+  h.cx.run_until_parked();
+  h.cx
+    .debug_bounds(Box::leak(id.to_owned().into_boxed_str()))
+    .expect(id)
+}
+
+/// Drags with the left button from `from` to `to`, through `via`.
+fn drag(
+  h: &mut Harness,
+  from: gpui::Point<gpui::Pixels>,
+  via: &[gpui::Point<gpui::Pixels>],
+  to: gpui::Point<gpui::Pixels>,
+) {
+  h.cx
+    .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+  for &at in via.iter().chain([&to]) {
+    h.cx
+      .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+    // Time passes between moves, as under a hand: timers such as the
+    // selection's auto-scroll get to run.
+    h.cx.executor().advance_clock(Duration::from_millis(100));
+    h.cx.run_until_parked();
+  }
+  h.cx
+    .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+  h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn file_browser_drag_down_the_line_numbers_selects_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let at = |h: &mut Harness, n: u32| bounds_of(h, &format!("code-gutter-{n}")).center();
+  let (from, via, to) = (at(&mut h, 1), at(&mut h, 2), at(&mut h, 3));
+  drag(&mut h, from, &[via], to);
+  assert_eq!(line_selection(&mut h), Some((1, 3)));
+  // Picking lines selects no text.
+  let text = h.cx.update(gpui_kit::base::TextSelection::selected_text);
+  assert_eq!(text, "");
+}
+
+#[gpui::test]
+fn file_browser_selects_and_copies_code_across_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let code = bounds_of(&mut h, "code-body-1");
+  let first = bounds_of(&mut h, "code-line-1");
+  let second = bounds_of(&mut h, "code-line-2");
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
+  let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
+  drag(&mut h, from, &[], to);
+  let screen = h.rendered();
+  assert_eq!(screen.user().copy().as_deref(), Some("a\nb"));
+  // A text drag picks no lines for a comment.
+  assert_eq!(line_selection(&mut h), None);
+}
+
+#[gpui::test]
+fn file_browser_selects_code_across_lines_after_picking_lines(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  h.click("file-tree-a.rs");
+  let at = |h: &mut Harness, n: u32| bounds_of(h, &format!("code-gutter-{n}")).center();
+  let (one, two) = (at(&mut h, 1), at(&mut h, 2));
+  drag(&mut h, one, &[], two);
+  assert_eq!(line_selection(&mut h), Some((1, 2)));
+  let code = bounds_of(&mut h, "code-body-1");
+  let first = bounds_of(&mut h, "code-line-1");
+  let second = bounds_of(&mut h, "code-line-2");
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
+  let to = gpui::point(second.right() - gpui::px(2.), second.center().y);
+  drag(&mut h, from, &[], to);
+  let screen = h.rendered();
+  assert_eq!(screen.user().copy().as_deref(), Some("a\nb"));
+}
+
+#[gpui::test]
+fn file_browser_copies_blank_lines_in_a_selection(cx: &mut TestAppContext) {
+  let mut host = browser_host();
+  host
+    .file_texts
+    .insert(format!("{BASE}/a.rs"), "a\n\nc".into());
+  let (mut h, _) = workspace_harness(cx, host, browser_route(serde_json::json!({})));
+  h.click("file-tree-a.rs");
+  let code = bounds_of(&mut h, "code-body-1");
+  let first = bounds_of(&mut h, "code-line-1");
+  let third = bounds_of(&mut h, "code-line-3");
+  let from = gpui::point(code.left() + gpui::px(1.), first.center().y);
+  let to = gpui::point(third.right() - gpui::px(2.), third.center().y);
+  drag(&mut h, from, &[], to);
+  let screen = h.rendered();
+  assert_eq!(screen.user().copy().as_deref(), Some("a\n\nc"));
+}
+
+/// Drags the file tree's edge to `x` from the tree's left.
+fn drag_tree_edge(h: &mut Harness, x: f32) {
+  let left = bounds_of(h, "file-tree-panel").left();
+  let handle = bounds_of(h, "file-tree-resize-handle").center();
+  let to = gpui::point(left + gpui::px(x), handle.y);
+  let via = handle + (to - handle) * 0.5;
+  drag(h, handle, &[via], to);
+}
+
+#[gpui::test]
+fn file_browser_tree_resizes_by_its_edge_within_bounds(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  let width = |h: &mut Harness| f32::from(bounds_of(h, "file-tree-panel").size.width);
+  assert_eq!(width(&mut h), 288.);
+  drag_tree_edge(&mut h, 388.);
+  assert_eq!(width(&mut h), 388.);
+
+  drag_tree_edge(&mut h, 5.);
+  assert_eq!(width(&mut h), 160.);
+}
+
+#[gpui::test]
+fn file_browser_tree_edge_double_click_resets_the_width(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, serde_json::json!({}));
+  drag_tree_edge(&mut h, 388.);
+  assert_eq!(
+    f32::from(bounds_of(&mut h, "file-tree-panel").size.width),
+    388.
+  );
+  let handle = bounds_of(&mut h, "file-tree-resize-handle").center();
+  for clicks in 1..=2 {
+    h.cx.simulate_event(gpui::MouseDownEvent {
+      position: handle,
+      button: MouseButton::Left,
+      modifiers: Modifiers::none(),
+      click_count: clicks,
+      first_mouse: false,
+    });
+    h.cx.simulate_event(gpui::MouseUpEvent {
+      position: handle,
+      button: MouseButton::Left,
+      modifiers: Modifiers::none(),
+      click_count: clicks,
+    });
+  }
+  h.cx.run_until_parked();
+  assert_eq!(
+    f32::from(bounds_of(&mut h, "file-tree-panel").size.width),
+    288.
   );
 }

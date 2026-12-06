@@ -11,13 +11,13 @@ Devcontainer environments are a Feature Preview. Turn **Devcontainer environment
 
 :::
 
-A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local; only the processes move into the container.
+A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local; only the processes move into the container. The same `devcontainer.json` also starts the repository in [cloud development environments](/compare/cloud-development-environments) such as GitHub Codespaces.
 
 ## Prerequisites
 
 - A running Docker engine (Docker Desktop or equivalent).
 - The Dev Containers CLI on `PATH`: `npm install -g @devcontainers/cli`.
-- Other agent CLIs you want to run (Codex, Cursor and so on) installed inside the container, for example with a Dev Container Feature in your `devcontainer.json`.
+- Other agent CLIs you want to run (Codex, Cursor (now Grok Build) and so on) installed inside the container, for example with a Dev Container Feature in your `devcontainer.json`.
 
 ## Claude Code in the container
 

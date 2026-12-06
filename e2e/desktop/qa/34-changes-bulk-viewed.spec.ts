@@ -36,7 +36,7 @@ test("changes bulk viewed: the row menu marks the selection viewed", async ({ pa
   }
   git("add", ...FILES);
   git("commit", "-m", "chore: base files");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   for (const file of FILES) writeInWorkspace(f.repo, BRANCH, file, `# ${file}\n\nwip\n`);
 
   await openWorkspace(page, BRANCH);
