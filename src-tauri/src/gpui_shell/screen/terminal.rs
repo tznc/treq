@@ -87,8 +87,8 @@ const MAXIMIZE_KEYS: &str = if cfg!(target_os = "macos") {
 } else {
   "Super + Ctrl + J"
 };
-/// `RemoteTerminalPanel`'s xterm font size.
-const REMOTE_FONT_SIZE: f32 = 13.;
+/// `RemoteTerminalPanel`'s xterm font size: mono beside 13px sans.
+const REMOTE_FONT_SIZE: f32 = 12.;
 /// `h-8`: a remote session's header.
 const REMOTE_HEADER_HEIGHT: f32 = 32.;
 
@@ -2234,14 +2234,15 @@ impl TerminalPane {
     _: &mut Context<Self>,
   ) -> Self {
     // Unzoomed: each view scales it by the window's rem size, so zoom reaches open terminals.
-    let font_size = host
-      .settings(&["terminal_font_size".to_string()])
-      .unwrap_or_default()
-      .get("terminal_font_size")
-      .cloned()
-      .flatten()
-      .and_then(|v| v.parse::<f32>().ok())
-      .unwrap_or(14.);
+    let font_size = super::settings_data::terminal_font_size(
+      host
+        .settings(&["terminal_font_size".to_string()])
+        .unwrap_or_default()
+        .get("terminal_font_size")
+        .cloned()
+        .flatten()
+        .as_deref(),
+    );
     Self {
       serial: NEXT_PANE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
       adopt_due: true,

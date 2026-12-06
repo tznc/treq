@@ -2348,7 +2348,12 @@ impl CodeView {
     if show_untouched {
       entries.extend(rest);
     }
-    let font = self.settings.as_ref().map_or(14., |s| s.font_size);
+    let font = self
+      .settings
+      .as_ref()
+      .map_or(super::settings_data::terminal_font_size(None), |s| {
+        s.font_size
+      });
     let home = self.parent.workspace.is_none();
     let muted_fg = p.muted_foreground;
     let mut list = section(p).flex().flex_col();

@@ -3,7 +3,7 @@
 // the pane's height alone, only a drag resizes it.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -11,10 +11,10 @@ test("terminal-focus: the accent follows the focused terminal", async ({ page })
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
 
   const shell = page.getByRole("group", { name: "Shell terminal" });
@@ -57,7 +57,7 @@ test("terminal-divider: a click keeps the height, a drag resizes", async ({ page
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
 
   const pane = page.getByRole("region", { name: "Terminal pane" });

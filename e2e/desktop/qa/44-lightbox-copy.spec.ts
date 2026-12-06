@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
-import { focusMain, openTab, row, settle } from "./helpers.ts";
+import { focusMain, openTab, pickFromMenu, row, settle } from "./helpers.ts";
 
 // Sidebar rows name a workspace by its title.
 const WORKSPACE = "feat: keyvalues cache";
@@ -17,7 +17,7 @@ test("lightbox copy: text from the button, path from the title", async ({ page }
   await openTab(page, "Commits");
   const sidebar = row(page, WORKSPACE).first();
   await sidebar.hover();
-  await sidebar.getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, sidebar, "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("PS1='$ '; printf 'first\\nsecond\\nthird\\n' > notes.txt\n");

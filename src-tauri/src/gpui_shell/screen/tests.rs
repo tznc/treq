@@ -642,8 +642,8 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
   }
 
-  fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
-    self.record(format!("rebase {branch}"));
+  fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {
+    self.record(format!("rebase {branch} onto {onto}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
   }
 
