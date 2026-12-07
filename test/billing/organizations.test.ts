@@ -25,6 +25,7 @@ function deps(result: RpcResult = { data: null, error: null }) {
       userId: USER_ID,
       rpc,
       webUrl: "https://treq.dev/",
+      invitesEnabled: true,
     } satisfies OrganizationsDeps,
   };
 }
@@ -40,6 +41,30 @@ describe("inviteAcceptUrl", () => {
 });
 
 describe("handleOrganizationsRequest", () => {
+  it.each([
+    [{ action: "invite", organization_id: ORG_ID, email: "a@b.co" }],
+    [{ action: "accept", token: TOKEN }],
+    [{ action: "revoke_invite", invite_id: ORG_ID }],
+  ])("refuses %o while invites are off, before calling Postgres", async (body) => {
+    const { calls, deps: d } = deps();
+    const result = await handleOrganizationsRequest(body, {
+      ...d,
+      invitesEnabled: false,
+    });
+    expect(result.status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
+  it("still serves non-invite actions while invites are off", async () => {
+    const { calls, deps: d } = deps({ data: { id: ORG_ID }, error: null });
+    const result = await handleOrganizationsRequest(
+      { action: "create", name: "Acme" },
+      { ...d, invitesEnabled: false },
+    );
+    expect(result.status).toBe(200);
+    expect(calls.map((c) => c.fn)).toEqual(["organization_create"]);
+  });
+
   it("rejects an unknown action before calling Postgres", async () => {
     const { calls, deps: d } = deps();
     const result = await handleOrganizationsRequest({ action: "transfer" }, d);

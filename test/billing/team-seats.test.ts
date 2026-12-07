@@ -101,6 +101,7 @@ describe("organizations seat sync", () => {
         userId: USER_ID,
         rpc,
         webUrl: "https://treq.dev",
+        invitesEnabled: true,
         syncSeats,
       }),
     };
@@ -150,6 +151,7 @@ describe("organizations seat sync", () => {
         userId: USER_ID,
         rpc: async () => ({ data: null, error: null }),
         webUrl: "https://treq.dev",
+        invitesEnabled: true,
         syncSeats: async () => {
           throw new Error("Stripe down");
         },

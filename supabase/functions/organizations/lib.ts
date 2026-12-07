@@ -29,6 +29,12 @@ export type OrganizationsDeps = {
   /** Base URL for invite links, for example https://treq.dev. */
   webUrl: string;
   /**
+   * Whether invite, accept and revoke_invite are served. Set from the
+   * server's TEAM_INVITES_ENABLED, never from the request, so users cannot
+   * turn invites on.
+   */
+  invitesEnabled: boolean;
+  /**
    * Sets the organization's Team quantity to its member count. Missing when
    * Stripe is not configured. A failure is logged, never returned: the
    * membership change has already committed.
@@ -236,12 +242,17 @@ function callFor(
 // written for the dashboard, and a stable code in the hint.
 const REFUSAL = /^PT(4\d\d)$/;
 
+const INVITE_ACTIONS = new Set(["invite", "accept", "revoke_invite"]);
+
 export async function handleOrganizationsRequest(
   body: unknown,
   deps: OrganizationsDeps,
 ): Promise<HandlerResult> {
   const fields: Fields =
     typeof body === "object" && body !== null ? (body as Fields) : {};
+  if (!deps.invitesEnabled && INVITE_ACTIONS.has(fields.action as string)) {
+    return { status: 404, body: { error: "Invites are not available" } };
+  }
   const call = callFor(fields, deps.userId, deps.webUrl);
   if (typeof call === "string") return { status: 400, body: { error: call } };
 

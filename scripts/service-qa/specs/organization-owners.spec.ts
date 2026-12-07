@@ -33,6 +33,7 @@ function organizations(admin: SupabaseClient, user: TestUser) {
         return { data, error };
       },
       webUrl: "http://localhost:3001",
+      invitesEnabled: true,
     });
 }
 

@@ -4,7 +4,8 @@
 // revoke_invite, remove_member, leave, promote_member, demote_owner, set_role,
 // delete_organization or attach_installation. The logic lives in lib.ts and
 // the rules in 028_organizations_team.sql and 029_organization_owners.sql.
-// Env: WEB_URL for invite links (default https://treq.dev), and
+// Env: WEB_URL for invite links (default https://treq.dev),
+// TEAM_INVITES_ENABLED=true to serve invites (off by default), and
 // STRIPE_SECRET_KEY to keep Team's billed seats equal to its member count.
 
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
         return { data, error };
       },
       webUrl: Deno.env.get("WEB_URL") ?? "https://treq.dev",
+      invitesEnabled: Deno.env.get("TEAM_INVITES_ENABLED") === "true",
       syncSeats: stripeKey
         ? (organizationId) =>
             syncTeamSeats(organizationId, {

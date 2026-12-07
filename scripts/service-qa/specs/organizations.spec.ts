@@ -43,6 +43,7 @@ function organizations(admin: SupabaseClient, user: TestUser) {
         return { data, error };
       },
       webUrl: WEB_URL,
+      invitesEnabled: true,
     });
 }
 
