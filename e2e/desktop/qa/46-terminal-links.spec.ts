@@ -164,4 +164,34 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({
     ],
   });
   expect(opens()).toHaveLength(5);
+
+  // Holding Ctrl underlines every link, and only links.
+  await show(
+    [
+      "Plain text has no link.",
+      "- Backends: sync (https://github.com/o/r/blob/main/lib/backends.ex#L930-L941) re-reads",
+      `- Rules: ${ESC}]8;;https://github.com/o/r/blob/main/lib/rules.ex${ESC}\\Rules.sync_rule/1${ESC}]8;;${ESC}\\ re-reads the rule`,
+      `  https://example.com/hard/${"h".repeat(cols - 27)}`,
+      "  /end) and more prose",
+      "",
+    ].join("\n"),
+  );
+  await capture(page, {
+    name: "46-terminal-links-04-released",
+    title: "Links before Ctrl is down",
+    expectations: ["No text in the shell is underlined"],
+  });
+  await page.keyboard.down("Control");
+  await settle(page, 500);
+  await capture(page, {
+    name: "46-terminal-links-05-ctrl-held",
+    title: "Ctrl held: every link is underlined",
+    expectations: [
+      "The github.com URL is underlined, without its parentheses",
+      "Rules.sync_rule/1 is underlined; 're-reads the rule' and the plain text are not",
+      "The URL broken at the edge is underlined on both rows, from https to /end",
+    ],
+  });
+  await page.keyboard.up("Control");
+  await settle(page, 500);
 });

@@ -256,6 +256,35 @@ fn cmd_click_opens_a_url_in_the_output(cx: &mut TestAppContext) {
   assert_eq!(opens(&host), ["open https://example.com/docs"]);
 }
 
+/// Holding Cmd (Ctrl off macOS) underlines the links Cmd+click opens.
+#[gpui::test]
+fn holding_cmd_underlines_links(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  host.output(&agent_pty(), "see https://example.com/docs ok");
+  h.cx.run_until_parked();
+  let underline = |h: &mut Harness| h.cx.debug_bounds("terminal-link-underline");
+  assert_eq!(underline(&mut h), None, "no underline until Cmd is down");
+  h.cx.simulate_modifiers_change(Modifiers::secondary_key());
+  h.cx.run_until_parked();
+  let line = underline(&mut h).expect("the URL is underlined");
+  let terminal = h
+    .rendered()
+    .get_all_by_role(gpui_testing_library::by::role(gpui::Role::Terminal))
+    .pop()
+    .expect("a terminal");
+  let cell = line.size.width / 24.;
+  assert!(line.size.height <= gpui::px(2.), "{line:?}");
+  assert_eq!(
+    line.origin.x,
+    terminal.bounds().origin.x + cell * 4.,
+    "starts at the URL"
+  );
+  h.cx.simulate_modifiers_change(Modifiers::none());
+  h.cx.run_until_parked();
+  assert_eq!(underline(&mut h), None, "letting go of Cmd hides it");
+}
+
 /// Claude Code and the shell both read `\` then Enter as a new line.
 #[gpui::test]
 fn shift_enter_sends_a_backslash_and_enter(cx: &mut TestAppContext) {

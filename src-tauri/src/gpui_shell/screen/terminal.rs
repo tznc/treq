@@ -497,6 +497,8 @@ pub struct TerminalView {
   /// Wheel movement not yet a whole line.
   scroll_rest: f32,
   selecting: bool,
+  /// Cmd (Ctrl off macOS) is down: links show underlined, ready to open.
+  link_keys: bool,
   /// The cell of the last mouse report, so a move within it sends none.
   reported: Option<(usize, usize)>,
   cursor_on: bool,
@@ -614,6 +616,7 @@ impl TerminalView {
       bounds: Rc::default(),
       scroll_rest: 0.,
       selecting: false,
+      link_keys: false,
       reported: None,
       cursor_on: true,
       blink: None,
@@ -1724,6 +1727,22 @@ impl TerminalView {
         theme::data_color(scheme.foreground),
       )
     });
+    let spans = if self.link_keys {
+      self.with_emulator(|e| e.link_spans()).unwrap_or_default()
+    } else {
+      Vec::new()
+    };
+    let underlines = spans.into_iter().map(|(row, start, end)| {
+      let origin = cell_origin(row, start, (w, h));
+      div()
+        .selector("terminal-link-underline")
+        .absolute()
+        .top(origin.y + px(h - 1.))
+        .left(origin.x)
+        .w(px((end - start) as f32 * w))
+        .h(px(1.))
+        .bg(theme::data_color(scheme.foreground))
+    });
     div()
       .absolute()
       .inset_0()
@@ -1751,6 +1770,7 @@ impl TerminalView {
         .size_full(),
       )
       .children(cursor)
+      .children(underlines)
   }
 
   fn scrollbar(&self, p: &Palette) -> Option<Div> {
@@ -2005,6 +2025,12 @@ impl Render for TerminalView {
       ))
       .cursor_text()
       .on_key_down(cx.listener(Self::on_key))
+      .on_modifiers_changed(cx.listener(|view, e: &gpui::ModifiersChangedEvent, _, cx| {
+        if view.link_keys != e.modifiers.secondary() {
+          view.link_keys = e.modifiers.secondary();
+          cx.notify();
+        }
+      }))
       .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
       // A click elsewhere blurs the terminal, as with xterm's textarea, and drops its selection.
       .on_mouse_down_out(cx.listener(|view, _, window, cx| {
