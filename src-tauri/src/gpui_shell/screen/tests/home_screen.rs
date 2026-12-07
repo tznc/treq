@@ -44,6 +44,19 @@ fn workspace_header_is_what_react_drew() {
   assert_eq!(tab_row, expected.tab_row);
 }
 
+/// A push, from the header or from "Commit and push", spins Sync.
+#[test]
+fn workspace_header_spins_sync_while_pushing() {
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &feature_loaded(),
+    &open_pr(),
+    workspace_data::Pending::Push,
+  );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
 #[test]
 fn workspace_header_shows_the_home_ref_the_sidebar_shows() {
   let mut json = route_json(None, "main");
