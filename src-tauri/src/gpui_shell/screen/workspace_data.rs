@@ -153,6 +153,8 @@ pub struct Loaded {
   pub checks: Option<ChecksData>,
   pub linear_enabled: bool,
   pub logs_enabled: bool,
+  /// A sync of the repository with its remote runs (`core::remote_sync`).
+  pub syncing: bool,
 }
 
 /// The branch's pull request and its checks, from the PR poller's cache.
@@ -297,6 +299,7 @@ impl WorkspaceHost for Backend {
         checks: super::joined(checks),
         linear_enabled,
         logs_enabled,
+        syncing: crate::core::remote_sync::syncing(repo),
       }
     })
   }
@@ -547,6 +550,8 @@ fn load_remote(backend: &Backend, remote: &Remote, route: &Route) -> Loaded {
     checks: None,
     linear_enabled,
     logs_enabled,
+    // A remote repository syncs on its host: this process never sees it.
+    syncing: false,
   }
 }
 
@@ -837,8 +842,8 @@ pub fn workspace_view(
             .unwrap_or_else(|| route.default_target().to_string()),
           at,
         }),
-      disabled: busy,
-      spinning: matches!(pending, Pending::Push | Pending::Sync | Pending::Reset),
+      disabled: busy || loaded.syncing,
+      spinning: loaded.syncing || matches!(pending, Pending::Push | Pending::Sync | Pending::Reset),
     }),
     checks,
     // A remote workspace can't merge; its capability notice says why.

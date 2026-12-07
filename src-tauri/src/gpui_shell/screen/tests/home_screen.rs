@@ -57,6 +57,37 @@ fn workspace_header_spins_sync_while_pushing() {
   assert!(sync.spinning && sync.disabled);
 }
 
+/// The header's own Sync spins it.
+#[test]
+fn workspace_header_spins_sync_while_syncing() {
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &feature_loaded(),
+    &open_pr(),
+    workspace_data::Pending::Sync,
+  );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
+/// A sync the header didn't start (the sidebar's menu, opening the
+/// repository) spins it too.
+#[test]
+fn workspace_header_spins_sync_while_the_repo_syncs_elsewhere() {
+  let loaded = workspace_data::Loaded {
+    syncing: true,
+    ..feature_loaded()
+  };
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &loaded,
+    &open_pr(),
+    workspace_data::Pending::None,
+  );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
 #[test]
 fn workspace_header_shows_the_home_ref_the_sidebar_shows() {
   let mut json = route_json(None, "main");

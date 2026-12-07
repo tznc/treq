@@ -294,8 +294,25 @@ pub fn window_focused(app: &AppHandle, label: &str, focused: bool) {
   }
 }
 
+/// The app, for [`repo_sync_changed`], which `core::remote_sync` calls bare.
+static SYNC_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// A repository started or stopped syncing with its remote: every window
+/// reads it again, so its header's Sync spins or stops. Any thread.
+fn repo_sync_changed(repo_path: &str) {
+  let Some(app) = SYNC_APP.get() else {
+    return;
+  };
+  for label in labels() {
+    let repo_path = repo_path.to_string();
+    native_event(app, &label, NativeEvent::WorkspaceChanged { repo_path });
+  }
+}
+
 /// Follows the app-wide events the window's data depends on. Once.
 pub fn listen(app: &AppHandle) {
+  let _ = SYNC_APP.set(app.clone());
+  crate::core::remote_sync::on_change(repo_sync_changed);
   let handle = app.clone();
   app.listen_any("pr-statuses-updated", move |event| {
     let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
