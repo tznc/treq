@@ -653,6 +653,44 @@ fn changes_tab_commits_only_staged_files(cx: &mut TestAppContext) {
   );
 }
 
+fn collapsed(h: &mut Harness) -> Vec<String> {
+  h.screen.read_with(&h.cx, |screen, cx| {
+    let workspace = screen.workspace.as_ref().expect("workspace").read(cx);
+    let changes = workspace.changes().expect("changes").read(cx);
+    let mut files: Vec<String> = changes.collapsed_files.iter().cloned().collect();
+    files.sort();
+    files
+  })
+}
+
+/// The files a commit lands fold in the diff.
+#[gpui::test]
+fn a_commit_collapses_the_committed_files(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("commit-message");
+  h.cx.simulate_input("Fix");
+  h.click("commit-button");
+  h.cx.run_until_parked();
+  assert_eq!(
+    collapsed(&mut h),
+    vec!["a.rs".to_string(), "b.rs".to_string()]
+  );
+}
+
+/// A split commit folds only the staged files it took.
+#[gpui::test]
+fn a_split_commit_collapses_only_the_staged_files(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("file-row-a.rs");
+  h.click("stage-a.rs");
+  h.cx.run_until_parked();
+  h.click("commit-message");
+  h.cx.simulate_input("Part");
+  h.click("commit-button");
+  h.cx.run_until_parked();
+  assert_eq!(collapsed(&mut h), vec!["a.rs".to_string()]);
+}
+
 #[gpui::test]
 fn changes_tab_marks_files_viewed(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());

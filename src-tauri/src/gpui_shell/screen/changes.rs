@@ -1373,6 +1373,11 @@ impl ChangesView {
       .collect();
     let staged = with_moved_from(&staged, self.files());
     let split = !staged.is_empty();
+    let landed: Vec<String> = if split {
+      staged.clone()
+    } else {
+      self.files().iter().map(|f| f.path.clone()).collect()
+    };
     let (host, parent) = (self.host.clone(), self.parent.clone());
     let key = parent.key();
     // The commit reports on landing. The push follows with its own feedback, even if the tab moved.
@@ -1408,6 +1413,7 @@ impl ChangesView {
                   .into(),
               );
               view.committed_collapsed = true;
+              view.collapsed_files.extend(landed);
               // Its own write: the read after it is not stale.
               view.review.apply_next = true;
               if action == CommitAction::Pr {
