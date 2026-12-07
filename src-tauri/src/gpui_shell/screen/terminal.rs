@@ -353,6 +353,8 @@ pub enum Shortcut {
   ToggleMaximize,
   NewAgent,
   NewShell,
+  /// Cmd+Enter: a fresh agent or shell like the focused one, in its place.
+  Duplicate,
   Close,
   /// Cmd+K, N, Shift+N or P: the app's, which the shell window forwards
   /// to React (`gpui_shell::shortcuts`), so the terminal leaves it.
@@ -3223,7 +3225,7 @@ impl TerminalPane {
           self.close(&id, window, cx);
         }
       }
-      Shortcut::App(_) => {}
+      Shortcut::Duplicate | Shortcut::App(_) => {}
     }
   }
 
@@ -5143,6 +5145,15 @@ mod tests {
       shortcut("n", true, false, true, false),
       Some(Shortcut::App('N'))
     );
+    assert_eq!(
+      shortcut("enter", false, true, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(
+      shortcut("enter", true, false, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(shortcut("enter", false, true, true, false), None);
     assert_eq!(shortcut("c", true, false, false, false), None);
     assert_eq!(shortcut("j", false, false, false, false), None);
   }
