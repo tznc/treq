@@ -311,7 +311,7 @@ fn repo_sync_changed(repo_path: &str) {
 
 /// Follows the app-wide events the window's data depends on. Once.
 pub fn listen(app: &AppHandle) {
-  let _ = SYNC_APP.set(app.clone());
+  SYNC_APP.get_or_init(|| app.clone());
   crate::core::remote_sync::on_change(repo_sync_changed);
   let handle = app.clone();
   app.listen_any("pr-statuses-updated", move |event| {
