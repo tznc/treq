@@ -11,7 +11,7 @@ Devcontainer environments are a Feature Preview. Turn **Devcontainer environment
 
 :::
 
-A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local; only the processes move into the container. The same `devcontainer.json` also starts the repository in [cloud development environments](/compare/cloud-development-environments) such as GitHub Codespaces.
+A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) can run its agent sessions and terminals inside that container instead of on your machine. The Treq window, repository state and workspaces stay local. Only the processes move into the container. The same `devcontainer.json` also starts the repository in [cloud development environments](/compare/cloud-development-environments) such as GitHub Codespaces.
 
 ## Prerequisites
 
@@ -21,9 +21,9 @@ A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) 
 
 ## Claude Code in the container
 
-When Treq starts the container it adds the [Claude Code feature](https://github.com/anthropics/devcontainer-features) (and the Node feature it needs, unless your config already has one). Claude Code keeps its sign-in and settings in a Docker volume named `treq-claude-config`, mounted at `/treq/claude-config` and set as `CLAUDE_CONFIG_DIR` in every Treq terminal. Sign in once from a container terminal (run `claude`); every repository's container and every rebuild reuses that sign-in.
+When Treq starts the container it adds the [Claude Code feature](https://github.com/anthropics/devcontainer-features) (and the Node feature it needs, unless your config already has one). Claude Code keeps its sign-in and settings in a Docker volume named `treq-claude-config`, mounted at `/treq/claude-config` and set as `CLAUDE_CONFIG_DIR` in every Treq terminal. Sign in once from a container terminal (run `claude`). Every repository's container and every rebuild reuses that sign-in.
 
-To manage Claude Code yourself, list `ghcr.io/anthropics/devcontainer-features/claude-code` in your `devcontainer.json`; Treq then leaves the feature to your config but still mounts the config volume.
+To manage Claude Code yourself, list `ghcr.io/anthropics/devcontainer-features/claude-code` in your `devcontainer.json`. Treq then leaves the feature to your config but still mounts the config volume.
 
 ## The treq CLI in the container
 
@@ -37,7 +37,7 @@ To use a local build instead, for example a development version with no release 
 2. Choose **Devcontainer**. Treq runs `devcontainer up` for the repository and shows a spinner until the container is running. The first start builds the image and can take several minutes.
 3. Start an agent or open a terminal. New sessions in every workspace of the repository now start inside the container.
 
-The same picker sits in the terminal pane controls. Switching back to **Local** affects only new sessions; sessions already running stay where they started. The choice is saved per repository.
+The same picker sits in the terminal pane controls. Switching back to **Local** affects only new sessions. Sessions already running stay where they started. The choice is saved per repository.
 
 ## How it works
 
