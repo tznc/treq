@@ -782,7 +782,7 @@ fn github_comment_suggests_collaborators_after_participants(cx: &mut TestAppCont
 fn github_issue_detail_comments_closes_and_reopens(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, issues(), route("issues", Some(1), false));
   assert!(h.shows(gpui::Role::Heading, "Add comment"));
-  assert!(h.shows(gpui::Role::Button, "Edit issue"));
+  assert!(h.shows(gpui::Role::Button, "Edit title"));
   type_into(&mut h, "github.comment", "On it");
   h.click("github-comment");
   h.cx.run_until_parked();
@@ -917,16 +917,38 @@ fn github_comment_reaction_failure_is_undone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn github_edits_and_deletes_an_issue(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, issues(), route("issues", Some(1), false));
-  h.click("github-edit");
-  assert!(h.shows(gpui::Role::Button, "Save"));
-  type_into(&mut h, "github.edit.title", "Crash on launch");
-  h.click("github-edit-save");
+  h.click("github-issue-title-edit");
+  assert!(h.shows(gpui::Role::Button, "Save title"));
+  h.cx.simulate_input("!");
+  h.click("github-issue-title-save");
   h.cx.run_until_parked();
-  assert!(host.writes().contains(
-    &"issue acme/treq#1 Edit { title: \"Crash on launch\", body: \"Steps to reproduce\" }"
-      .to_string()
-  ));
-  assert!(!h.shows(gpui::Role::Button, "Save"));
+  let edited = |host: &FakeHost, field: &str| {
+    host
+      .writes()
+      .iter()
+      .any(|w| w.starts_with("issue acme/treq#1 Edit {") && w.contains(field))
+  };
+  // The title changes; the body goes back as it was.
+  assert!(
+    edited(
+      &host,
+      "title: \"!Crash on start\", body: \"Steps to reproduce\""
+    ),
+    "{:?}",
+    host.writes()
+  );
+  assert!(!h.shows(gpui::Role::Button, "Save title"));
+
+  h.click("github-issue-description-edit");
+  assert!(h.shows(gpui::Role::MultilineTextInput, "Issue description"));
+  h.cx.simulate_input("?");
+  h.click("github-issue-description-save");
+  h.cx.run_until_parked();
+  assert!(
+    edited(&host, "body: \"?Steps to reproduce\""),
+    "{:?}",
+    host.writes()
+  );
 
   h.click("github-delete");
   assert!(h.shows(gpui::Role::Dialog, "Delete issue #1?"));
