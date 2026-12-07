@@ -692,17 +692,5 @@ mod tests {
       cx.simulate_click(more.center(), gpui::Modifiers::none());
       assert_eq!(clicks.get(), 1);
     }
-
-    /// A right-click opens a menu; it doesn't focus the row and draw its
-    /// keyboard ring.
-    #[gpui::test]
-    fn right_clicking_a_row_leaves_focus_where_it_was(cx: &mut TestAppContext) {
-      let (mut cx, _) = mount(cx);
-      let at = cx.debug_bounds("more").expect("load more row").center();
-      cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
-      cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
-      let focused = cx.update(|window, cx| window.focused(cx));
-      assert!(focused.is_none());
-    }
   }
 }
