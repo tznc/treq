@@ -20,11 +20,20 @@ const ESC = "\x1b";
 
 test.describe.configure({ mode: "serial" });
 
-test("terminal-links: Cmd+click opens the link under the pointer", async ({ page }) => {
+test("terminal-links: Cmd+click opens the link under the pointer", async ({
+  page,
+}) => {
   const { root } = fixture();
   const opened = join(root, "opened.log");
-  writeBin(join(root, "bin"), "xdg-open", `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`);
-  const opens = () => (existsSync(opened) ? readFileSync(opened, "utf8").split("\n").filter(Boolean) : []);
+  writeBin(
+    join(root, "bin"),
+    "xdg-open",
+    `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`,
+  );
+  const opens = () =>
+    existsSync(opened)
+      ? readFileSync(opened, "utf8").split("\n").filter(Boolean)
+      : [];
 
   await page.setViewportSize({ width: 1400, height: 900 });
   focusMain();
@@ -38,8 +47,13 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({ page
   await shell.click();
   const size = join(root, "size");
   await page.keyboard.type(`PS1=''; stty size > ${size}; clear\n`);
-  await expect.poll(() => existsSync(size) && readFileSync(size, "utf8").trim()).toBeTruthy();
-  const [lines, cols] = readFileSync(size, "utf8").trim().split(" ").map(Number);
+  await expect
+    .poll(() => existsSync(size) && readFileSync(size, "utf8").trim())
+    .toBeTruthy();
+  const [lines = 0, cols = 0] = readFileSync(size, "utf8")
+    .trim()
+    .split(" ")
+    .map(Number);
 
   /** Prints `text` over a cleared screen, without a prompt after it. */
   const show = async (text: string) => {
@@ -60,23 +74,39 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({ page
   };
   /** Rows of `block` lines, as many as fit, each block numbered. */
   const fill = (rowsPer: number, block: (n: number) => string) =>
-    Array.from({ length: Math.floor((lines - 1) / rowsPer) }, (_, n) => block(n)).join("");
+    Array.from({ length: Math.floor((lines - 1) / rowsPer) }, (_, n) =>
+      block(n),
+    ).join("");
 
   // A plain URL on every row.
-  await show(fill(1, (n) => `https://example.com/plain/${n}/${"p".repeat(cols - 40)}/end\n`));
+  await show(
+    fill(
+      1,
+      (n) => `https://example.com/plain/${n}/${"p".repeat(cols - 40)}/end\n`,
+    ),
+  );
   await page.mouse.click(middle.x, middle.y);
   await settle(page, 800);
   expect(opens(), "a plain click opens nothing").toEqual([]);
   await cmdClick();
-  expect(opens().at(-1)).toMatch(/^https:\/\/example\.com\/plain\/\d+\/p+\/end$/);
+  expect(opens().at(-1)).toMatch(
+    /^https:\/\/example\.com\/plain\/\d+\/p+\/end$/,
+  );
   await capture(page, {
     name: "46-terminal-links-01-plain",
     title: "Plain URLs; Ctrl+click opened the one under the pointer",
-    expectations: ["The shell shows one https://example.com/plain/… URL per row"],
+    expectations: [
+      "The shell shows one https://example.com/plain/… URL per row",
+    ],
   });
 
   // A Markdown link: the closing paren is not part of the URL.
-  await show(fill(1, (n) => `(https://example.com/md_(a)/${n}/${"m".repeat(cols - 40)}) ok\n`));
+  await show(
+    fill(
+      1,
+      (n) => `(https://example.com/md_(a)/${n}/${"m".repeat(cols - 40)}) ok\n`,
+    ),
+  );
   await cmdClick();
   expect(opens().at(-1)).toMatch(/^https:\/\/example\.com\/md_\(a\)\/\d+\/m+$/);
 
@@ -87,34 +117,51 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({ page
   };
   await show(fill(4, soft));
   await cmdClick();
-  expect(opens().at(-1)).toMatch(/^https:\/\/example\.com\/soft\/\d+\/s+\/end$/);
+  expect(opens().at(-1)).toMatch(
+    /^https:\/\/example\.com\/soft\/\d+\/s+\/end$/,
+  );
   expect(opens().at(-1)!.length).toBe(4 * cols - 4);
 
   // Broken at the edge by the program, each row indented two columns.
   const hard = (n: number) => {
     const url = `https://example.com/hard/${n}/${"h".repeat(3 * (cols - 2) - 40)}/end`;
     const rows = url.match(new RegExp(`.{1,${cols - 2}}`, "g"))!;
-    return rows.map((r, i) => `  ${r}${i === rows.length - 1 ? ") ok" : ""}\n`).join("");
+    return rows
+      .map((r, i) => `  ${r}${i === rows.length - 1 ? ") ok" : ""}\n`)
+      .join("");
   };
   await show(fill(3, hard));
   await cmdClick();
-  expect(opens().at(-1)).toMatch(/^https:\/\/example\.com\/hard\/\d+\/h+\/end$/);
+  expect(opens().at(-1)).toMatch(
+    /^https:\/\/example\.com\/hard\/\d+\/h+\/end$/,
+  );
   await capture(page, {
     name: "46-terminal-links-02-hard-wrapped",
     title: "URLs a program broke at the edge, as Claude Code does",
-    expectations: ["Each URL runs to the right edge and goes on after a two-column indent"],
+    expectations: [
+      "Each URL runs to the right edge and goes on after a two-column indent",
+    ],
   });
 
   // OSC 8: the label is not a URL, the link is.
-  const label = "Rules.sync_rule/1 re-reads the rule ".repeat(cols).slice(0, cols - 1);
-  await show(fill(1, () => `${ESC}]8;;https://example.com/osc8${ESC}\\${label}${ESC}]8;;${ESC}\\\n`));
+  const label = "Rules.sync_rule/1 re-reads the rule "
+    .repeat(cols)
+    .slice(0, cols - 1);
+  await show(
+    fill(
+      1,
+      () =>
+        `${ESC}]8;;https://example.com/osc8${ESC}\\${label}${ESC}]8;;${ESC}\\\n`,
+    ),
+  );
   await cmdClick();
   expect(opens().at(-1)).toBe("https://example.com/osc8");
   await capture(page, {
     name: "46-terminal-links-03-osc8",
     title: "OSC 8 hyperlinks: Ctrl+click opened the link behind the label",
-    expectations: ["Each row reads 'Rules.sync_rule/1 re-reads the rule' with no URL shown"],
+    expectations: [
+      "Each row reads 'Rules.sync_rule/1 re-reads the rule' with no URL shown",
+    ],
   });
   expect(opens()).toHaveLength(5);
 });
-
