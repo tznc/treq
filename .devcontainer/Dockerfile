@@ -21,4 +21,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxdo-dev \
     patchelf \
     pkg-config \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# Deno for the Supabase Edge Function checks and tests; same version as CI.
+ARG DENO_VERSION=v2.5.6
+RUN curl -fsSL https://deno.land/install.sh \
+    | DENO_INSTALL=/usr/local sh -s -- --yes --no-modify-path "$DENO_VERSION"
