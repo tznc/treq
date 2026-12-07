@@ -1356,6 +1356,8 @@ mod tests {
       path: "a.rs".into(),
       line: Some(1),
       start_line: None,
+      original_line: None,
+      original_start_line: None,
       diff_side: "RIGHT".into(),
       comments: Vec::new(),
     }
