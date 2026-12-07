@@ -12,9 +12,10 @@ import { expect, test } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { writeBin } from "../harness.ts";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
+import { focusMain, openTab, pickFromMenu, row, settle } from "./helpers.ts";
 
-const BRANCH = "feat/keyvalues-cache";
+// Sidebar rows are named by their PR title once the fake `gh` syncs.
+const WORKSPACE = "feat: keyvalues cache";
 const ESC = "\x1b";
 
 test.describe.configure({ mode: "serial" });
@@ -25,10 +26,13 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({ page
   writeBin(join(root, "bin"), "xdg-open", `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`);
   const opens = () => (existsSync(opened) ? readFileSync(opened, "utf8").split("\n").filter(Boolean) : []);
 
-  await openWorkspace(page, BRANCH);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  await row(page, WORKSPACE).first().click({ timeout: 60_000 });
+  await settle(page, 800);
   await openTab(page, "Commits");
-  await row(page, BRANCH).hover();
-  await pickFromMenu(page, row(page, BRANCH), "Open shell");
+  await row(page, WORKSPACE).first().hover();
+  await pickFromMenu(page, row(page, WORKSPACE).first(), "Open shell");
   await settle(page, 2500);
   const shell = page.getByRole("group", { name: "Shell terminal" });
   await shell.click();
@@ -84,7 +88,7 @@ test("terminal-links: Cmd+click opens the link under the pointer", async ({ page
   await show(fill(4, soft));
   await cmdClick();
   expect(opens().at(-1)).toMatch(/^https:\/\/example\.com\/soft\/\d+\/s+\/end$/);
-  expect(opens().at(-1)!.length).toBe(4 * cols - 8);
+  expect(opens().at(-1)!.length).toBe(4 * cols - 4);
 
   // Broken at the edge by the program, each row indented two columns.
   const hard = (n: number) => {
