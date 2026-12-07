@@ -35,7 +35,7 @@ treq st
 treq st <workspace_name>
 treq diff [--stat]
 treq diff <workspace_name>
-treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]...
+treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
 treq set [<workspace_name>] [-d <description>] [-l <title>] [-t <target_branch>]
 treq mv <source> <destination> -f <file> [-f <file> ...]
 treq mv <source> <destination> -c <commit> [-c <commit> ...]
@@ -54,7 +54,9 @@ Do not edit sibling workspace directories by hand.
 Workspaces you create must be nested under the branch they are based on. From
 the home repository, `treq add <branch_name>` targets the repository's default
 branch. When stacking more work on an existing workspace, pass its branch to
-`treq add` with `-s`. After creation, run `treq st` from the home repository and
+`treq add` with `-s`. A new branch gets a random suffix (`feat/x-a1b2c3`), so use
+the name `treq add` prints, or pass `--exact-branch` to keep the name as given.
+After creation, run `treq st` from the home repository and
 confirm the new workspace appears below its target. If it does not, correct the
 metadata with `treq set <workspace_name> -t <target_branch>` before continuing.
 
@@ -155,9 +157,10 @@ treq project list                      # saved projects on this machine
 - A repository on an SSH machine shows in `status` and `list` as
   `<path> on <host>`; it cannot be read from this machine.
 - Work in another project repository the same way as a supporting one:
-  `treq add -r <repo> <branch>` then `treq agent start -r <repo> <branch> "<prompt>"`.
+  `treq add -r <repo> <branch>` then `treq agent start -r <repo> <branch> "<prompt>"`,
+  using the branch `treq add` printed.
   `<repo>` can be the folder name or the `owner/name` tail of its path.
-- One branch name across repositories keeps related work easy to find
+- One branch name across repositories (pass `--exact-branch`) keeps related work easy to find
   (for example `treq/checkout-quotes` in both the API and the web repo).
 
 ## Message other agents

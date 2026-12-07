@@ -19,7 +19,7 @@ Conflicts increase when several writers edit related files against moving bases.
 - they often touch shared entry points, configs, and generated files
 - they continue from stale bases unless something rebases them
 
-Two agents in one checkout also create false conflicts: interleaved edits that look like merge problems but are really shared-filesystem collisions. Isolate agents first. See [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai).
+Two agents in one checkout also create false conflicts: interleaved edits that look like merge problems but are really shared-filesystem collisions. Isolate agents first. See [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai).
 
 ## Prevention patterns
 

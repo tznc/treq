@@ -373,7 +373,6 @@ impl GithubView {
         .child(markdown(
           SharedString::from(id.to_string()),
           body,
-          13.,
           self.dark,
         )),
     )
@@ -429,7 +428,6 @@ impl GithubView {
               markdown(
                 SharedString::from(format!("github-comment-{}", c.id)),
                 &c.body,
-                13.,
                 self.dark,
               )
               .into_any_element(),
@@ -966,7 +964,7 @@ impl GithubView {
           .children(parts::review_chip(pr, p))
           .children(checks.as_ref().map(|c| self.ci_button(c, p, cx)))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .text_color(p.muted_foreground)
               .font_family(theme::MONO_FONT)
               .child(format!("{} → {}", pr.head_ref_name, pr.base_ref_name)),
@@ -1673,7 +1671,7 @@ impl GithubView {
           .rounded(radius::SM)
           .bg(p.muted)
           .p_2()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .child(text)
           .into_any_element()
         }

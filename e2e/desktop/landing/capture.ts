@@ -118,18 +118,30 @@ const PR_TITLES: Record<string, string> = {
 };
 
 /** A workspace's sidebar row: its branch until the PR poll, then its PR title. */
-function row(page: Page, branch: string, options: { selected?: boolean } = {}) {
+function row(
+  page: Page,
+  branch: string | RegExp,
+  options: { selected?: boolean } = {},
+) {
   const byBranch = page.getByRole("button", { name: branch, exact: true, ...options });
-  const title = PR_TITLES[branch];
+  const title = typeof branch === "string" ? PR_TITLES[branch] : undefined;
   if (!title) return byBranch;
-  // A commit can share the PR title; only a workspace row has "Start agent".
+  // A commit can share the PR title; only a workspace row has a title test id.
   const byTitle = page
     .getByRole("button", { name: title, exact: true, ...options })
-    .filter({ has: page.getByRole("button", { name: "Start agent" }) });
+    .filter({ has: page.getByTestId(/^workspace-\d+-title$/) });
   return byBranch.or(byTitle);
 }
 
-async function openWorkspace(page: Page, branch: string): Promise<void> {
+/** `branch` with the random suffix a new branch gets. */
+function suffixed(branch: string): RegExp {
+  return new RegExp(`^${branch}-[0-9a-z]{6}$`);
+}
+
+async function openWorkspace(
+  page: Page,
+  branch: string | RegExp,
+): Promise<void> {
   await row(page, branch).click();
   await expect(row(page, branch, { selected: true })).toBeVisible();
 }
@@ -299,25 +311,22 @@ async function capture(page: Page): Promise<void> {
   // Three agent workspaces stacked on the cache workspace.
   for (const name of ["one", "two", "three"]) {
     const branch = `feat/agent-${name}`;
-    await row(page, CACHE).hover();
-    await row(page, CACHE)
-      .getByRole("button", { name: "Stack on this…" })
-      .click();
+    await row(page, CACHE).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Stack on this…" }).click();
     await page.getByLabel("Workspaces", { exact: true }).fill(branch);
     await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
-    await expect(row(page, branch)).toBeVisible({ timeout: 20_000 });
+    // A new branch gets a random suffix: `feat/agent-one-<6 chars>`.
+    await expect(row(page, suffixed(branch))).toBeVisible({ timeout: 20_000 });
     await rest(page);
   }
-  await openWorkspace(page, "feat/agent-one");
+  await openWorkspace(page, suffixed("feat/agent-one"));
   await shot(page, "spawn-after.png", SIDEBAR);
 
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.
   await openWorkspace(page, MARKETING);
   await openTab(page, "Commits");
-  await row(page, MARKETING).hover();
-  await row(page, MARKETING)
-    .getByRole("button", { name: "Open shell" })
-    .click();
+  await row(page, MARKETING).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open shell" }).click();
   await expect(page.getByText("Shell", { exact: true })).toBeVisible();
   await page.mouse.click(900, 760); // focus the terminal
   // A short prompt, and no "Sent <absolute path>" line, keep the fixture's
@@ -335,11 +344,9 @@ async function capture(page: Page): Promise<void> {
   await expect(lightbox).toHaveCount(0);
 
   // The Commits tab with a commit open and an agent in the terminal pane.
-  await row(page, MARKETING).hover();
   const starts = agentCalls().length;
-  await row(page, MARKETING)
-    .getByRole("button", { name: "Start agent" })
-    .click();
+  await row(page, MARKETING).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Start agent" }).click();
   await expect.poll(() => agentCalls().length, { intervals: [50] }).toBeGreaterThan(starts);
   // The row spins while the agent streams, then shows its conflict dot again.
   await expect(row(page, MARKETING).getByRole("img", { name: "Conflict" })).toBeVisible();

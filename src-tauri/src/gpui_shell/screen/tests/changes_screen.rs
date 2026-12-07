@@ -1618,9 +1618,12 @@ fn changes_tab_starts_an_ai_review_in_a_new_terminal(cx: &mut TestAppContext) {
   assert_eq!(request.mode.as_deref(), Some("acceptEdits"));
   assert_eq!(request.workspace_id, Some(7));
   assert!(!select);
+  assert!(request.review);
   let prompt = request.prompt.clone().unwrap_or_default();
-  assert!(prompt.contains("--target-type workspace_diff"), "{prompt}");
-  assert!(prompt.contains("--target-id 7"), "{prompt}");
+  assert!(
+    prompt.ends_with("Its target is --target-type workspace_diff --target-id 7."),
+    "{prompt}"
+  );
 }
 
 #[gpui::test]
@@ -2349,6 +2352,62 @@ fn a_viewed_file_without_diff_lines_unmarks_when_it_changes(cx: &mut TestAppCont
   );
 }
 
+/// A file whose diff holds no hunks (a mode change) is its header alone,
+/// saying what changed, with no empty state below it.
+#[gpui::test]
+fn a_file_without_hunks_shows_its_header_alone(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = workspace_harness(cx, hunkless_host(), changes_route());
+  let screen = a11y_screen(&mut h);
+  let card = screen.get_by_role(by::role(gpui::Role::Group).name("run.sh"));
+  // With no lines to show, the header says what changed.
+  expect(within(&card).get_by_role(by::role(gpui::Role::Label).name("File mode 100644 → 100755")))
+    .to_be_visible();
+  assert!(screen.query_by_text("No diff hunks").is_none());
+}
+
+/// A file with nothing to view can't be marked viewed.
+#[gpui::test]
+fn a_file_without_hunks_cannot_be_marked_viewed(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = workspace_harness(cx, hunkless_host(), changes_route());
+  for path in ["run.sh", "a.rs"] {
+    let screen = a11y_screen(&mut h);
+    let viewed = screen.get_by_role(by::role(gpui::Role::CheckBox).name(format!("Viewed {path}")));
+    screen.user().click(&viewed);
+    h.cx.run_until_parked();
+  }
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("mark viewed a.rs ")),
+    "{writes:?}"
+  );
+  assert!(
+    !writes.iter().any(|w| w.starts_with("mark viewed run.sh")),
+    "{writes:?}"
+  );
+}
+
+/// a.rs with a hunk, and run.sh made executable with no hunks.
+fn hunkless_host() -> FakeHost {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false},
+      {"path": "run.sh", "status": "M", "previous_path": null, "changed_line_count": 0, "diff_deferred": false,
+       "mode_change": ["100644", "100755"]}
+    ],
+    "hunks_by_file": [
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-a", "+b"], "patch": ""}]},
+      {"path": "run.sh", "hunks": []}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host
+}
+
 /// The Changes header's buttons are named for what they do, so a user (and
 /// the QA specs) find discard all by its name rather than by place.
 #[gpui::test]
@@ -2378,6 +2437,35 @@ fn a_review_thread_folds_from_a_named_button(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::Button).name("Hide review thread")))
     .to_be_visible();
   assert!(!h.shows(gpui::Role::Paragraph, "Why two lines?"));
+}
+
+/// A folded thread counts its comments at the right end of its row.
+#[gpui::test]
+fn a_folded_review_thread_counts_its_comments_on_the_right(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  let mut thread = gh_thread("t1", 2, true);
+  let reply = thread.comments[0].clone();
+  thread.comments.push(reply);
+  host.threads = vec![thread];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  assert!(h.shows(gpui::Role::Label, "2 comments"));
+  let count = h
+    .cx
+    .debug_bounds("github-thread-comment-count")
+    .expect("count");
+  let preview = h
+    .cx
+    .debug_bounds("github-thread-collapsed-preview")
+    .expect("preview");
+  let row = h.cx.debug_bounds("github-thread-t1").expect("row");
+  assert!(
+    count.left() >= preview.right(),
+    "{count:?} left of {preview:?}"
+  );
+  assert!(
+    row.right() - count.right() < gpui::px(16.),
+    "{count:?} not right in {row:?}"
+  );
 }
 
 /// The Changes section's header is the shared section heading: a heading
@@ -2557,6 +2645,81 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
   assert_eq!(log, vec!["show"], "tooltip popup requests: {log:?}");
 }
 
+#[gpui::test]
+fn changes_tab_resolves_a_github_thread(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Resolve")));
+  h.cx.run_until_parked();
+  assert!(host.writes().contains(&"resolve thread t1".to_string()));
+  // Resolved threads fold, as they do when read resolved.
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(Role::Button).name("Show review thread"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Resolve"))
+    .is_none());
+}
+
+#[gpui::test]
+fn changes_tab_offers_no_resolve_on_a_resolved_thread(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, true)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Show review thread")));
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(Role::Button).name("Hide review thread"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Resolve"))
+    .is_none());
+}
+
+/// A file moved without edits reads `old -> new` with a Moved label; an
+/// edited rename keeps `old => new`.
+#[gpui::test]
+fn an_unedited_move_shows_as_moved(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [
+      {"path": "c.rs", "status": "R", "previous_path": "old.rs", "changed_line_count": 1, "diff_deferred": false}
+    ],
+    "uncommitted_files": [
+      {"path": "new/x.ts", "status": "R", "previous_path": "old/x.ts", "changed_line_count": 0, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "c.rs", "hunks": [{"id": "h", "header": "@@ -1,1 +1,1 @@", "lines": ["-x", "+y"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, host) = workspace_harness(cx, host, committed_route(true));
+  let screen = a11y_screen(&mut h);
+  expect(screen.get_by_role(by::role(gpui::Role::Heading).name("old/x.ts -> new/x.ts")))
+    .to_be_visible();
+  let moved = screen.get_by_role(by::role(gpui::Role::Group).name("new/x.ts"));
+  expect(within(&moved).get_by_role(by::role(gpui::Role::Label).name("Moved"))).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Heading).name("old.rs => c.rs"))).to_be_visible();
+  assert!(
+    !host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read hunks") && c.contains("new/x.ts")),
+    "{:?}",
+    host.calls()
+  );
+}
+
 fn right_click(h: &mut Harness, selector: &'static str) {
   let at = h.cx.debug_bounds(selector).expect("row").center();
   h.cx
@@ -2604,4 +2767,117 @@ fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
     "{writes:?}"
   );
   assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
+}
+
+fn changes_host_with_markdown() -> FakeHost {
+  let mut host = changes_host();
+  if let Some(diff) = host.working.as_mut() {
+    let mut md = diff.uncommitted_files[0].clone();
+    md.path = "README.md".into();
+    diff.uncommitted_files.push(md);
+    let mut md = diff.hunks_by_file[0].clone();
+    md.path = "README.md".into();
+    md.hunks[0].header = "@@ -1,2 +1,2 @@".into();
+    md.hunks[0].lines = vec![
+      " # Title".into(),
+      "-Old **text**".into(),
+      "+New **text**".into(),
+    ];
+    diff.hunks_by_file.push(md);
+  }
+  host
+}
+
+/// A Markdown file's card switches between its diff and its hunks drawn as
+/// Markdown, removed and added text marked; other files offer no preview.
+#[gpui::test]
+fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let preview = || by::role(gpui::Role::Group).name("Preview of README.md");
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  assert!(!h.shows(gpui::Role::Tab, "Preview"));
+
+  let (mut h, host) = workspace_harness(cx, changes_host_with_markdown(), changes_route());
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(h.rendered().query_by_role(preview()).is_none());
+  h.click("markdown-preview-README.md");
+  let screen = h.rendered();
+  let card = screen.get_by_role(preview());
+  let blocks: Vec<String> = within(&card)
+    .get_all_by_role(by::role(gpui::Role::Group))
+    .iter()
+    .filter_map(|block| block.name())
+    .collect();
+  assert_eq!(
+    blocks,
+    vec![
+      "Unchanged: # Title".to_string(),
+      "Removed: Old **text**".to_string(),
+      "Added: New **text**".to_string(),
+    ]
+  );
+  // The preview draws the hunks it has, not the whole file.
+  assert!(
+    !host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read lines README.md")),
+    "{:?}",
+    host.calls()
+  );
+  h.click("markdown-code-README.md");
+  assert!(h.rendered().query_by_role(preview()).is_none());
+}
+
+/// The tooltips that showed after resting on the element `id`.
+fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
+  use crate::gpui_shell::popup::PopupRequest;
+  h.cx.run_until_parked();
+  let at = h.cx.debug_bounds(id).expect(id).center();
+  h.cx.simulate_mouse_move(at, None, Modifiers::none());
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(1500));
+  h.cx.run_until_parked();
+  h.popups
+    .borrow()
+    .iter()
+    .filter_map(|p| match p {
+      PopupRequest::ShowTooltip {
+        content: crate::gpui_shell::popup::TooltipContent::Text(text),
+        ..
+      } => Some(text.to_string()),
+      _ => None,
+    })
+    .collect()
+}
+
+fn renamed_host() -> FakeHost {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "src/new/x.ts", "status": "R", "previous_path": "src/old/x.ts", "changed_line_count": 0, "diff_deferred": false},
+      {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 2, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -1,2 +1,3 @@", "lines": [" a", "+b", "+c"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host
+}
+
+/// A path heading cut short shows its full text on hover; one shown whole
+/// has no tooltip.
+#[gpui::test]
+fn a_shortened_path_heading_shows_its_full_text_on_hover(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, renamed_host(), changes_route());
+  assert_eq!(
+    tooltips_on_hover(&mut h, "file-path-src/new/x.ts"),
+    vec!["src/old/x.ts -> src/new/x.ts"]
+  );
+  let (mut h, _) = workspace_harness(cx, renamed_host(), changes_route());
+  assert!(tooltips_on_hover(&mut h, "file-path-a.rs").is_empty());
 }
