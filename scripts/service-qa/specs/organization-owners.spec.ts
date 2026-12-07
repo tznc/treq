@@ -18,6 +18,7 @@ import { clearBilling, endPro, grantTeam } from "../billing";
 import { getServiceClient } from "../clients";
 import { recordOutcome } from "../record";
 import {
+  allowTeamOwner,
   createTestUser,
   deleteTestUser,
   signInWithEmailPassword,
@@ -45,6 +46,7 @@ async function organizationWith(
   members: TestUser[],
 ): Promise<string> {
   const asOwner = organizations(admin, owner);
+  await allowTeamOwner(admin, owner.user.id);
   const created = await asOwner({ action: "create", name });
   expect(created.status).toBe(200);
   const orgId = (created.body.organization as { id: string }).id;

@@ -54,6 +54,15 @@ export async function createTestUser(opts?: {
   return { user: data.user, email, password };
 }
 
+/**
+ * Lets `userId` own a team (profiles.can_own_team, 083_team_owner_flag.sql),
+ * as an admin would. Users cannot set it themselves.
+ */
+export async function allowTeamOwner(admin: SupabaseClient, userId: string): Promise<void> {
+  const { error } = await admin.from("profiles").update({ can_own_team: true }).eq("id", userId);
+  if (error) throw new Error(`allowTeamOwner failed: ${error.message}`);
+}
+
 /** Hard-delete a user (cascades profile + desktop tokens via FK). */
 export async function deleteTestUser(
   admin: SupabaseClient,

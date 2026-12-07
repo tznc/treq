@@ -24,7 +24,7 @@ import { clearBilling, grantPro } from "../billing";
 import { getServiceClient } from "../clients";
 import { stubGitHubInstallationAccess } from "../github";
 import { recordOutcome } from "../record";
-import { createTestUser, deleteTestUser, type TestUser } from "../seed";
+import { allowTeamOwner, createTestUser, deleteTestUser, type TestUser } from "../seed";
 
 it("refuses to link an installation the GitHub user cannot access", async () => {
   const admin = getServiceClient();
@@ -193,6 +193,7 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
         },
         webUrl: "http://localhost:3001",
       });
+    await allowTeamOwner(admin, attacker.user.id);
     const created = await asAttacker({ action: "create", name: "Takeover Co" });
     attackerOrgId = (created.body.organization as { id: string }).id;
     const attach = await asAttacker({

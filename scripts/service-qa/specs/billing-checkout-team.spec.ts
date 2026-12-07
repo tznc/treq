@@ -25,7 +25,7 @@ import { handleOrganizationsRequest } from "../../../supabase/functions/organiza
 import { clearBilling } from "../billing";
 import { getServiceClient } from "../clients";
 import { recordOutcome } from "../record";
-import { createTestUser, deleteTestUser, type TestUser } from "../seed";
+import { allowTeamOwner, createTestUser, deleteTestUser, type TestUser } from "../seed";
 import { postStripeEvent } from "../stripe";
 
 const WEB_URL = "http://localhost:3001";
@@ -100,6 +100,7 @@ it("sells Team to an organization's owner and gives every member Pro", async () 
   };
 
   try {
+    await allowTeamOwner(admin, owner.user.id);
     const created = await handleOrganizationsRequest(
       { action: "create", name: "Team Checkout Co" },
       { userId: owner.user.id, rpc, webUrl: WEB_URL },

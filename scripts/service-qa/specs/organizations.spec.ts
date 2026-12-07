@@ -26,6 +26,7 @@ import { getServiceClient } from "../clients";
 import { stubGitHubInstallationAccess } from "../github";
 import { recordOutcome } from "../record";
 import {
+  allowTeamOwner,
   createTestUser,
   deleteTestUser,
   signInWithEmailPassword,
@@ -66,6 +67,12 @@ it("runs an organization: invites by token, no member cap and Team for every mem
 
   try {
     const asOwner = organizations(admin, owner);
+
+    // ── Only a flagged account creates a team ─────────────────────────────
+    const refused = await asOwner({ action: "create", name: "Not Yet Co" });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "team_not_enabled" });
+    await allowTeamOwner(admin, owner.user.id);
 
     // ── Create and invite ────────────────────────────────────────────────
     const created = await asOwner({ action: "create", name: "Service QA Co" });
@@ -301,6 +308,7 @@ it("lets only an organization's owners relink its GitHub App installation", asyn
 
   try {
     const asOwner = organizations(admin, owner);
+    await allowTeamOwner(admin, owner.user.id);
     orgId = (
       (await asOwner({ action: "create", name: "Relink Co" })).body
         .organization as { id: string }

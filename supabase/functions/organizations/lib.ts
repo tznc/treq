@@ -29,9 +29,10 @@ export type OrganizationsDeps = {
   /** Base URL for invite links, for example https://treq.dev. */
   webUrl: string;
   /**
-   * Whether invite, accept and revoke_invite are served. Set from the
-   * server's TEAM_INVITES_ENABLED, never from the request, so users cannot
-   * turn invites on.
+   * Whether invite, accept and revoke_invite are served for every team.
+   * Set from the server's TEAM_INVITES_ENABLED, never from the request.
+   * Without it they are served only for a team with an owner whose
+   * profiles.can_own_team an admin turned on (083_team_owner_flag.sql).
    */
   invitesEnabled: boolean;
   /**
@@ -250,11 +251,32 @@ export async function handleOrganizationsRequest(
 ): Promise<HandlerResult> {
   const fields: Fields =
     typeof body === "object" && body !== null ? (body as Fields) : {};
-  if (!deps.invitesEnabled && INVITE_ACTIONS.has(fields.action as string)) {
-    return { status: 404, body: { error: "Invites are not available" } };
-  }
   const call = callFor(fields, deps.userId, deps.webUrl);
   if (typeof call === "string") return { status: 400, body: { error: call } };
+
+  // Only an account an admin flagged may create, and so own, a team.
+  if (fields.action === "create") {
+    const { data } = await deps.rpc("account_can_own_team", { p_user_id: deps.userId });
+    if (data !== true) {
+      return {
+        status: 403,
+        body: {
+          error: "Teams are not open to every account yet. Contact support@treq.dev.",
+          code: "team_not_enabled",
+        },
+      };
+    }
+  }
+  if (!deps.invitesEnabled && INVITE_ACTIONS.has(fields.action as string)) {
+    const { data } = await deps.rpc("organization_team_enabled", {
+      p_org_id: call.args.p_org_id ?? null,
+      p_invite_id: call.args.p_invite_id ?? null,
+      p_token: call.args.p_token ?? null,
+    });
+    if (data !== true) {
+      return { status: 404, body: { error: "Invites are not available" } };
+    }
+  }
 
   const { data, error } = await deps.rpc(call.fn, call.args);
   if (error) {

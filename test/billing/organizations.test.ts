@@ -13,14 +13,27 @@ const TOKEN = "a".repeat(64);
 
 type RpcCall = { fn: string; args: Record<string, unknown> };
 
-function deps(result: RpcResult = { data: null, error: null }) {
+// The checks on profiles.can_own_team (083_team_owner_flag.sql), answered
+// apart from the action's own call; both pass unless a test says otherwise.
+const CHECKS = ["account_can_own_team", "organization_team_enabled"];
+
+function deps(
+  result: RpcResult = { data: null, error: null },
+  answers: Partial<Record<string, boolean>> = {},
+) {
   const calls: RpcCall[] = [];
+  const checks: RpcCall[] = [];
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    if (CHECKS.includes(fn)) {
+      checks.push({ fn, args });
+      return { data: answers[fn] ?? true, error: null };
+    }
     calls.push({ fn, args });
     return result;
   });
   return {
     calls,
+    checks,
     deps: {
       userId: USER_ID,
       rpc,
@@ -40,13 +53,57 @@ describe("inviteAcceptUrl", () => {
   });
 });
 
+describe("teams for flagged accounts (profiles.can_own_team)", () => {
+  it("refuses create for an account that cannot own a team", async () => {
+    const { calls, checks, deps: d } = deps(undefined, { account_can_own_team: false });
+    const result = await handleOrganizationsRequest({ action: "create", name: "Acme" }, d);
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({ code: "team_not_enabled" });
+    expect(checks).toEqual([{ fn: "account_can_own_team", args: { p_user_id: USER_ID } }]);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    [
+      { action: "invite", organization_id: ORG_ID, email: "a@b.co" },
+      { p_org_id: ORG_ID, p_invite_id: null, p_token: null },
+      "organization_invite",
+    ],
+    [
+      { action: "accept", token: TOKEN },
+      { p_org_id: null, p_invite_id: null, p_token: TOKEN },
+      "organization_accept_invite",
+    ],
+    [
+      { action: "revoke_invite", invite_id: OTHER_ID },
+      { p_org_id: null, p_invite_id: OTHER_ID, p_token: null },
+      "organization_revoke_invite",
+    ],
+  ])("serves %o while invites are off when the team has a flagged owner", async (body, args, fn) => {
+    const { calls, checks, deps: d } = deps({
+      data: { invite_id: OTHER_ID, email: "a@b.co", expires_at: "x", token: TOKEN, org_id: ORG_ID },
+      error: null,
+    });
+    const result = await handleOrganizationsRequest(body, { ...d, invitesEnabled: false });
+    expect(result.status).toBe(200);
+    expect(checks).toEqual([{ fn: "organization_team_enabled", args }]);
+    expect(calls.map((c) => c.fn)).toEqual([fn]);
+  });
+
+  it("does not check the team while invites are on for every team", async () => {
+    const { checks, deps: d } = deps({ data: null, error: null });
+    await handleOrganizationsRequest({ action: "revoke_invite", invite_id: OTHER_ID }, d);
+    expect(checks).toEqual([]);
+  });
+});
+
 describe("handleOrganizationsRequest", () => {
   it.each([
     [{ action: "invite", organization_id: ORG_ID, email: "a@b.co" }],
     [{ action: "accept", token: TOKEN }],
     [{ action: "revoke_invite", invite_id: ORG_ID }],
-  ])("refuses %o while invites are off, before calling Postgres", async (body) => {
-    const { calls, deps: d } = deps();
+  ])("refuses %o while invites are off for a team without a flagged owner", async (body) => {
+    const { calls, deps: d } = deps(undefined, { organization_team_enabled: false });
     const result = await handleOrganizationsRequest(body, {
       ...d,
       invitesEnabled: false,
