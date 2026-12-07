@@ -728,7 +728,7 @@ pub fn jj_read_file_version(
     .and_then(FileId::try_from_hex)
     .ok_or_else(|| JjError::IoError(format!("Not a file version: {version}")))?;
   let repo_path = RepoPathBuf::from_relative_path(file_path)
-    .map_err(|_| JjError::IoError("Invalid file path".to_string()))?;
+    .map_err(|e| JjError::IoError(format!("Invalid file path: {e}")))?;
   let loaded = load_workspace_repo(workspace_path)?;
   let mut file = match block_on(loaded.repo.store().read_file(&repo_path, &id)) {
     Ok(file) => file,
