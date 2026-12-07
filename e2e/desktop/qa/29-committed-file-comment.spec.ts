@@ -29,7 +29,7 @@ test("committed file comment: button shows and a comment saves", async ({ page }
   writeFileSync(join(f.repo, FILE), 'export const backend = "a";\n');
   git("add", FILE);
   git("commit", "-m", "feat: backends");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   writeInWorkspace(f.repo, BRANCH, FILE, 'export const backend = "b";\nexport const extra = 1;\n');
   treq("commit", BRANCH, "-m", "feat: change backend");
 

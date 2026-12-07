@@ -1,0 +1,87 @@
+---
+sidebar_position: 47
+title: Best Paradev (Superset) Alternatives (2026)
+description: Paradev (Superset) alternatives compared on platforms, license, stacks and price, from Treq and Conductor to Orca, emdash, Claude Squad and Herdr.
+---
+
+# Paradev (Superset) Alternatives
+
+_Superset is now Paradev. The alternatives trade its paid cloud and team tiers for Windows support, stacked changes, or a terminal workflow._
+
+Superset was renamed Paradev on October 26, 2026. The CLI is still `superset`, and Paradev is unrelated to Apache Superset, the business intelligence tool. Paradev runs any CLI agent in its own git worktree and branch, under the MIT license. People look for an alternative when they need Windows, want dependent tasks rebased for them, or do not want a per-seat plan. Every product fact below was checked on the vendor's own site or repository as of December 4, 2026. Sources are listed at the end.
+
+## What Paradev Offers
+
+The desktop app runs on macOS, with an experimental Linux AppImage. Windows is not yet available. iPhone, iPad and Android apps need the Pro plan.
+
+| Plan | Price | Adds |
+| --- | --- | --- |
+| Free | $0, one user | Local workspaces, desktop app, CLI |
+| Pro | $20 per user per month, $16 billed yearly | Remote access, automations, Linear, Slack, mobile app, up to 5 members |
+| Team | $60 per user per month, $54 billed yearly | Cloud workspaces with 150 hours per seat each month |
+| Ultra | $200 per user per month | 500 cloud hours per seat each month |
+| Enterprise | Custom | SAML SSO, SCIM, audit logs, a SOC 2 Type II report |
+
+Paradev's own repository warns that worktrees "do not sandbox processes or prevent merge conflicts." That applies to every worktree-based tool below.
+
+## Decision Table
+
+| Tool | Platforms | License | Price | Pick it if |
+| --- | --- | --- | --- | --- |
+| Treq | macOS, Windows, Linux | Apache 2.0 | Free. Pro $15 per user per month | Agent tasks depend on each other |
+| Conductor | macOS | Proprietary | Free | You want a free Mac app with a small, curated agent list |
+| Orca | macOS, Windows, Linux | MIT | Free | You want Paradev's shape on any OS, with remote hosts in the free app |
+| emdash Classic | macOS, Windows, Linux | Apache 2.0 | Free | You want an open source app that runs agents locally or over SSH |
+| Claude Squad | Terminals with tmux | AGPL-3.0 | Free | You want worktrees without a desktop app |
+| Herdr | macOS, Linux, Windows | Apache 2.0 | Free | You care more about agent status than code isolation |
+
+## 1. Treq
+
+[Treq](/) is the site you are reading. It is a free, Apache 2.0 desktop app for macOS, Windows and Linux. Each agent gets its own [workspace](/docs/concepts/workspaces), and dependent workspaces form a stack. When a lower workspace changes, Treq rebases the ones above it before anything merges. Paradev's PR pane can merge a GitHub stack and offer a restack after a lower layer merges, but it does not document that earlier step.
+
+Treq starts a fixed list of agents, shown on the [agent sessions](/docs/concepts/agent-sessions) page, where Paradev runs any CLI agent. It has no scheduled automations. Pro costs $15 per user per month and adds the Treq GitHub App, Linear and pay-as-you-go cloud workspaces. See [Treq vs Paradev](./treq-vs-superset.mdx).
+
+## 2. Conductor
+
+Conductor is a free Mac app that runs Claude Code, Codex, Cursor (now Grok Build), OpenCode, Muse Code and Antigravity in isolated workspaces. It announced it was joining Meta on November 4, 2026, then posted "Conductor isn't shutting down" on November 13, and it has kept shipping. Its source code is not public. See [Conductor vs Paradev](./conductor-vs-superset.mdx) and [Conductor Alternatives](./conductor-alternatives.mdx).
+
+## 3. Orca
+
+Orca is the closest open source match. It is MIT-licensed like Paradev, runs any CLI agent in its own worktree, and is free. Unlike Paradev, it ships desktop apps for Windows and Linux, and its free app reaches SSH hosts and cloud VMs. Its iOS and Android companion alerts you when an agent needs input. See [Orca vs Paradev](./orca-vs-superset.mdx).
+
+## 4. emdash Classic
+
+emdash Classic is an Apache 2.0 desktop app for macOS, Windows and Linux. Each agent runs in its own git worktree and branch, locally or over SSH. Its repository names nine agents, including Claude Code, Codex, Cursor, OpenCode, Amp and GitHub Copilot. See [Treq vs emdash](./treq-vs-emdash.mdx).
+
+## 5. Claude Squad
+
+Claude Squad runs each agent in a tmux session with its own git worktree. It installs with Homebrew as `cs` and is licensed under AGPL-3.0. Pick it if you want Paradev's isolation without any graphical app. See [Treq vs Claude Squad](./treq-vs-claude-squad.mdx).
+
+## 6. Herdr
+
+Herdr is a terminal runtime that shows which agents are working, done or waiting on you, and keeps their terminals alive across a closed app or a dropped SSH connection. It does not create worktrees. See [Herdr Alternatives](./herdr-alternatives.mdx).
+
+## How to Choose
+
+- **You need Windows.** Treq, Orca or emdash Classic.
+- **You want hosted cloud workspaces from the vendor.** Stay on Paradev Team, or use Treq Pro.
+- **Your tasks depend on each other.** Treq.
+- **You want no paid tier at all.** Orca, emdash Classic, Claude Squad or Herdr.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Paradev: [home page](https://paradev.com), [pricing](https://paradev.com/pricing), [rename announcement](https://paradev.com/blog/a-new-name), [repository](https://github.com/paradevai/paradev)
+- Conductor: [docs](https://www.conductor.build/docs/), [harnesses](https://www.conductor.build/docs/reference/harnesses), [Conductor is back](https://conductor.build/changelog/0.94.2-conductor-is-back)
+- Orca: [home page](https://www.orca.dev)
+- emdash: [repository](https://github.com/generalaction/emdash)
+- Claude Squad: [repository](https://github.com/smtg-ai/claude-squad)
+- Herdr: [home page](https://herdr.dev)
+- Treq: [pricing](/pricing), [agent sessions](/docs/concepts/agent-sessions)
+
+## Next Steps
+
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): why dependent tasks need stacks
+- [Agent Orchestration](/learn/concepts/ai-engineering/agent-orchestration): how one person coordinates many agents

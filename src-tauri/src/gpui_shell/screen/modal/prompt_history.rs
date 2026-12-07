@@ -315,7 +315,7 @@ impl PromptHistoryView {
             .items_start()
             .child(
               div()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .font_weight(FontWeight::MEDIUM)
                 .truncate()
                 .child(workspace_label(entry)),
@@ -375,7 +375,7 @@ impl PromptHistoryView {
           .text_color(p.muted_foreground)
           .child(
             div()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .font_weight(FontWeight::MEDIUM)
               .text_color(p.foreground)
               .truncate()

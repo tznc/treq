@@ -247,7 +247,8 @@ export function seedLandingRepo(fixture: Fixture) {
   git("push", "-q", "origin", "main");
   git("fetch", "-q", "origin");
 
-  for (const branch of [ALERTING, CACHE, STACK_PARENT]) treq("add", branch);
+  for (const branch of [ALERTING, CACHE, STACK_PARENT])
+    treq("add", branch, "--exact-branch");
   commitIn(
     STACK_PARENT,
     { "packages/api/src/ingest.ts": INGEST_SRC },
@@ -259,7 +260,7 @@ export function seedLandingRepo(fixture: Fixture) {
     "feat: add EventBody schema",
   );
 
-  treq("add", MARKETING, "-s", STACK_PARENT);
+  treq("add", MARKETING, "-s", STACK_PARENT, "--exact-branch");
   commitIn(
     MARKETING,
     { "README.md": README, "packages/web/src/lib/client.ts": CLIENT_SRC },

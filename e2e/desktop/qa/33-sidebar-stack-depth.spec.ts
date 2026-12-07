@@ -19,8 +19,8 @@ const title = (p: Page, branch: string) =>
 
 /** Stacks `lines` (an indented line stacks on the one above) on `base`. */
 async function stackOn(page: Page, base: string, lines: string): Promise<void> {
-  await row(page, base).hover();
-  await row(page, base).getByRole("button", { name: "Stack on this…" }).click();
+  await row(page, base).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Stack on this…" }).click();
   await expect(heading(page)).toBeVisible();
   await page.getByLabel("Workspaces", { exact: true }).fill(lines);
   await settle(page, 1200); // the line check is debounced

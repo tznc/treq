@@ -1,0 +1,70 @@
+---
+sidebar_position: 14
+slug: /guides/qwen-code-pricing
+title: "Qwen Code pricing: free CLI, Coding Plan and Token Plan"
+description: Qwen Code pricing explained. The CLI is free and open source. You pay for models through a Qwen subscription, Alibaba's Coding Plan, a Token Plan or an API key.
+---
+
+# Qwen Code pricing: free CLI, Coding Plan and Token Plan
+
+_Qwen Code itself costs nothing. You pay for the models it calls, and Alibaba sells three ways to do that._
+
+Qwen Code is an open source coding agent for the terminal, licensed under Apache 2.0. Run `/auth` inside a session and pick how it reaches a model. The old free Qwen OAuth quota is gone: signing in with a Qwen account now needs a Plus or Pro subscription. Prices below are from Alibaba Cloud's documentation as of December 5, 2026.
+
+## Ways to Pay for Models
+
+| Option | How it bills | Price |
+| --- | --- | --- |
+| Qwen account sign-in | Your Qwen Plus or Pro subscription | Not published in the Qwen Code docs |
+| Alibaba Cloud Coding Plan | Fixed monthly fee with request quotas | Pro at $50 per month |
+| Token Plan | Monthly credit quota on a dedicated endpoint | $6 to $43 per month |
+| Standard API key | Pay as you go per token | Model Studio list prices |
+| Other providers | Your own key for DeepSeek, Kimi, OpenRouter, Anthropic, OpenAI and others | That provider's rates |
+
+Qwen Code's [authentication guide](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) says the Qwen account sign-in is not for CI or unattended containers. Use an API key there.
+
+## Coding Plan
+
+The Coding Plan is a flat subscription for coding tools. Its Pro tier costs $50 per month and caps requests in three windows:
+
+- 6,000 requests every 5 hours, recovering on a rolling basis
+- 45,000 requests per week, reset on Mondays
+- 90,000 requests per month, reset on your subscription day
+
+It covers qwen3.7-plus, qwen3.6-plus, qwen3.5-plus, kimi-k2.5, glm-5 and MiniMax-M2.5. Alibaba stopped selling the cheaper Lite tier on March 20, 2026, and existing Lite plans run until they expire. Alibaba lists Pro as a limited-time offer with a daily purchase quota, first come, first served.
+
+## Token Plan
+
+The Token Plan sells a monthly pool of credits instead of a request count. The personal tiers:
+
+| Tier | Price per month | Credits per month | Concurrent agents |
+| --- | --- | --- | --- |
+| Lite | $6 | 20,000 | 1 to 2 |
+| Essential | $10 | 45,000 | 2 to 3 |
+| Standard | $18 | 80,000 | 3 to 4 |
+| Pro | $43 | 200,000 | 6 to 8 |
+
+Extra bundles cost $15 per month for 20,000 more credits, up to five at a time. The model list is wider than the Coding Plan's: Qwen, DeepSeek, GLM and Wan models. The same plan also works with Claude Code and Qoder.
+
+## Which Option Fits
+
+- **You already pay for a Qwen subscription:** sign in with your Qwen account.
+- **Steady daily use on one machine:** the Token Plan, sized to how many agents you run at once.
+- **CI jobs or scripts:** a pay-as-you-go API key.
+- **You want other vendors' models:** configure that provider's key. Qwen Code still costs nothing.
+
+[Kilo Code pricing](./kilo-code-pricing.mdx) and [Cline pricing](./cline-pricing.mdx) cover two other free agents with paid model gateways. [Best Open-Weight Coding Models](/compare/best-open-weight-coding-models) compares the Qwen models with other open models.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Qwen Code repository](https://github.com/QwenLM/qwen-code) and [authentication guide](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/)
+- [Alibaba Cloud Coding Plan](https://www.alibabacloud.com/help/en/model-studio/coding-plan)
+- [Alibaba Cloud Token Plan, personal](https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-overview)
+
+## Next Steps
+
+- [Best Coding Agent CLIs](/compare/best-coding-agent-clis): how terminal agents compare on license, pricing and models
+- [Claude Code pricing](./claude-code-pricing.mdx): a flat plan from a model vendor, for comparison
+- [Parallel Coding Agents](/learn/parallel-coding-agents): what happens when several agents share one quota

@@ -241,11 +241,17 @@ impl Render for FilePicker {
             .mx_2()
             .rounded(radius::MD)
             .gap_3()
-            .font_family(theme::MONO_FONT)
             .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
-            .title(hit.path.clone())
+            .child(
+              ui::text(div(), TextSize::Code)
+                .font_family(theme::MONO_FONT)
+                .min_w_0()
+                .truncate()
+                .child(hit.path.clone()),
+            )
             .trailing(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
+                .font_family(theme::MONO_FONT)
                 .flex_shrink_0()
                 .text_color(p.muted_foreground)
                 .child(hit.repo_name().to_string()),

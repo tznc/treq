@@ -27,6 +27,7 @@ fn terminal_pane_opens_the_active_agent_session(cx: &mut TestAppContext) {
       agent: Some("codex".into()),
       workspace_path: None,
       profile: None,
+      review: false,
     },
   );
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -143,6 +144,25 @@ fn terminal_pane_starts_the_agent_in_its_profiles_default_mode(cx: &mut TestAppC
   let calls = start_in_mode(cx, None);
   assert!(
     calls.contains(&"prepare mode fast None".to_string()),
+    "{calls:?}"
+  );
+}
+
+#[gpui::test]
+fn terminal_pane_starts_a_review_session_as_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      pending_prompt: Some("Review it".into()),
+      review: true,
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"prepare claude Some(\"Review it\") review".to_string()),
     "{calls:?}"
   );
 }
@@ -697,6 +717,8 @@ fn terminal_pane_activates_the_selected_workspaces_terminal(cx: &mut TestAppCont
 #[gpui::test]
 fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // The agent mounts and takes focus first, so the shells opened after it keep focus.
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   set_terminal(
     &mut h,
     serde_json::json!({
@@ -715,7 +737,10 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
     .map(str::to_string)
     .collect();
   assert_eq!(shells.len(), 2, "{:?}", host.calls());
-  // The newest shell is active, as a click on it would leave it.
+  // The newest shell is active, as a click on it would leave it. Shells
+  // spawn in any order; their ids end in the millisecond they opened.
+  let opened = |id: &String| id.rsplit('-').next().and_then(|ms| ms.parse::<u128>().ok());
+  let newest = shells.iter().max_by_key(|id| opened(id)).expect("a shell");
   h.update(|s| {
     if let View::Workspace(route) = &mut s.view {
       route.workspace_id = None;
@@ -724,7 +749,7 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
   h.cx.run_until_parked();
   h.cx.simulate_keystrokes("cmd-w");
   h.cx.run_until_parked();
-  let closed = format!("close {}", shells[1]);
+  let closed = format!("close {newest}");
   assert!(host.calls().contains(&closed), "{:?}", host.calls());
 }
 
@@ -1654,6 +1679,46 @@ fn lightbox_asks_before_dropping_unsent_comments(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Dialog, "Preview"));
 }
 
+#[gpui::test]
+fn lightbox_copy_button_copies_a_text_attachments_text(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Copy text")));
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("first\nsecond\nthird")
+  );
+}
+
+#[gpui::test]
+fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  let title = screen.get_by_role(by::role(gpui::Role::Button).name("Copy path"));
+  user.hover(&title);
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(300));
+  h.cx.run_until_parked();
+  let shown = h.popups.borrow().iter().any(|p| {
+    matches!(p, PopupRequest::ShowTooltip { content: TooltipContent::Text(text), .. }
+      if text.as_ref() == "Click to copy path")
+  });
+  assert!(shown, "{:?}", h.popups.borrow());
+  user.click(&title);
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("'/tmp/notes.txt'")
+  );
+}
+
 /// The e2e suite finds a `treq send` thumbnail and its lightbox by role.
 #[gpui::test]
 fn send_thumbnail_and_lightbox_are_accessible(cx: &mut TestAppContext) {
@@ -1678,6 +1743,28 @@ fn lightbox_moves_between_attachments(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Button, "Zoom in"));
   h.cx.simulate_keystrokes("left");
   assert!(h.shows(gpui::Role::Group, "Text preview"));
+}
+
+/// On a narrow window the previous/next buttons shrink into the actions row
+/// instead of floating over the slide.
+#[gpui::test]
+fn lightbox_nav_sits_in_the_actions_row_when_narrow(cx: &mut TestAppContext) {
+  let (mut h, _) = send_harness(cx);
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(1000.), gpui::px(800.)));
+  h.click("terminal-send-preview-t1");
+  h.cx.run_until_parked();
+  let close = h.cx.debug_bounds("treq-send-close").expect("close");
+  for id in ["treq-send-previous", "treq-send-next"] {
+    let nav = h.cx.debug_bounds(id).expect(id);
+    assert!(nav.size.width <= gpui::px(32.), "{id} too big: {nav:?}");
+    assert!(
+      nav.top() < close.bottom() && close.top() < nav.bottom(),
+      "{id} not in the actions row: {nav:?} vs {close:?}"
+    );
+  }
+  h.click("treq-send-next");
+  assert!(h.shows(gpui::Role::Image, "Drag to highlight a region"));
 }
 
 #[gpui::test]
@@ -1731,8 +1818,8 @@ fn lightbox_shows_comments_in_a_margin_beside_what_they_annotate(cx: &mut TestAp
   // No comments, no margin.
   assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.click("treq-send-block-0");
-  // The Preview's comment box is written in the margin.
-  assert!(h.shows(gpui::Role::Group, "Comments"));
+  // The Preview's comment box is written under the block, not in a margin.
+  assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.cx.simulate_input("reword");
   h.click("treq-send-line-comment-save");
   h.cx.run_until_parked();
@@ -1787,7 +1874,7 @@ fn lightbox_comments_can_suggest_a_change_without_applying_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &mut TestAppContext) {
+fn lightbox_preview_writes_comments_under_the_block_as_code_review_does(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   *host.send.lock().unwrap() = serde_json::from_value(serde_json::json!([
     { "id": "m1", "repo": "/repo", "ptySessionId": agent_pty(), "mediaType": "text",
@@ -1803,26 +1890,14 @@ fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &m
     .cx
     .debug_bounds("treq-send-line-comment-composer")
     .expect("composer");
-  // The box is in the comments column, beside the block, not under it.
+  // The box sits under the block, across the text's width.
   assert!(
-    input.left() >= block.right(),
-    "{input:?} not right of {block:?}"
+    input.top() >= block.bottom() - gpui::px(1.),
+    "{input:?} not under {block:?}"
   );
   assert!(
-    input.top() >= block.top() && input.top() < block.bottom(),
-    "{input:?} not beside {block:?}"
-  );
-  // Saving it leaves the block where and as tall as it was.
-  h.cx.simulate_input("reword");
-  h.click("treq-send-line-comment-save");
-  h.cx.run_until_parked();
-  assert_eq!(
-    h.cx
-      .debug_bounds("treq-send-block-0")
-      .expect("block")
-      .size
-      .height,
-    block.size.height
+    input.left() <= block.left() && input.right() >= block.right(),
+    "{input:?} not across {block:?}"
   );
 }
 
@@ -2116,6 +2191,7 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
       agent: None,
       workspace_path: Some("/repo/.treq/workspaces/b".into()),
       profile: None,
+      review: false,
     },
   );
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));

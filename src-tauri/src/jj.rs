@@ -102,6 +102,8 @@ struct SharedReadState<T> {
   started: u64,
   finished: u64,
   result: Option<T>,
+  /// Callers waiting for a run to finish.
+  waiting: usize,
 }
 
 impl<T: Clone> SharedRead<T> {
@@ -112,6 +114,7 @@ impl<T: Clone> SharedRead<T> {
         started: 0,
         finished: 0,
         result: None,
+        waiting: 0,
       }),
       done: std::sync::Condvar::new(),
     }
@@ -161,10 +164,12 @@ impl<T: Clone> SharedRead<T> {
         drop(running);
         return result;
       }
+      state.waiting += 1;
       state = self
         .done
         .wait(state)
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+      state.waiting -= 1;
     }
   }
 }
@@ -554,6 +559,33 @@ impl WorkspaceRepo {
       remote: RemoteName::new(remote),
     });
     (local, !remote_ref.target.is_absent())
+  }
+
+  /// Whether `name` is a local bookmark or a bookmark on any remote.
+  pub fn is_branch_anywhere(&self, name: &str) -> bool {
+    let view = self.loaded.repo.view();
+    !view.get_local_bookmark(RefName::new(name)).is_absent()
+      || view
+        .all_remote_bookmarks()
+        .any(|(sym, r)| sym.name.as_str() == name && !r.target.is_absent())
+  }
+
+  /// Whether `ancestor` is a visible ancestor of `descendant` (or the same
+  /// commit). A hidden commit is never an ancestor of a visible one.
+  pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, JjError> {
+    let revset = format!(
+      "{} & ::{}",
+      log::format_revset_symbol(ancestor),
+      log::format_revset_symbol(descendant)
+    );
+    let found = evaluate_revset(&self.loaded, &revset)?.iter().next();
+    match found {
+      Some(Ok(_)) => Ok(true),
+      Some(Err(e)) => Err(JjError::IoError(format!(
+        "Failed to evaluate '{revset}': {e}"
+      ))),
+      None => Ok(false),
+    }
   }
 
   /// `jj_get_commits_ahead`.
@@ -1485,6 +1517,10 @@ pub struct JjFileChange {
   /// keeps the hunks of files whose id held. `None` when unknown.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub content_id: Option<String>,
+  /// The git file modes before and after (`100644`, `100755`, `120000`...)
+  /// when the change sets a new one, such as a chmod.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mode_change: Option<(String, String)>,
 }
 
 /// File content lines for context expansion
@@ -3178,6 +3214,26 @@ pub fn jj_retarget_workspace_bookmark(
     target_branch,
     old_target_branch,
     CheckoutMode::Immediate,
+    false,
+  )
+}
+
+/// Brings a workspace bookmark up to date with the target it already has. Like
+/// [`jj_rebase_workspace_bookmark_onto`], but a branch that origin already has
+/// commits of, or that merged the target before, gets a merge of the target on
+/// its tip instead: none of its commits is rewritten.
+pub fn jj_update_workspace_bookmark(
+  workspace_path: &str,
+  workspace_branch: &str,
+  target_branch: &str,
+) -> Result<JjRebaseResult, JjError> {
+  jj_rebase_workspace_bookmark_onto_with_checkout_mode(
+    workspace_path,
+    workspace_branch,
+    target_branch,
+    None,
+    CheckoutMode::Immediate,
+    true,
   )
 }
 
@@ -3192,6 +3248,7 @@ pub fn jj_rebase_workspace_bookmark_onto_deferred_checkout(
     target_branch,
     None,
     CheckoutMode::Deferred,
+    false,
   )
 }
 
@@ -3212,6 +3269,7 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
   target_branch: &str,
   old_target_branch: Option<&str>,
   checkout_mode: CheckoutMode,
+  keep_history: bool,
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
@@ -3251,6 +3309,25 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
       e
     ))
   })?;
+
+  if keep_history
+    && keeps_history(
+      &loaded,
+      workspace_branch,
+      &branch_only_commits,
+      &target_commit,
+    )?
+  {
+    return merge_target_into_bookmark(
+      loaded,
+      workspace_branch,
+      target_branch,
+      &workspace_tip_commit,
+      &target_commit,
+      old_wc_commit,
+      checkout_mode,
+    );
+  }
 
   let rebase_options = RebaseOptions {
     empty: EmptyBehavior::Keep,
@@ -3365,6 +3442,179 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
   Ok(JjRebaseResult {
     success: true,
     message: summarize_rebase_stats(&stats),
+  })
+}
+
+/// Whether the branch's history must not be rewritten: origin already has some
+/// of its commits, or it merged the target before. Rebasing either replays
+/// commits that are already resolved, and the push stops being a fast-forward.
+fn keeps_history(
+  loaded: &LoadedWorkspaceRepo,
+  workspace_branch: &str,
+  branch_only_commits: &[Commit],
+  target_commit: &Commit,
+) -> Result<bool, JjError> {
+  if branch_only_commits.is_empty() {
+    return Ok(false);
+  }
+  let pushed = loaded
+    .repo
+    .view()
+    .get_remote_bookmark(RemoteRefSymbol {
+      name: RefName::new(workspace_branch),
+      remote: RemoteName::new("origin"),
+    })
+    .target
+    .added_ids()
+    .cloned()
+    .collect::<HashSet<_>>();
+  if !pushed.is_empty() {
+    let on_origin = evaluate_revset(
+      loaded,
+      &format!(
+        "::({})",
+        pushed
+          .iter()
+          .map(|id| id.hex())
+          .collect::<Vec<_>>()
+          .join(" | ")
+      ),
+    )?
+    .iter()
+    .collect::<Result<HashSet<_>, _>>()
+    .map_err(|e| JjError::IoError(format!("Failed to read pushed commits: {}", e)))?;
+    if branch_only_commits
+      .iter()
+      .any(|commit| on_origin.contains(commit.id()))
+    {
+      return Ok(true);
+    }
+  }
+  let in_target = evaluate_revset(loaded, &format!("::{}", target_commit.id().hex()))?;
+  let in_target = in_target.containing_fn();
+  for commit in branch_only_commits
+    .iter()
+    .filter(|commit| commit.parent_ids().len() > 1)
+  {
+    for parent in commit.parent_ids() {
+      if in_target(parent)
+        .map_err(|e| JjError::IoError(format!("Failed to check merge parent: {}", e)))?
+      {
+        return Ok(true);
+      }
+    }
+  }
+  Ok(false)
+}
+
+/// Brings the target into the branch with a merge commit on its tip, so no
+/// commit of the branch is rewritten. Commits above the tip move onto it.
+// home-head-test: workspace_bookmark_update_merges_target
+fn merge_target_into_bookmark(
+  mut loaded: LoadedWorkspaceRepo,
+  workspace_branch: &str,
+  target_branch: &str,
+  workspace_tip_commit: &Commit,
+  target_commit: &Commit,
+  old_wc_commit: Option<Commit>,
+  checkout_mode: CheckoutMode,
+) -> Result<JjRebaseResult, JjError> {
+  let up_to_date = evaluate_revset(
+    &loaded,
+    &format!(
+      "{} & ::{}",
+      target_commit.id().hex(),
+      workspace_tip_commit.id().hex()
+    ),
+  )?
+  .iter()
+  .next()
+  .is_some();
+  if up_to_date {
+    return Ok(JjRebaseResult {
+      success: true,
+      message: format!("'{workspace_branch}' already contains '{target_branch}'"),
+    });
+  }
+
+  let mut tx = loaded.repo.start_transaction();
+  let parents = vec![workspace_tip_commit.clone(), target_commit.clone()];
+  let merged_tree = block_on(merge_commit_trees(tx.repo(), &parents))
+    .map_err(|e| JjError::IoError(format!("Failed to build merge tree: {}", e)))?;
+  let merge_commit = block_on(async {
+    tx.repo_mut()
+      .new_commit(
+        parents.iter().map(|commit| commit.id().clone()).collect(),
+        merged_tree,
+      )
+      .set_description(format!("Merge {target_branch} into {workspace_branch}"))
+      .write()
+      .await
+  })
+  .map_err(|e| JjError::IoError(format!("Failed to write merge commit: {}", e)))?;
+
+  // The working copy and any stack on the tip move onto the merge.
+  let children = evaluate_revset(
+    &loaded,
+    &format!("children({})", workspace_tip_commit.id().hex()),
+  )?
+  .iter()
+  .collect::<Result<Vec<_>, _>>()
+  .map_err(|e| JjError::IoError(format!("Failed to find commits on the tip: {}", e)))?;
+  let stats = if children.is_empty() {
+    None
+  } else {
+    let location = MoveCommitsLocation {
+      new_parent_ids: vec![merge_commit.id().clone()],
+      new_child_ids: Vec::new(),
+      target: MoveCommitsTarget::Roots(children),
+    };
+    let rebase_options = RebaseOptions {
+      empty: EmptyBehavior::Keep,
+      rewrite_refs: RewriteRefsOptions {
+        delete_abandoned_bookmarks: false,
+      },
+      simplify_ancestor_merge: false,
+    };
+    Some(
+      block_on(async {
+        rewrite::compute_move_commits(tx.repo_mut(), &location)
+          .await?
+          .apply(tx.repo_mut(), &rebase_options)
+          .await
+      })
+      .map_err(|e| JjError::IoError(format!("Failed to move commits onto the merge: {}", e)))?,
+    )
+  };
+  block_on(tx.repo_mut().rebase_descendants())
+    .map_err(|e| JjError::IoError(format!("Failed to rebase descendants after merge: {}", e)))?;
+  tx.repo_mut().set_local_bookmark_target(
+    RefName::new(workspace_branch),
+    RefTarget::normal(merge_commit.id().clone()),
+  );
+  git::export_refs(tx.repo_mut()).warn_on_err("export refs");
+
+  let new_repo = block_on(tx.commit("merge target into workspace bookmark"))
+    .map_err(|e| JjError::IoError(format!("Failed to commit merge transaction: {}", e)))?;
+  update_workspace_after_history_edit(
+    &mut loaded,
+    &new_repo,
+    old_wc_commit.as_ref(),
+    checkout_mode,
+  )?;
+
+  let conflicts = if merge_commit.tree_ids().is_resolved() {
+    ""
+  } else {
+    " with conflicts"
+  };
+  let moved = stats.map(|stats| summarize_rebase_stats(&stats));
+  Ok(JjRebaseResult {
+    success: true,
+    message: format!(
+      "Merged '{target_branch}' into '{workspace_branch}'{conflicts}{}",
+      moved.map(|m| format!("; {m}")).unwrap_or_default()
+    ),
   })
 }
 
@@ -4830,6 +5080,8 @@ mod commit_diff;
 pub use commit_diff::*;
 mod merge_commits;
 pub use merge_commits::*;
+mod trial_merge;
+pub use trial_merge::*;
 
 #[cfg(test)]
 mod tests {
@@ -5090,16 +5342,14 @@ mod tests {
     use std::thread;
     let shared = SharedRead::new();
     let runs = AtomicUsize::new(0);
-    let arrived = AtomicUsize::new(0);
     thread::scope(|scope| {
       let first = scope.spawn(|| {
         shared.run(|| {
           let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
-          // Hold run 1 until every waiter has asked.
-          while arrived.load(Ordering::SeqCst) < 6 {
-            thread::yield_now();
-          }
-          thread::sleep(std::time::Duration::from_millis(50));
+          // Hold run 1 until every waiter waits for it to finish.
+          crate::test_repo::wait_until(std::time::Duration::from_secs(5), || {
+            shared.state.lock().unwrap().waiting == 6
+          });
           run
         })
       });
@@ -5107,12 +5357,7 @@ mod tests {
         thread::yield_now();
       }
       let waiters: Vec<_> = (0..6)
-        .map(|_| {
-          scope.spawn(|| {
-            arrived.fetch_add(1, Ordering::SeqCst);
-            shared.run(|| runs.fetch_add(1, Ordering::SeqCst) + 1)
-          })
-        })
+        .map(|_| scope.spawn(|| shared.run(|| runs.fetch_add(1, Ordering::SeqCst) + 1)))
         .collect();
       assert_eq!(first.join().unwrap(), 1);
       for waiter in waiters {
@@ -5175,7 +5420,11 @@ mod tests {
           with_working_copy_lock("/tmp/shared-workspace", || {
             let now = CONCURRENT.fetch_add(1, Ordering::SeqCst) + 1;
             MAX.fetch_max(now, Ordering::SeqCst);
-            thread::sleep(std::time::Duration::from_millis(15));
+            // The workspace's lock is held for the whole call.
+            assert!(matches!(
+              working_copy_lock("/tmp/shared-workspace").try_lock(),
+              Err(std::sync::TryLockError::WouldBlock)
+            ));
             CONCURRENT.fetch_sub(1, Ordering::SeqCst);
           })
         })
@@ -5199,7 +5448,10 @@ mod tests {
           with_working_copy_lock(&format!("/tmp/distinct-workspace-{i}"), || {
             let now = CONCURRENT.fetch_add(1, Ordering::SeqCst) + 1;
             MAX.fetch_max(now, Ordering::SeqCst);
-            thread::sleep(std::time::Duration::from_millis(15));
+            // Stays until all four are in at once, which serializing forbids.
+            crate::test_repo::wait_until(std::time::Duration::from_secs(5), || {
+              CONCURRENT.load(Ordering::SeqCst) == 4
+            });
             CONCURRENT.fetch_sub(1, Ordering::SeqCst);
           })
         })

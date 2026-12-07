@@ -146,6 +146,9 @@ pub struct WorkspaceStatus {
   pub dag_nodes: Vec<WorkspaceNode>,
   pub conflicted_workspace_ids: Vec<i64>,
   pub commits_ahead_of_target: Vec<WorkspaceCommit>,
+  /// How the stack would merge with the target's current tip; `None` when unknown.
+  #[serde(default)]
+  pub target_merge: Option<jj::JjTargetMergeStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -186,6 +189,9 @@ pub struct WorkspaceMetadata {
   pub tracker_item_url: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub tracker_item_title: Option<String>,
+  /// Create a new branch under exactly this name, without the random suffix.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub exact_branch: bool,
 }
 
 /// Parse the creation metadata JSON callers send.
@@ -525,6 +531,21 @@ pub fn parse_included_copy_files(raw: Option<&str>) -> Option<Vec<String>> {
   })
 }
 
+/// The branch a workspace for `requested` gets: an existing branch keeps its
+/// name; a new one gets a random suffix (see [`super::branch_names`]).
+pub fn resolve_new_branch_name(repo_path: &str, requested: &str) -> Result<String, String> {
+  let repo =
+    jj::WorkspaceRepo::load(repo_path).map_err(|e| format!("Failed to get branches: {e}"))?;
+  if repo.is_branch_anywhere(requested) {
+    return Ok(requested.to_string());
+  }
+  Ok(super::branch_names::unique_branch_name(
+    requested,
+    |name| repo.is_branch_anywhere(name),
+    &super::branch_names::random_suffix(),
+  ))
+}
+
 /// Creates a workspace the way the app and the CLI both expect: jj workspace,
 /// DB row, title, and the flag that triggers a rebase on first view.
 pub fn create_new_workspace(
@@ -534,9 +555,14 @@ pub fn create_new_workspace(
   metadata: WorkspaceMetadata,
   included_copy_files: Option<Vec<String>>,
 ) -> Result<local_db::Workspace, String> {
+  let branch_name = if metadata.exact_branch {
+    branch_name.to_string()
+  } else {
+    resolve_new_branch_name(repo_path, branch_name)?
+  };
   let workspace = create_workspace_with_symlinked_dirs(
     repo_path,
-    branch_name,
+    &branch_name,
     metadata.description,
     metadata.moved_files,
     source_branch,
@@ -1768,6 +1794,7 @@ pub fn workspace_status(
       dag_nodes: Vec::new(),
       conflicted_workspace_ids: Vec::new(),
       commits_ahead_of_target: Vec::new(),
+      target_merge: None,
     });
   };
 
@@ -1848,6 +1875,11 @@ pub fn workspace_status(
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
     || !conflicted_files.is_empty();
 
+  // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
+  let target_merge = (!conflict_target.is_empty())
+    .then(|| jj::jj_trial_merge_with_target(workspace_path_str, &conflict_target).ok())
+    .flatten();
+
   let commits_ahead_count = commits_ahead_of_target.len();
 
   let remote_sync = if current_workspace.not_on_remote {
@@ -1889,6 +1921,7 @@ pub fn workspace_status(
     dag_nodes,
     conflicted_workspace_ids,
     commits_ahead_of_target,
+    target_merge,
   })
 }
 
@@ -2551,6 +2584,117 @@ mod tests {
     assert_eq!(
       crate::local_db::get_workspace_last_rebased_commit(&repo_path, ws.id).expect("rebase flag"),
       Some(String::new())
+    );
+  }
+
+  fn is_suffixed(name: &str, prefix: &str) -> bool {
+    name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_prefix('-'))
+      .is_some_and(|s| s.len() == 6 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+  }
+
+  #[test]
+  fn create_new_workspace_suffixes_a_new_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/x",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(is_suffixed(&ws.branch_name, "feat/x"), "{}", ws.branch_name);
+  }
+
+  #[test]
+  fn create_new_workspace_flattens_a_name_under_an_existing_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "studio", "@").expect("set studio bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "studio/copy-id",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(
+      is_suffixed(&ws.branch_name, "studio-copy-id"),
+      "{}",
+      ws.branch_name
+    );
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_an_existing_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "feat/existing", "@").expect("set bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/existing",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/existing");
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_the_name_when_exact_branch_is_set() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/exact",
+      None,
+      WorkspaceMetadata {
+        exact_branch: true,
+        ..Default::default()
+      },
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/exact");
+  }
+
+  #[test]
+  fn exact_branch_reads_from_metadata_json() {
+    assert!(parse_workspace_metadata(Some(r#"{"exact_branch":true}"#)).exact_branch);
+    assert!(!parse_workspace_metadata(Some("{}")).exact_branch);
+  }
+
+  #[test]
+  fn new_workspaces_run_stacks_on_the_suffixed_parent() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
+      .expect("run");
+    let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
+    let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
+      .expect("db")
+      .expect("parent");
+    let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
+      .expect("db")
+      .expect("child");
+    assert!(
+      is_suffixed(&parent.branch_name, "feat/parent"),
+      "{}",
+      parent.branch_name
+    );
+    assert!(
+      is_suffixed(&child.branch_name, "feat/child"),
+      "{}",
+      child.branch_name
+    );
+    assert_eq!(
+      child.target_branch.as_deref(),
+      Some(parent.branch_name.as_str())
     );
   }
 
@@ -4123,11 +4267,12 @@ pub(crate) fn apply_workspace_target_branch_after(
     .map_err(|e| format!("Failed to get workspace from db: {}", e))?
     .ok_or("Workspace not found in database")?;
   // Refuse before the rebase so a blocked retarget leaves the repo untouched.
+  let default_branch = crate::core::get_repo_default_branch(repo_path).unwrap_or_default();
   crate::core::stack_cycle::ensure_no_stack_cycle(
     &local_db::get_workspaces(repo_path)?,
     &workspace.branch_name,
     target_branch,
-    &crate::core::get_repo_default_branch(repo_path).unwrap_or_default(),
+    &default_branch,
   )?;
 
   let workspace_path = Path::new(repo_path)
@@ -4147,16 +4292,32 @@ pub(crate) fn apply_workspace_target_branch_after(
       Ok(Some(_))
     )
   });
-  let rebase_result = jj::jj_retarget_workspace_bookmark(
-    workspace_path_str,
-    &workspace.branch_name,
-    target_branch,
-    parent_workspace,
-  )
+  // Updating onto the same non-workspace target keeps pushed and merged history.
+  let rebase_result = if parent_workspace.is_none()
+    && workspace
+      .target_branch
+      .as_deref()
+      .unwrap_or(&default_branch)
+      == target_branch
+  {
+    jj::jj_update_workspace_bookmark(workspace_path_str, &workspace.branch_name, target_branch)
+  } else {
+    jj::jj_retarget_workspace_bookmark(
+      workspace_path_str,
+      &workspace.branch_name,
+      target_branch,
+      parent_workspace,
+    )
+  }
   .map_err(|e| format!("Failed to rebase workspace: {}", e))?;
 
   if !rebase_result.success {
     return Err(format!("Rebase failed: {}", rebase_result.message));
+  }
+  // Recorded even when nothing moved, so a base rewritten outside treq is replaced.
+  if let Ok(target_commit) = jj::jj_get_commit_id(workspace_path_str, target_branch) {
+    local_db::record_workspaces_rebased(repo_path, &[workspace_id], &target_commit)
+      .warn_on_err("record rebased target commit");
   }
 
   local_db::update_workspace_target_branch(repo_path, workspace_id, target_branch)
@@ -5204,7 +5365,13 @@ fn resolve_workspace_diff_base_revision(
     let current_tip = repo
       .commit_id(&workspace_revision)
       .map_err(|e| format!("Failed to resolve workspace tip: {}", e))?;
-    if current_tip != base_revision {
+    // A stored base rewritten outside treq is hidden or off the branch, and its
+    // fork point with the tip is an old base or several commits.
+    if current_tip != base_revision
+      && repo
+        .is_ancestor(&base_revision, &workspace_revision)
+        .map_err(|e| format!("Failed to check the stored diff base: {}", e))?
+    {
       return Ok(base_revision);
     }
   }

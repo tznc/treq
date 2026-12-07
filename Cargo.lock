@@ -4597,7 +4597,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4646,7 +4646,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4693,7 +4693,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -5017,7 +5017,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -5033,7 +5033,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -12075,7 +12075,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -12636,7 +12636,7 @@ dependencies = [
 
 [[package]]
 name = "treq"
-version = "0.5.0"
+version = "0.5.3"
 dependencies = [
  "alacritty_terminal",
  "android_logger",
