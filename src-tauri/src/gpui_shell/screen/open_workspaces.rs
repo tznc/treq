@@ -1850,7 +1850,7 @@ fn mono(text: &str) -> Div {
     .flex_none()
     .max_w(zpx(260.))
     .truncate()
-    .font_family(theme::MONO_FONT)
+    .map(ui::mono)
     .child(text.to_string())
 }
 

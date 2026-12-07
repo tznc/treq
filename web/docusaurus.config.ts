@@ -92,7 +92,9 @@ const config: Config = {
   ],
 
   title: 'Treq',
-  tagline: 'Isolates each agent and rebases stacked PRs when the base moves',
+  // The llms.txt summary and the homepage meta description.
+  tagline:
+    'Treq is a free, open-source desktop app for macOS, Windows and Linux. It runs coding agents in isolated workspaces and rebases stacked PRs when the base moves.',
   favicon: 'img/favicon.svg',
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future

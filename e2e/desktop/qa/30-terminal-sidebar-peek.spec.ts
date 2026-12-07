@@ -2,7 +2,7 @@
 // workspace the terminal belongs to.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openWorkspace, row, settle } from "./helpers.ts";
+import { openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const OWNER = "feat/empty-event-message";
 const OTHER = "feat/keyvalues-cache";
@@ -12,7 +12,7 @@ test.describe.configure({ mode: "serial" });
 test("terminal sidebar peek: hovering a terminal highlights its workspace", async ({ page }) => {
   await openWorkspace(page, OWNER);
   await row(page, OWNER).hover();
-  await row(page, OWNER).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, OWNER), "Start agent");
   await settle(page, 3000);
   // Show another workspace: the agent's column stays, dimmed.
   await row(page, OTHER).click();

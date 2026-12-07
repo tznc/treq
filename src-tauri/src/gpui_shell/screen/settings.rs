@@ -3200,7 +3200,7 @@ impl SettingsView {
             .child("Current branch"),
         )
         .child(
-          ui::text(div(), TextSize::Sm)
+          ui::text(div(), TextSize::Code)
             .mt_1()
             .flex()
             .items_center()

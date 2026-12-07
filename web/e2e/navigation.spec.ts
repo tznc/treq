@@ -384,7 +384,7 @@ test.describe('Learn sidebar navigation', () => {
     await page.goto('/');
     await clickNavDropdownItem(page, 'Discover', 'Learn');
     await sidebar(page).getByRole('link', { name: 'Tutorials' }).click();
-    await page.locator('article').getByRole('link', { name: 'Setting Up Claude Code' }).click();
+    await page.locator('article').getByRole('link', { name: 'Setting Up Claude Code' }).first().click();
     await expect(page.getByRole('heading', { name: 'Setting Up Claude Code', level: 1 })).toBeVisible();
   });
 

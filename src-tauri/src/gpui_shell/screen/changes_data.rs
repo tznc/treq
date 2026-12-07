@@ -131,6 +131,8 @@ pub trait ChangesHost: CommitsHost {
   fn review_threads(&self, repo_path: &str, branch: &str) -> Result<Vec<GhReviewThread>, String>;
   /// Adds (`on`) or removes the user's `content` reaction on a review comment.
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String>;
+  /// Marks a pull request review thread resolved on GitHub.
+  fn resolve_thread(&self, thread_id: &str) -> Result<(), String>;
   /// The review agent's comments on the workspace's diff.
   fn agent_comments(
     &self,
@@ -323,6 +325,10 @@ impl ChangesHost for Backend {
 
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String> {
     crate::core::github_cli::set_reaction(comment_id, content, on)
+  }
+
+  fn resolve_thread(&self, thread_id: &str) -> Result<(), String> {
+    crate::core::github_cli::resolve_review_thread(thread_id)
   }
 
   fn agent_comments(
@@ -983,6 +989,8 @@ pub enum Body {
   /// Changed lines past [`LARGE_FILE_LINES`].
   Large(usize),
   Hunks,
+  /// A Markdown file's hunks drawn as Markdown.
+  Preview,
 }
 
 /// The inputs to [`body`].
@@ -997,12 +1005,15 @@ pub struct BodyInput<'a> {
   pub generated: bool,
   /// "Load diff" was clicked on the generated file.
   pub loaded_generated: bool,
+  /// The Markdown file shows its hunks drawn as Markdown.
+  pub preview: bool,
 }
 
 /// Whether the tab draws a diff for the file: a binary file shows a note
-/// and a deleted one a placeholder, so their hunks are not read.
+/// and a deleted one a placeholder, so their hunks are not read. A
+/// working-copy move has no edits to read.
 pub fn draws_hunks(path: &str, status: &str) -> bool {
-  !is_binary(path) && status != "D"
+  !is_binary(path) && status != "D" && status != "R"
 }
 
 /// Whether the card is its header alone ([`Body::Bare`]): the diff was read
@@ -1058,7 +1069,66 @@ pub fn body(input: &BodyInput) -> Body {
   if a + d > LARGE_FILE_LINES && !input.expanded_large {
     return Body::Large(a + d);
   }
+  if input.preview {
+    return Body::Preview;
+  }
   Body::Hunks
+}
+
+/// What a run of a hunk's lines did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+  Context,
+  Added,
+  Removed,
+}
+
+/// A hunk's lines as runs of Markdown, by what they did. Each run is drawn
+/// on its own, so a code fence a run leaves open is closed there and opened
+/// again in the next.
+pub fn markdown_runs(lines: &[String]) -> Vec<(Run, String)> {
+  let mut runs: Vec<(Run, String)> = Vec::new();
+  let mut fence: Option<&str> = None;
+  for line in lines {
+    let (run, text) = if let Some(text) = line.strip_prefix('+') {
+      (Run::Added, text)
+    } else if let Some(text) = line.strip_prefix('-') {
+      (Run::Removed, text)
+    } else if line.starts_with('\\') {
+      // "\ No newline at end of file"
+      continue;
+    } else {
+      (Run::Context, line.strip_prefix(' ').unwrap_or(line))
+    };
+    match runs.last_mut() {
+      Some((last, body)) if *last == run => {
+        body.push('\n');
+        body.push_str(text);
+      }
+      last => {
+        let mut body = String::new();
+        if let (Some(mark), Some((_, prev))) = (fence, last) {
+          prev.push('\n');
+          prev.push_str(mark);
+          body.push_str(mark);
+          body.push('\n');
+        }
+        body.push_str(text);
+        runs.push((run, body));
+      }
+    }
+    let trimmed = text.trim_start();
+    for mark in ["```", "~~~"] {
+      if trimmed.starts_with(mark) {
+        fence = match fence {
+          Some(open) if open == mark => None,
+          None => Some(mark),
+          open => open,
+        };
+      }
+    }
+  }
+  runs
 }
 
 /// Lines of every loaded working-copy diff, for the large-changeset gate.
@@ -1306,6 +1376,43 @@ pub fn section_label(region: &ConflictRegionView, role: ConflictLineRole) -> Opt
   }
 }
 
+/// A rename's new path, with the folders it shares with `old` shown as `…/`.
+pub fn renamed_to(old: &str, new: &str) -> String {
+  let shared: usize = old
+    .split_inclusive('/')
+    .zip(new.split_inclusive('/'))
+    .take_while(|(a, b)| a == b && a.ends_with('/'))
+    .map(|(a, _)| a.len())
+    .sum();
+  match new.get(shared..) {
+    Some(tail) if shared > 0 => format!("…/{tail}"),
+    _ => new.to_string(),
+  }
+}
+
+/// A file header's full path text, for a tooltip, when the header hides
+/// some of it: a rename shortened to `…/`, or text that `overflows` its box.
+pub fn path_tip(old: Option<&str>, path: &str, arrow: &str, overflows: bool) -> Option<String> {
+  let shortened = old.is_some_and(|old| renamed_to(old, path) != path);
+  (shortened || overflows).then(|| match old {
+    Some(old) => format!("{old} {arrow} {path}"),
+    None => path.trim_end_matches('/').to_string(),
+  })
+}
+
+/// `paths` and the path each moved file among them left, so an action on
+/// a move covers both sides.
+pub fn with_moved_from(paths: &[String], files: &[ChangedFile]) -> Vec<String> {
+  let mut all = paths.to_vec();
+  all.extend(
+    files
+      .iter()
+      .filter(|f| paths.contains(&f.path))
+      .filter_map(|f| f.old_path.clone()),
+  );
+  all
+}
+
 /// The Discard toast's description.
 pub fn discarded(paths: &[String]) -> String {
   match paths {
@@ -1337,6 +1444,57 @@ mod tests {
       old_path: None,
       mode_change: None,
     }
+  }
+
+  #[test]
+  fn an_action_on_a_moved_file_covers_the_path_it_left() {
+    let moved = ChangedFile {
+      path: "new/x.rs".into(),
+      status: "R".into(),
+      old_path: Some("old/x.rs".into()),
+      mode_change: None,
+    };
+    let listed = vec![file("a.rs"), moved];
+    assert_eq!(
+      with_moved_from(&["a.rs".into(), "new/x.rs".into()], &listed),
+      vec!["a.rs", "new/x.rs", "old/x.rs"]
+    );
+  }
+
+  #[test]
+  fn a_rename_shortens_the_folders_both_paths_share() {
+    assert_eq!(
+      renamed_to(
+        "pulumi/o11y-access/Pulumi.yaml",
+        "pulumi/o11y-team/Pulumi.yaml"
+      ),
+      "…/o11y-team/Pulumi.yaml"
+    );
+    assert_eq!(renamed_to("a/b/old.rs", "a/b/new.rs"), "…/new.rs");
+    assert_eq!(renamed_to("x/a.rs", "y/a.rs"), "y/a.rs");
+    assert_eq!(renamed_to("ab/c.rs", "abc/c.rs"), "abc/c.rs");
+  }
+
+  #[test]
+  fn a_path_heading_offers_its_full_text_only_when_some_is_hidden() {
+    assert_eq!(
+      path_tip(Some("src/old/x.ts"), "src/new/x.ts", "->", false).as_deref(),
+      Some("src/old/x.ts -> src/new/x.ts"),
+      "shortened to …/"
+    );
+    assert_eq!(path_tip(Some("x/a.rs"), "y/a.rs", "=>", false), None);
+    assert_eq!(
+      path_tip(Some("x/a.rs"), "y/a.rs", "=>", true).as_deref(),
+      Some("x/a.rs => y/a.rs")
+    );
+    assert_eq!(path_tip(None, "a.rs", "", false), None);
+    assert_eq!(path_tip(None, "a.rs", "", true).as_deref(), Some("a.rs"));
+  }
+
+  #[test]
+  fn a_working_copy_move_reads_no_hunks() {
+    assert!(!draws_hunks("new/x.rs", "R"));
+    assert!(draws_hunks("x.rs", "M"));
   }
 
   fn files(paths: &[&str]) -> Vec<ChangedFile> {
@@ -1521,6 +1679,7 @@ mod tests {
       expanded_large: false,
       generated: false,
       loaded_generated: false,
+      preview: false,
     };
     assert_eq!(body(&input("a.png", Some(&loaded))), Body::Collapsed);
     assert_eq!(body(&input("a.rs", None)), Body::Loading);
@@ -1535,6 +1694,76 @@ mod tests {
       ..input("a.rs", Some(&loaded))
     };
     assert_eq!(body(&deleted), Body::Deleted);
+  }
+
+  #[test]
+  fn body_previews_markdown_hunks_once_they_are_read() {
+    let loaded = FileHunks {
+      hunks: vec![hunk("@@ -1 +1 @@", &["+a"])].into(),
+      ..FileHunks::default()
+    };
+    let big = FileHunks {
+      hunks: vec![hunk("@@ -1 +1,251 @@", &["+a"; 251])].into(),
+      ..FileHunks::default()
+    };
+    let input = |status, data, preview| BodyInput {
+      path: "README.md",
+      status,
+      renamed: false,
+      data,
+      collapsed: false,
+      comment_activity: false,
+      expanded_large: false,
+      generated: false,
+      loaded_generated: false,
+      preview,
+    };
+    assert_eq!(body(&input("M", Some(&loaded), false)), Body::Hunks);
+    assert_eq!(body(&input("M", None, true)), Body::Loading);
+    assert_eq!(body(&input("M", Some(&loaded), true)), Body::Preview);
+    assert_eq!(body(&input("M", Some(&big), true)), Body::Large(251));
+    assert_eq!(body(&input("D", Some(&loaded), true)), Body::Deleted);
+  }
+
+  #[test]
+  fn markdown_runs_group_a_hunk_by_change() {
+    let lines: Vec<String> = [
+      " # Title",
+      "-old",
+      "+new",
+      "+more",
+      " tail",
+      "\\ No newline at end of file",
+    ]
+    .iter()
+    .map(|l| l.to_string())
+    .collect();
+    assert_eq!(
+      markdown_runs(&lines),
+      vec![
+        (Run::Context, "# Title".to_string()),
+        (Run::Removed, "old".to_string()),
+        (Run::Added, "new\nmore".to_string()),
+        (Run::Context, "tail".to_string()),
+      ]
+    );
+  }
+
+  #[test]
+  fn markdown_runs_close_a_code_fence_split_between_runs() {
+    let lines: Vec<String> = [" ```rust", "-let a = 1;", "+let a = 2;", " ```"]
+      .iter()
+      .map(|l| l.to_string())
+      .collect();
+    assert_eq!(
+      markdown_runs(&lines),
+      vec![
+        (Run::Context, "```rust\n```".to_string()),
+        (Run::Removed, "```\nlet a = 1;\n```".to_string()),
+        (Run::Added, "```\nlet a = 2;\n```".to_string()),
+        (Run::Context, "```\n```".to_string()),
+      ]
+    );
   }
 
   #[test]
@@ -1562,6 +1791,7 @@ mod tests {
       expanded_large: false,
       generated: true,
       loaded_generated: false,
+      preview: false,
     };
     assert_eq!(body(&generated), Body::Generated);
     let loaded = BodyInput {

@@ -471,37 +471,16 @@ fn clicking_the_list_background_clears_the_selection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn workspace_actions_appear_on_hover(cx: &mut TestAppContext) {
+fn workspace_rows_have_no_hover_actions(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
   h.hover("workspace-7");
-  h.click("workspace-7-start-agent");
-  h.hover("workspace-7");
-  h.click("workspace-7-open-shell");
-  h.hover("workspace-7");
-  h.click("workspace-7-stack");
-  assert_eq!(
-    h.sent(),
-    vec![
-      SidebarAction::StartAgent { id: Some(7) },
-      SidebarAction::OpenShell { id: Some(7) },
-      SidebarAction::Stack { id: Some(7) },
-    ]
-  );
-}
-
-#[gpui::test]
-fn long_workspace_title_truncates_before_hover_actions(cx: &mut TestAppContext) {
-  let title = "zn/intelligent-mayer-276u4-with-a-very-long-branch-name";
-  let mut h = Harness::new(cx, snapshot(vec![row(7, title, 0)]));
-  h.hover("workspace-7");
-  let title = h.bounds("workspace-7-title").expect("drawn");
-  let agent = h.bounds("workspace-7-start-agent").expect("drawn");
-  assert!(
-    title.right() <= agent.left(),
-    "title ends at {:?}, past the agent button at {:?}",
-    title.right(),
-    agent.left()
-  );
+  for button in [
+    "workspace-7-start-agent",
+    "workspace-7-open-shell",
+    "workspace-7-stack",
+  ] {
+    assert!(h.bounds(button).is_none(), "{button}");
+  }
 }
 
 #[gpui::test]
@@ -514,8 +493,6 @@ fn unavailable_actions_do_nothing(cx: &mut TestAppContext) {
   h.click("home-start-agent");
   h.hover("home");
   h.click("home-open-shell");
-  h.hover("workspace-7");
-  h.click("workspace-7-start-agent");
   assert!(h.sent().is_empty(), "sent {:?}", h.sent());
 }
 
@@ -1247,6 +1224,20 @@ fn project_button_opens_the_project_menu(cx: &mut TestAppContext) {
     panic!("{anchor:?}: not under the button");
   };
   assert_eq!(at, button);
+}
+
+#[gpui::test]
+fn opening_the_project_menu_hides_its_tooltip(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![]));
+  h.hover("project-button");
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  h.sidebar
+    .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("project-button")));
+  h.click("project-button");
+  assert_eq!(h.sent(), vec![SidebarAction::ProjectMenu]);
+  h.sidebar
+    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("project-button")));
 }
 
 /// Whether the project button reads as expanded, its menu open.

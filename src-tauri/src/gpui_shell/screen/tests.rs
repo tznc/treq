@@ -71,6 +71,10 @@ struct FakeHost {
   pr: workspace_data::PrCache,
   /// Syncing with the remote succeeds.
   synced: bool,
+  /// Pull requests by branch, over `pr` (the stack card's rows).
+  branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
+  /// The native GitHub stack the pull request is in.
+  gh_stack: Option<crate::github_stack::GhStack>,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -604,7 +608,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn pr_cache(&self, _: &str, branch: &str) -> workspace_data::PrCache {
     self.record(format!("read pr {branch}"));
-    self.pr.clone()
+    match self.branch_prs.get(branch) {
+      Some(pr) => workspace_data::PrCache {
+        pr: Some(pr.clone()),
+        ci: None,
+      },
+      None => self.pr.clone(),
+    }
   }
 
   fn push(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
@@ -630,8 +640,8 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
   }
 
-  fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
-    self.record(format!("rebase {branch}"));
+  fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {
+    self.record(format!("rebase {branch} onto {onto}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
   }
 
@@ -821,6 +831,11 @@ impl code_data::CodeHost for FakeHost {
   fn workspaces(&self, _: &str) -> Result<Vec<crate::local_db::Workspace>, String> {
     self.record("read workspaces".into());
     Ok(self.workspaces.clone())
+  }
+
+  fn github_stack(&self, _: &str, pr_number: u64) -> Option<crate::github_stack::GhStack> {
+    self.record(format!("read github stack {pr_number}"));
+    self.gh_stack.clone()
   }
 
   fn set_submodule_synced(&self, _: &str, path: &str, enabled: bool) -> Result<(), String> {
@@ -1163,6 +1178,11 @@ impl changes_data::ChangesHost for FakeHost {
 
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String> {
     self.record(format!("react {comment_id} {content} {on}"));
+    Ok(())
+  }
+
+  fn resolve_thread(&self, thread_id: &str) -> Result<(), String> {
+    self.record(format!("resolve thread {thread_id}"));
     Ok(())
   }
 

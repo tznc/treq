@@ -272,7 +272,7 @@ fn words(parts: &[(&str, bool)], p: &Palette) -> Div {
     for word in text.split_whitespace() {
       paragraph = paragraph.child(
         div()
-          .when(*mono, |this| this.font_family(theme::MONO_FONT))
+          .when(*mono, |this| this.map(ui::mono))
           .child(word.to_string()),
       );
     }
