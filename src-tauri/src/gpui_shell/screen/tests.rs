@@ -1073,7 +1073,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-
   fn stash_all(
     &self,
     _: &str,

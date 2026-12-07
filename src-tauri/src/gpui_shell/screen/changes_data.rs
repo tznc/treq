@@ -276,7 +276,6 @@ impl ChangesHost for Backend {
     }
   }
 
-
   fn stash_all(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<StashEntry, String> {
     match self.remote_containing(repo_path) {
       Some(remote) => remote.stash_changes(workspace_id),
