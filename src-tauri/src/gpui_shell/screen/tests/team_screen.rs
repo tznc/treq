@@ -331,3 +331,34 @@ fn a_refused_action_shows_why_on_its_team(cx: &mut TestAppContext) {
   );
   assert_eq!(card.invite_draft.as_deref(), Some("bob@example.com"));
 }
+
+#[gpui::test]
+fn with_teams_off_an_owner_sees_no_invites(cx: &mut TestAppContext) {
+  settings::set_test_invites_enabled(false);
+  let (mut h, section) = team_section(cx, Ok(acme("owner")));
+  let TeamSection::Loaded(orgs) = section else {
+    panic!("loaded: {section:?}");
+  };
+  assert_eq!(orgs[0].role, "Owner");
+  assert_eq!(orgs[0].invites, None);
+  assert_eq!(orgs[0].invite_draft, None);
+  let screen = h.rendered();
+  let org = screen.get_by_role(by::role(gpui::Role::Group).name("Acme"));
+  assert!(within(&org)
+    .query_by_role(by::role(gpui::Role::ListItem).name("cy@example.com"))
+    .is_none());
+}
+
+#[gpui::test]
+fn with_teams_off_invite_actions_send_nothing(cx: &mut TestAppContext) {
+  settings::set_test_invites_enabled(false);
+  let (mut h, host) = acting_as(cx, "owner", Ok(serde_json::json!({})));
+  settings_act(
+    &mut h,
+    field("teams.inviteEmail.o1", "cy@example.com".into()),
+  );
+  settings_act(&mut h, press("teams.invite.o1"));
+  settings_act(&mut h, press("teams.renew.i1"));
+  settings_act(&mut h, press("teams.revoke.i1"));
+  assert_eq!(host.writes(), Vec::<String>::new());
+}

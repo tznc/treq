@@ -39,6 +39,8 @@ use crate::gpui_shell::{
 
 mod team;
 pub use team::{InviteRow, MemberRow, OrgCard, TeamSection};
+#[cfg(test)]
+pub use team::set_test_invites_enabled;
 
 /// The repository setting the Linear API key is stored under.
 const LINEAR_API_KEY: &str = "linear_api_key";

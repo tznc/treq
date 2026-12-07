@@ -243,3 +243,36 @@ test("team projects: welcome page switcher with a teammate's synced project", as
     await stop(run);
   }
 });
+
+test("team invites: hidden in Settings > Account while the teams flag is off", async () => {
+  test.skip(process.env.QA_TEAM_PROJECTS !== "1", "needs QA_TEAM_PROJECTS=1 and the local Supabase stack");
+  const session = await signUp();
+  const org = seedTeam(session.user.id);
+  // A pending invite the owner would otherwise see.
+  psql(`insert into public.organization_invites (org_id, email, token_hash, expires_at)
+    values ('${org}', 'cy@example.com', '${randomBytes(32).toString("hex")}', now() + interval '1 day');`);
+  const run = await launch(session, true);
+  const { page } = run;
+  try {
+    await expect(page.getByRole("button", { name: /^Project: / })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
+    const acme = page.getByRole("group", { name: "Acme" });
+    await expect(acme).toBeVisible({ timeout: 30_000 });
+    await acme.scrollIntoViewIfNeeded();
+    await page.mouse.move(1000, 900);
+    await settle(page, 1500);
+    await expect(acme.getByText("cy@example.com")).toHaveCount(0);
+    await expect(acme.getByRole("button", { name: "Generate invite link" })).toHaveCount(0);
+    await capture(page, {
+      name: "23-team-projects-07-invites-hidden",
+      title: "Settings > Account: Acme card with the teams flag off",
+      expectations: [
+        "The Acme card shows the role, plan, seats and members",
+        "No 'Pending invites' list, no cy@example.com and no invite email field or 'Generate invite link' button",
+      ],
+    });
+  } finally {
+    await stop(run);
+  }
+});

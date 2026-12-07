@@ -32,6 +32,8 @@ pub use account::{
   MemberRow, OrgCard, ProcessRow, ProviderKeyRow, ProviderKeysSection, SignedIn, SizeOption,
   StatusTone, Subscription, TeamSection, UsageReport, User,
 };
+#[cfg(test)]
+pub use account::set_test_invites_enabled;
 
 use super::{
   agent_card::{self, CardAction},

@@ -7,6 +7,30 @@ use crate::core::teams::{Membership, TeamData, TEAM_EXTRA_SEAT_USD, TEAM_INCLUDE
 use std::collections::BTreeMap;
 use tauri_plugin_gpui::gpui::ClipboardItem;
 
+/// Invites ship behind the `teams` build flag (package.json `featureFlags`).
+/// It is compiled in, so users cannot turn it on; the organizations function
+/// also refuses invites unless TEAM_INVITES_ENABLED is set.
+#[cfg(not(test))]
+fn invites_enabled() -> bool {
+  native::feature_flag("teams")
+}
+
+#[cfg(test)]
+thread_local! {
+  /// Tests draw invites unless a test turns them off.
+  static TEST_INVITES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[cfg(test)]
+fn invites_enabled() -> bool {
+  TEST_INVITES.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub fn set_test_invites_enabled(on: bool) {
+  TEST_INVITES.with(|c| c.set(on));
+}
+
 /// What the Teams section's actions keep between draws.
 #[derive(Default)]
 pub(super) struct TeamActions {
@@ -158,6 +182,7 @@ fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
         .find(|m| m.user_id == data.user_id)
         .map(|m| m.role.as_str());
       let manager = matches!(mine, Some("owner" | "admin"));
+      let invites = manager && invites_enabled();
       let owner = mine == Some("owner");
       let subscription = data.subscriptions.iter().find(|s| s.owner_id == org.id);
       let count = members.len();
@@ -222,7 +247,7 @@ fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
             }
           })
           .collect(),
-        invites: manager.then(|| {
+        invites: invites.then(|| {
           data
             .invites
             .iter()
@@ -235,7 +260,7 @@ fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
             })
             .collect()
         }),
-        invite_draft: manager.then(|| actions.drafts.get(&org.id).cloned().unwrap_or_default()),
+        invite_draft: invites.then(|| actions.drafts.get(&org.id).cloned().unwrap_or_default()),
         pending: actions.pending,
         error: actions.errors.get(&org.id).cloned(),
         id: org.id,
@@ -361,6 +386,7 @@ impl SettingsView {
         }
       }
       (_, "teams.confirm.cancel") => actions.confirm = None,
+      ("invite" | "renew" | "copy" | "revoke", _) if !invites_enabled() => {}
       ("invite", _) => {
         let email = actions.drafts.get(org).map(|e| e.trim().to_string());
         if let Some(email) = email.filter(|e| !e.is_empty()) {
