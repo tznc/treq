@@ -11,7 +11,8 @@
     "remoteSsh": false,
     "devcontainers": false,
     "linearIntegration": false,
-    "cloudSandboxes": false
+    "cloudSandboxes": false,
+    "teams": false
   },
   "env": {
     "dev": {
