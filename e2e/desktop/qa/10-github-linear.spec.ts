@@ -162,6 +162,50 @@ test("github-linear: pull requests", async ({ page }) => {
   await settle(page, 800);
 });
 
+test("github-linear: edit a pull request's title and description", async ({ page }) => {
+  await github(page);
+  await page.mouse.click(PRS_TAB.x, PRS_TAB.y);
+  await settle(page, 1500);
+  await page.mouse.click(FIRST_ROW.x, FIRST_ROW.y);
+  await expect(page.getByRole("button", { name: "Edit description" })).toBeVisible();
+  await settle(page, 1500);
+  await capture(page, {
+    name: "10-github-pr-text",
+    title: "Pull request: title and description with their pencils",
+    expectations: [
+      "A pencil follows the wrapped title, before Review changes / Open workspace / Open in web",
+      "The description card has a pencil at its top right",
+    ],
+  });
+  await page.getByRole("button", { name: "Edit description" }).click();
+  await expect(page.getByRole("textbox", { name: "Pull request description" })).toBeVisible();
+  await page.keyboard.type(" Edited here.");
+  await settle(page, 600);
+  await capture(page, {
+    name: "10-github-pr-description-editing",
+    title: "Pull request: description editor open",
+    expectations: [
+      "The card shows a multi-line editor with the description's text",
+      "Cancel and Save sit right-aligned under it, as on the Code tab",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await settle(page, 600);
+  await page.getByRole("button", { name: "Edit title" }).click();
+  await settle(page, 600);
+  await capture(page, {
+    name: "10-github-pr-title-editing",
+    title: "Pull request: title editor open",
+    expectations: [
+      "The title is a full-width input in the heading's size",
+      "Cancel and Save follow it in the heading row",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await settle(page, 600);
+  await expect(page.getByRole("button", { name: "Edit title" })).toBeVisible();
+});
+
 test("github-linear: new pull request", async ({ page }) => {
   await github(page);
   await page.mouse.click(PRS_TAB.x, PRS_TAB.y);
