@@ -123,7 +123,7 @@ impl Popover {
           div()
             .min_w_0()
             .truncate()
-            .when(mono, |this| this.font_family(theme::MONO_FONT))
+            .when(mono, |this| this.map(ui::mono))
             .child(value),
         )
     };

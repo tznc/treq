@@ -19,7 +19,7 @@ Run two or more Claude Code sessions on the same repository, each on its own bra
 
 ## CLI-first setup with git worktrees
 
-Fetch current `main`, then create one worktree per task:
+Fetch current `main`, then create one [worktree](/learn/concepts/git/git-worktrees) per task:
 
 ```bash
 git fetch origin
@@ -61,6 +61,8 @@ git push -u origin agent/payments-retry
 
 Open a pull request, review it, and only then start another large task for the same reviewer.
 
+If you would rather manage sessions in windows than terminal tabs, [Claude Code GUI options](/compare/claude-code-gui) compares the desktop apps that create the worktrees for you.
+
 ## Setup with Treq workspaces
 
 In Treq, create one workspace per task from the dashboard. Each workspace gets a directory under `.treq/workspaces/` and its own bookmark. Start a Claude Code session from the workspace so the process inherits that working directory.
@@ -71,7 +73,7 @@ See [Agent Sessions](/docs/concepts/agent-sessions) and [Workspaces](/docs/conce
 
 **Both sessions share the home checkout.** Symptoms include interleaved edits, unexpected `git status`, and agents fighting over the same file. Fix by moving each session into its own worktree before continuing.
 
-**Same branch checked out twice.** Git blocks a second worktree on the same local branch. Use unique branch names per session.
+**Same branch checked out twice.** Git blocks a second worktree on the same local branch with [`fatal: branch is already used by worktree`](/learn/answers/worktrees/branch-already-used-by-worktree). Use unique branch names per session.
 
 **Stale base after the other PR merges.** Rebase the remaining worktree:
 
@@ -100,7 +102,11 @@ git branch -d agent/payments-retry agent/search-filters
 
 ## Related
 
-- [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai)
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents)
+- [Run Parallel Agents in OpenCode and Zed](./run-parallel-agents-in-opencode-and-zed.md)
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code)
+- [Run Claude Code on a Remote Machine over SSH](./claude-code-remote-ssh.md)
+- [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks)
+- [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp)

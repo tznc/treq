@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, settle } from "./helpers.ts";
+import { focusMain, mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 
@@ -79,4 +79,65 @@ test("file browser: drag across code selects and copies its text", async ({ page
   }).toString();
   // Line 2 is blank: the copy keeps it.
   expect(copied).toMatch(/^# event-bus\n\nLorem ipsum /);
+});
+
+// The home repository has no workspace; its comments are kept all the same.
+// Sidebar rows are named by workspace title, so this opens rows directly.
+const WORKSPACE = "feat: ingest Discord and Slack events";
+
+async function openRow(page: Page, name: string) {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  await expect(row(page, name).first()).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press("Escape");
+  await row(page, name).first().click();
+  await page.getByTestId("workspace-tab-overview").click();
+  await settle(page, 1500);
+}
+
+async function openHomeReadmeCode(page: Page) {
+  await openRow(page, "main");
+  await page.keyboard.press(`${mod}+p`);
+  const search = page.getByRole("textbox", { name: "Go to file…" });
+  await expect(search).toBeVisible();
+  await search.fill("README");
+  await settle(page, 800);
+  await page.keyboard.press("Enter");
+  await settle(page, 1500);
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 800);
+}
+
+test("file browser: a comment in the home repository stays", async ({ page }) => {
+  await openHomeReadmeCode(page);
+  const line = await gutter(page, 1);
+  await page.mouse.move(line.x + line.width / 2, line.y + line.height / 2);
+  await settle(page, 300);
+  await page.getByTestId("add-comment-1").click();
+  await page.keyboard.type("Say who this is for");
+  await page.getByTestId("comment-submit").click();
+  await settle(page, 1200);
+  await expect(page.getByText("1 comment pending")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  await capture(page, {
+    name: "35-file-browser-03-home-comment",
+    title: "Comment on line 1 of README.md in the home repository",
+    expectations: [
+      "The comment 'Say who this is for' shows under line 1, which has the commented fill",
+      "The review bar reads '1 comment pending'",
+    ],
+  });
+
+  await openRow(page, WORKSPACE);
+  await openHomeReadmeCode(page);
+  await expect(page.getByText("1 comment pending")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  await capture(page, {
+    name: "35-file-browser-04-home-comment-kept",
+    title: "Back in the home repository after visiting a workspace",
+    expectations: [
+      "The comment 'Say who this is for' is still under line 1 of README.md",
+      "The review bar still reads '1 comment pending'",
+    ],
+  });
 });

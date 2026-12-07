@@ -36,9 +36,9 @@ use super::{
 
 /// A dropdown's gap below its button: `sideOffset={4}`.
 const DROPDOWN_OFFSET: f32 = 4.;
-/// Between a button and the menu it opens: tighter, so the two read as one
-/// control.
-const BUTTON_MENU_OFFSET: f32 = 2.;
+/// Between a button and the menu it opens: the design system's full-width
+/// dropdown gap.
+const BUTTON_MENU_OFFSET: f32 = ui::picker::MENU_GAP;
 /// A popup's corners: `rounded-md`.
 const POPUP_RADIUS: gpui::Rems = gpui::Rems(0.375);
 /// Room around a popup's box for its shadow.
@@ -426,6 +426,7 @@ pub type PopupSink = Rc<dyn Fn(PopupRequest, &mut App)>;
 pub enum MenuIcon {
   Archive,
   ArrowRightLeft,
+  Bot,
   Check,
   Copy,
   FileDiff,
@@ -435,12 +436,15 @@ pub enum MenuIcon {
   FolderPlus,
   FolderSearch,
   GitBranch,
+  #[serde(rename = "layers-2")]
+  Layers,
   Link,
   #[serde(rename = "git-pull-request-closed")]
   PrClosed,
   Pencil,
   RotateCcw,
   Settings,
+  Terminal,
   #[serde(rename = "trash-2")]
   Trash2,
 }
@@ -449,6 +453,7 @@ impl MenuIcon {
   fn path(self) -> &'static str {
     match self {
       MenuIcon::Archive => theme::ICON_ARCHIVE,
+      MenuIcon::Bot => theme::ICON_BOT,
       MenuIcon::Copy => theme::ICON_COPY,
       MenuIcon::Check => theme::ICON_CHECK,
       MenuIcon::FolderOpen => theme::ICON_FOLDER_OPEN,
@@ -459,11 +464,13 @@ impl MenuIcon {
       MenuIcon::Globe => theme::ICON_GLOBE,
       MenuIcon::MessageSquare => theme::ICON_MESSAGE,
       MenuIcon::GitBranch => theme::ICON_BRANCH,
+      MenuIcon::Layers => theme::ICON_LAYERS,
       MenuIcon::Link => theme::ICON_LINK,
       MenuIcon::PrClosed => theme::ICON_PR_CLOSED,
       MenuIcon::Pencil => theme::ICON_PENCIL,
       MenuIcon::RotateCcw => theme::ICON_ROTATE_CCW,
       MenuIcon::Settings => theme::ICON_SETTINGS,
+      MenuIcon::Terminal => theme::ICON_TERMINAL,
       MenuIcon::Trash2 => theme::ICON_TRASH,
     }
   }
@@ -987,7 +994,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
           .flex()
           .items_center()
           .gap_1p5()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .child(
             svg()
               .path(theme::ICON_BRANCH)
@@ -1030,7 +1037,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
           .child(title.clone()),
       )
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .flex()
           .flex_col()
           .gap_0p5()

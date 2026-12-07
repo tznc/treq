@@ -3622,7 +3622,7 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .py_1p5()
-                    .child(div().font_family(theme::MONO_FONT).child(name.clone()))
+                    .child(div().map(ui::mono).child(name.clone()))
                     .child(div().text_color(p.muted_foreground).child(if *private {
                       "Private"
                     } else {

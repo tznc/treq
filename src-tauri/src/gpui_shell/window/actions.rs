@@ -213,6 +213,14 @@ impl Model {
         self.open_linear();
         done()
       }
+      SidebarAction::Back => {
+        self.go(true);
+        done()
+      }
+      SidebarAction::Forward => {
+        self.go(false);
+        done()
+      }
       SidebarAction::StartAgent { id } => {
         if id.is_some() && find(*id).is_none() {
           return done();
@@ -372,7 +380,11 @@ impl Model {
 
   /// `useGpuiGithubScreen`'s presses, which navigate within the view.
   fn github_press(&mut self, name: &str, arg: &str, data: &Data) -> Handled {
-    let repo = self.repo().to_string();
+    let repo = match &self.page {
+      Page::Github(github) => self.github_repo(github, data),
+      _ => self.repo().to_string(),
+    };
+    let repos = self.project_repos(data);
     let number = arg.parse::<i64>().ok();
     match name {
       "github.openWorkspace" | "github.openLogs" => {
@@ -424,6 +436,14 @@ impl Model {
         github.creating = false;
       }
       "github.review" => github.review = number,
+      "github.repo" => {
+        if !repos.iter().any(|r| r == arg) {
+          return done();
+        }
+        github.repo = Some(arg.into());
+        github.selected = None;
+        github.creating = false;
+      }
       _ => return None,
     }
     done()
@@ -1489,6 +1509,36 @@ mod tests {
       effect,
       Effect::StartAgent { select: false, name: Some(name), .. } if name == "AI Review"
     )));
+  }
+
+  #[test]
+  fn the_github_view_switches_between_the_projects_repositories() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/docs".into(),
+      exists: true,
+    }]);
+    model.open_github();
+    model.screen_action(&press("github.select:3"), &data);
+    model.screen_action(&press("github.repo:/docs"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      (github.repo.as_deref(), github.selected),
+      (Some("/docs"), None),
+      "the other repository's list, nothing open"
+    );
+    assert_eq!(model.repo(), "/repo", "only the GitHub view moves");
+    model.screen_action(&press("github.repo:/elsewhere"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      github.repo.as_deref(),
+      Some("/docs"),
+      "a path outside the project is ignored"
+    );
   }
 
   #[test]

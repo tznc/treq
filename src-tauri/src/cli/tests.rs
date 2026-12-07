@@ -2213,3 +2213,18 @@ fn a_missing_repo_comes_from_the_current_workspace() {
     Some("/srv/r")
   );
 }
+
+#[test]
+fn workspace_update_rejects_the_metadata_flag() {
+  let error = parse_remote_command_request(
+    "workspace",
+    &remote_matches(&[
+      ("action", "update"),
+      ("repo", "/tmp/r"),
+      ("workspace", "1"),
+      ("metadata", r#"{"last_rebased_target_commit":"abc"}"#),
+    ]),
+  )
+  .unwrap_err();
+  assert!(error.starts_with("invalid_arguments:"), "{error}");
+}

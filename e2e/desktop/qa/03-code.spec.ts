@@ -52,6 +52,19 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     ],
   });
 
+  // The fake gh puts the demo's stacked pull requests in GitHub stack #7.
+  await expect(
+    page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ }),
+  ).toBeVisible();
+  await capture(page, {
+    name: "03-code-stack-github",
+    title: "Stack card: level button and pull request badges",
+    expectations: [
+      "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
+      "Each stack row with a pull request shows its number as a green badge (#412, #418)",
+    ],
+  });
+
   const alerts = page.getByRole("button", { name: /^Alerts/ });
   await alerts.click();
   const conflicts = page.getByRole("alert", { name: "1 file has conflicts" });
@@ -135,6 +148,34 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
       "Rendered Markdown (headings, no line numbers); Preview selected in the Code/Preview toggle",
     ],
   });
+
+  // Cmd+F searches the rendered preview: "ingest" shows twice in it.
+  await page.keyboard.press(`${mod}+f`);
+  const find = page.getByRole("textbox", { name: "Find" });
+  await expect(find).toBeVisible();
+  await page.keyboard.type("ingest");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-file-view-preview-find",
+    title: "File view: find in the Markdown preview",
+    expectations: [
+      "Find bar top right of the preview reads '1 of 2'",
+      "Both 'ingest' words in the rendered text are highlighted, the first stronger",
+    ],
+  });
+  await page.keyboard.press("Enter");
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-file-view-preview-find-next",
+    title: "File view: next match in the Markdown preview",
+    expectations: [
+      "Find bar reads '2 of 2'",
+      "The 'ingest' in the Packages list is now the stronger highlight",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
   await page.getByTestId("markdown-code").click();
   await settle(page, 1000);
   await capture(page, {
