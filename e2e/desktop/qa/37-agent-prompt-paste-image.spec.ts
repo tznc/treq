@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openWorkspace, settle } from "./helpers.ts";
+import { focusMain, mod, settle } from "./helpers.ts";
 
 const IMAGE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -28,7 +28,11 @@ function copyText(text: string): void {
 }
 
 test("agent prompt: pasting an image attaches its path", async ({ page }) => {
-  await openWorkspace(page, "feat/keyvalues-cache");
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
+  await expect(page.getByRole("button", { name: "Command palette" })).toBeVisible({
+    timeout: 60_000,
+  });
   await page.keyboard.press(`${mod}+i`);
   await expect(page.getByRole("dialog", { name: "Start a new agent session" })).toBeVisible();
   const task = page.getByRole("textbox", { name: "Describe a task…" }).last();
