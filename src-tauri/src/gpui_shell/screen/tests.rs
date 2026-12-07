@@ -620,7 +620,7 @@ impl workspace_data::WorkspaceHost for FakeHost {
   }
 
   fn push(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
-    self.record(format!("header push {workspace_id:?}"));
+    self.record(format!("push {workspace_id:?}"));
     workspace_data::Outcome::ok("Pushed to remote", "Changes pushed".into())
   }
 
@@ -1073,10 +1073,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
-  }
 
   fn stash_all(
     &self,

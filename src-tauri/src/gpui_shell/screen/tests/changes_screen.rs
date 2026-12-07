@@ -473,7 +473,7 @@ fn changes_tab_commit_and_push_pushes_from_the_header(cx: &mut TestAppContext) {
   h.pick("Commit and push");
   let writes = host.writes();
   let commit = writes.iter().position(|w| w == "commit Some(7) \"Fix\"");
-  let push = writes.iter().position(|w| w == "header push Some(7)");
+  let push = writes.iter().position(|w| w == "push Some(7)");
   assert!(commit.is_some() && commit < push, "{writes:?}");
 }
 

@@ -838,7 +838,7 @@ pub fn workspace_view(
           at,
         }),
       disabled: busy,
-      spinning: matches!(pending, Pending::Sync | Pending::Reset),
+      spinning: matches!(pending, Pending::Push | Pending::Sync | Pending::Reset),
     }),
     checks,
     // A remote workspace can't merge; its capability notice says why.

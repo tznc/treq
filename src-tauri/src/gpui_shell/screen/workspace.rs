@@ -1924,7 +1924,7 @@ fn archives(action: &ScreenAction) -> bool {
 
 /// The header's actions the Code tab's stack card presses.
 fn header_press(action: &ScreenAction) -> bool {
-  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr"))
+  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr" | "workspace.push"))
 }
 
 fn launches(action: &ScreenAction) -> bool {
