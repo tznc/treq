@@ -1687,13 +1687,17 @@ impl Sidebar {
         )
         // The PR's review decision: a pip hanging off the bottom-right corner.
         .when_some(row.review, |this, review| {
-          let (name, color) = match review {
-            ReviewPip::Approved => ("approved", palette.success),
-            ReviewPip::ChangesRequested => ("changes-requested", palette.pr_closed),
+          let (name, label, color) = match review {
+            ReviewPip::Approved => ("approved", "PR approved", palette.success),
+            ReviewPip::ChangesRequested => {
+              ("changes-requested", "Changes requested", palette.pr_closed)
+            }
           };
           this.child(
             div()
               .selector(format!("{prefix}workspace-{id}-{name}"))
+              .role(Role::Image)
+              .aria_label(label)
               .absolute()
               .right(px(-4.))
               .bottom(px(-3.))

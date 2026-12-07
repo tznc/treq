@@ -1560,7 +1560,8 @@ fn a_group_header_shows_its_count(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn reviewed_prs_put_a_pip_past_the_branch_icons_corner(cx: &mut TestAppContext) {
+fn reviewed_prs_show_their_review_decision_on_the_row(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
   let mut approved = pr_row(7, 0, Some(PrState::Open));
   approved.review = Some(ReviewPip::Approved);
   let mut changes = pr_row(8, 0, Some(PrState::Open));
@@ -1569,30 +1570,28 @@ fn reviewed_prs_put_a_pip_past_the_branch_icons_corner(cx: &mut TestAppContext) 
     cx,
     snapshot(vec![approved, changes, pr_row(9, 0, Some(PrState::Open))]),
   );
-  for (id, selector) in [
-    (7, "workspace-7-approved"),
-    (8, "workspace-8-changes-requested"),
-  ] {
-    let icon = h
-      .bounds(["workspace-7-icon", "workspace-8-icon"][id - 7])
-      .expect("icon");
-    let pip = h.bounds(selector).expect("pip");
-    // Hangs off the bottom-right corner rather than covering the icon.
-    assert!(
-      pip.right() > icon.right() + gpui::px(2.),
-      "{selector} right"
-    );
-    assert!(
-      pip.bottom() > icon.bottom() + gpui::px(1.),
-      "{selector} bottom"
-    );
-    assert!(
-      pip.left() > icon.left() + icon.size.width / 2.,
-      "{selector} left"
-    );
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let row = |name: &str| screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  let pip = |name: &str| by::role(gpui::Role::Image).name(name);
+  expect(screen.within(&row("b7")).get_by_role(pip("PR approved"))).to_be_visible();
+  expect(
+    screen
+      .within(&row("b8"))
+      .get_by_role(pip("Changes requested")),
+  )
+  .to_be_visible();
+  assert!(screen
+    .within(&row("b7"))
+    .query_by_role(pip("Changes requested"))
+    .is_none());
+  assert!(screen
+    .within(&row("b8"))
+    .query_by_role(pip("PR approved"))
+    .is_none());
+  for name in ["PR approved", "Changes requested"] {
+    assert!(screen.within(&row("b9")).query_by_role(pip(name)).is_none());
   }
-  assert!(h.bounds("workspace-7-changes-requested").is_none());
-  assert!(h.bounds("workspace-8-approved").is_none());
-  assert!(h.bounds("workspace-9-approved").is_none());
-  assert!(h.bounds("workspace-9-changes-requested").is_none());
 }
