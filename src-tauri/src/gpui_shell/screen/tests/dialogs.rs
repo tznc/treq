@@ -476,6 +476,63 @@ fn agent_prompt_suggests_files_for_mentions(cx: &mut TestAppContext) {
   );
 }
 
+fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, FakeHost) {
+  let mut modal = agent_modal();
+  modal["initialPrompt"] = serde_json::Value::Null;
+  let (mut h, host) = modal_harness(cx, FakeHost::default(), modal);
+  h.click("agent-task-input");
+  (h, host)
+}
+
+#[gpui::test]
+fn agent_prompt_attaches_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
+  let (mut h, host) = empty_agent_prompt(cx);
+  h.cx
+    .write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+      gpui::ImageFormat::Png,
+      b"\x89PNG\r\n\x1a\n\0\0\0\0".to_vec(),
+    )));
+  h.cx.simulate_keystrokes("cmd-v");
+  h.cx.run_until_parked();
+  assert!(
+    host
+      .calls()
+      .contains(&"save pasted image (12 bytes)".to_string()),
+    "{:?}",
+    host.calls()
+  );
+  assert_eq!(
+    agent_view(&h, |v| v.task_text.clone()),
+    "'/tmp/treq-pasted-images/paste-1.png' "
+  );
+}
+
+#[gpui::test]
+fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
+  let (mut h, _) = empty_agent_prompt(cx);
+  let at = h
+    .rendered()
+    .get_by_role(gpui_testing_library::by::role(gpui::Role::MultilineTextInput).name("Describe a task…"))
+    .bounds()
+    .center();
+  let paths = gpui::ExternalPaths(
+    ["/tmp/a b.png".into(), "/tmp/c.txt".into()]
+      .into_iter()
+      .collect(),
+  );
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: at,
+    paths,
+  });
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: at });
+  h.cx.run_until_parked();
+  assert_eq!(
+    agent_view(&h, |v| v.task_text.clone()),
+    "'/tmp/a b.png' '/tmp/c.txt' "
+  );
+}
+
 #[gpui::test]
 fn agent_prompt_waits_while_react_starts_the_session(cx: &mut TestAppContext) {
   let mut modal = agent_modal();

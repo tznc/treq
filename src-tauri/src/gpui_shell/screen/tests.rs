@@ -1807,6 +1807,10 @@ impl modal::ModalsHost for FakeHost {
     self.record(format!("export stash {id}"));
     Ok(format!("patch of stash {id}"))
   }
+
+  fn write_pasted_image(&self, _: &str, bytes: &[u8]) -> Result<String, String> {
+    terminal_data::TerminalHost::write_pasted_image(self, bytes)
+  }
 }
 
 impl checklist::ToolsHost for FakeHost {
