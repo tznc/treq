@@ -476,7 +476,7 @@ fn agent_prompt_suggests_files_for_mentions(cx: &mut TestAppContext) {
   );
 }
 
-fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, FakeHost) {
+fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>) {
   let mut modal = agent_modal();
   modal["initialPrompt"] = serde_json::Value::Null;
   let (mut h, host) = modal_harness(cx, FakeHost::default(), modal);
@@ -492,7 +492,7 @@ fn agent_prompt_attaches_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
       gpui::ImageFormat::Png,
       b"\x89PNG\r\n\x1a\n\0\0\0\0".to_vec(),
     )));
-  h.cx.simulate_keystrokes("cmd-v");
+  h.cx.simulate_keystrokes("secondary-v");
   h.cx.run_until_parked();
   assert!(
     host
@@ -512,7 +512,9 @@ fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
   let (mut h, _) = empty_agent_prompt(cx);
   let at = h
     .rendered()
-    .get_by_role(gpui_testing_library::by::role(gpui::Role::MultilineTextInput).name("Describe a task…"))
+    .get_by_role(
+      gpui_testing_library::by::role(gpui::Role::MultilineTextInput).name("Describe a task…"),
+    )
     .bounds()
     .center();
   let paths = gpui::ExternalPaths(

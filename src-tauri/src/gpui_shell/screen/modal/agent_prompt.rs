@@ -20,8 +20,8 @@ use gpui_kit::component::{
 };
 use serde::Deserialize;
 use tauri_plugin_gpui::gpui::{
-  self, deferred, div, prelude::*, Context, Entity, FontWeight, SharedString, Stateful,
-  Subscription, Task, Window,
+  self, deferred, div, prelude::*, Context, Entity, ExternalPaths, FontWeight, SharedString,
+  Stateful, Subscription, Task, Window,
 };
 
 use super::{fuzzy_matches, Env};
@@ -664,18 +664,38 @@ impl AgentPromptView {
       let Some(files) = files.filter(|f| !f.is_empty()) else {
         return;
       };
-      let insertion = format!(
-        "{} ",
-        files
-          .iter()
-          .map(|p| format!("'{p}'"))
-          .collect::<Vec<_>>()
-          .join(" ")
-      );
       this
-        .update(cx, |view, cx| {
-          view.insert = Some(insertion);
-          cx.notify();
+        .update(cx, |view, cx| view.attach_paths(&files, cx))
+        .ignore_closed();
+    })
+    .detach();
+  }
+
+  /// Puts `paths` in the prompt quoted, as the agent reads attachments.
+  fn attach_paths(&mut self, paths: &[String], cx: &mut Context<Self>) {
+    if paths.is_empty() {
+      return;
+    }
+    let quoted: Vec<String> = paths.iter().map(|p| format!("'{p}'")).collect();
+    self.insert = Some(format!("{} ", quoted.join(" ")));
+    cx.notify();
+  }
+
+  /// A pasted image is saved to a file, then attached by its path.
+  fn attach_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    let (host, repo) = (self.env.host.clone(), self.route.repo_path.clone());
+    cx.spawn(async move |this, cx| {
+      let saved = cx
+        .background_spawn(async move { host.write_pasted_image(&repo, &bytes) })
+        .await;
+      this
+        .update(cx, |view, cx| match saved {
+          Ok(path) => view.attach_paths(&[path], cx),
+          Err(err) => view.env.notify(
+            Toast::error("Failed to paste the image")
+              .description(err)
+              .into(),
+          ),
         })
         .ignore_closed();
     })
@@ -1028,8 +1048,10 @@ impl AgentPromptView {
   ) -> impl IntoElement {
     let task = self.task_input(window, cx);
     let border = if self.focused { p.primary } else { p.border };
+    let p_primary = p.primary;
     let mention = self.mention.clone().filter(|m| !m.results.is_empty());
     let issue = self.issue.clone();
+    let view = cx.weak_entity();
     div().selector("agent-task-input").w_full().child(
       div()
         .id("task-card")
@@ -1042,6 +1064,10 @@ impl AgentPromptView {
         .relative()
         .flex()
         .flex_col()
+        .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(p_primary))
+        .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
+          view.attach_paths(&paths_of(paths), cx);
+        }))
         .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
           if view.mention_open() {
             view.step_mention(1, cx);
@@ -1094,7 +1120,28 @@ impl AgentPromptView {
               Textarea::new(&task)
                 .appearance(false)
                 .bordered(false)
-                .xsmall(),
+                .xsmall()
+                .on_paste(move |item, _, cx| {
+                  // Text pastes as text; an image or copied files attach by path.
+                  if item.text().is_some_and(|t| !t.is_empty()) {
+                    return false;
+                  }
+                  let pasted = item.entries().iter().find_map(|entry| match entry {
+                    gpui::ClipboardEntry::Image(image) => Some(Err(image.bytes.clone())),
+                    gpui::ClipboardEntry::ExternalPaths(paths) => Some(Ok(paths_of(paths))),
+                    gpui::ClipboardEntry::String(_) => None,
+                  });
+                  let Some(pasted) = pasted else {
+                    return false;
+                  };
+                  view
+                    .update(cx, |view, cx| match pasted {
+                      Ok(paths) => view.attach_paths(&paths, cx),
+                      Err(bytes) => view.attach_image(bytes, cx),
+                    })
+                    .ignore_closed();
+                  true
+                }),
               TextSize::Sm,
             )),
         )
@@ -1431,4 +1478,12 @@ impl Render for AgentPromptView {
       .child(card)
       .children(self.file_picker.clone())
   }
+}
+
+fn paths_of(paths: &ExternalPaths) -> Vec<String> {
+  paths
+    .paths()
+    .iter()
+    .map(|p| p.to_string_lossy().to_string())
+    .collect()
 }
