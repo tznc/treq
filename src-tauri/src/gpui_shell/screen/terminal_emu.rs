@@ -454,6 +454,10 @@ impl Emulator {
     true
   }
 
+  pub fn link_at(&self, _line: usize, _col: usize) -> Option<String> {
+    None
+  }
+
   pub fn clear_find(&mut self) {
     if self.found.take().is_some() {
       self.term.selection = None;
@@ -1060,6 +1064,64 @@ mod tests {
     assert!(!emu.find("zzz", true));
     emu.clear_find();
     assert_eq!(emu.selection_text(), None);
+  }
+
+  #[test]
+  fn finds_the_url_under_a_cell() {
+    let mut emu = Emulator::new(40, 3);
+    emu.feed(b"see https://example.com/a?b=1. ok");
+    let url = Some("https://example.com/a?b=1".to_string());
+    assert_eq!(emu.link_at(0, 4), url);
+    assert_eq!(emu.link_at(0, 20), url);
+    assert_eq!(emu.link_at(0, 1), None);
+    assert_eq!(emu.link_at(0, 31), None);
+  }
+
+  #[test]
+  fn leaves_out_a_markdown_links_closing_paren() {
+    let mut emu = Emulator::new(60, 2);
+    emu.feed(b"[a](https://x.dev/wiki/A_(b)) and (https://x.dev/c)");
+    assert_eq!(emu.link_at(0, 10).as_deref(), Some("https://x.dev/wiki/A_(b)"));
+    assert_eq!(emu.link_at(0, 40).as_deref(), Some("https://x.dev/c"));
+  }
+
+  #[test]
+  fn follows_a_url_the_terminal_wrapped() {
+    let mut emu = Emulator::new(20, 3);
+    emu.feed(b"go https://example.com/long/path done");
+    let url = Some("https://example.com/long/path".to_string());
+    assert_eq!(emu.link_at(0, 5), url);
+    assert_eq!(emu.link_at(1, 3), url);
+    assert_eq!(emu.link_at(1, 12), None);
+  }
+
+  /// Claude Code wraps long lines itself, so a URL breaks at the edge and
+  /// goes on after the next row's indent.
+  #[test]
+  fn follows_a_url_the_program_wrapped() {
+    let mut emu = Emulator::new(20, 3);
+    emu.feed(b"  https://example.co\r\n  m/path) next\r\n  done");
+    let url = Some("https://example.com/path".to_string());
+    assert_eq!(emu.link_at(0, 5), url);
+    assert_eq!(emu.link_at(1, 3), url);
+    assert_eq!(emu.link_at(1, 0), None);
+    assert_eq!(emu.link_at(2, 3), None);
+  }
+
+  #[test]
+  fn opens_osc_8_hyperlinks() {
+    let mut emu = Emulator::new(40, 2);
+    emu.feed(b"read \x1b]8;;https://a.dev/x\x1b\\Rules.sync\x1b]8;;\x1b\\ now");
+    assert_eq!(emu.link_at(0, 7).as_deref(), Some("https://a.dev/x"));
+    assert_eq!(emu.link_at(0, 17), None);
+  }
+
+  #[test]
+  fn finds_links_in_scrollback() {
+    let mut emu = Emulator::new(30, 2);
+    emu.feed(b"https://a.dev/old\r\nb\r\nc\r\nd");
+    emu.scroll(3);
+    assert_eq!(emu.link_at(0, 2).as_deref(), Some("https://a.dev/old"));
   }
 
   #[test]
