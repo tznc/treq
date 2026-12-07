@@ -174,6 +174,28 @@ mod tests {
       .map_err(|e| e.to_string())
   }
 
+  #[test]
+  fn comment_versions_apply_where_an_earlier_build_added_the_columns() {
+    // A development build shipped this migration under an older version.
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE agent_review_comments (id TEXT);
+         ALTER TABLE agent_review_comments ADD COLUMN version TEXT;",
+      )
+      .unwrap();
+    comment_versions::apply(&conn).unwrap();
+    comment_versions::apply(&conn).unwrap();
+    let columns: Vec<String> = conn
+      .prepare("SELECT name FROM pragma_table_info('agent_review_comments')")
+      .unwrap()
+      .query_map([], |row| row.get(0))
+      .unwrap()
+      .collect::<Result<_, _>>()
+      .unwrap();
+    assert_eq!(columns, ["id", "version", "outdated"]);
+  }
+
   // Versions past 2038, which no longer fit `PRAGMA user_version`.
   const A: i64 = 2_200_000_000;
   const B: i64 = 2_200_000_100;
