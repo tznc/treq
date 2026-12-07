@@ -365,9 +365,11 @@ pub fn workspace_action_items(id: i64, agent: bool, shell: bool) -> Vec<MenuItem
 
 /// The menu for several selected workspaces of `repo_path`: every item
 /// acts on all of them, and copies join their texts with newlines.
+/// `pr_urls` holds the links of those that have a pull request.
 pub fn workspaces_items(
   workspaces: &[Workspace],
   repo_path: &str,
+  pr_urls: &[String],
   editors: EditorApps,
 ) -> Vec<MenuItem> {
   let lines = |text: fn(&Workspace, &str) -> String| {
@@ -378,12 +380,21 @@ pub fn workspaces_items(
       .join("\n")
   };
   let full: Vec<String> = workspaces.iter().map(full_workspace_path).collect();
-  let mut items = vec![
-    MenuItem::item(
-      "Copy branch names",
-      MenuAction::Copy(lines(|w, _| w.branch_name.clone())),
-    )
-    .icon(MenuIcon::GitBranch),
+  let mut items = vec![MenuItem::item(
+    "Copy branch names",
+    MenuAction::Copy(lines(|w, _| w.branch_name.clone())),
+  )
+  .icon(MenuIcon::GitBranch)];
+  if !pr_urls.is_empty() {
+    items.push(
+      MenuItem::item(
+        "Copy links to GitHub PRs",
+        MenuAction::Copy(pr_urls.join("\n")),
+      )
+      .icon(MenuIcon::Link),
+    );
+  }
+  items.extend([
     MenuItem::item(
       "Copy relative paths",
       MenuAction::Copy(lines(|w, repo| {
@@ -392,7 +403,7 @@ pub fn workspaces_items(
     )
     .icon(MenuIcon::Copy),
     MenuItem::item("Copy full paths", MenuAction::Copy(full.join("\n"))).icon(MenuIcon::Copy),
-  ];
+  ]);
   // The single-workspace "Open in…" items, each run for every path.
   if let Some(MenuItem::Submenu {
     text,
@@ -910,7 +921,7 @@ mod tests {
     let mut b = workspace("/r/wt/b");
     b.id = 5;
     b.branch_name = "feat/b".into();
-    let items = workspaces_items(&[workspace("feat-a"), b], "/r", NO_EDITORS);
+    let items = workspaces_items(&[workspace("feat-a"), b], "/r", &[], NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
@@ -990,6 +1001,32 @@ mod tests {
     assert_eq!(
       labels(&workspace_action_items(4, true, false)),
       ["Start agent", "Stack on this…", "---"]
+    );
+  }
+
+  #[test]
+  fn several_workspaces_menu_copies_their_pr_links() {
+    let urls = [
+      "https://github.com/o/r/pull/1".to_string(),
+      "https://github.com/o/r/pull/2".to_string(),
+    ];
+    let items = workspaces_items(
+      &[workspace("feat-a"), workspace("feat-b")],
+      "/r",
+      &urls,
+      NO_EDITORS,
+    );
+    assert_eq!(
+      labels(&items)[..2],
+      ["Copy branch names", "Copy links to GitHub PRs"]
+    );
+    assert_eq!(
+      items[1],
+      MenuItem::item(
+        "Copy links to GitHub PRs",
+        MenuAction::Copy("https://github.com/o/r/pull/1\nhttps://github.com/o/r/pull/2".into())
+      )
+      .icon(MenuIcon::Link)
     );
   }
 
