@@ -1,0 +1,46 @@
+id: prose-no-all-caps
+language: markdown
+severity: error
+message: >
+  No ALL CAPS words in prose (.claude/skills/explain-to-me). Rephrase
+  emphasis, put identifiers in backticks, or add a real acronym to the
+  allowlist in test/ast-grep/prose/rules/prose-no-all-caps.yml.
+files:
+  - "web/docs/**"
+  - "web/learn/**"
+  - "web/compare/**"
+rule:
+  any:
+    - kind: inline
+    - kind: pipe_table_cell
+  # Two capitals in a row: a cheap filter before the allowlist check.
+  regex: '[A-Z][0-9]*[A-Z]'
+  # ast-grep regex has no look-around, so the allowlist works by elimination:
+  # the node passes if its whole text splits into allowed tokens. A capital
+  # token must end at a word boundary or an underscore, so APIX and API_TOKEN
+  # cannot split into allowed pieces.
+  not:
+    regex: |-
+      (?x)^(?:
+          `[^`]*`                           # inline code
+        | \{/\*(?:[^*]|\*+[^*/])*\*+/\}     # MDX comment
+        | \]\([^)]*\)                       # link target
+        | <[^>]*>                           # HTML, JSX, autolink
+        | [^A-Za-z0-9]                      # punctuation, space, newline
+        | [A-Za-z0-9]*[a-z][A-Za-z0-9]*     # any word with a lowercase letter
+        | [0-9]+
+        | [A-Z][0-9]*(?:\b|_)               # one capital: A, L10, T3
+        | (?:
+            # Acronyms and initialisms.
+            ACP|ADE|AGPL|AI|API|ARM64|AWS|BYOK|CD|CDE|CI|CLI|CMD|CMEK|CPU|
+            CRUD|CSS|DOM|EC2|FAQ|FSL|GB|GCP|GPL|GPU|GPUI|GUI|HTML|HTTP|HTTPS|
+            ID|IDE|IP|ISC|JSON|KV|LFS|LLM|LM|LXC|MCP|MDX|MIT|MPL|NUL|OIDC|OS|
+            OSC|OSI|OSS|PDF|PR|PTY|RAM|RC|REST|RHEL|SAML|SCIM|SDK|SFTP|SHA|SHA256|SIEM|
+            SKU|SLA|SOC|SQL|SSE|SSH|SSO|SWE|TUI|UI|URL|US|UTC|UUID|VCS|VM|
+            VPC|VS|WSL|WSL2|YAML|
+            # Product, model, and UI names.
+            A3B|A95B|CCR|E2B|GG|GLM|GPT|GTK|IDEA|JJ|MXFP4|NVFP4|PRO|YOLO|
+            # Git terms, roman numerals, and conventional file names.
+            HEAD|II|AGENTS|CLAUDE|README
+          )(?:\b|_)
+      )*$
