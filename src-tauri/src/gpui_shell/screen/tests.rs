@@ -3191,6 +3191,7 @@ mod account_screen;
 mod allocs;
 mod changes_large;
 mod changes_screen;
+mod code_editor;
 mod code_files_large;
 mod code_screen;
 mod commit_diffs;
