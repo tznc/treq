@@ -8,6 +8,8 @@ import { STRIPE_PUBLISHABLE_KEY_PROD } from '../src/lib/constants';
 // at the network layer. The stub keeps a small in-memory organization so
 // each action shows up on the next read, the way the real tables would.
 const checkoutLive = STRIPE_PUBLISHABLE_KEY_PROD !== '';
+// Invites show only when the build has the `teams` feature flag on.
+const teamsOn = Boolean((pkg.featureFlags as { teams?: boolean }).teams);
 
 const ME = '6f1c1f4e-6a8f-4a39-9d55-2b1f0b3f9a10';
 const MIA = '7a2d2e5f-7b9a-4b4a-8e66-3c2a1c4f0b21';
@@ -293,6 +295,7 @@ test.describe('Dashboard team tab', () => {
   test('an owner sees seats, members and pending invites, and invites with a shareable link', async ({
     browser,
   }) => {
+    test.skip(!teamsOn, 'the teams flag is off');
     const { page, calls, close } = await openTeamTab(browser, acmeTeam('owner'));
     const acme = orgCard(page, 'Acme');
 
@@ -325,6 +328,7 @@ test.describe('Dashboard team tab', () => {
   test('a pending invite shows its short expiry date on a second line, and a revoke icon with a tooltip', async ({
     browser,
   }) => {
+    test.skip(!teamsOn, 'the teams flag is off');
     const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
     const sam = orgCard(page, 'Acme')
       .getByRole('list', { name: 'Pending invites' })
@@ -339,12 +343,14 @@ test.describe('Dashboard team tab', () => {
   });
 
   test('invite links are said to work for 24 hours', async ({ browser }) => {
+    test.skip(!teamsOn, 'the teams flag is off');
     const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
     await expect(orgCard(page, 'Acme')).toContainText('expires after 24 hours');
     await close();
   });
 
   test('a refused invite shows the message the server names', async ({ browser }) => {
+    test.skip(!teamsOn, 'the teams flag is off');
     const team = acmeTeam('owner');
     team.refuse = {
       invite: {
@@ -551,7 +557,7 @@ test.describe('Dashboard team tab', () => {
     const { page, close } = await openTeamTab(browser, team);
     const acme = orgCard(page, 'Acme');
     await expect(acme.getByRole('group', { name: 'Your role' })).toContainText('Admin');
-    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(1);
+    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(teamsOn ? 1 : 0);
     await expect(acme.getByRole('button', { name: 'Buy Team' })).toHaveCount(1);
     await expect(acme.getByRole('button', { name: /^Remove / })).toHaveCount(0);
     await expect(acme.getByRole('button', { name: /^Make / })).toHaveCount(0);
@@ -612,6 +618,7 @@ test.describe('Dashboard team tab', () => {
   });
 
   test('an invited user joins by opening the link they were sent', async ({ browser }) => {
+    test.skip(!teamsOn, 'the teams flag is off');
     const { page, calls, close } = await openTeamTab(
       browser,
       emptyTeam(),
@@ -621,6 +628,32 @@ test.describe('Dashboard team tab', () => {
     await expect(teamSection(page).getByRole('status')).toContainText('You joined Acme');
     await expect(orgCard(page, 'Acme').getByRole('group', { name: 'Your role' })).toContainText('Member');
     expect(calls.organizations).toContainEqual({ action: 'accept', token: TOKEN });
+    await close();
+  });
+
+  test('with the teams flag off, an owner sees no invites and cannot invite', async ({ browser }) => {
+    test.skip(teamsOn, 'the teams flag is on');
+    const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
+    const acme = orgCard(page, 'Acme');
+    await expect(acme.getByRole('list', { name: 'Members' })).toContainText('Mia Member');
+    await expect(acme.getByRole('list', { name: 'Pending invites' })).toHaveCount(0);
+    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(0);
+    await expect(acme.getByRole('button', { name: 'Generate invite link' })).toHaveCount(0);
+    await expect(acme).not.toContainText(/invite/i);
+    await close();
+  });
+
+  test('with the teams flag off, an invite link is ignored', async ({ browser }) => {
+    test.skip(teamsOn, 'the teams flag is on');
+    const { page, calls, close } = await openTeamTab(
+      browser,
+      emptyTeam(),
+      `/dashboard?tab=team#invite=${TOKEN}`,
+    );
+    await expect(teamSection(page)).toBeVisible();
+    await expect(teamSection(page).getByRole('button', { name: 'Accept invite' })).toHaveCount(0);
+    await expect(teamSection(page)).not.toContainText(/invite/i);
+    expect(calls.organizations).toEqual([]);
     await close();
   });
 

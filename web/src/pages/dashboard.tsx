@@ -653,6 +653,17 @@ function memberName(profile: MemberProfile | undefined): string {
   return profile?.full_name || profile?.email || "Unknown member";
 }
 
+// Invites ship behind the `teams` build flag (package.json featureFlags).
+// It is compiled in, so users cannot turn it on; the organizations function
+// also refuses invites unless TEAM_INVITES_ENABLED is set.
+function useInvitesEnabled(): boolean {
+  const { siteConfig } = useDocusaurusContext();
+  const flags = siteConfig.customFields?.featureFlags as
+    | { teams?: boolean }
+    | undefined;
+  return Boolean(flags?.teams);
+}
+
 function OrganizationCard({
   org,
   userId,
@@ -671,6 +682,7 @@ function OrganizationCard({
   const isOwner = myRole === "owner";
   // Owners and admins manage the team's billing account and its invites.
   const isManager = isOwner || myRole === "admin";
+  const invitesEnabled = useInvitesEnabled();
   const ownerCount = members.filter((m) => m.role === "owner").length;
   const invites = data.invites.filter((i) => i.org_id === org.id);
   const subscription = data.subscriptions.find((s) => s.owner_id === org.id);
@@ -939,7 +951,7 @@ function OrganizationCard({
         })}
       </ul>
 
-      {isManager && (
+      {isManager && invitesEnabled && (
         <>
           <div style={styles.teamSubheading}>Pending invites</div>
           {invites.length === 0 ? (
@@ -1261,9 +1273,10 @@ function TeamTab({
 }) {
   const checkoutAvailable = STRIPE_PUBLISHABLE_KEY !== "";
   const [data, setData] = useState<TeamData | null>(null);
+  const invitesEnabled = useInvitesEnabled();
   // From the invite link's #invite= fragment, or stashed before sign-in.
   const [inviteToken, setInviteToken] = useState<string | null>(() =>
-    pendingInviteToken(invitePage()),
+    invitesEnabled ? pendingInviteToken(invitePage()) : null,
   );
   const [orgName, setOrgName] = useState("");
   const [pending, setPending] = useState(false);
@@ -1688,13 +1701,14 @@ function DashboardContent() {
   const [activeTab, setActiveTab] = useState<Tab>(() =>
     typeof window !== "undefined" ? tabFromSearch(window.location.search) : "account",
   );
+  const invitesEnabled = useInvitesEnabled();
 
   useEffect(() => {
     // Sign-in brings the user back here, so an invite link opened while
     // signed out still works. The redirect keeps the path and query; the
     // invite token in the fragment waits in sessionStorage.
     const signIn = () => {
-      stashInviteForSignIn(invitePage());
+      if (invitesEnabled) stashInviteForSignIn(invitePage());
       const here = `${window.location.pathname}${window.location.search}`;
       window.location.href = `/sign-in?redirect=${encodeURIComponent(here)}`;
     };
@@ -1717,7 +1731,7 @@ function DashboardContent() {
     });
 
     return () => authSub.unsubscribe();
-  }, []);
+  }, [invitesEnabled]);
 
   const loadSubscription = useCallback(async () => {
     const { data } = await supabase.from("subscriptions").select("*").single();
