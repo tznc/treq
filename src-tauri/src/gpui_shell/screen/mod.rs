@@ -83,7 +83,6 @@ mod terminal_data;
 mod terminal_emu;
 mod terminal_lightbox;
 mod terminal_send;
-#[expect(dead_code, reason = "the title and description editors move onto it next")]
 mod text_editor;
 mod workspace;
 pub(super) mod workspace_data;
