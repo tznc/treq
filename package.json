@@ -10,7 +10,8 @@
     "skillsInstallation": false,
     "remoteSsh": false,
     "devcontainers": false,
-    "linearIntegration": false
+    "linearIntegration": false,
+    "teams": false
   },
   "env": {
     "dev": {
