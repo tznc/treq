@@ -36,6 +36,7 @@ import {
   type OrganizationAction,
 } from "../lib/teams";
 import type { User, Session } from "@supabase/supabase-js";
+import { CONTACT_EMAIL } from "@site/src/lib/pricing";
 import MachinesTab from "../components/MachinesTab";
 
 interface GithubRepo {
@@ -544,6 +545,8 @@ interface MemberProfile {
   id: string;
   email: string | null;
   full_name: string | null;
+  /** Set by an admin: the account may own a team (083_team_owner_flag.sql). */
+  can_own_team: boolean;
 }
 
 interface PendingInvite {
@@ -575,6 +578,18 @@ interface TeamData {
   subscriptions: TeamSubscription[];
   billingOrgIds: Set<string>;
   installations: Installation[];
+  /** Whether this account may create, and so own, a team. */
+  canOwnTeam: boolean;
+}
+
+/** A team serves invites when one of its owners may own a team. */
+function teamEnabled(data: TeamData, orgId: string): boolean {
+  return data.memberships.some(
+    (m) =>
+      m.org_id === orgId &&
+      m.role === "owner" &&
+      data.profiles.get(m.user_id)?.can_own_team === true,
+  );
 }
 
 // A to-one embed arrives as one row or null; the untyped client types it as a list.
@@ -585,7 +600,7 @@ function embeddedOrganization(value: unknown): OrgMembership["organizations"] {
     : null;
 }
 
-async function loadTeamData(): Promise<TeamData> {
+async function loadTeamData(userId: string): Promise<TeamData> {
   const { data: membershipRows } = await supabase
     .from("organization_members")
     .select("org_id, user_id, role, created_at, organizations(id, name)")
@@ -598,11 +613,15 @@ async function loadTeamData(): Promise<TeamData> {
     organizations: embeddedOrganization(row.organizations),
   }));
   const userIds = [...new Set(memberships.map((m) => m.user_id))];
-  const [profiles, invites, subscriptions, customers, installations] =
+  const [profiles, me, invites, subscriptions, customers, installations] =
     await Promise.all([
       userIds.length > 0
-        ? supabase.from("profiles").select("id, email, full_name").in("id", userIds)
+        ? supabase
+            .from("profiles")
+            .select("id, email, full_name, can_own_team")
+            .in("id", userIds)
         : Promise.resolve({ data: [] }),
+      supabase.from("profiles").select("can_own_team").eq("id", userId).maybeSingle(),
       supabase
         .from("organization_invites")
         .select("id, org_id, email, expires_at")
@@ -632,6 +651,7 @@ async function loadTeamData(): Promise<TeamData> {
       ((customers.data ?? []) as { owner_id: string }[]).map((c) => c.owner_id),
     ),
     installations: (installations.data ?? []) as Installation[],
+    canOwnTeam: (me.data as { can_own_team?: boolean } | null)?.can_own_team === true,
   };
 }
 
@@ -653,9 +673,9 @@ function memberName(profile: MemberProfile | undefined): string {
   return profile?.full_name || profile?.email || "Unknown member";
 }
 
-// Invites ship behind the `teams` build flag (package.json featureFlags).
-// It is compiled in, so users cannot turn it on; the organizations function
-// also refuses invites unless TEAM_INVITES_ENABLED is set.
+// Invites ship behind the `teams` build flag (package.json featureFlags),
+// compiled in so users cannot turn it on, and for teams whose owner an admin
+// flagged (profiles.can_own_team). The organizations function enforces both.
 function useInvitesEnabled(): boolean {
   const { siteConfig } = useDocusaurusContext();
   const flags = siteConfig.customFields?.featureFlags as
@@ -682,7 +702,7 @@ function OrganizationCard({
   const isOwner = myRole === "owner";
   // Owners and admins manage the team's billing account and its invites.
   const isManager = isOwner || myRole === "admin";
-  const invitesEnabled = useInvitesEnabled();
+  const invitesEnabled = useInvitesEnabled() || teamEnabled(data, org.id);
   const ownerCount = members.filter((m) => m.role === "owner").length;
   const invites = data.invites.filter((i) => i.org_id === org.id);
   const subscription = data.subscriptions.find((s) => s.owner_id === org.id);
@@ -1156,6 +1176,25 @@ function OrganizationCard({
   );
 }
 
+// Accounts an admin has not flagged to own a team see this in place of
+// Get Team and the create form.
+function ContactTeamCard() {
+  return (
+    <section aria-label="Need team features?" style={styles.orgCard}>
+      <div style={styles.orgName}>Need team features?</div>
+      <p style={styles.billingNote}>
+        Teams are not open to every account yet. Email {CONTACT_EMAIL} and
+        we&apos;ll set yours up.
+      </p>
+      <div style={styles.billingActions}>
+        <a href={`mailto:${CONTACT_EMAIL}`} style={styles.primaryButton}>
+          Contact us
+        </a>
+      </div>
+    </section>
+  );
+}
+
 // Free and Pro users see this in place of the create form. Get Team creates
 // the organization, then opens Team checkout for it, so nobody is left with
 // an organization that has no Team.
@@ -1273,10 +1312,10 @@ function TeamTab({
 }) {
   const checkoutAvailable = STRIPE_PUBLISHABLE_KEY !== "";
   const [data, setData] = useState<TeamData | null>(null);
-  const invitesEnabled = useInvitesEnabled();
   // From the invite link's #invite= fragment, or stashed before sign-in.
+  // Only an enabled team can issue one; the server refuses the rest.
   const [inviteToken, setInviteToken] = useState<string | null>(() =>
-    invitesEnabled ? pendingInviteToken(invitePage()) : null,
+    pendingInviteToken(invitePage()),
   );
   const [orgName, setOrgName] = useState("");
   const [pending, setPending] = useState(false);
@@ -1287,10 +1326,10 @@ function TeamTab({
   );
 
   const reload = useCallback(async () => {
-    const latest = await loadTeamData();
+    const latest = await loadTeamData(userId);
     setData(latest);
     return latest;
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     void reload();
@@ -1473,7 +1512,9 @@ function TeamTab({
       )}
 
       {data !== null &&
-        (hasTeam ? (
+        (!data.canOwnTeam ? (
+          <ContactTeamCard />
+        ) : hasTeam ? (
           <div style={styles.orgCard}>
             <div style={styles.orgName}>Create an organization</div>
             <p style={styles.billingNote}>
@@ -1701,14 +1742,13 @@ function DashboardContent() {
   const [activeTab, setActiveTab] = useState<Tab>(() =>
     typeof window !== "undefined" ? tabFromSearch(window.location.search) : "account",
   );
-  const invitesEnabled = useInvitesEnabled();
 
   useEffect(() => {
     // Sign-in brings the user back here, so an invite link opened while
     // signed out still works. The redirect keeps the path and query; the
     // invite token in the fragment waits in sessionStorage.
     const signIn = () => {
-      if (invitesEnabled) stashInviteForSignIn(invitePage());
+      stashInviteForSignIn(invitePage());
       const here = `${window.location.pathname}${window.location.search}`;
       window.location.href = `/sign-in?redirect=${encodeURIComponent(here)}`;
     };
@@ -1731,7 +1771,7 @@ function DashboardContent() {
     });
 
     return () => authSub.unsubscribe();
-  }, [invitesEnabled]);
+  }, []);
 
   const loadSubscription = useCallback(async () => {
     const { data } = await supabase.from("subscriptions").select("*").single();

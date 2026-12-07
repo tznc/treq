@@ -8,7 +8,8 @@ import { STRIPE_PUBLISHABLE_KEY_PROD } from '../src/lib/constants';
 // at the network layer. The stub keeps a small in-memory organization so
 // each action shows up on the next read, the way the real tables would.
 const checkoutLive = STRIPE_PUBLISHABLE_KEY_PROD !== '';
-// Invites show only when the build has the `teams` feature flag on.
+// Invites show when the build has the `teams` feature flag on, or for a team
+// whose owner an admin flagged (profiles.can_own_team).
 const teamsOn = Boolean((pkg.featureFlags as { teams?: boolean }).teams);
 
 const ME = '6f1c1f4e-6a8f-4a39-9d55-2b1f0b3f9a10';
@@ -55,7 +56,7 @@ type Membership = {
 type Team = {
   organizations: { id: string; name: string }[];
   memberships: Membership[];
-  profiles: { id: string; email: string; full_name: string | null }[];
+  profiles: { id: string; email: string; full_name: string | null; can_own_team: boolean }[];
   invites: { id: string; org_id: string; email: string; expires_at: string; created_at: string }[];
   subscriptions: {
     owner_id: string;
@@ -78,7 +79,7 @@ type Team = {
 const emptyTeam = (): Team => ({
   organizations: [],
   memberships: [],
-  profiles: [{ id: ME, email: user.email, full_name: 'Olivia Owner' }],
+  profiles: [{ id: ME, email: user.email, full_name: 'Olivia Owner', can_own_team: true }],
   invites: [],
   subscriptions: [],
   customers: [],
@@ -97,7 +98,7 @@ function acmeTeam(role: 'owner' | 'admin' | 'member' = 'owner'): Team {
       created_at: '2026-10-02T00:00:00Z',
     },
   ];
-  team.profiles.push({ id: MIA, email: 'mia@example.com', full_name: 'Mia Member' });
+  team.profiles.push({ id: MIA, email: 'mia@example.com', full_name: 'Mia Member', can_own_team: false });
   if (role === 'owner') {
     team.invites = [
       {
@@ -231,7 +232,12 @@ async function openTeamTab(
         .map((m) => ({ ...m, organizations: team.organizations.find((o) => o.id === m.org_id) })),
     ),
   );
-  await page.route(/\/rest\/v1\/profiles(\?|$)/, (route) => rows(route, team.profiles));
+  await page.route(/\/rest\/v1\/profiles(\?|$)/, (route) => {
+    // The dashboard reads its own row by `id=eq.<id>`, members' by `id=in.(…)`.
+    const id = new URL(route.request().url()).searchParams.get('id') ?? '';
+    const eq = id.startsWith('eq.') ? id.slice(3) : null;
+    return rows(route, eq ? team.profiles.filter((p) => p.id === eq) : team.profiles);
+  });
   await page.route(/\/rest\/v1\/organization_invites(\?|$)/, (route) => rows(route, team.invites));
   await page.route(/\/rest\/v1\/billing_subscriptions(\?|$)/, (route) => rows(route, team.subscriptions));
   await page.route(/\/rest\/v1\/billing_customers(\?|$)/, (route) =>
@@ -295,7 +301,6 @@ test.describe('Dashboard team tab', () => {
   test('an owner sees seats, members and pending invites, and invites with a shareable link', async ({
     browser,
   }) => {
-    test.skip(!teamsOn, 'the teams flag is off');
     const { page, calls, close } = await openTeamTab(browser, acmeTeam('owner'));
     const acme = orgCard(page, 'Acme');
 
@@ -328,7 +333,6 @@ test.describe('Dashboard team tab', () => {
   test('a pending invite shows its short expiry date on a second line, and a revoke icon with a tooltip', async ({
     browser,
   }) => {
-    test.skip(!teamsOn, 'the teams flag is off');
     const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
     const sam = orgCard(page, 'Acme')
       .getByRole('list', { name: 'Pending invites' })
@@ -343,14 +347,12 @@ test.describe('Dashboard team tab', () => {
   });
 
   test('invite links are said to work for 24 hours', async ({ browser }) => {
-    test.skip(!teamsOn, 'the teams flag is off');
     const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
     await expect(orgCard(page, 'Acme')).toContainText('expires after 24 hours');
     await close();
   });
 
   test('a refused invite shows the message the server names', async ({ browser }) => {
-    test.skip(!teamsOn, 'the teams flag is off');
     const team = acmeTeam('owner');
     team.refuse = {
       invite: {
@@ -618,7 +620,6 @@ test.describe('Dashboard team tab', () => {
   });
 
   test('an invited user joins by opening the link they were sent', async ({ browser }) => {
-    test.skip(!teamsOn, 'the teams flag is off');
     const { page, calls, close } = await openTeamTab(
       browser,
       emptyTeam(),
@@ -631,9 +632,13 @@ test.describe('Dashboard team tab', () => {
     await close();
   });
 
-  test('with the teams flag off, an owner sees no invites and cannot invite', async ({ browser }) => {
+  test('an owner an admin has not flagged sees no invites while the teams flag is off', async ({
+    browser,
+  }) => {
     test.skip(teamsOn, 'the teams flag is on');
-    const { page, close } = await openTeamTab(browser, acmeTeam('owner'));
+    const team = acmeTeam('owner');
+    team.profiles[0]!.can_own_team = false;
+    const { page, close } = await openTeamTab(browser, team);
     const acme = orgCard(page, 'Acme');
     await expect(acme.getByRole('list', { name: 'Members' })).toContainText('Mia Member');
     await expect(acme.getByRole('list', { name: 'Pending invites' })).toHaveCount(0);
@@ -643,17 +648,31 @@ test.describe('Dashboard team tab', () => {
     await close();
   });
 
-  test('with the teams flag off, an invite link is ignored', async ({ browser }) => {
-    test.skip(teamsOn, 'the teams flag is on');
-    const { page, calls, close } = await openTeamTab(
-      browser,
-      emptyTeam(),
-      `/dashboard?tab=team#invite=${TOKEN}`,
+  test('an account that cannot own a team is asked to contact us instead of buying Team', async ({
+    browser,
+  }) => {
+    const team = emptyTeam();
+    team.profiles[0]!.can_own_team = false;
+    const { page, close } = await openTeamTab(browser, team);
+    const card = teamSection(page).getByRole('region', { name: 'Need team features?' });
+    await expect(card.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
+      'href',
+      'mailto:support@treq.dev',
     );
-    await expect(teamSection(page)).toBeVisible();
-    await expect(teamSection(page).getByRole('button', { name: 'Accept invite' })).toHaveCount(0);
-    await expect(teamSection(page)).not.toContainText(/invite/i);
-    expect(calls.organizations).toEqual([]);
+    await expect(teamSection(page).getByRole('region', { name: 'Get Team' })).toHaveCount(0);
+    await expect(teamSection(page).getByRole('button', { name: 'Create organization' })).toHaveCount(0);
+    await close();
+  });
+
+  test('a member of a team with Team who cannot own one is asked to contact us', async ({ browser }) => {
+    const team = acmeTeam('member');
+    team.profiles[0]!.can_own_team = false;
+    team.subscriptions = [
+      { owner_id: ORG, status: 'active', current_period_end: '2026-11-05T00:00:00', cancel_at_period_end: false },
+    ];
+    const { page, close } = await openTeamTab(browser, team);
+    await expect(teamSection(page).getByRole('region', { name: 'Need team features?' })).toBeVisible();
+    await expect(teamSection(page).getByRole('button', { name: 'Create organization' })).toHaveCount(0);
     await close();
   });
 
