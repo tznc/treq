@@ -198,7 +198,7 @@ pub fn resolve_browser_send_target(path_arg: &str) -> Result<String, String> {
       .map_err(|e| format!("failed to resolve path '{}': {}", trimmed, e))?;
     url::Url::from_file_path(&abs)
       .map(|u| u.to_string())
-      .map_err(|_| format!("failed to build a file:// URL for '{}'", trimmed))?
+      .map_err(|()| format!("failed to build a file:// URL for '{}'", trimmed))?
   };
 
   if !crate::core::is_allowed_browser_url(&url) {
@@ -344,7 +344,9 @@ fn sweep_old_files(dir: &Path, max_age: std::time::Duration) {
       .and_then(|modified| modified.elapsed().ok())
       .is_some_and(|age| age > max_age);
     if old {
-      std::fs::remove_file(entry.path()).ok();
+      if let Err(e) = std::fs::remove_file(entry.path()) {
+        log::debug!("Failed to sweep old file {}: {e}", entry.path().display());
+      }
     }
   }
 }
@@ -359,7 +361,9 @@ pub fn remove_session_files(paths: &[String]) {
   for path in paths {
     let path_ref = Path::new(path);
     if path_ref.parent() == Some(pasted.as_path()) {
-      std::fs::remove_file(path_ref).ok();
+      if let Err(e) = std::fs::remove_file(path_ref) {
+        log::debug!("Failed to remove pasted image {path}: {e}");
+      }
     } else if path_ref.parent() == Some(temp.as_path())
       && path_ref
         .file_name()
@@ -613,7 +617,7 @@ mod tests {
     assert!(!mine.exists());
     assert!(other.exists());
     assert!(outside.path().exists());
-    std::fs::remove_file(other).ok();
+    std::fs::remove_file(other).expect("remove the other image");
   }
 
   #[test]
@@ -718,6 +722,7 @@ mod tests {
       prompt: "hi".into(),
       mode: "plan".into(),
       agent: "claude".into(),
+      profile: None,
     };
     let agent_json = serde_json::to_string(&agent).unwrap();
     match parse_ipc_payload(&agent_json).unwrap() {

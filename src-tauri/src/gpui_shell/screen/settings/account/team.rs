@@ -667,7 +667,7 @@ impl SettingsView {
                 .children(invite.link.clone().map(|link| {
                   div()
                     .truncate()
-                    .font_family(theme::MONO_FONT)
+                    .map(ui::mono)
                     .text_color(p.muted_foreground)
                     .child(link)
                 }))

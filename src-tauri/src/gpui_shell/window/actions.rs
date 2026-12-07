@@ -55,6 +55,10 @@ pub enum Shortcut {
   NewShell,
   ZoomIn,
   ZoomOut,
+  /// The mouse's back button.
+  Back,
+  /// The mouse's forward button.
+  Forward,
 }
 
 /// What a handler did: changed the model with these effects, or left the
@@ -110,6 +114,8 @@ impl Model {
       Shortcut::NewShell if self.shows_terminal() => self.terminal("newShell", json!({})),
       Shortcut::ZoomIn => return vec![self.zoom(super::model::ZOOM_STEP as i32)],
       Shortcut::ZoomOut => return vec![self.zoom(-(super::model::ZOOM_STEP as i32))],
+      Shortcut::Back if free => self.go(true),
+      Shortcut::Forward if free => self.go(false),
       _ => {}
     }
     Vec::new()
@@ -205,6 +211,14 @@ impl Model {
       }
       SidebarAction::OpenLinear => {
         self.open_linear();
+        done()
+      }
+      SidebarAction::Back => {
+        self.go(true);
+        done()
+      }
+      SidebarAction::Forward => {
+        self.go(false);
         done()
       }
       SidebarAction::StartAgent { id } => {
@@ -366,7 +380,11 @@ impl Model {
 
   /// `useGpuiGithubScreen`'s presses, which navigate within the view.
   fn github_press(&mut self, name: &str, arg: &str, data: &Data) -> Handled {
-    let repo = self.repo().to_string();
+    let repo = match &self.page {
+      Page::Github(github) => self.github_repo(github, data),
+      _ => self.repo().to_string(),
+    };
+    let repos = self.project_repos(data);
     let number = arg.parse::<i64>().ok();
     match name {
       "github.openWorkspace" | "github.openLogs" => {
@@ -418,6 +436,14 @@ impl Model {
         github.creating = false;
       }
       "github.review" => github.review = number,
+      "github.repo" => {
+        if !repos.iter().any(|r| r == arg) {
+          return done();
+        }
+        github.repo = Some(arg.into());
+        github.selected = None;
+        github.creating = false;
+      }
       _ => return None,
     }
     done()
@@ -607,8 +633,7 @@ impl Model {
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("acceptEdits".into()),
           name: Some("AI Review".into()),
-          // The reviewer stays on the screen they started it from; the
-          // terminal pane shows the agent on every screen.
+          // The user stays put: the terminal pane shows the agent on every screen.
           select: false,
         });
       }
@@ -809,8 +834,7 @@ impl Model {
               .collect()
           })
           .unwrap_or_default();
-        // An agent's turn ended: it may have rewritten history outside
-        // treq, so the tab counts and the Changes tab read again.
+        // A finished turn may have rewritten history, so tab counts and the Changes tab read again.
         if streaming(&self.terminals) < was {
           self.view.changes_revision += 1;
         }
@@ -1485,6 +1509,36 @@ mod tests {
       effect,
       Effect::StartAgent { select: false, name: Some(name), .. } if name == "AI Review"
     )));
+  }
+
+  #[test]
+  fn the_github_view_switches_between_the_projects_repositories() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/docs".into(),
+      exists: true,
+    }]);
+    model.open_github();
+    model.screen_action(&press("github.select:3"), &data);
+    model.screen_action(&press("github.repo:/docs"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      (github.repo.as_deref(), github.selected),
+      (Some("/docs"), None),
+      "the other repository's list, nothing open"
+    );
+    assert_eq!(model.repo(), "/repo", "only the GitHub view moves");
+    model.screen_action(&press("github.repo:/elsewhere"), &data);
+    let Page::Github(github) = &model.page else {
+      panic!("not GitHub");
+    };
+    assert_eq!(
+      github.repo.as_deref(),
+      Some("/docs"),
+      "a path outside the project is ignored"
+    );
   }
 
   #[test]

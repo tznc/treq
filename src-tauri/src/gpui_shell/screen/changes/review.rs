@@ -26,6 +26,9 @@ use gpui::{MouseDownEvent, MouseMoveEvent, Point, Task, TextLayout};
 
 /// How long edits wait before the review is written (`useDebounce(…, 500)`).
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// The line-number gutter's width (w_24): where its right border sits. Keep
+/// in step with `diff_line`.
+const GUTTER_WIDTH: Pixels = px(96.);
 
 /// A diff line as drawn: its file, place and bounds.
 pub(in crate::gpui_shell::screen) type DrawnLine = (String, LineRef, Bounds<Pixels>);
@@ -1259,7 +1262,7 @@ impl ChangesView {
             Some(n) => format!("Line {n} of {path}"),
             None => format!("Removed line {} of {path}", old.unwrap_or_default()),
           })
-          .w_24()
+          .w(zpx(112.))
           .flex_none()
           .flex()
           .items_center()
@@ -1300,13 +1303,13 @@ impl ChangesView {
           ),
       )
       .child(
+        // Zero wide: the + centers on the gutter's edge, as on GitHub.
         div()
-          .w_6()
+          .w_0()
           .flex_none()
           .flex()
           .items_center()
-          .justify_end()
-          .pr_0p5()
+          .justify_center()
           .when(!conflicted, |this| {
             this.child(
               self.tip(
@@ -1324,13 +1327,18 @@ impl ChangesView {
                     new.or(old).unwrap_or_default()
                   ))
                   .test_support()
-                  .p_px()
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
                   .rounded(radius::SM)
                   .bg(p.primary)
                   .cursor_pointer()
                   .opacity(0.)
                   .group_hover("diff-line", |s| s.opacity(1.))
-                  .child(ui::icon(theme::ICON_PLUS, 10., p.primary_foreground))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
                   .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                   .on_click(cx.listener(move |view, _, _, cx| {
                     cx.stop_propagation();
@@ -1344,6 +1352,7 @@ impl ChangesView {
       .child(
         div()
           .w_5()
+          .ml_3()
           .flex_none()
           .flex()
           .justify_center()
@@ -1396,13 +1405,18 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> Vec<gpui::AnyElement> {
     let mut out = Vec::new();
-    let under = comments_under(
+    let (number, side) = number_and_side(numbers, l);
+    let key = (path.to_string(), hunks[h].id.clone(), number, side);
+    // A saved quote sits under the thread it quotes, which `line_threads` draws.
+    let (quotes, under): (Vec<_>, Vec<_>) = comments_under(
       &self.review.comments,
       path,
       &hunks[h],
-      number_and_side(numbers, l),
+      (number, side),
       &|c| self.is_outdated_in(c, hunks),
-    );
+    )
+    .into_iter()
+    .partition(|c| self.quotes_a_thread(c, &key));
     if !under.is_empty() {
       let mut list = div()
         .id(SharedString::from(format!("line-comments-{path}-{h}-{l}")))
@@ -1425,20 +1439,27 @@ impl ChangesView {
       }
       out.push(list.test_support().into_any_element());
     }
-    out.extend(self.line_threads(path, hunks, h, l, numbers, p, cx));
+    out.extend(self.line_threads(path, hunks, h, l, numbers, &quotes, p, cx));
     let here = self
       .review
       .draft
       .as_ref()
       .is_some_and(|d| d.file_path == path && d.at == Some((h, l)) && d.hunk_id == hunks[h].id);
-    if here {
-      out.push(self.comment_input(p, cx).into_any_element());
+    // A quote's box sits under the thread it quotes, which `line_threads` drew.
+    if here && self.quoted_thread(path, Some(&key)).is_none() {
+      // Less the card's own mx_2, so its edge meets the gutter's border.
+      out.push(
+        div()
+          .pl(GUTTER_WIDTH - px(8.))
+          .child(self.comment_input(p, cx))
+          .into_any_element(),
+      );
     }
     out
   }
 
   /// A comment, or its edit box (`inline-comment-card`, `file-comment-card`).
-  fn comment_card(
+  pub(super) fn comment_card(
     &self,
     id: &str,
     text: &str,
@@ -1496,6 +1517,7 @@ impl ChangesView {
               .flex_col()
               .gap_1p5()
               .children(self.agent_tag(id, p))
+              .children(self.quote_header(id, p))
               .child(self.comment_body(id, text, p, cx)),
           )
           .child(
@@ -1527,6 +1549,36 @@ impl ChangesView {
     self
       .tip(format!("edit-comment-tip-{id}"), "Click to edit", card, cx)
       .into_any_element()
+  }
+
+  /// A saved quote's pending label and the text it quotes.
+  fn quote_header(&self, id: &str, p: &Palette) -> Option<impl IntoElement> {
+    let c = self.review.comments.iter().find(|c| c.id == id)?;
+    let author = c.github_author.as_deref()?;
+    let label = "Pending review comment";
+    Some(
+      div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap_1p5()
+        .child(
+          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+          ui::text(div(), TextSize::Xs)
+            .selector("pending-comment-label")
+            .role(gpui::Role::Label)
+            .aria_label(label)
+            .px_1p5()
+            .py_0p5()
+            .rounded(radius::SM)
+            .bg(Tone::GitMerged.color(p).opacity(0.1))
+            .text_color(Tone::GitMerged.text(p))
+            .font_weight(FontWeight::MEDIUM)
+            .child(label)
+            .test_support(),
+        )
+        .child(quote_block(author, &c.line_content.join(" "), p)),
+    )
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
@@ -1710,19 +1762,7 @@ impl ChangesView {
         Some(
           div()
             .mb_2()
-            .border_l_2()
-            .border_color(Tone::Primary.border(p))
-            .pl_3()
-            .italic()
-            .text_color(p.muted_foreground)
-            .child(
-              ui::text(div(), TextSize::Sm)
-                .font_weight(FontWeight::MEDIUM)
-                .not_italic()
-                .mb_0p5()
-                .child(format!("Quoting @{}", quote.author)),
-            )
-            .child(d.line_content.join(" ")),
+            .child(quote_block(&quote.author, &d.line_content.join(" "), p)),
         )
       }))
       .children(self.review.draft_input.as_ref().map(|i| {
@@ -1952,7 +1992,7 @@ impl ChangesView {
           )
           .when(!c.line_content.is_empty(), |this| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .bg(p.muted.opacity(0.6))
                 .rounded(radius::SM)
                 .px_2()
@@ -2496,6 +2536,36 @@ pub(super) fn row_fill(
 /// highlight stops at the row and does not wash over the comments.
 pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
   p.background
+}
+
+/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
+fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
+  let heading = format!("Quoting @{author}");
+  div()
+    .selector("comment-quote")
+    .role(gpui::Role::Group)
+    .aria_label(heading.clone())
+    .test_support()
+    .border_l_2()
+    .border_color(Tone::Primary.border(p))
+    .pl_3()
+    .italic()
+    .text_color(p.muted_foreground)
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(FontWeight::MEDIUM)
+        .not_italic()
+        .mb_0p5()
+        .child(heading),
+    )
+    .child(
+      div()
+        .selector("comment-quote-text")
+        .role(gpui::Role::Paragraph)
+        .aria_label(text.to_string())
+        .test_support()
+        .child(text.to_string()),
+    )
 }
 
 #[cfg(test)]

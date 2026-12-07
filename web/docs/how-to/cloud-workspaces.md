@@ -33,7 +33,7 @@ On the Free plan, **Create cloud workspace** returns a **PRO** badge, the server
 
 You can also start from **Open cloud workspace** on the start screen or **File → Open via SSH...**. Both open the cloud workspace setup directly. With the Remote SSH preview turned on, the start screen button reads **Open via SSH** and the **Connect a remote repository** dialog lets you choose **Treq-managed cloud workspace** or **Your own VM**.
 
-If creation fails before a machine exists, the button reads **Retry cloud workspace creation**. A retry keeps the size the workspace was created with; to start over at another size, delete it with the trash icon and create it again.
+If creation fails before a machine exists, the button reads **Retry cloud workspace creation**. A retry keeps the size the workspace was created with. To start over at another size, delete it with the trash icon and create it again.
 
 ## Open or clone a repository
 

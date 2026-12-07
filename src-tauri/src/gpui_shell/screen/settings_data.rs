@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::core::agent_profiles::{self, AgentProfile};
+use crate::core::{
+  agent_modes,
+  agent_profiles::{self, AgentProfile},
+};
 
 use super::{account_data::AccountHost, checklist::ToolsHost, settings::RepositoryFields};
 use crate::{
@@ -379,13 +382,29 @@ pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 4] = [
 pub const ZOOM: (f32, f32, f32) = (50., 200., 5.);
 
 /// `FONT_SIZE_PRESETS`: size and label.
+/// Medium matches the UI's body text (`Density::Desktop`).
 pub const FONT_SIZES: [(u32, &str); 5] = [
   (10, "Extra small"),
   (12, "Small"),
-  (14, "Medium (default)"),
+  (DEFAULT_FONT_SIZE, "Medium (default)"),
   (16, "Large"),
   (18, "Extra large"),
 ];
+
+pub const DEFAULT_FONT_SIZE: u32 = 13;
+
+/// The stored terminal size snapped to a preset, so the old 14px default
+/// reads as Medium.
+pub fn terminal_preset(stored: Option<&str>) -> u32 {
+  stored
+    .and_then(|v| v.parse::<f32>().ok())
+    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32))
+}
+
+/// The terminal's unzoomed mono size: a step below its preset's sans size.
+pub fn terminal_font_size(stored: Option<&str>) -> f32 {
+  treq_ui::mono_px(terminal_preset(stored) as f32)
+}
 
 /// `nearestFontSizePreset`: older builds allowed any size from 8 to 32.
 pub fn nearest_font_size(size: u32) -> u32 {
@@ -416,6 +435,8 @@ pub struct AppFields {
   pub profiles: Vec<AgentProfile>,
   /// Each profile agent's default profile name, `""` for its own sign-in.
   pub default_profiles: Vec<(String, String)>,
+  /// Every profile's modes.
+  pub modes: agent_modes::Modes,
 }
 
 /// The agents that take account profiles, in `AGENTS` order.
@@ -440,7 +461,10 @@ pub fn app_keys() -> Vec<String> {
   ]
   .into_iter()
   .map(str::to_string)
-  .chain([agent_profiles::PROFILES_SETTING.to_string()])
+  .chain([
+    agent_profiles::PROFILES_SETTING.to_string(),
+    agent_modes::MODES_SETTING.to_string(),
+  ])
   .chain(profile_agents().map(agent_profiles::default_setting))
   .chain(PREVIEW_FEATURES.iter().map(|(f, _, _)| f.setting_key()))
   .collect()
@@ -464,7 +488,7 @@ impl AppFields {
     Self {
       theme,
       zoom: int_in(values, "ui_zoom", ZOOM.0 as u32, ZOOM.1 as u32).unwrap_or(100) as f32,
-      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(14),
+      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(DEFAULT_FONT_SIZE),
       default_model: string(values, "default_model").unwrap_or_default(),
       default_agent: string(values, "default_agent").unwrap_or_default(),
       conflict_marker_style: string(values, "conflict_marker_style")
@@ -480,6 +504,7 @@ impl AppFields {
           (agent.to_string(), name.unwrap_or_default())
         })
         .collect(),
+      modes: agent_modes::parse(string(values, agent_modes::MODES_SETTING).as_deref()),
     }
   }
 
@@ -509,6 +534,10 @@ impl AppFields {
         .iter()
         .map(|(agent, name)| (agent_profiles::default_setting(agent), name.clone())),
     )
+    .chain([(
+      agent_modes::MODES_SETTING.to_string(),
+      agent_modes::to_json(&self.modes),
+    )])
     .collect()
   }
 }
@@ -715,8 +744,11 @@ pub fn save_timing(field: &str) -> Option<SaveTiming> {
     | "app.conflictMarkerStyle"
     | "app.notifyAgentFinished"
     | "app.setupScriptAlwaysRun"
-    | "app.profiles" => Some(SaveTiming::Now),
-    f if f.starts_with("app.defaultProfile.") => Some(SaveTiming::Now),
+    | "app.profiles"
+    | "app.modes" => Some(SaveTiming::Now),
+    f if f.starts_with("app.defaultProfile.") || f.starts_with("app.defaultMode.") => {
+      Some(SaveTiming::Now)
+    }
     _ => None,
   }
 }
@@ -737,6 +769,15 @@ pub fn save_repo_settings(
 #[cfg(test)]
 mod save_timing_tests {
   use super::*;
+
+  #[test]
+  fn terminal_size_snaps_to_a_preset() {
+    assert_eq!(terminal_preset(None), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("junk")), DEFAULT_FONT_SIZE);
+    // The old 14px default reads as Medium.
+    assert_eq!(terminal_preset(Some("14")), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("16")), 16);
+  }
 
   #[test]
   fn preview_features_omit_logs() {

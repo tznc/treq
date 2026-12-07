@@ -74,24 +74,24 @@ pub fn clear_pending_review(repo_path: &str, workspace_id: i64) -> Result<(), St
   local_db::clear_pending_review(repo_path, workspace_id)
 }
 
-/// The review a workspace's file browser left unsent.
+/// The review a file browser left unsent; `None` is the home repository's.
 pub fn file_browser_review(
   repo_path: &str,
-  workspace_id: i64,
+  workspace_id: Option<i64>,
 ) -> Result<Option<FileBrowserPendingReview>, String> {
   local_db::get_file_browser_review(repo_path, workspace_id)
 }
 
 pub fn save_file_browser_review(
   repo_path: &str,
-  workspace_id: i64,
+  workspace_id: Option<i64>,
   comments: &str,
   summary: Option<&str>,
 ) -> Result<(), String> {
   local_db::save_file_browser_review(repo_path, workspace_id, comments, summary).map(|_| ())
 }
 
-pub fn clear_file_browser_review(repo_path: &str, workspace_id: i64) -> Result<(), String> {
+pub fn clear_file_browser_review(repo_path: &str, workspace_id: Option<i64>) -> Result<(), String> {
   local_db::clear_file_browser_review(repo_path, workspace_id)
 }
 

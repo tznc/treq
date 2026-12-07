@@ -231,6 +231,7 @@ pub(super) enum Popover {
   CloseIssue,
   PrType,
   CiChecks,
+  Repos,
 }
 
 /// One of the filter popover's selects: its field, label, value and
@@ -252,6 +253,8 @@ pub struct GithubView {
   /// `None` while reading.
   pub(super) remote: Option<Option<GitRemoteInfo>>,
   remote_for: String,
+  /// The project's repositories' `owner/repo`, by path, for the switcher.
+  repo_names: HashMap<String, Option<String>>,
   pub(super) issues: Pages<GhIssue>,
   pub(super) prs: Pages<GhPullRequest>,
   issue_rows: Rows<ListRow>,
@@ -323,6 +326,7 @@ impl GithubView {
       route,
       dark,
       remote: None,
+      repo_names: HashMap::new(),
       issues: Pages::default(),
       prs: Pages::default(),
       issue_rows: Rows::default(),
@@ -350,6 +354,7 @@ impl GithubView {
     };
     this.load_remote(cx);
     this.load_workspaces(cx);
+    this.load_repo_names(cx);
     this
   }
 
@@ -366,6 +371,7 @@ impl GithubView {
         self.load_remote(cx);
         self.load_workspaces(cx);
       }
+      self.load_repo_names(cx);
       self.sync(cx);
       if reload {
         self.load_detail(cx);
@@ -430,6 +436,110 @@ impl GithubView {
     );
   }
 
+  /// Reads the remotes of the switcher's repositories not read yet.
+  fn load_repo_names(&mut self, cx: &mut Context<Self>) {
+    let paths: Vec<String> = self
+      .route
+      .repos
+      .iter()
+      .filter(|path| !self.repo_names.contains_key(*path))
+      .cloned()
+      .collect();
+    if self.route.repos.len() < 2 || paths.is_empty() {
+      return;
+    }
+    for path in &paths {
+      self.repo_names.insert(path.clone(), None);
+    }
+    self.run(
+      cx,
+      move |host| {
+        paths
+          .into_iter()
+          .map(|path| {
+            let name = host.remote(&path).ok().flatten().map(|r| r.full_name);
+            (path, name)
+          })
+          .collect::<Vec<_>>()
+      },
+      |view, names, _| view.repo_names.extend(names),
+    );
+  }
+
+  /// The switcher's label for `path`: its `owner/repo`, else its folder.
+  fn repo_label(&self, path: &str) -> String {
+    self
+      .repo_names
+      .get(path)
+      .cloned()
+      .flatten()
+      .unwrap_or_else(|| {
+        std::path::Path::new(path)
+          .file_name()
+          .map_or(path.to_string(), |n| n.to_string_lossy().into_owned())
+      })
+  }
+
+  /// The header's repository picker, when the project has more than one:
+  /// `None` keeps the plain title.
+  fn repo_switcher(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    let remote = self
+      .remote
+      .as_ref()
+      .filter(|_| self.route.repos.len() > 1)?;
+    let current = self.route.repo_path.clone();
+    let value = match remote {
+      Some(info) => info.full_name.clone(),
+      None => self.repo_label(&current),
+    };
+    let open = self.popover == Some(Popover::Repos);
+    let picker = ui::Picker::new("github-repo", p)
+      .placement(ui::PickerPlacement::Toolbar)
+      .label("Repository")
+      .value(value)
+      .open(open)
+      .on_click(cx.listener(|view, _, _, cx| view.toggle_popover(Popover::Repos, cx)));
+    let menu = open.then(|| {
+      deferred(
+        super::code::menu_panel("github-repo-menu", p)
+          .role(tauri_plugin_gpui::gpui::Role::Menu)
+          .aria_label("Repository")
+          .top(zpx(32.))
+          .left_0()
+          .right_0()
+          .dismiss_with("github-repo-switcher", cx, |view, cx| {
+            view.close_popover(Popover::Repos, cx)
+          })
+          .child(ui::MenuLabel::new("Repository", p))
+          .children(self.route.repos.iter().enumerate().map(|(ix, path)| {
+            let press = format!("github.repo:{path}");
+            ui::MenuItem::new(
+              SharedString::from(format!("github-repo-{ix}")),
+              self.repo_label(path),
+              p,
+            )
+            .checked(*path == current)
+            .on_click(cx.listener(move |view, _, _, cx| {
+              view.popover = None;
+              view.press(press.clone(), cx);
+              cx.notify();
+            }))
+          })),
+      )
+      .with_priority(3)
+    });
+    Some(
+      // A fixed width, so the header doesn't shift between repositories.
+      div()
+        .relative()
+        .w(zpx(240.))
+        .flex_none()
+        .child(picker)
+        .children(menu)
+        .into_any_element(),
+    )
+  }
+
   pub(super) fn load_workspaces(&mut self, cx: &mut Context<Self>) {
     let repo_path = self.route.repo_path.clone();
     self.run(
@@ -474,8 +584,7 @@ impl GithubView {
         generation: self.detail.generation + 1,
         ..Detail::default()
       };
-      // What was read last (or read ahead by the pointer) shows while the
-      // read below replaces it.
+      // The last read, or one the pointer read ahead, shows while the read below replaces it.
       if let Some(key) = detail {
         let at = (key.repo, key.number);
         match key.tab {
@@ -1277,7 +1386,7 @@ impl GithubView {
       None => div()
         .flex()
         .child(ui::Loading::new("github-remote-loading", p).label("Reading the remote…")),
-      Some(Some(info)) => ui::text(div(), TextSize::Sm)
+      Some(Some(info)) => ui::text(div(), TextSize::Code)
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(theme::MONO_FONT)
         .child(info.full_name.clone()),
@@ -1299,7 +1408,10 @@ impl GithubView {
           .items_center()
           .gap_2()
           .child(ui::icon(theme::ICON_GITHUB, 20., p.muted_foreground))
-          .child(title),
+          .child(match self.repo_switcher(p, cx) {
+            Some(switcher) => switcher,
+            None => title.into_any_element(),
+          }),
       );
     let has_remote = matches!(remote, Some(Some(_)));
     let body = self.list_body(show_detail, p, window, cx);
@@ -1350,7 +1462,9 @@ impl GithubView {
         .selected(selected)
         .on_select(move |ix, _, cx| {
           let press = ["github.tab:issues", "github.tab:prs"][ix];
-          view.update(cx, |view, cx| view.press(press, cx)).ok();
+          if let Err(e) = view.update(cx, |view, cx| view.press(press, cx)) {
+            log::debug!("Ignored {press}: the GitHub screen closed: {e}");
+          }
         }),
     )
   }
@@ -1559,8 +1673,7 @@ impl GithubView {
     ];
     let mut cells: Vec<gpui::AnyElement> = Vec::new();
     for (field, label, value, options) in selects {
-      // Keep a choice the loaded PRs no longer have, so the select still
-      // shows what hides the list.
+      // A choice the loaded PRs lack stays, so the select still shows what hides the list.
       let mut shown: Vec<SelectOption> = vec![SelectOption {
         value: String::new(),
         label: "Any".into(),

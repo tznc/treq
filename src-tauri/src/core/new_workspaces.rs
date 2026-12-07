@@ -70,8 +70,7 @@ fn clean_branch_name_trailing(name: &str) -> String {
 
 /// `applyBranchNamePattern`.
 pub fn apply_branch_name_pattern(pattern: &str, name: &str) -> String {
-  // Drop a trailing one-letter word from the name only, so a pattern
-  // prefix like `treq/` never strips a whole one-letter name.
+  // Trim a trailing one-letter word before applying the pattern, so `treq/a` keeps its `a`.
   let name = clean_branch_name_trailing(&sanitize_for_branch_name(name));
   let result = TRAILING_SEPARATORS
     .replace(&pattern.replace("{name}", &name), "")
@@ -438,6 +437,8 @@ pub fn run(
   let default = super::get_repo_default_branch(repo_path)?;
   let copy_files = included_copy_files(repo_path);
   let mut failed: HashSet<String> = HashSet::new();
+  // A created branch gets a suffix; lines stacked on it need the real name.
+  let mut made: HashMap<String, String> = HashMap::new();
   for row in &mut rows {
     let (Some(step), Some(branch), Some(base)) = (row.step, row.branch.clone(), row.base.clone())
     else {
@@ -448,10 +449,11 @@ pub fn run(
       failed.insert(branch);
       continue;
     }
+    let base = made.get(&base).cloned().unwrap_or(base);
     let outcome = match step {
       NewWorkspaceStep::AlreadyOpen => local_db::get_workspace_by_branch(repo_path, &branch)
         .and_then(|w| w.ok_or_else(|| format!("No workspace for {branch}")))
-        .map(|w| w.id),
+        .map(|w| (w.id, branch.clone())),
       NewWorkspaceStep::Open => workspaces::open_or_create_synced(
         repo_path,
         &BranchWorkspaceRequest {
@@ -462,7 +464,7 @@ pub fn run(
           pr_number: None,
         },
       )
-      .map(|(w, _)| w.id),
+      .map(|(w, _)| (w.id, branch.clone())),
       NewWorkspaceStep::Create => create(
         repo_path,
         &branch,
@@ -473,7 +475,11 @@ pub fn run(
       ),
     };
     match outcome {
-      Ok(id) => row.workspace_id = Some(id),
+      Ok((id, actual)) => {
+        row.workspace_id = Some(id);
+        row.branch = Some(actual.clone());
+        made.insert(branch, actual);
+      }
       Err(error) => {
         row.error = Some(error);
         failed.insert(branch);
@@ -492,9 +498,11 @@ fn create(
   default: &str,
   title: Option<String>,
   copy_files: Option<Vec<String>>,
-) -> Result<i64, String> {
+) -> Result<(i64, String), String> {
   let stacked = base != default;
   let metadata = WorkspaceMetadata {
+    // A title's branch already carries the plan's suffix.
+    exact_branch: title.is_some(),
     title,
     ..Default::default()
   };
@@ -505,8 +513,7 @@ fn create(
     metadata,
     copy_files,
   )?;
-  // Stacked on a workspace's branch, creation already targets it (and starts
-  // on its tip); only a plain branch as the base needs the retarget.
+  // A stacked workspace already targets its base. Only a plain branch base needs the retarget.
   if stacked && workspace.target_branch.as_deref() != Some(base) {
     workspaces::apply_workspace_target_branch_after(
       repo_path,
@@ -515,7 +522,7 @@ fn create(
       workspaces::RECENT_FETCH,
     )?;
   }
-  Ok(workspace.id)
+  Ok((workspace.id, workspace.branch_name))
 }
 
 fn included_copy_files(repo_path: &str) -> Option<Vec<String>> {
@@ -620,8 +627,7 @@ mod tests {
 
   #[test]
   fn titles_that_share_a_branch_get_different_suffixes() {
-    // The branch name drops a trailing single letter, so both titles
-    // would be treq/fix-the-page.
+    // The branch name drops a trailing single letter, so both titles map to treq/fix-the-page.
     let rows = plan_rows(
       "Fix the page A\nFix the page B\n  Add tests\n",
       "main",
@@ -672,8 +678,7 @@ mod tests {
 
   #[test]
   fn a_title_skips_a_suffixed_branch_a_line_names() {
-    // Whatever suffix `fix c` would take first, a branch line naming it
-    // (above or below) keeps it, and the title moves on.
+    // A branch line naming `fix c`'s first suffix, above or below, keeps it, so the title moves on.
     let first = plan_rows("fix c\n", "main", fake)[0]
       .branch
       .clone()
@@ -691,8 +696,7 @@ mod tests {
 
   #[test]
   fn a_hex_suffix_ending_in_a_letter_is_kept() {
-    // `-a1b2c3`-style suffixes can end in a single hex letter; trailing
-    // cleanup must not strip it.
+    // `-a1b2c3`-style suffixes can end in a hex letter that trailing cleanup must keep.
     for n in 0..64 {
       let rows = plan_rows(&format!("Title number {n}\n"), "main", fake);
       let branch = rows[0].branch.as_deref().unwrap();

@@ -1200,7 +1200,7 @@ impl LogsView {
           .flex_1()
           .min_h_0()
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .selector(spec.output)
               .role(gpui::Role::List)
               .aria_label(spec.name)
@@ -1343,7 +1343,7 @@ impl LogsView {
           .mt_2()
           .max_h(zpx(128.))
           .overflow_y_scroll()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .whitespace_normal()
           .child(record.body.clone()),
       )
@@ -1395,8 +1395,7 @@ impl LogsView {
             .child(ui::input(&input).appearance(false).bordered(false)),
         )
         .child(
-          // Short label (['count']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .px_2()
             .whitespace_nowrap()
@@ -1470,8 +1469,7 @@ impl LogsView {
       .justify_center()
       .gap_3()
       .children(SERIES.iter().zip(colors).map(|((_, label), color)| {
-        // Short label (['legend label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (legend label). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .flex()
           .items_center()
@@ -1536,8 +1534,7 @@ impl LogsView {
       .h(zpx(plot_height))
       .children(ticks.iter().map(|t| {
         let y = plot_height - plot_height * (*t as f32 / top as f32);
-        // Short label (['axis label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (axis label). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .absolute()
           .right_0()
@@ -1545,8 +1542,7 @@ impl LogsView {
           .text_color(p.muted_foreground)
           .child(t.to_string())
       }));
-    // A handful of evenly spaced times, each wide enough to read in full,
-    // however many columns the bars are.
+    // A few evenly spaced times, each wide enough to read, however many bar columns there are.
     let columns = data.labels.len();
     let label_width = 64.;
     let labelled = ((width / (label_width + 24.)).floor() as usize)
@@ -1562,8 +1558,7 @@ impl LogsView {
         let column = (((k as f32 + 0.5) * columns as f32 / labelled as f32 - 0.5).round() as usize)
           .min(columns - 1);
         let centre = (column as f32 + 0.5) / columns as f32;
-        // Short label (['axis label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
+        // Short label (axis label). ast-grep-ignore: gpui-text-xs-short-label-only
         ui::text(div(), TextSize::Xs)
           .absolute()
           .top_0()
@@ -1631,7 +1626,7 @@ impl LogsView {
         ),
       )
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .flex()
           .gap_1()
           .text_color(p.muted_foreground)
@@ -1644,7 +1639,7 @@ impl LogsView {
       .border_b_1()
       .border_color(p.border)
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("sql-editor")
           .font_family(theme::MONO_FONT)
           .children(self.explorer.input.as_ref().map(|input| {
@@ -1699,7 +1694,7 @@ impl LogsView {
       .overflow_scroll();
     if let Some(error) = &self.explorer.error {
       results = results.child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("sql-error")
           .role(gpui::Role::Alert)
           .aria_label(error.clone())
@@ -1785,7 +1780,7 @@ impl LogsView {
         longest as f32 * 6.6 + 24.
       })
       .collect();
-    ui::text(div(), TextSize::Sm)
+    ui::text(div(), TextSize::Code)
       .selector("sql-results")
       .role(gpui::Role::Table)
       .aria_label(format!("{} rows", result.row_count))

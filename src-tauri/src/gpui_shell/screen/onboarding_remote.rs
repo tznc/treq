@@ -269,7 +269,7 @@ fn browser(form: &Form, react: &ActionSink, p: &Palette) -> ObservedElement<gpui
           d.child(ui::icon(theme::ICON_CHEVRON_RIGHT, 12., p.muted_foreground))
         })
         .child(
-          ui::text(div(), TextSize::Sm)
+          ui::text(div(), TextSize::Code)
             .selector(format!("remote-browse-crumb-{i}"))
             .role(gpui::Role::Button)
             .aria_label(format!("Go to {path}"))
@@ -322,8 +322,7 @@ fn browser(form: &Form, react: &ActionSink, p: &Palette) -> ObservedElement<gpui
         ))
     })
     .collect();
-  // Before the first listing: loading, or nothing when it failed (the
-  // error shows under the browser).
+  // Before the first listing: loading, or nothing if it failed (the error shows under the browser).
   let empty = match (&form.listing, form.browsing) {
     _ if !folders.is_empty() => None,
     (None, true) => Some(

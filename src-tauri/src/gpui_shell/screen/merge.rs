@@ -1072,7 +1072,7 @@ impl MergeView {
   fn landing(&self, p: &Palette) -> Option<impl IntoElement> {
     let plan = self.plan()?;
     let chip = |name: &str| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .flex()
         .items_center()
         .gap_1()
@@ -1370,7 +1370,7 @@ impl MergeView {
           .unwrap_or_default();
         let path = files.get(i).map(|f| f.path.clone()).unwrap_or_default();
         let id = format!("merge-hunk-{i}-{h}");
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector(SharedString::from(id))
           .role(gpui::Role::Heading)
           .aria_label(format!("{path} {header}"))
@@ -1438,7 +1438,7 @@ impl MergeView {
           ))
           .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .flex_1()
               .min_w_0()
@@ -1462,7 +1462,7 @@ fn hunk_line(line: &str, p: &Palette) -> impl IntoElement {
   };
   // An empty line still takes its height, as in a `<pre>`.
   let text = if line.is_empty() { " " } else { line };
-  ui::text(div(), TextSize::Sm)
+  ui::text(div(), TextSize::Code)
     .font_family(theme::MONO_FONT)
     .whitespace_nowrap()
     .overflow_hidden()
@@ -1487,8 +1487,7 @@ fn commits(preview: &Preview, target: &str, p: &Palette) -> impl IntoElement {
           .items_start()
           .gap_3()
           .child(
-            // Short label (['short commit id']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
+            // Short label (short commit id). ast-grep-ignore: gpui-text-xs-short-label-only
             ui::text(div(), TextSize::Xs)
               .flex_none()
               .bg(p.muted)

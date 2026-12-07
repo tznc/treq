@@ -19,6 +19,7 @@ use crate::{
     feature_preview::{self, PreviewFeature},
     MaybeEmptyParam, WorkspaceEntry,
   },
+  github_stack::{GhStack, StackCache},
   gpui_shell::{
     native::Backend,
     remote_repo::{unsupported, UNSUPPORTED},
@@ -141,6 +142,48 @@ pub struct TaskSettings {
   /// for [`CodeHost::devcontainer_status`] to fill, a `docker ps` the
   /// settings should not wait for.
   pub environment: Option<Environment>,
+  /// Each profile and profile mode the agent list offers.
+  pub targets: Vec<AgentTarget>,
+}
+
+/// An account profile, or one of its modes, in the agent list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentTarget {
+  pub agent: Agent,
+  /// `profile` or `profile/mode`, as a session's profile takes it.
+  pub target: String,
+  /// `Claude · work · deep`.
+  pub label: String,
+}
+
+/// The profiles and their modes, in the order Settings lists them.
+fn agent_targets(profiles: Option<&str>, modes: Option<&str>) -> Vec<AgentTarget> {
+  use crate::core::{agent_modes, agent_profiles};
+  let modes = agent_modes::parse(modes);
+  agent_profiles::parse(profiles)
+    .into_iter()
+    .filter_map(|profile| {
+      let agent = Agent::parse(Some(&profile.agent))?;
+      let base = format!("{} · {}", agent.label(), profile.name);
+      let mode_targets = agent_modes::modes_for(&modes, &profile.agent, &profile.name)
+        .iter()
+        .map(|mode| AgentTarget {
+          agent,
+          target: format!("{}/{}", profile.name, mode.name),
+          label: format!("{base} · {}", mode.name),
+        })
+        .collect::<Vec<_>>();
+      Some(
+        std::iter::once(AgentTarget {
+          agent,
+          target: profile.name,
+          label: base,
+        })
+        .chain(mode_targets),
+      )
+    })
+    .flatten()
+    .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -162,6 +205,8 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   ) -> Result<JjLogResult, String>;
   /// Every workspace's current record, for the stack panel.
   fn workspaces(&self, repo_path: &str) -> Result<Vec<Workspace>, String>;
+  /// The native GitHub stack pull request `pr_number` is in, if any.
+  fn github_stack(&self, repo_path: &str, pr_number: u64) -> Option<GhStack>;
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String>;
   fn set_description(
     &self,
@@ -262,6 +307,20 @@ impl CodeHost for Backend {
     }
     // Stored records suffice for branches and targets. Statuses would wait on the commit lock.
     core::list_all_workspaces(repo_path)
+  }
+
+  fn github_stack(&self, repo_path: &str, pr_number: u64) -> Option<GhStack> {
+    if self.remote_containing(repo_path).is_some() {
+      return None;
+    }
+    static CACHE: std::sync::LazyLock<StackCache> =
+      std::sync::LazyLock::new(|| StackCache::new(std::time::Duration::from_secs(60)));
+    CACHE.get_or(repo_path, pr_number, std::time::Instant::now(), || {
+      core::github_cli::pr_stack(repo_path, pr_number)
+        .inspect_err(|err| log::warn!("stack card: GitHub stack of #{pr_number}: {err}"))
+        .ok()
+        .flatten()
+    })
   }
 
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String> {
@@ -473,7 +532,12 @@ pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
     )
     .unwrap_or_default();
   let app = host
-    .settings(&keys(&["default_agent", "terminal_font_size"]))
+    .settings(&keys(&[
+      "default_agent",
+      "terminal_font_size",
+      crate::core::agent_profiles::PROFILES_SETTING,
+      crate::core::agent_modes::MODES_SETTING,
+    ]))
     .unwrap_or_default();
   let get =
     |values: &HashMap<String, Option<String>>, key: &str| values.get(key).cloned().flatten();
@@ -488,10 +552,12 @@ pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
       .unwrap_or_default(),
     from_repo: repo_agent.is_some(),
     new_workspace: get(&repo, NEW_WORKSPACE_SETTING).as_deref() != Some("false"),
-    font_size: get(&app, "terminal_font_size")
-      .and_then(|v| v.parse().ok())
-      .unwrap_or(14.),
+    font_size: super::settings_data::terminal_font_size(get(&app, "terminal_font_size").as_deref()),
     environment,
+    targets: agent_targets(
+      get(&app, crate::core::agent_profiles::PROFILES_SETTING).as_deref(),
+      get(&app, crate::core::agent_modes::MODES_SETTING).as_deref(),
+    ),
   }
 }
 

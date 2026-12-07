@@ -315,7 +315,7 @@ impl PromptHistoryView {
             .items_start()
             .child(
               div()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .font_weight(FontWeight::MEDIUM)
                 .truncate()
                 .child(workspace_label(entry)),
@@ -375,7 +375,7 @@ impl PromptHistoryView {
           .text_color(p.muted_foreground)
           .child(
             div()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .font_weight(FontWeight::MEDIUM)
               .text_color(p.foreground)
               .truncate()
@@ -406,8 +406,7 @@ impl PromptHistoryView {
               .px_2()
               .gap_1()
               .copy_icon(copied, 12.)
-              // Short label (['button label']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
+              // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
               .child(ui::text(div(), TextSize::Xs).child("Copy"))
               .on_click(copy)
               .into_any_element()

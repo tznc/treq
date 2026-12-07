@@ -5,23 +5,19 @@
 
 use crate::gpui_shell::ui::{self, zpx, A11yDisabledExt as _, TextSize, Tone};
 use crate::result_ext::ResultExt;
-use gpui_kit::base::ObservedElement;
-use std::{
-  cell::{Cell, RefCell},
-  rc::Rc,
-  time::Duration,
-};
+use gpui_kit::base::{ObservedElement, TestSupportExt as _};
+use std::{cell::Cell, rc::Rc, time::Duration};
 use treq_ui::SelectorExt as _;
 
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, svg, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point,
-  Role, SharedString, StyleRefinement, Transformation, Window,
+  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Role,
+  SharedString, StyleRefinement, Transformation, Window,
 };
 
 use super::{
-  popup::{PopupRequest, PopupSink, Side, TooltipContent},
+  popup::{MenuAnchor, Side, TooltipContent},
   screen::prefetch,
   theme::{self, Palette},
   title_bar,
@@ -75,6 +71,12 @@ pub struct SidebarSnapshot {
   /// sidebar; `None` with no modal open.
   #[serde(default)]
   pub modal: Option<f32>,
+  /// The title bar's back arrow has somewhere to go.
+  #[serde(default)]
+  pub can_back: bool,
+  /// The title bar's forward arrow has somewhere to go.
+  #[serde(default)]
+  pub can_forward: bool,
 }
 
 /// One repository: its home row and its workspaces.
@@ -234,6 +236,10 @@ pub enum SidebarAction {
   OpenProjectHome,
   OpenGithub,
   OpenLinear,
+  /// The title bar's back arrow.
+  Back,
+  /// The title bar's forward arrow.
+  Forward,
   /// The Open button beside WORKSPACES: opens workspaces from branches,
   /// links and pull requests.
   OpenWorkspaces,
@@ -342,11 +348,8 @@ pub type ActionSink = Rc<dyn Fn(SidebarAction, &mut App)>;
 pub struct Sidebar {
   snapshot: SidebarSnapshot,
   sink: ActionSink,
-  popups: PopupSink,
-  /// The element whose tooltip popup is open.
-  tooltip_sent: Rc<RefCell<Option<SharedString>>>,
   /// Where the last right-click was, for placing its menu.
-  menu_anchor: Rc<Cell<Point<Pixels>>>,
+  menu_anchor: Rc<Cell<MenuAnchor>>,
   /// The project button's last painted bounds, for its menu's anchor.
   project_button_bounds: Rc<Cell<gpui::Bounds<Pixels>>>,
   /// The project menu is open, so the button's chevron points up.
@@ -428,16 +431,25 @@ fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
   items
 }
 
+/// How many workspaces a group header counts: `None` until its list loads.
+fn workspace_count(repo: &RepoSection) -> Option<usize> {
+  (!(repo.loading && repo.workspaces.is_empty())).then_some(repo.workspaces.len())
+}
+
+/// Whether a repository group holds the focus: its repository is on screen
+/// and one of its rows, home included, is selected.
+fn group_focused(repo: &RepoSection) -> bool {
+  repo.active && (repo.home_selected || repo.workspaces.iter().any(|row| row.selected))
+}
+
 impl Sidebar {
-  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink, popups: PopupSink) -> Self {
+  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
     let items = items(&snapshot);
     Self {
       list: ListState::new(items.len(), ListAlignment::Top, px(200.)),
       items,
       snapshot,
       sink,
-      popups,
-      tooltip_sent: Rc::default(),
       menu_anchor: Rc::default(),
       project_button_bounds: Rc::default(),
       project_menu_open: false,
@@ -484,7 +496,7 @@ impl Sidebar {
   }
 
   /// Where the last right-click was, in the window's coordinates.
-  pub fn menu_anchor(&self) -> Point<Pixels> {
+  pub fn menu_anchor(&self) -> MenuAnchor {
     self.menu_anchor.get()
   }
 
@@ -601,7 +613,7 @@ impl Sidebar {
     let anchor = self.menu_anchor.clone();
     move |event, _, cx| {
       cx.stop_propagation();
-      anchor.set(event.position);
+      anchor.set(MenuAnchor::Pointer(event.position));
       sidebar
         .update(cx, |this, cx| {
           if this.tooltip.take().is_some() {
@@ -662,11 +674,9 @@ impl Sidebar {
       cx.background_executor().timer(TOOLTIP_DELAY).await;
       this
         .update(cx, |this, cx| {
-          if let Some((k, shown)) = this.tooltip.as_mut() {
-            if *k == key && !*shown {
-              *shown = true;
-              cx.notify();
-            }
+          let menu_open = crate::gpui_shell::popup::menu_open();
+          if crate::gpui_shell::tooltips::settle(&mut this.tooltip, &key, menu_open) {
+            cx.notify();
           }
         })
         .ignore_closed();
@@ -678,50 +688,16 @@ impl Sidebar {
     matches!(&self.tooltip, Some((k, true)) if k.as_ref() == key)
   }
 
-  /// A layer over the element whose tooltip shows, which opens the tooltip
-  /// popup beside the element once its bounds are known.
-  /// Reports the bounds of its parent, `border` px wide borders included,
-  /// as the anchor of the tooltip `key`.
+  /// The tooltip `content` on `side` of the element it is a child of,
+  /// `border` px wide borders included.
   fn tooltip_anchor(
     &self,
-    key: SharedString,
     side: Side,
     content: TooltipContent,
     border: f32,
+    cx: &App,
   ) -> impl IntoElement {
-    let sent = self.tooltip_sent.clone();
-    let popups = self.popups.clone();
-    let dark = self.snapshot.dark;
-    gpui::canvas(
-      move |anchor, _, cx| {
-        if sent.borrow().as_ref() != Some(&key) {
-          *sent.borrow_mut() = Some(key);
-          popups(
-            PopupRequest::ShowTooltip {
-              anchor,
-              side,
-              content,
-              dark,
-            },
-            cx,
-          );
-        }
-      },
-      |_, _, _, _| {},
-    )
-    .absolute()
-    .top(zpx(-border))
-    .left(zpx(-border))
-    .right(zpx(-border))
-    .bottom(zpx(-border))
-  }
-
-  /// Closes the tooltip popup once no tooltip shows.
-  fn sync_tooltip_popup(&self, cx: &mut App) {
-    let shown = matches!(self.tooltip, Some((_, true)));
-    if !shown && self.tooltip_sent.borrow_mut().take().is_some() {
-      (self.popups)(PopupRequest::HideTooltip, cx);
-    }
+    crate::gpui_shell::tooltips::overlay(side, &content, self.snapshot.dark, border, cx)
   }
 }
 
@@ -767,11 +743,9 @@ pub(super) fn pr_color(pr: PrState, palette: &Palette) -> Hsla {
   }
 }
 
-/// Three 20px row buttons with 2px gaps.
-const ROW_ACTIONS_WIDTH: f32 = 3. * 20. + 2. * 2.;
-
-/// How long the project button's chevron takes to turn over.
-const CHEVRON_TURN: Duration = Duration::from_millis(150);
+/// How long the project button's chevron takes to turn over: the design
+/// system's full-width dropdown turn.
+const CHEVRON_TURN: Duration = ui::picker::CHEVRON_TURN;
 
 fn icon(path: &'static str, size: f32, color: Hsla) -> gpui::Svg {
   svg()
@@ -783,7 +757,6 @@ fn icon(path: &'static str, size: f32, color: Hsla) -> gpui::Svg {
 
 impl Render for Sidebar {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    self.sync_tooltip_popup(cx);
     let snapshot = &self.snapshot;
     let palette = theme::palette(snapshot.dark);
     let width = self.width();
@@ -825,18 +798,13 @@ impl Render for Sidebar {
       .h_full()
       .bg(palette.sidebar)
       .text_color(palette.sidebar_foreground)
-      // Room for the right edge line, drawn as a child below so the modal
-      // backdrop covers it (GPUI paints a border above the children).
+      // Room for the edge line child: a GPUI border would paint over the modal backdrop.
       .pr_px()
-      // The traffic lights sit here; the edge line runs past them to the
-      // window's top edge.
-      .when(title_bar::SHOWN, |this| {
-        this.child(title_bar::drag_area("sidebar-title-bar"))
-      })
+      // The traffic lights sit here, and the edge line runs past them to the window's top.
+      .child(self.title_bar(&palette))
       .child(header);
 
-    // With several repositories each group header is its repository's home
-    // row; a single repository keeps its home row up here.
+    // A lone repository's home row sits here. With several, each group header is the home row.
     if !snapshot.repos.iter().any(|repo| repo.label.is_some()) {
       for repo in &snapshot.repos {
         sidebar = sidebar.child(self.home_row(repo, &palette, None, cx));
@@ -905,9 +873,7 @@ impl Render for Sidebar {
           .pt_3()
           .pb_1()
           .child(
-            // Short label (['section heading']): 11px is fine.
-            // ast-grep-ignore: gpui-text-xs-short-label-only
-            ui::text(div(), TextSize::Xs)
+            ui::text(div(), TextSize::Sm)
               .font_weight(gpui::FontWeight::MEDIUM)
               .text_color(palette.sidebar_foreground.opacity(0.7))
               .child("WORKSPACES"),
@@ -1017,6 +983,52 @@ impl Sidebar {
     )
   }
 
+  /// The strip the traffic lights sit in on macOS, with the back and
+  /// forward arrows at its end; elsewhere, a strip of its own.
+  fn title_bar(&self, palette: &Palette) -> impl IntoElement {
+    let arrow = |id: &'static str, icon, label: &'static str, can: bool, action| {
+      ui::IconButton::new(id, icon, label, palette)
+        .disabled(!can)
+        .when(can, |this| this.on_click(self.on_action(action)))
+    };
+    div()
+      .relative()
+      .flex_none()
+      .w_full()
+      .h(px(title_bar::HEIGHT))
+      .when(title_bar::SHOWN, |this| {
+        this.child(title_bar::drag_area("sidebar-title-bar"))
+      })
+      .child(
+        div()
+          .absolute()
+          .top_0()
+          .right_0()
+          .h_full()
+          .pr_2()
+          .flex()
+          .items_center()
+          .gap_1()
+          // Keep presses on the arrows from reaching the drag area beneath,
+          // which would start moving the window instead of clicking.
+          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+          .child(arrow(
+            "nav-back",
+            theme::ICON_ARROW_LEFT,
+            "Previous view",
+            self.snapshot.can_back,
+            SidebarAction::Back,
+          ))
+          .child(arrow(
+            "nav-forward",
+            theme::ICON_ARROW_RIGHT,
+            "Next view",
+            self.snapshot.can_forward,
+            SidebarAction::Forward,
+          )),
+      )
+  }
+
   /// A square header button with a tooltip below it.
   #[expect(
     clippy::too_many_arguments,
@@ -1050,12 +1062,7 @@ impl Sidebar {
           .when(!disabled, |this| this.on_click(self.on_action(action))),
       )
       .when(self.tooltip_shown(id), |this| {
-        this.child(self.tooltip_anchor(
-          id.into(),
-          Side::Bottom,
-          TooltipContent::Text(tip.into()),
-          0.,
-        ))
+        this.child(self.tooltip_anchor(Side::Bottom, TooltipContent::Text(tip.into()), 0., cx))
       })
   }
 
@@ -1102,8 +1109,7 @@ impl Sidebar {
           this.hover_tooltip(key.clone(), *hovered, cx)
         }),
       )
-      // A click closes the tooltip, as base-ui's does: the dialog or menu
-      // the button opens would otherwise sit under it.
+      // A click closes the tooltip, as base-ui's does, so it never covers what the button opens.
       .on_mouse_down(
         gpui::MouseButton::Left,
         cx.listener(|this, _, _, cx| {
@@ -1113,7 +1119,7 @@ impl Sidebar {
         }),
       )
       .when(self.tooltip_shown(&id), |this| {
-        this.child(self.tooltip_anchor(id.clone(), side, TooltipContent::Text(tip.into()), 0.))
+        this.child(self.tooltip_anchor(side, TooltipContent::Text(tip.into()), 0., cx))
       })
       // Swallow clicks on a disabled button too, so the row is not selected.
       .on_click(if disabled {
@@ -1124,8 +1130,7 @@ impl Sidebar {
       })
   }
 
-  /// The agent, shell and stack buttons of a home or workspace row, laid out
-  /// [`ROW_ACTIONS_WIDTH`] wide.
+  /// The agent, shell and stack buttons of a home row.
   fn row_actions(
     &self,
     prefix: &str,
@@ -1176,7 +1181,7 @@ impl Sidebar {
   }
 
   /// A repository's home row: its checked-out branch, with the agent, shell
-  /// and stack buttons always showing for the active repository.
+  /// and stack buttons showing on hover for the active repository.
   fn home_row(
     &self,
     repo: &RepoSection,
@@ -1196,19 +1201,56 @@ impl Sidebar {
         .min_w_0()
         .child(
           div()
+            .relative()
             .flex()
             .items_center()
-            .gap_1()
             .min_w_0()
             .font_weight(gpui::FontWeight::MEDIUM)
+            .gap_1p5()
             .child(div().min_w_0().truncate().child(name.clone()))
-            .children(fold),
+            // A group header says how many workspaces the group holds, folded or not.
+            .when_some(
+              workspace_count(repo).filter(|_| group_header),
+              |this, count_n| {
+                let count = ui::Count::new(count_n, palette).when(repo.home_selected, |c| {
+                  c.on_selected(palette.sidebar_foreground)
+                });
+                let noun = if count_n == 1 {
+                  "workspace"
+                } else {
+                  "workspaces"
+                };
+                this.child(
+                  div()
+                    .id(SharedString::from(format!("count-{name}")))
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::NORMAL)
+                    .role(gpui::Role::Label)
+                    .aria_label(format!("{count_n} {noun}"))
+                    .test_support()
+                    .child(count),
+                )
+              },
+            )
+            // The chevron hangs in the gutter left of the name, so the text keeps its place.
+            .when_some(fold, |this, fold| {
+              this.child(
+                div()
+                  .absolute()
+                  .left(zpx(-20.))
+                  .top_0()
+                  .bottom_0()
+                  .flex()
+                  .items_center()
+                  .child(fold),
+              )
+            }),
         )
         .when_some(
           repo.home_ref.clone().filter(|_| !repo.missing),
           |this, home_ref| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .min_w_0()
                 .truncate()
                 .font_family(theme::MONO_FONT)
@@ -1222,7 +1264,7 @@ impl Sidebar {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(label.clone())
         .into_any_element(),
     };
@@ -1249,39 +1291,34 @@ impl Sidebar {
       .relative()
       .gap_1p5()
       .mx_2()
-      // A group header spans its rows' width, so its fold chevron ends
-      // where their status dots do; the padding keeps its name in place.
+      // A group header spans its rows, its chevron in the gutter left of the name.
       .when(group_header, |this| this.mx_0().pl_4())
       .rounded_md()
       .text_color(palette.sidebar_foreground)
       .when(repo.missing, |this| this.opacity(0.5))
-      // A group header names its repository; only a lone home row keeps
-      // the house.
+      // A group header names its repository, so only a lone home row keeps the house.
       .when(repo.label.is_none(), |this| {
         this.leading(icon(theme::ICON_HOUSE, 16., palette.sidebar_foreground))
       })
       .child(title)
       .when(repo.missing, |this| {
         this.child(
-          // Short label (['tag']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
+          ui::text(div(), TextSize::Sm)
             .flex_none()
             .text_color(palette.muted_foreground)
             .child("missing"),
         )
       })
-      // Like a workspace row's, the actions show only while hovered.
+      // The actions show only while hovered.
       .when(
         repo.active && self.hovered_row.as_ref() == Some(&key),
         |this| this.child(self.row_actions("home", None, palette, cx)),
       )
-      .on_hover(cx.listener({
-        let key = key.clone();
-        move |this, hovered: &bool, _, cx| this.hover_row_tooltip(key.clone(), *hovered, cx)
+      .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        this.hover_row_tooltip(key.clone(), *hovered, cx)
       }))
       .when(shown, |this| {
-        this.overlay(self.tooltip_anchor(key.clone(), Side::Right, tip, 0.))
+        this.overlay(self.tooltip_anchor(Side::Right, tip, 0., cx))
       })
       .on_click(self.on_action(SidebarAction::SelectHome {
         repo_path: repo.path.clone(),
@@ -1353,9 +1390,7 @@ impl Sidebar {
                   .border_color(palette.muted_foreground)
                   .text_color(palette.muted_foreground)
               })
-              // Short label (['avatar initial']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
-              .child(ui::text(div(), TextSize::Xs).child(initial)),
+              .child(ui::text(div(), TextSize::Sm).child(initial)),
           )
           .child(
             ui::text(div(), TextSize::Sm)
@@ -1366,7 +1401,7 @@ impl Sidebar {
               .when(!saved, |this| this.text_color(palette.muted_foreground))
               .child(name),
           )
-          .child(div().selector("project-chevron").flex().flex_none().child(
+          .child(
             icon(theme::ICON_CHEVRON_DOWN, 14., palette.muted_foreground).with_animation(
               // A new id each time the menu opens or closes starts the turn.
               ("project-chevron", generation * 2 + u64::from(open)),
@@ -1377,36 +1412,38 @@ impl Sidebar {
                 )))
               },
             ),
-          ))
+          )
           .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             this.hover_tooltip(key.clone(), *hovered, cx)
           }))
-          // Where the button is, so its menu opens under it.
-          .child({
+          .on_click({
             let bounds = bounds.clone();
-            gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-              .absolute()
-              .top_0()
-              .left_0()
-              .size_full()
-          })
-          .on_click(move |_, _, cx| {
-            let b = bounds.get();
-            anchor.set(gpui::point(b.left(), b.bottom() + gpui::px(4.)));
-            this
-              .update(cx, |this, cx| {
-                this.menu_generation += 1;
-                this.project_menu_open = true;
-                cx.notify();
-              })
-              .ignore_closed();
-            sink(SidebarAction::ProjectMenu, cx);
+            move |_, _, cx| {
+              anchor.set(MenuAnchor::Button(bounds.get()));
+              this
+                .update(cx, |this, cx| {
+                  this.menu_generation += 1;
+                  this.project_menu_open = true;
+                  // A click closes the tooltip, as header buttons do.
+                  this.tooltip = None;
+                  cx.notify();
+                })
+                .ignore_closed();
+              sink(SidebarAction::ProjectMenu, cx);
+            }
           }),
+      )
+      // The button's outer edge, so its menu opens under it at its width.
+      .child(
+        gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+          .absolute()
+          .top_0()
+          .left_0()
+          .size_full(),
       )
       .when(self.tooltip_shown("project-button"), |this| {
         this.child(
           self.tooltip_anchor(
-            "project-button".into(),
             Side::Bottom,
             TooltipContent::Text(
               if self.snapshot.project.is_some() {
@@ -1417,6 +1454,7 @@ impl Sidebar {
               .into(),
             ),
             0.,
+            cx,
           ),
         )
       })
@@ -1424,7 +1462,7 @@ impl Sidebar {
 
   /// A repository's group header in a window with several: the
   /// repository's home row (its clone and checked-out branch), with a fold
-  /// chevron after the name.
+  /// chevron left of the name.
   fn group_header(
     &self,
     repo: &RepoSection,
@@ -1526,14 +1564,55 @@ impl Sidebar {
         None => div().into_any_element(),
       },
     };
-    // Each repository's rows sit in their own element, so workspace ids,
-    // which are per repository, do not collide.
+    let last = ix + 1 == self.items.len();
+    let last_of_repo = last || self.items[ix + 1].repo() != index;
+    // The focused group gets a blue bar at the sidebar's edge, one stretch per entry.
+    let edge = repo
+      .label
+      .as_deref()
+      .filter(|_| group_focused(repo))
+      .map(|name| {
+        let selector = match item {
+          Item::Label(_) => format!("edge-{name}"),
+          Item::Skeleton(_, i) | Item::Row(_, i) => format!("edge-{name}-{i}"),
+        };
+        let head = matches!(item, Item::Label(_));
+        let radius = zpx(1.5);
+        div()
+          .absolute()
+          .left(zpx(2.))
+          .w(zpx(3.))
+          // The header's stretch starts at the header; a row's bridges the gap above it.
+          .map(|this| {
+            if head {
+              this.top(zpx(gap))
+            } else {
+              this.top_0()
+            }
+          })
+          .map(|this| {
+            if last {
+              this.bottom(gpui::rems(0.5))
+            } else {
+              this.bottom_0()
+            }
+          })
+          .when(head, |this| this.rounded_tl(radius).rounded_tr(radius))
+          .when(last_of_repo, |this| {
+            this.rounded_bl(radius).rounded_br(radius)
+          })
+          .bg(palette.primary.opacity(0.55))
+          .selector(selector)
+      });
+    // Each repository gets its own element, so per-repository workspace ids do not collide.
     div()
       .id(("repo-section", index))
+      .relative()
       .px_2()
       .pt(zpx(gap))
-      .when(ix + 1 == self.items.len(), |this| this.pb_2())
+      .when(last, |this| this.pb_2())
       .child(content)
+      .children(edge)
       .into_any_element()
   }
 
@@ -1558,7 +1637,6 @@ impl Sidebar {
     } else {
       format!("repo{repo_index}-")
     };
-    let group = SharedString::from(format!("{prefix}workspace-row-{id}"));
     let key = SharedString::from(format!("{prefix}workspace:{id}"));
     let selector = format!("{prefix}workspace-{id}");
     let branch_color = match row.pr {
@@ -1589,15 +1667,11 @@ impl Sidebar {
         .into_any_element()
     };
 
-    // The status dot gives way to the action buttons on hover.
     let indicators = div()
       .flex()
       .flex_none()
       .items_center()
       .gap_1()
-      .when(repo_active, |this| {
-        this.group_hover(group.clone(), |style| style.invisible())
-      })
       // A conflict is one danger dot: the red status dot already says it.
       .when(
         row.conflicted
@@ -1647,7 +1721,6 @@ impl Sidebar {
       .density(ui::RowDensity::Compact)
       .selected(row.selected)
       .interactive(!row.archiving)
-      .group(group.clone())
       .relative()
       .gap_1p5()
       .pl(zpx(row_indent(row.depth) + group_indent))
@@ -1701,32 +1774,7 @@ impl Sidebar {
           .text_color(palette.sidebar_foreground)
           .child(label.clone()),
       )
-      .child(
-        div()
-          .relative()
-          .flex()
-          .flex_none()
-          .items_center()
-          .justify_end()
-          .child(indicators)
-          .when(interactive, |this| {
-            // Hovering reserves the buttons' width, so the title truncates
-            // before them instead of running under them. Hover styles do not
-            // reach layout, so this follows the hovered row instead.
-            this
-              .when(self.hovered_row.as_ref() == Some(&key), |this| {
-                this.min_w(zpx(ROW_ACTIONS_WIDTH))
-              })
-              .child(
-                self
-                  .row_actions(&format!("workspace-{id}"), Some(id), palette, cx)
-                  .absolute()
-                  .right_0()
-                  .invisible()
-                  .group_hover(group.clone(), |style| style.visible()),
-              )
-          }),
-      )
+      .child(indicators)
       .on_hover(cx.listener({
         let key = key.clone();
         let prefetch = !row.archiving && !row.selected && repo_active;
@@ -1738,7 +1786,7 @@ impl Sidebar {
         }
       }))
       .when(self.tooltip_shown(&key), |this| {
-        this.overlay(self.tooltip_anchor(key.clone(), Side::Right, tip, 0.))
+        this.overlay(self.tooltip_anchor(Side::Right, tip, 0., cx))
       })
       .when(!row.archiving && repo_active, |this| {
         this.on_click(self.on_row_click(id))
@@ -1791,8 +1839,7 @@ impl Sidebar {
       );
 
     if row.exiting {
-      // Collapse out of the list, as the React sidebar does before the
-      // archived workspace is dropped from the data.
+      // Collapse out before the archived workspace leaves the data, as in the React sidebar.
       row_el
         .with_animation(
           ("exiting", id as u64),

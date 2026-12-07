@@ -1,20 +1,25 @@
 // workspace/reviews, create-pr-commit and merge.test.tsx against the real
 // backend: a file changed in a workspace shows on its Changes tab, Commit
 // commits it, and the merge preview merges the workspace into main.
-import { writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { commitSubjects, fixture, git, goHome } from "../fixture.ts";
-import { workspaceDir } from "../landing/seed.ts";
 
-/** The e2e/first checkout: `.treq/workspaces/<id>-e2e-first`. */
+/** The workspace 04 made for `e2e/first`, whose branch got a random suffix. */
+const FIRST = /^e2e\/first-[0-9a-z]{6}$/;
+
+/** Its checkout: `.treq/workspaces/<id>-e2e-first-<suffix>`. */
 function workspacePath(): string {
-  return workspaceDir(fixture().repo, "e2e/first");
+  const root = join(fixture().repo, ".treq", "workspaces");
+  const dir = readdirSync(root).find((d) => /^\d+-e2e-first-[0-9a-z]{6}$/.test(d));
+  if (!dir) throw new Error(`No e2e/first workspace in ${root}`);
+  return join(root, dir);
 }
 
 test("commits a workspace's changes from the Changes tab", async ({ page }) => {
   await goHome(page);
-  const row = page.getByRole("button", { name: "e2e/first", exact: true });
+  const row = page.getByRole("button", { name: FIRST });
   await row.click();
   writeFileSync(join(workspacePath(), "feature.txt"), "feature work\n");
 
@@ -31,7 +36,7 @@ test("commits a workspace's changes from the Changes tab", async ({ page }) => {
 
 test("merges the workspace from the merge preview", async ({ page }) => {
   await goHome(page);
-  await page.getByRole("button", { name: "e2e/first", exact: true }).click();
+  await page.getByRole("button", { name: FIRST }).click();
   await page.getByRole("button", { name: "Merge…" }).click();
   await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
   const confirm = page.getByTestId("merge-confirm");

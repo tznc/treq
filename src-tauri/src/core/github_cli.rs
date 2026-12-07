@@ -7,6 +7,7 @@ use crate::github::{
   self, GhDraftReviewComment, GhIssue, GhListPage, GhPullRequest, GhReviewThread, GitRemoteInfo,
   PrCiStatus, GH_LIST_PAGE_SIZE,
 };
+use crate::github_stack::GhStack;
 
 /// Why `gh` was not found, naming where Treq looked.
 fn gh_not_found(search_path: &str) -> String {
@@ -111,6 +112,13 @@ pub fn pr_file(repo: &str, number: u64, path: &str) -> Result<String, String> {
   github::gh_pr_file_impl(&gh, repo, number, path, &env_path)
 }
 
+/// The native GitHub stack pull request `number` is in, for the
+/// repository `gh` finds at `repo_path`.
+pub fn pr_stack(repo_path: &str, number: u64) -> Result<Option<GhStack>, String> {
+  let (gh, path) = gh()?;
+  crate::github_stack::gh_pr_stack_impl(&gh, repo_path, number, &path)
+}
+
 pub fn pr_checks(repo: &str, number: u64) -> Result<Option<PrCiStatus>, String> {
   let (gh, path) = gh()?;
   github::get_pr_checks_for_pr_impl(&gh, repo, number, &path)
@@ -118,8 +126,7 @@ pub fn pr_checks(repo: &str, number: u64) -> Result<Option<PrCiStatus>, String> 
 
 /// The signed-in user's login.
 pub fn current_user() -> Result<String, String> {
-  // `gh api user` is a network round trip and the login rarely changes; a
-  // switch of `gh auth` account shows up after the TTL.
+  // `gh api user` is a round trip and logins rarely change. An account switch shows after the TTL.
   const TTL: std::time::Duration = std::time::Duration::from_secs(600);
   static CACHE: std::sync::Mutex<Option<(String, std::time::Instant)>> =
     std::sync::Mutex::new(None);
@@ -204,6 +211,12 @@ pub fn mentionable_users(repo: &str) -> Result<Vec<String>, String> {
 pub fn set_reaction(comment_id: &str, content: &str, on: bool) -> Result<(), String> {
   let (gh, path) = gh()?;
   github::gh_set_reaction_impl(&gh, comment_id, content, on, &path)
+}
+
+/// Marks a pull request review thread resolved.
+pub fn resolve_review_thread(thread_id: &str) -> Result<(), String> {
+  let (gh, path) = gh()?;
+  github::gh_resolve_review_thread_impl(&gh, thread_id, &path)
 }
 
 pub fn create_issue(repo: &str, title: &str, body: &str) -> Result<u64, String> {

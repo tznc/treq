@@ -856,8 +856,7 @@ impl WorkspaceDialog {
           }
         }),
       );
-      // `autoFocus` on the description for a plain create; otherwise the
-      // dialog itself takes the keys.
+      // `autoFocus` on the description for a plain create, else the dialog itself takes the keys.
       if self.has_source() {
         self.focus.focus(window, cx);
       } else {
@@ -957,9 +956,7 @@ fn text_button(
   p: &Palette,
 ) -> ObservedElement<Stateful<Div>> {
   let fg = p.foreground;
-  // Short label (['button label']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
-  ui::text(div(), TextSize::Xs)
+  ui::text(div(), TextSize::Sm)
     .selector(id)
     .flex()
     .items_center()
@@ -981,9 +978,7 @@ pub(super) fn disclosure(
 ) -> impl IntoElement {
   let fg = p.foreground;
   let label: SharedString = label.into();
-  // Short label (['disclosure label']): 11px is fine.
-  // ast-grep-ignore: gpui-text-xs-short-label-only
-  ui::text(div(), TextSize::Xs)
+  ui::text(div(), TextSize::Sm)
     .selector(id)
     .role(gpui::Role::Button)
     .aria_label(label.clone())
@@ -1089,9 +1084,7 @@ impl WorkspaceDialog {
       let segment = |id: &'static str, label: &'static str, pos: Position, current: Position| {
         let active = pos == current;
         let fg = p.foreground;
-        // Short label (['segment label']): 11px is fine.
-        // ast-grep-ignore: gpui-text-xs-short-label-only
-        ui::text(div(), TextSize::Xs)
+        ui::text(div(), TextSize::Sm)
           .selector(id)
           .px_2p5()
           .py_1()
@@ -1316,7 +1309,7 @@ impl WorkspaceDialog {
       .child(ui::icon(theme::ICON_BRANCH, 16., p.foreground))
       .child(
         div()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .min_w_0()
           .truncate()
           .child(target.clone().unwrap_or_else(|| "Select…".into())),
@@ -1357,7 +1350,7 @@ impl WorkspaceDialog {
               .selected(active)
               .px_3()
               .rounded_none()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .child(div().flex_1().min_w_0().truncate().child(name))
               .when(checked, |this| {
                 this.trailing(ui::icon(theme::ICON_CHECK, 16., p.popover_foreground))
@@ -1473,8 +1466,7 @@ impl WorkspaceDialog {
         .px_2()
         .mx_neg_2()
         .rounded(radius::MD)
-        // Opaque: GPUI draws the shadow under the whole box, where a
-        // browser leaves it out, so a see-through tint would darken.
+        // Opaque: GPUI shadows the whole box, unlike a browser, so a see-through tint would darken.
         .bg(p.popover.blend(p.primary.opacity(0.1)))
         .border_1()
         .border_color(p.primary.opacity(0.4))
@@ -1493,7 +1485,7 @@ impl WorkspaceDialog {
                   Styled::h(Input::new(branch).aria_label("Branch name"), zpx(32.)),
                   TextSize::Sm,
                 )
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .when_some(status_icon, |this, icon| this.suffix(icon)),
               ),
             )
@@ -1523,7 +1515,7 @@ impl WorkspaceDialog {
           .mx_neg_2()
           .child(stack_dot(false, &p))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .flex_1()
               .min_w_0()
               .font_family(theme::MONO_FONT)
@@ -1581,7 +1573,7 @@ impl WorkspaceDialog {
                     .child(ui::icon(theme::ICON_ARROW_DOWN, 14., p.muted_foreground)),
                 )
                 .child(
-                  ui::text(div(), TextSize::Sm)
+                  ui::text(div(), TextSize::Code)
                     .flex_1()
                     .min_w_0()
                     .font_family(theme::MONO_FONT)
@@ -1708,9 +1700,7 @@ impl WorkspaceDialog {
                 .disabled(is_locked),
             )
             .child(
-              // Short label (['short commit hash']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
-              ui::text(div(), TextSize::Xs)
+              ui::text(div(), TextSize::Code)
                 .flex_none()
                 .font_family(theme::MONO_FONT)
                 .text_color(p.muted_foreground)
@@ -1844,9 +1834,7 @@ impl WorkspaceDialog {
                 })),
             )
             .child(
-              // Short label (['status letter']): 11px is fine.
-              // ast-grep-ignore: gpui-text-xs-short-label-only
-              ui::text(div(), TextSize::Xs)
+              ui::text(div(), TextSize::Code)
                 .w_4()
                 .flex_none()
                 .text_center()
@@ -1964,7 +1952,7 @@ impl WorkspaceDialog {
                 .flex_col()
                 .min_w_0()
                 .overflow_hidden()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .child(
                   ui::text(div(), TextSize::Sm)
                     .truncate()
@@ -1986,9 +1974,7 @@ impl WorkspaceDialog {
                 }))
                 .when(hunk.lines.len() > 3, |this| {
                   this.child(
-                    // Short label (['line count']): 11px is fine.
-                    // ast-grep-ignore: gpui-text-xs-short-label-only
-                    ui::text(div(), TextSize::Xs)
+                    ui::text(div(), TextSize::Sm)
                       .font_family(theme::SANS_FONT)
                       .text_color(p.muted_foreground)
                       .child(format!("+{} more lines", hunk.lines.len() - 3)),
@@ -2051,8 +2037,7 @@ impl Render for WorkspaceDialog {
     });
     let loading = self.loading;
     let can_submit = self.can_submit();
-    // A fixed width, so opening Advanced or Move to workspace only makes the
-    // dialog taller; the body scrolls once it reaches the window's height.
+    // Fixed width: extra sections only add height, and the body scrolls at the window's height.
     ui::Dialog::new("workspace-dialog", &p)
       .overlay(viewport)
       .width(640.)

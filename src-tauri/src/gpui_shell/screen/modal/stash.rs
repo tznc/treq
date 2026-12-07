@@ -474,7 +474,7 @@ impl StashView {
             .items_start()
             .child(
               div()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .font_weight(FontWeight::MEDIUM)
                 .truncate()
                 .child(entry.workspace_label.clone()),
@@ -486,11 +486,7 @@ impl StashView {
                 .items_center()
                 .gap_2()
                 .text_color(muted)
-                .child(
-                  div()
-                    .font_family(theme::MONO_FONT)
-                    .child(entry.short_commit_id.clone()),
-                )
+                .child(div().map(ui::mono).child(entry.short_commit_id.clone()))
                 .child(time::locale(&entry.created_at)),
             )
             .child(
@@ -556,7 +552,7 @@ impl StashView {
       .flex_col()
       .gap_1()
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .font_family(theme::MONO_FONT)
           .font_weight(FontWeight::MEDIUM)
           .truncate()
@@ -569,11 +565,7 @@ impl StashView {
           .gap_x_3()
           .gap_y_0p5()
           .text_color(p.muted_foreground)
-          .child(
-            div()
-              .font_family(theme::MONO_FONT)
-              .child(entry.short_commit_id.clone()),
-          )
+          .child(div().map(ui::mono).child(entry.short_commit_id.clone()))
           .child(time::locale(&entry.created_at))
           .child(
             div()
@@ -729,8 +721,7 @@ impl StashView {
     } else {
       div()
         .child(
-          // Short label (['section heading']): 11px is fine.
-          // ast-grep-ignore: gpui-text-xs-short-label-only
+          // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
           ui::text(div(), TextSize::Xs)
             .px_2()
             .py_1p5()
@@ -898,7 +889,7 @@ impl StashView {
     };
     let files = &diff.hunks_by_file;
     let hunk = |f: usize, h: usize| files.get(f).and_then(|file| file.hunks.get(h));
-    let text = ui::text(div(), TextSize::Sm).font_family(theme::MONO_FONT);
+    let text = ui::text(div().font_family(theme::MONO_FONT), TextSize::Code);
     match row {
       Row::File(f) => text
         .id(("stash-diff-file", f))
@@ -964,8 +955,7 @@ impl Render for StashView {
     }
     self.sync_rows(window);
     let viewport = window.viewport_size();
-    // With no stashes there is only a sentence to show: size the dialog to
-    // it (`sm:max-w-lg`) instead of the list-and-detail layout's 75vw × 80vh.
+    // No stashes: the dialog fits its one sentence (`sm:max-w-lg`), not the 75vw × 80vh layout.
     let empty = self
       .entries
       .as_ref()

@@ -397,8 +397,7 @@ fn checkout_detached(
   }
   index.write(Default::default()).map_err(|e| e.to_string())?;
 
-  // The HEAD reflog entry needs a committer; like git, fall back to a
-  // generated identity when none is configured.
+  // The HEAD reflog entry needs a committer, so fall back to a generated one like git does.
   let mut repo = repo.clone();
   repo
     .committer_or_set_generic_fallback()
@@ -775,8 +774,14 @@ mod tests {
       .join(".treq")
       .join("workspaces")
       .join(&workspace.workspace_path);
-    fs::remove_dir_all(workspace_root.join("vendor/lib")).ok();
-    fs::remove_dir_all(Path::new(&superproject).join("vendor/lib")).ok();
+    for checkout in [
+      workspace_root.join("vendor/lib"),
+      Path::new(&superproject).join("vendor/lib"),
+    ] {
+      if checkout.exists() {
+        fs::remove_dir_all(&checkout).expect("remove the submodule checkout");
+      }
+    }
 
     set_submodule_synced(&superproject, "vendor/lib", true).unwrap();
     assert!(workspace_root.join("vendor/lib/.git").exists());

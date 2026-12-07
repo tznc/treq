@@ -14,7 +14,7 @@ use std::{
 
 use tauri::{AppHandle, Wry};
 use tauri_plugin_gpui::{
-  gpui::{self, prelude::*, Global, SharedString, WeakEntity},
+  gpui::{self, prelude::*, Global, MouseButton, NavigationDirection, SharedString, WeakEntity},
   GpuiConfig, GpuiWindowExt,
 };
 
@@ -149,7 +149,7 @@ impl Shell {
         within("Input"),
         within(screen::TERMINAL_CONTEXT),
       ) {
-        popup::hide_menus();
+        defer_main(&app, |_| popup::hide_menus());
         action_sink(app.clone(), label.clone())(SidebarAction::ArchiveSelected, cx);
         return;
       }
@@ -237,6 +237,14 @@ impl Render for Shell {
         window.blur(cx);
         defer_main(&app, |_| popup::hide_menus())
       })
+      .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), {
+        let label = self.label.to_string();
+        move |_, _, cx| window::shortcut(&label, window::Shortcut::Back, cx)
+      })
+      .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), {
+        let label = self.label.to_string();
+        move |_, _, cx| window::shortcut(&label, window::Shortcut::Forward, cx)
+      })
       .bg(theme::palette(dark).background)
       .when_some(self.sidebar.clone(), |this, sidebar| {
         let sidebar = Sidebar::element(&sidebar, cx);
@@ -283,6 +291,7 @@ impl Render for Shell {
           }),
       )
       .children(confirm)
+      .children(popup::in_window_menus(&self.label))
       .children(toasts)
   }
 }
@@ -503,10 +512,8 @@ impl Shell {
     match &self.sidebar {
       Some(sidebar) => sidebar.update(cx, |sidebar, cx| sidebar.set_snapshot(snapshot, cx)),
       None => {
-        let label = self.label.to_string();
-        let sink = action_sink(self.app.clone(), label.clone());
-        let popups = popup_sink(self.app.clone(), label);
-        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink, popups).watch_terminals(cx)));
+        let sink = action_sink(self.app.clone(), self.label.to_string());
+        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink).watch_terminals(cx)));
       }
     }
   }

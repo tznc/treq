@@ -148,6 +148,20 @@ fn workspace_header_github_buttons_copy_their_link(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  h.right_click("workspace-view-pr");
+  h.pick("Close pull request");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty());
+  let writes = host.writes();
+  assert_eq!(
+    writes[..2],
+    ["close pr 42", "notify toast Pull request closed",]
+  );
+}
+
+#[gpui::test]
 fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
   h.click("workspace-sync");
@@ -161,10 +175,7 @@ fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
       "notify workspaceChanged",
     ]
   );
-  // The window reads again on `workspaceChanged` and bumps the route's
-  // revision, which reads the header again
-  // (`workspace_header_reads_again_when_the_model_refreshes`): the header
-  // doesn't read it twice.
+  // The revision bump on `workspaceChanged` rereads the header, so the header adds no read itself.
   let reads = host
     .calls()
     .iter()
@@ -438,4 +449,53 @@ fn a_disabled_merge_button_says_why_first(cx: &mut TestAppContext) {
     })
     .expect("a tooltip on the disabled Merge… button");
   assert!(text.starts_with("Resolve conflicts to merge"), "{text}");
+}
+
+fn home_route_on(home_branch: &str, default_branch: &str) -> ScreenSnapshot {
+  let mut json = route_json(None, home_branch);
+  json["defaultBranch"] = default_branch.into();
+  serde_json::from_value(json).expect("route")
+}
+
+#[test]
+fn workspace_header_shows_no_target_at_home_on_the_repo_default_branch() {
+  let route = home_route_on("master", "master");
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&route),
+    &workspace_data::Loaded::default(),
+    &workspace_data::PrCache::default(),
+    workspace_data::Pending::None,
+  );
+  assert_eq!(header.branch, "master");
+  assert!(header.home_target.is_none(), "master is the default branch");
+}
+
+#[test]
+fn workspace_header_offers_the_home_rebase_onto_the_repo_default_branch() {
+  let route = home_route_on("feat/home", "master");
+  let loaded = workspace_data::Loaded {
+    home_ahead: 1,
+    ..Default::default()
+  };
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&route),
+    &loaded,
+    &workspace_data::PrCache::default(),
+    workspace_data::Pending::None,
+  );
+  let target = header.home_target.expect("home target");
+  assert_eq!(target.branch, "master");
+  assert_eq!(
+    target.rebase.expect("rebase").tooltip,
+    "Rebase feat/home onto master (1 new commit)"
+  );
+}
+
+#[test]
+fn a_workspace_without_a_target_compares_with_the_repo_default_branch() {
+  let mut row: crate::local_db::Workspace =
+    serde_json::from_value(workspace_row("master")).expect("row");
+  row.target_branch = None;
+  assert!(!workspace_data::has_committed_changes(&row, "master"));
+  assert!(workspace_data::has_committed_changes(&row, "main"));
 }

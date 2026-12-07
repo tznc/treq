@@ -208,8 +208,7 @@ impl Frame {
       Err(e) => return Err(e),
     }
     let len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
-    // Input arrives a keypress or a paste at a time; anything this large is
-    // not a client of ours.
+    // Input arrives a keypress or paste at a time, so a frame this large isn't from our client.
     if len > 16 * 1024 * 1024 {
       return Err(std::io::Error::new(
         std::io::ErrorKind::InvalidData,
@@ -248,8 +247,7 @@ pub fn replay(parser: &mut vt100::Parser) -> Vec<u8> {
     let total = screen.scrollback_len();
     let mut offset = total;
     while offset > 0 {
-      // At scrollback offset `k` the view starts at history line
-      // `total - k`, so its first `min(k, rows)` rows are history.
+      // At offset `k` the first `min(k, rows)` rows are history, starting at line `total - k`.
       screen.set_scrollback(offset);
       let take = offset.min(rows);
       for line in screen.rows_formatted(0, cols.get()).take(take) {
@@ -290,15 +288,15 @@ impl Session {
     if cur_rows.get() == rows && cur_cols.get() == cols {
       return;
     }
-    self
-      .master
-      .resize(portable_pty::PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-      })
-      .ok();
+    let size = portable_pty::PtySize {
+      rows,
+      cols,
+      pixel_width: 0,
+      pixel_height: 0,
+    };
+    if let Err(e) = self.master.resize(size) {
+      tracing::warn!("Failed to resize the session's PTY to {cols}x{rows}: {e}");
+    }
     self.parser.set_size(nonzero(rows), nonzero(cols));
   }
 
@@ -307,17 +305,19 @@ impl Session {
   fn kill(&mut self) {
     if let Some(pid) = self.child.process_id() {
       let pgid = pid as libc::pid_t;
-      // SAFETY: `killpg` takes plain integers and has no memory effects.
-      // portable-pty starts each child in its own session, so its pid is
-      // the process group id and this cannot reach the daemon itself.
+      // SAFETY: `killpg` has no memory effects, and the child's own pgid can't include the daemon.
       unsafe { libc::killpg(pgid, libc::SIGHUP) };
       std::thread::sleep(Duration::from_millis(50));
       // SAFETY: as above.
       unsafe { libc::killpg(pgid, libc::SIGKILL) };
     }
-    self.child.kill().ok();
+    if let Err(e) = self.child.kill() {
+      tracing::debug!("Failed to kill the session's process (it may have exited): {e}");
+    }
     for (_, client) in self.clients.drain(..) {
-      client.shutdown(std::net::Shutdown::Both).ok();
+      if let Err(e) = client.shutdown(std::net::Shutdown::Both) {
+        tracing::debug!("Failed to close a client stream (it may be closed already): {e}");
+      }
     }
   }
 }
@@ -366,15 +366,15 @@ pub fn serve_with_idle(paths: &DaemonPaths, idle_exit: Duration) -> Result<bool,
     .write(true)
     .open(paths.lock())
     .map_err(|e| format!("Failed to open the daemon lock: {e}"))?;
-  // SAFETY: the fd belongs to `lock`, which outlives this call; flock only
-  // reads it.
+  // SAFETY: the fd belongs to `lock`, which outlives this call, and flock only reads it.
   if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
     return Ok(false);
   }
   let socket = paths.socket();
-  // Holding the lock means any socket file left here is from a daemon that
-  // has gone.
-  std::fs::remove_file(&socket).ok();
+  // Any socket file here is from a daemon that has gone; a real problem fails the bind below.
+  if let Err(e) = std::fs::remove_file(&socket) {
+    tracing::debug!("Did not remove a stale socket at {}: {e}", socket.display());
+  }
   let listener =
     UnixListener::bind(&socket).map_err(|e| format!("Failed to bind {}: {e}", socket.display()))?;
   listener
@@ -393,7 +393,9 @@ pub fn serve_with_idle(paths: &DaemonPaths, idle_exit: Duration) -> Result<bool,
   while !daemon.shutdown.load(Ordering::SeqCst) {
     match listener.accept() {
       Ok((stream, _)) => {
-        stream.set_nonblocking(false).ok();
+        if let Err(e) = stream.set_nonblocking(false) {
+          tracing::warn!("Failed to make a client stream blocking: {e}");
+        }
         let daemon = daemon.clone();
         std::thread::spawn(move || handle_connection(&daemon, stream));
       }
@@ -416,7 +418,12 @@ pub fn serve_with_idle(paths: &DaemonPaths, idle_exit: Duration) -> Result<bool,
     session.kill();
   }
   drop(state);
-  std::fs::remove_file(&socket).ok();
+  if let Err(e) = std::fs::remove_file(&socket) {
+    tracing::debug!(
+      "Failed to remove the socket {} on exit: {e}",
+      socket.display()
+    );
+  }
   drop(lock);
   Ok(true)
 }
@@ -443,7 +450,9 @@ fn handle_connection(daemon: &Arc<Daemon>, stream: UnixStream) {
   let request = match serde_json::from_str::<Request>(&line) {
     Ok(request) => request,
     Err(e) => {
-      write_reply(&mut writer, &Reply::Error(format!("invalid_request: {e}"))).ok();
+      if let Err(e) = write_reply(&mut writer, &Reply::Error(format!("invalid_request: {e}"))) {
+        tracing::debug!("Failed to reply to an invalid request (client gone): {e}");
+      }
       return;
     }
   };
@@ -519,7 +528,9 @@ fn handle_connection(daemon: &Arc<Daemon>, stream: UnixStream) {
       ok(())
     }
   };
-  write_reply(&mut writer, &reply).ok();
+  if let Err(e) = write_reply(&mut writer, &reply) {
+    tracing::debug!("Failed to send a reply (client gone): {e}");
+  }
 }
 
 fn not_found(name: &str) -> String {
@@ -601,13 +612,16 @@ fn ensure_session(daemon: &Arc<Daemon>, name: &str, spec: &StartSpec) -> Result<
         .clients
         .retain_mut(|(_, client)| client.write_all(&buf[..n]).is_ok());
     }
-    // The process exited (or the session was stopped): end its clients'
-    // streams, which is how an attached terminal learns it is over.
+    // The process exited or was stopped. Ending client streams tells attached terminals it's over.
     let ended = daemon.lock().sessions.remove(&name);
     if let Some(mut session) = ended {
-      session.child.try_wait().ok();
+      if let Err(e) = session.child.try_wait() {
+        tracing::debug!("Failed to reap session {name}'s process: {e}");
+      }
       for (_, client) in session.clients.drain(..) {
-        client.shutdown(std::net::Shutdown::Both).ok();
+        if let Err(e) = client.shutdown(std::net::Shutdown::Both) {
+          tracing::debug!("Failed to end a client stream of session {name}: {e}");
+        }
       }
     }
     mark_idle_if_empty(&daemon);
@@ -623,8 +637,7 @@ fn paste(daemon: &Daemon, name: &str, text: &str, submit: bool) -> Result<(), St
       .get_mut(name)
       .ok_or_else(|| not_found(name))?;
     let mut bytes = Vec::with_capacity(text.len() + 12);
-    // Bracket the paste only for a program that asked for it, as tmux's
-    // `paste-buffer -p` does.
+    // Bracket the paste only for a program that asked, as tmux's `paste-buffer -p` does.
     let bracketed = session.parser.screen().bracketed_paste();
     if bracketed {
       bytes.extend(b"\x1b[200~");
@@ -664,7 +677,9 @@ fn attach(
 ) {
   if let Some(spec) = start {
     if let Err(e) = ensure_session(daemon, name, spec) {
-      write_reply(&mut writer, &Reply::Error(e)).ok();
+      if let Err(e) = write_reply(&mut writer, &Reply::Error(e)) {
+        tracing::debug!("Failed to report a session start error (client gone): {e}");
+      }
       return;
     }
   }
@@ -673,12 +688,13 @@ fn attach(
     let mut state = daemon.lock();
     let Some(session) = state.sessions.get_mut(name) else {
       drop(state);
-      write_reply(&mut writer, &Reply::Error(not_found(name))).ok();
+      if let Err(e) = write_reply(&mut writer, &Reply::Error(not_found(name))) {
+        tracing::debug!("Failed to report missing session {name} (client gone): {e}");
+      }
       return;
     };
     session.resize(cols, rows);
-    // Reply and replay are written under the lock, so no output can land
-    // between the replay and the live stream.
+    // Reply and replay are written under the lock, so no output lands between replay and stream.
     let replayed = replay(&mut session.parser);
     if write_reply(&mut writer, &ok(())).is_err() || writer.write_all(&replayed).is_err() {
       return;
@@ -686,7 +702,9 @@ fn attach(
     let Ok(client) = writer.try_clone() else {
       return;
     };
-    client.set_write_timeout(Some(CLIENT_WRITE_TIMEOUT)).ok();
+    if let Err(e) = client.set_write_timeout(Some(CLIENT_WRITE_TIMEOUT)) {
+      tracing::warn!("Failed to set a write timeout on a client of session {name}: {e}");
+    }
     session.clients.push((id, client));
   }
 
@@ -823,9 +841,7 @@ fn spawn_daemon(paths: &DaemonPaths) -> Result<(), String> {
     .stdin(std::process::Stdio::null())
     .stdout(log)
     .stderr(log_err);
-  // SAFETY: `setsid` is async-signal-safe and touches no memory; it moves
-  // the daemon out of the SSH session, so it outlives the connection that
-  // started it.
+  // SAFETY: `setsid` is async-signal-safe and touches no memory. It detaches from the SSH session.
   unsafe {
     command.pre_exec(|| {
       libc::setsid();
@@ -924,7 +940,9 @@ pub fn run_attach(paths: &DaemonPaths, name: &str, start: StartSpec) -> Result<(
         break;
       }
     }
-    input.shutdown(std::net::Shutdown::Write).ok();
+    if let Err(e) = input.shutdown(std::net::Shutdown::Write) {
+      tracing::debug!("Failed to close the input stream (daemon gone): {e}");
+    }
   });
 
   let mut stdout = std::io::stdout().lock();
@@ -1065,8 +1083,15 @@ mod tests {
   impl Drop for TestDaemon {
     fn drop(&mut self) {
       if let Some(handle) = self.handle.take() {
-        request_if_running(&self.paths, &Request::Shutdown).ok();
-        handle.join().ok();
+        // Drop also runs while a failed test unwinds, so report instead of panicking.
+        if let Err(e) = request_if_running(&self.paths, &Request::Shutdown) {
+          tracing::warn!("Failed to stop the test daemon: {e}");
+        }
+        match handle.join() {
+          Ok(Ok(_)) => {}
+          Ok(Err(e)) => tracing::warn!("The test daemon failed: {e}"),
+          Err(_) => tracing::warn!("The test daemon thread panicked"),
+        }
       }
     }
   }
@@ -1144,8 +1169,7 @@ mod tests {
       parser.screen().cursor_position()
     );
 
-    // Lines 396..=399 and the prompt are on screen, so the 250 history
-    // lines are 146..=395.
+    // Lines 396..=399 and the prompt are on screen, so the 250 history lines are 146..=395.
     let text = String::from_utf8_lossy(&replayed).into_owned();
     assert!(text.contains("line 146\x1b"), "oldest history line missing");
     assert!(text.contains("line 395\x1b"), "newest history line missing");
@@ -1325,7 +1349,9 @@ mod tests {
     send(&client, &Frame::Input(b"\r".to_vec()));
     read_until(&mut client, "bye");
     let mut rest = Vec::new();
-    client.read_to_end(&mut rest).ok();
+    client
+      .read_to_end(&mut rest)
+      .expect("read to the end of the stream");
     assert!(
       crate::test_repo::wait_until(Duration::from_secs(5), || daemon.names().is_empty()),
       "session outlived its program"

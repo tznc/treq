@@ -157,8 +157,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
   let on_screen = model.repo().to_string();
   let multi = !data.supporting().is_empty();
   let order = order(model, data);
-  // Every window shows the project layout: repositories grouped under
-  // WORKSPACES, a single one included.
+  // Every window groups its repositories under WORKSPACES, a single one included.
   let labels = display_labels(&order);
   let page_selects = !matches!(
     model.page,
@@ -259,6 +258,8 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     project_home: Some(matches!(model.page, Page::ProjectHome)),
     repos,
     modal: None,
+    can_back: model.history.can_go(true),
+    can_forward: model.history.can_go(false),
   })
 }
 
@@ -282,6 +283,8 @@ fn without_repos(model: &Model, data: &Data, name: &str) -> SidebarSnapshot {
     project_home: Some(matches!(model.page, Page::ProjectHome)),
     repos: Vec::new(),
     modal: None,
+    can_back: model.history.can_go(true),
+    can_forward: model.history.can_go(false),
   }
 }
 

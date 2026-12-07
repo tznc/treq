@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { focusMain, openWorkspace, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { focusMain, openWorkspace, ready, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -19,7 +19,7 @@ for (const [name, what, suffix] of [
     await page.getByRole("button", { name }).first().click({ button: "right" });
     await settle(page, 900);
     focusMain();
-    const menu = popupBox();
+    const menu = await menuBox(page);
     if (!menu) throw new Error("no context menu");
     await capture(page, {
       name: `16-copy-link-${what}-menu`,

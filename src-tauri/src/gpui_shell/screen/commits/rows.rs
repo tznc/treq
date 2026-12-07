@@ -635,8 +635,7 @@ impl CommitsView {
       }
       _ => self.card_row(ix, row, &p, cx),
     };
-    // The timeline's rule, from 0.5rem into the first row to 0.5rem above
-    // the last one's end.
+    // The timeline's rule, from 0.5rem into the first row to 0.5rem above the last one's end.
     let first = ix == 1;
     let last = ix + 2 == n;
     let gap = gap as f32 * 0.25;
@@ -738,7 +737,7 @@ impl CommitsView {
       .unwrap_or_default();
     match row {
       Row::HunkHeader(_, _, h) => div()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(
           div()
             .px_3()
@@ -759,10 +758,7 @@ impl CommitsView {
           .and_then(|n| n.get(h)?.get(l).copied())
           .unwrap_or((None, None));
         let line = self.line(&commit, &path, hunk, (h, l), at, p, cx);
-        div()
-          .font_family(theme::MONO_FONT)
-          .child(line)
-          .into_any_element()
+        div().map(ui::mono).child(line).into_any_element()
       }
       Row::CommentBox(..) => self.comment_box(p, cx).into_any_element(),
       Row::Deferred(_, f) => self.deferred_file(&commit, f, p, cx),
@@ -818,12 +814,12 @@ impl CommitsView {
     let gutter = |n: Option<u32>, which: &'static str, cx: &mut Context<Self>| {
       let (id, file) = (commit.commit_id.clone(), path.to_string());
       div()
-        .id(SharedString::from(format!("gutter-{which}-{h}-{l}")))
+        .selector(SharedString::from(format!("gutter-{which}-{h}-{l}")))
         .role(gpui::Role::Button)
         .aria_label(format!("Line {}", n.unwrap_or_default()))
-        .w_10()
+        .w_12()
         .flex_none()
-        .pr_1()
+        .pr_4()
         .flex()
         .justify_end()
         .text_color(gutter_fg)
@@ -838,13 +834,13 @@ impl CommitsView {
     };
     let plus = {
       let (c, file) = (commit.clone(), path.to_string());
+      // Zero wide: the + centers on the gutter's edge, as on GitHub.
       div()
-        .w_5()
+        .w_0()
         .flex_none()
         .flex()
         .items_center()
-        .justify_end()
-        .pr_0p5()
+        .justify_center()
         .child(
           div()
             .selector(SharedString::from(format!("add-comment-{h}-{l}")))
@@ -853,13 +849,18 @@ impl CommitsView {
               "Add comment on {path} line {}",
               new.or(old).unwrap_or_default()
             ))
-            .p_px()
+            .flex_none()
+            .size_5()
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(radius::SM)
             .bg(p.primary)
             .opacity(0.)
             .group_hover("diff-line", |s| s.opacity(1.))
+            .hover(move |s| s.bg(p.primary_hover()))
             .cursor_pointer()
-            .child(ui::icon(theme::ICON_PLUS, 10., p.primary_foreground))
+            .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |view, _, _, cx| {
               cx.stop_propagation();
@@ -914,6 +915,7 @@ impl CommitsView {
       .child(
         div()
           .w_4()
+          .ml_3()
           .flex_none()
           .flex()
           .justify_center()
