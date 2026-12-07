@@ -737,7 +737,7 @@ impl CommitsView {
       .unwrap_or_default();
     match row {
       Row::HunkHeader(_, _, h) => div()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(
           div()
             .px_3()
@@ -758,10 +758,7 @@ impl CommitsView {
           .and_then(|n| n.get(h)?.get(l).copied())
           .unwrap_or((None, None));
         let line = self.line(&commit, &path, hunk, (h, l), at, p, cx);
-        div()
-          .font_family(theme::MONO_FONT)
-          .child(line)
-          .into_any_element()
+        div().map(ui::mono).child(line).into_any_element()
       }
       Row::CommentBox(..) => self.comment_box(p, cx).into_any_element(),
       Row::Deferred(_, f) => self.deferred_file(&commit, f, p, cx),

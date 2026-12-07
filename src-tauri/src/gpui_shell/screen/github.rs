@@ -1386,7 +1386,7 @@ impl GithubView {
       None => div()
         .flex()
         .child(ui::Loading::new("github-remote-loading", p).label("Reading the remote…")),
-      Some(Some(info)) => ui::text(div(), TextSize::Sm)
+      Some(Some(info)) => ui::text(div(), TextSize::Code)
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(theme::MONO_FONT)
         .child(info.full_name.clone()),

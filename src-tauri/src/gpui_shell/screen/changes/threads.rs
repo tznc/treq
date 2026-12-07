@@ -1208,11 +1208,10 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
     .test_support();
   let body = match suggestion_diff(original, suggested) {
     Some(rows) => {
-      let mut el = ui::text(div(), TextSize::Sm)
+      let mut el = ui::text(div().font_family(theme::MONO_FONT), TextSize::Code)
         .selector("agent-review-suggestion")
         .role(gpui::Role::Group)
-        .aria_label("Suggestion")
-        .font_family(theme::MONO_FONT);
+        .aria_label("Suggestion");
       for row in rows {
         let (marker, bg, mark) = match row.kind {
           RowKind::Removed => ("-", Some(Tone::DiffRemoved.tint(p)), Tone::DiffRemoved),
@@ -1262,7 +1261,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
       }
       el.test_support().into_any_element()
     }
-    None => ui::text(div(), TextSize::Sm)
+    None => ui::text(div(), TextSize::Code)
       .selector("agent-review-suggestion")
       .role(gpui::Role::Group)
       .aria_label("Suggestion")
