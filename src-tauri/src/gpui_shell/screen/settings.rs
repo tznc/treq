@@ -22,6 +22,8 @@ use tauri_plugin_gpui::gpui::{
 pub(super) mod account;
 
 // The tests read what the tabs draw by these names.
+#[cfg(test)]
+pub use account::set_test_invites_enabled;
 #[cfg_attr(
   not(test),
   expect(unused_imports, reason = "re-exported for the tests only")
@@ -32,8 +34,6 @@ pub use account::{
   MemberRow, OrgCard, ProcessRow, ProviderKeyRow, ProviderKeysSection, SignedIn, SizeOption,
   StatusTone, Subscription, TeamSection, UsageReport, User,
 };
-#[cfg(test)]
-pub use account::set_test_invites_enabled;
 
 use super::{
   agent_card::{self, CardAction},
