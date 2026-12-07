@@ -3023,10 +3023,21 @@ impl ChangesView {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
     };
-    let fill = match selected || active {
-      true => p.sidebar.blend(p.selected()),
-      false => p.hover(),
-    };
+    let (click, menu) = (path.clone(), path);
+    let row = ui::Row::new(
+      SharedString::from(format!(
+        "{}-row-{}",
+        if staged { "selected" } else { "changes" },
+        file.path
+      )),
+      p,
+    )
+    .selected(selected || active);
+    // The row's own fill, over the sidebar, so no path text shows through.
+    let fill = row
+      .fill()
+      .or_else(|| row.hover_fill())
+      .map_or(p.sidebar, |f| p.sidebar.blend(f));
     let actions = actions
       .absolute()
       .top_0()
@@ -3037,75 +3048,63 @@ impl ChangesView {
       .when(!shown, |this| {
         this.invisible().group_hover("file-row", |s| s.visible())
       });
-    let (click, menu) = (path.clone(), path);
-    ui::Row::new(
-      SharedString::from(format!(
-        "{}-row-{}",
-        if staged { "selected" } else { "changes" },
-        file.path
-      )),
-      p,
-    )
-    .debug_selector({
-      let id = format!("file-row-{}", file.path);
-      move || id
-    })
-    .label(file.path.clone())
-    .selected(selected || active)
-    .group("file-row")
-    .relative()
-    .min_w_0()
-    .gap_1()
-    .px_0()
-    // The committed rows' right inset.
-    .pr_1p5()
-    .rounded_none()
-    .border_l_2()
-    .border_color(gpui::transparent_black())
-    .child(
-      div()
-        .ml_1()
-        .flex_1()
-        .flex()
-        .items_center()
-        .gap_2()
-        .min_w_0()
-        .debug_selector({
-          let id = format!("file-text-{}", file.path);
-          move || id
-        })
-        .child(
-          div()
-            .min_w_0()
-            .truncate()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(name_color)
-            .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
-            .child(name),
-        )
-        .when_some(dir, |this, dir| {
-          this.child(
-            ui::text(div(), TextSize::Sm)
+    row
+      .debug_selector({
+        let id = format!("file-row-{}", file.path);
+        move || id
+      })
+      .label(file.path.clone())
+      .group("file-row")
+      .relative()
+      .min_w_0()
+      .gap_1()
+      .px_0()
+      // The committed rows' right inset.
+      .pr_1p5()
+      .rounded_none()
+      .border_l_2()
+      .border_color(gpui::transparent_black())
+      .child(
+        div()
+          .ml_1()
+          .flex_1()
+          .flex()
+          .items_center()
+          .gap_2()
+          .min_w_0()
+          .selector(SharedString::from(format!("file-text-{}", file.path)))
+          .child(
+            div()
               .min_w_0()
-              .flex_1()
               .truncate()
-              .text_color(dir_color)
-              .child(dir),
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(name_color)
+              .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
+              .child(name),
           )
+          .when_some(dir, |this, dir| {
+            this.child(
+              ui::text(div(), TextSize::Sm)
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_color(dir_color)
+                .child(dir),
+            )
+          }),
+      )
+      .trailing(letter)
+      .overlay(actions)
+      .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
+          view.file_menu(&menu, !staged, e.position, cx);
         }),
-    )
-    .trailing(letter)
-    .overlay(actions)
-    .on_mouse_down(
-      MouseButton::Right,
-      cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
-        view.file_menu(&menu, !staged, e.position, cx);
-      }),
-    )
-    .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
-      let m = e.modifiers();
-      view.click_file(list, &click, m.shift, m.platform || m.control, cx);
-    }))
+      )
+      .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
+        let m = e.modifiers();
+        view.click_file(list, &click, m.shift, m.platform || m.control, cx);
+      }))
   }
 
   /// `ReviewActionBar`: for now, "Start review" on workspaces.
