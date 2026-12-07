@@ -17,6 +17,38 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, Rgb};
 use std::sync::{Arc, Mutex};
 
 pub const SCROLLBACK: usize = 5000;
+
+/// How many rows above and below a click a link may run across.
+const LINK_ROWS: i32 = 16;
+
+/// A web or mail link, up to a space or a character URLs leave out.
+#[expect(clippy::expect_used, reason = "constant pattern")]
+static URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+  regex::Regex::new(r#"(?:https?://|mailto:)[^\x00-\x1f\x7f-\x9f<>"\s{|}\^`⟨⟩]+"#)
+    .expect("URL pattern")
+});
+
+/// Drops the punctuation that ends a sentence, and a closing bracket the URL
+/// did not open, as in a Markdown link.
+fn trim_url(mut url: &str) -> &str {
+  loop {
+    let unbalanced =
+      |open: char, close: char| url.matches(close).count() > url.matches(open).count();
+    let trim = match url.chars().last() {
+      Some('.' | ',' | ':' | ';' | '!' | '?' | '\'' | '*') => true,
+      Some(')') => unbalanced('(', ')'),
+      Some(']') => unbalanced('[', ']'),
+      _ => false,
+    };
+    if !trim {
+      return url;
+    }
+    let mut chars = url.chars();
+    chars.next_back();
+    url = chars.as_str();
+  }
+}
+
 /// The colours a frame is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scheme {
@@ -454,8 +486,73 @@ impl Emulator {
     true
   }
 
-  pub fn link_at(&self, _line: usize, _col: usize) -> Option<String> {
-    None
+  /// The link under a viewport cell: its OSC 8 hyperlink, else a URL in its
+  /// text. A URL goes on across rows the terminal wrapped, and across rows a
+  /// program broke at the edge itself (as Claude Code does), after the next
+  /// row's indent. Only web and mail links count: a `file://` one could
+  /// launch a program.
+  pub fn link_at(&self, line: usize, col: usize) -> Option<String> {
+    let at = self.point(line, col);
+    let grid = self.term.grid();
+    if let Some(link) = grid[at].hyperlink() {
+      return Some(link.uri().to_string()).filter(|uri| URL.is_match(uri));
+    }
+    let mut first = at.line;
+    while first > grid.topmost_line()
+      && at.line.0 - first.0 < LINK_ROWS
+      && self.joins(Line(first.0 - 1))
+    {
+      first = Line(first.0 - 1);
+    }
+    let mut last = at.line;
+    while last < grid.bottommost_line() && last.0 - at.line.0 < LINK_ROWS && self.joins(last) {
+      last = Line(last.0 + 1);
+    }
+    let cols = grid.columns();
+    let (mut text, mut clicked, mut soft) = (String::new(), None, true);
+    for row in (first.0..=last.0).map(Line) {
+      let indent = if soft {
+        0
+      } else {
+        (0..cols)
+          .take_while(|&c| grid[row][Column(c)].c == ' ')
+          .count()
+      };
+      for c in indent..cols {
+        let cell = &grid[row][Column(c)];
+        if cell
+          .flags
+          .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+        {
+          continue;
+        }
+        if row == at.line && c == at.column.0 {
+          clicked = Some(text.len());
+        }
+        text.push(cell.c);
+      }
+      soft = grid[row][Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+    }
+    let clicked = clicked?;
+    URL
+      .find_iter(&text)
+      .map(|found| (found.start(), trim_url(found.as_str())))
+      .find(|(start, url)| (*start..start + url.len()).contains(&clicked))
+      .map(|(_, url)| url.to_string())
+  }
+
+  /// Whether row `line` goes on into the next: the terminal wrapped it, or
+  /// it fills to the edge and the next row has text.
+  fn joins(&self, line: Line) -> bool {
+    let grid = self.term.grid();
+    let end = &grid[line][grid.last_column()];
+    if end.flags.contains(Flags::WRAPLINE) {
+      return true;
+    }
+    let next = Line(line.0 + 1);
+    end.c != ' '
+      && next <= grid.bottommost_line()
+      && (0..grid.columns()).any(|c| grid[next][Column(c)].c != ' ')
   }
 
   pub fn clear_find(&mut self) {
@@ -1081,7 +1178,10 @@ mod tests {
   fn leaves_out_a_markdown_links_closing_paren() {
     let mut emu = Emulator::new(60, 2);
     emu.feed(b"[a](https://x.dev/wiki/A_(b)) and (https://x.dev/c)");
-    assert_eq!(emu.link_at(0, 10).as_deref(), Some("https://x.dev/wiki/A_(b)"));
+    assert_eq!(
+      emu.link_at(0, 10).as_deref(),
+      Some("https://x.dev/wiki/A_(b)")
+    );
     assert_eq!(emu.link_at(0, 40).as_deref(), Some("https://x.dev/c"));
   }
 

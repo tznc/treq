@@ -1413,6 +1413,19 @@ impl TerminalView {
   fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
     window.focus(&self.focus, cx);
     (self.on_event)(TermEvent::Focused, cx);
+    if event.button == MouseButton::Left && event.modifiers.secondary() {
+      let link = self
+        .cell_at(event.position)
+        .and_then(|(row, col, _)| self.with_emulator(|e| e.link_at(row, col)).flatten());
+      if let Some(url) = link {
+        // `open_url` blocks, so it runs off the main thread.
+        let host = self.host.clone();
+        cx.background_executor()
+          .spawn(async move { host.open_url(&url) })
+          .detach();
+        return;
+      }
+    }
     if let Some(button) = mouse_button(event.button) {
       if self.report(button, MouseAction::Press, event.position, event.modifiers) {
         return;
