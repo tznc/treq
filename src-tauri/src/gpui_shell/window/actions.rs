@@ -757,7 +757,13 @@ impl Model {
         }
       }
       "terminal.newAgent" => {
-        let Some(dir) = value.as_str().filter(|d| !d.is_empty()) else {
+        // A path, or `{dir, agent}` for an agent like the focused one.
+        let agent = value["agent"].as_str().map(str::to_string);
+        let Some(dir) = value
+          .as_str()
+          .or(value["dir"].as_str())
+          .filter(|d| !d.is_empty())
+        else {
           return Some(self.new_agent(self.selected, data));
         };
         if self.is_remote() {
@@ -779,13 +785,19 @@ impl Model {
           Some(workspace) if workspace.repo_path != self.repo() => with(Effect::StartAgent {
             repo_path: workspace.repo_path.clone(),
             workspace_id: Some(workspace.id),
-            agent: None,
+            agent,
             prompt: None,
             mode: None,
             name: None,
             select: true,
           }),
-          workspace => with(self.start_agent(workspace.map(|w| w.id), data)),
+          workspace => {
+            let mut start = self.start_agent(workspace.map(|w| w.id), data);
+            if let Effect::StartAgent { agent: kind, .. } = &mut start {
+              *kind = agent;
+            }
+            with(start)
+          }
         };
       }
       "terminal.navigate" => {

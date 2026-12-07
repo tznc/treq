@@ -651,15 +651,15 @@ fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppCo
   h.cx.run_until_parked();
   h.cx.simulate_keystrokes("cmd-enter");
   h.cx.run_until_parked();
-  let shells: Vec<_> = host
+  let shells = host
     .calls()
     .into_iter()
     .filter(|c| {
       c.starts_with("spawn shell--repo--treq-workspaces-login-")
         && c.contains("Some(\"/repo/.treq/workspaces/login\")")
     })
-    .collect();
-  assert_eq!(shells.len(), 2, "{:?}", host.calls());
+    .count();
+  assert_eq!(shells, 2, "{:?}", host.calls());
   assert!(
     !pty_writes(&host).iter().any(|w| w.ends_with("\"\\r\"")),
     "the shortcut never reaches the shell: {:?}",
