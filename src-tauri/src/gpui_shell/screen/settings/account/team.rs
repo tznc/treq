@@ -7,9 +7,9 @@ use crate::core::teams::{Membership, TeamData, TEAM_EXTRA_SEAT_USD, TEAM_INCLUDE
 use std::collections::BTreeMap;
 use tauri_plugin_gpui::gpui::ClipboardItem;
 
-/// Invites ship behind the `teams` build flag (package.json `featureFlags`).
-/// It is compiled in, so users cannot turn it on; the organizations function
-/// also refuses invites unless TEAM_INVITES_ENABLED is set.
+/// Invites ship behind the `teams` build flag (package.json `featureFlags`),
+/// compiled in so users cannot turn it on, and for teams whose owner an admin
+/// flagged (`team_enabled`). The organizations function enforces both.
 #[cfg(not(test))]
 fn invites_enabled() -> bool {
   native::feature_flag("teams")
@@ -29,6 +29,18 @@ fn invites_enabled() -> bool {
 #[cfg(test)]
 pub fn set_test_invites_enabled(on: bool) {
   TEST_INVITES.with(|c| c.set(on));
+}
+
+/// A team serves invites when one of its owners may own a team.
+fn team_enabled(data: &TeamData, org_id: &str) -> bool {
+  data.memberships.iter().any(|m| {
+    m.org_id == org_id
+      && m.role == "owner"
+      && data
+        .profiles
+        .iter()
+        .any(|p| p.id == m.user_id && p.can_own_team)
+  })
 }
 
 /// What the Teams section's actions keep between draws.
@@ -145,6 +157,9 @@ pub(super) fn section(
   }
 }
 
+/// Where "Contact us" writes (`CONTACT_EMAIL` on the website).
+pub(super) const SUPPORT_EMAIL: &str = "support@treq.dev";
+
 /// The Team plan's features, as the pricing page lists them (`TEAM_PERKS`).
 const TEAM_PERKS: [&str; 4] = [
   "Everything in Pro for every member",
@@ -159,10 +174,16 @@ pub(super) fn upsell(team: Option<&Result<TeamData, String>>) -> bool {
   let Some(Ok(data)) = team else {
     return false;
   };
-  !data
-    .memberships
-    .iter()
-    .any(|m| m.user_id == data.user_id && data.subscriptions.iter().any(|s| s.owner_id == m.org_id))
+  data.can_own_team
+    && !data.memberships.iter().any(|m| {
+      m.user_id == data.user_id && data.subscriptions.iter().any(|s| s.owner_id == m.org_id)
+    })
+}
+
+/// Whether to ask the user to get in touch (`ContactTeamCard`): the teams
+/// are read and an admin has not flagged the account to own one.
+pub(super) fn contact(team: Option<&Result<TeamData, String>>) -> bool {
+  matches!(team, Some(Ok(data)) if !data.can_own_team)
 }
 
 fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
@@ -182,7 +203,7 @@ fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
         .find(|m| m.user_id == data.user_id)
         .map(|m| m.role.as_str());
       let manager = matches!(mine, Some("owner" | "admin"));
-      let invites = manager && invites_enabled();
+      let invites = manager && (invites_enabled() || team_enabled(data, &org.id));
       let owner = mine == Some("owner");
       let subscription = data.subscriptions.iter().find(|s| s.owner_id == org.id);
       let count = members.len();
@@ -351,6 +372,45 @@ impl SettingsView {
       .into_any_element()
   }
 
+  /// "Need team features?": in place of "Get Team" for an account an admin
+  /// has not flagged to own a team. Contact us writes to support.
+  pub(super) fn team_contact(&self, p: &Palette) -> AnyElement {
+    ui::text(div(), TextSize::Sm)
+      .selector("team-contact-card")
+      .role(gpui::Role::Group)
+      .aria_label("Need team features?")
+      .flex()
+      .flex_col()
+      .gap_2()
+      .border_1()
+      .border_color(p.border)
+      .rounded(radius::MD)
+      .p_4()
+      .child(
+        div()
+          .font_weight(FontWeight::MEDIUM)
+          .child("Need team features?"),
+      )
+      .child(div().text_color(p.muted_foreground).child(format!(
+        "Teams are not open to every account yet. Email {SUPPORT_EMAIL} and we'll set yours up."
+      )))
+      .child(
+        ui::card_actions().mt_2().child(
+          Button::new("team-contact", p)
+            .size(Size::Sm)
+            .child(ui::icon(
+              theme::ICON_EXTERNAL_LINK,
+              12.,
+              p.primary_foreground,
+            ))
+            .label("Contact us")
+            .on_click(self.press("team.contact")),
+        ),
+      )
+      .test_support()
+      .into_any_element()
+  }
+
   /// A Teams button press (`teams.*`).
   pub(super) fn press_team(&mut self, id: &str, cx: &mut Context<Self>) {
     let Some(Ok(data)) = &self.account.team else {
@@ -374,6 +434,8 @@ impl SettingsView {
       .and_then(|m| m.organizations.as_ref())
       .map_or_else(|| "this team".into(), |o| o.name.clone());
     let invite = data.invites.iter().find(|i| i.id == arg).cloned();
+    let invite_org = invite.as_ref().map_or(org, |i| i.org_id.as_str());
+    let invites_allowed = invites_enabled() || team_enabled(data, invite_org);
     let admin = data
       .memberships
       .iter()
@@ -386,7 +448,7 @@ impl SettingsView {
         }
       }
       (_, "teams.confirm.cancel") => actions.confirm = None,
-      ("invite" | "renew" | "copy" | "revoke", _) if !invites_enabled() => {}
+      ("invite" | "renew" | "copy" | "revoke", _) if !invites_allowed => {}
       ("invite", _) => {
         let email = actions.drafts.get(org).map(|e| e.trim().to_string());
         if let Some(email) = email.filter(|e| !e.is_empty()) {
