@@ -191,6 +191,30 @@ fn add_allow_rules(settings: &mut Map<String, Value>, rules: &[&str]) {
   }
 }
 
+const GIT_IN_WORKSPACE_NOTE: &str = "This Treq workspace has no `.git` folder, so `git` here reads and changes the home repository, not this workspace. Use `treq st`, `treq diff` (`--stat` for a summary), `jj log` and `jj show` instead.";
+
+/// Adds a Claude hook that, when a Bash call runs `git`, tells the agent what
+/// to run instead. It adds context only: the call still runs.
+fn add_git_hook(settings: &mut Map<String, Value>) {
+  let output = json!({ "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "additionalContext": GIT_IN_WORKSPACE_NOTE,
+  }});
+  let hook = json!({
+    "matcher": "Bash",
+    "hooks": [{
+      "type": "command",
+      "if": "Bash(git *)",
+      "command": format!("echo {}", shell_quote(&output.to_string())),
+    }],
+  });
+  if let Value::Object(hooks) = settings.entry("hooks").or_insert_with(|| json!({})) {
+    if let Value::Array(pre_tool_use) = hooks.entry("PreToolUse").or_insert_with(|| json!([])) {
+      pre_tool_use.push(hook);
+    }
+  }
+}
+
 const CODEX_RULE_PATH: &str = ".codex/rules/treq.rules";
 
 /// Allows `gh pr diff` in a Treq-owned Codex project rule, kept out of
@@ -443,7 +467,10 @@ pub fn prepare_auto_command(
           Value::Object(map) => Some(map),
           _ => None,
         });
-      let merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      let mut merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      if let (Some(_), Value::Object(settings)) = (paths.workspace_path, &mut merged) {
+        add_git_hook(settings);
+      }
       let json = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
       (system, Some(json))
     }
@@ -1157,6 +1184,57 @@ mod tests {
     let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
     assert_eq!(written["extra"], 1);
     assert!(written.get("sandbox").is_none());
+    // The home repository is a Git checkout, so it gets no git hook.
+    assert!(written.get("hooks").is_none());
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+  }
+
+  /// A workspace has no `.git`, so `git` there reads the home repository.
+  #[test]
+  fn workspace_claude_settings_add_a_git_hook_after_local_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+    std::fs::write(
+      dir.path().join(".claude/settings.local.json"),
+      r#"{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}]}}"#,
+    )
+    .unwrap();
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: Some(cwd),
+        repo_path: "/repos/app",
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &opts("claude"),
+    )
+    .unwrap();
+    let files = launch_files(&prepared);
+    let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    let pre_tool_use = &written["hooks"]["PreToolUse"];
+    assert_eq!(pre_tool_use[0], json!({ "matcher": "Edit", "hooks": [] }));
+    assert_eq!(pre_tool_use[1]["matcher"], "Bash");
+    let hook = &pre_tool_use[1]["hooks"][0];
+    assert_eq!(hook["if"], "Bash(git *)");
+    let run = std::process::Command::new("sh")
+      .args(["-c", hook["command"].as_str().unwrap()])
+      .output()
+      .unwrap();
+    let output: Value = serde_json::from_slice(&run.stdout).unwrap();
+    let output = &output["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert!(output["additionalContext"]
+      .as_str()
+      .unwrap()
+      .contains("`treq diff`"));
+    // Context only: the git call still goes through the normal permission flow.
+    assert!(output.get("permissionDecision").is_none());
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
   }
 
