@@ -3072,7 +3072,6 @@ impl ChangesView {
           .items_center()
           .gap_2()
           .min_w_0()
-          .selector(SharedString::from(format!("file-text-{}", file.path)))
           .child(
             div()
               .min_w_0()
