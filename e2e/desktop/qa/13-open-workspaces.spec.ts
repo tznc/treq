@@ -458,3 +458,49 @@ for (const [state, key] of [
     await page.keyboard.press("Escape");
   });
 }
+
+test("open-workspaces: fork pull request links open from the fork", async ({
+  page,
+}) => {
+  await home(page);
+  await page.getByRole("button", { name: "New workspace…" }).first().click();
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Workspaces", { exact: true })
+    .fill("https://github.com/lorem-ipsum/event-bus/pull/430");
+  await expect(page.getByRole("status")).toHaveAccessibleName(
+    "Will create fix/readme-typo from PR #430",
+    { timeout: 20_000 },
+  );
+  await settle(page, 500);
+  await capture(page, {
+    name: "13-open-workspaces-fork-pr",
+    title: "A fork's pull request link can be opened",
+    expectations: [
+      "Status reads 'Will create fix/readme-typo from PR #430'",
+      "No red 'line can't be opened' count shows; the Create workspace button is enabled",
+    ],
+  });
+
+  await page
+    .getByLabel("Workspaces", { exact: true })
+    .fill("https://github.com/lorem-ipsum/event-bus/pull/431");
+  await page.getByRole("status").click();
+  const reason =
+    "Pull request #431's branch 'main' is in the contrib fork, and lorem-ipsum/event-bus has a branch of that name";
+  await expect(page.getByText(reason, { exact: false })).toBeVisible({
+    timeout: 20_000,
+  });
+  await settle(page, 500);
+  await capture(page, {
+    name: "13-open-workspaces-fork-pr-clash",
+    title: "A fork's branch named like one of the repository's",
+    expectations: [
+      "The lines popover shows the #431 link with a red reason: its branch 'main' is in the contrib fork and lorem-ipsum/event-bus has a branch of that name",
+      "The footer shows '1 line can't be opened' in red",
+    ],
+  });
+  await page.keyboard.press("Escape");
+});

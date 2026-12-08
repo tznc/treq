@@ -730,6 +730,7 @@ mod tests {
       issue: None,
       existing: false,
       create: true,
+      fork: None,
     };
     let child = Ok(target("/r", "feat/b"));
     let stacked = stack_on_line(&child, &Ok(target("/r", "feat/a"))).unwrap();
@@ -755,6 +756,7 @@ mod tests {
       issue: None,
       existing: false,
       create: true,
+      fork: None,
     }
   }
 

@@ -395,9 +395,33 @@ if (group === "pr" && command === "close") {
   }
   process.exit(0);
 }
+// Pull requests from contributors' forks, which only `gh pr view <number>`
+// finds: kept out of the lists so other specs' counts don't change.
+const forkPrs = [
+  { number: 430, title: "fix: typo in the README", headRefName: "fix/readme-typo" },
+  { number: 431, title: "feat: batch inserts", headRefName: "main" },
+].map((pr) => ({
+  state: "OPEN",
+  url: `${REPO}/pull/${pr.number}`,
+  author: author("contrib"),
+  labels: [],
+  baseRefName: "main",
+  mergeStateStatus: "CLEAN",
+  createdAt: "2026-08-01T10:00:00Z",
+  updatedAt: "2026-08-12T10:00:00Z",
+  isDraft: false,
+  body: "",
+  comments: [],
+  isCrossRepository: true,
+  headRepositoryOwner: { login: "contrib" },
+  headRepository: { name: "event-bus" },
+  ...pr,
+}));
 if (group === "pr" && command === "view") {
   const key = has("--") ? branch : args[2];
-  const pr = prs.find((p) => p.headRefName === key || String(p.number) === key);
+  const pr =
+    prs.find((p) => p.headRefName === key || String(p.number) === key) ??
+    forkPrs.find((p) => String(p.number) === key);
   if (!pr) fail(`no pull requests found for branch "${key}"`);
   out(pick(pr, after("--json")));
 }
