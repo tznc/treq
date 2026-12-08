@@ -231,11 +231,6 @@ pub fn home_items(menu: &HomeMenu, editors: EditorApps) -> Vec<MenuItem> {
     items.extend(path_items(".", path, editors));
   }
   let mut repo = Vec::new();
-  if !menu.supporting {
-    repo.push(
-      MenuItem::item("Add Repository…", MenuAction::AddRepository).icon(MenuIcon::FolderPlus),
-    );
-  }
   if menu.supporting && !menu.missing {
     repo.push(
       MenuItem::item(
@@ -535,6 +530,8 @@ pub fn project_items(projects: &[ProjectEntry], current: Option<&str>) -> Vec<Me
   } else {
     "Save Project…"
   };
+  items
+    .push(MenuItem::item("Add Repository…", MenuAction::AddRepository).icon(MenuIcon::FolderPlus));
   items.push(MenuItem::item(save, MenuAction::SaveProject).icon(MenuIcon::Pencil));
   if current.is_some() {
     items.push(
@@ -620,7 +617,14 @@ mod tests {
     let items = project_items(&[entry("a", "Checkout"), entry("b", "Refunds")], None);
     assert_eq!(
       labels(&items),
-      ["Checkout", "Refunds", "---", "Save Project…", "New Window…"]
+      [
+        "Checkout",
+        "Refunds",
+        "---",
+        "Add Repository…",
+        "Save Project…",
+        "New Window…"
+      ]
     );
   }
 
@@ -633,6 +637,7 @@ mod tests {
         "Checkout",
         "✓ Refunds",
         "---",
+        "Add Repository…",
         "Rename Project…",
         "Project Instructions…",
         "New Window…"
@@ -644,7 +649,7 @@ mod tests {
   fn project_menu_without_projects_only_saves_and_opens() {
     assert_eq!(
       labels(&project_items(&[], None)),
-      ["Save Project…", "New Window…"]
+      ["Add Repository…", "Save Project…", "New Window…"]
     );
   }
 
@@ -793,8 +798,6 @@ mod tests {
         "Copy relative path",
         "Copy full path",
         format!("Open in…: [{REVEAL_LABEL}]").as_str(),
-        "---",
-        "Add Repository…"
       ]
     );
   }
@@ -848,10 +851,7 @@ mod tests {
       ..Default::default()
     };
     let items = home_items(&menu, NO_EDITORS);
-    assert_eq!(
-      labels(&items)[6..],
-      ["---", "Add Repository…", "Remove Repository"]
-    );
+    assert_eq!(labels(&items)[6..], ["---", "Remove Repository"]);
     let fixed = HomeMenu {
       removable: false,
       ..menu
