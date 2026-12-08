@@ -161,6 +161,8 @@ pub struct AgentPromptView {
   pub(in crate::gpui_shell::screen) issue: Option<Issue>,
   task: Option<Entity<TextareaState>>,
   pub(in crate::gpui_shell::screen) task_text: String,
+  /// Pasted images, saved to temporary files: thumbnails here, paths to the agent.
+  images: Vec<String>,
   focused: bool,
   pub(in crate::gpui_shell::screen) settings: Option<TaskSettings>,
   pub(in crate::gpui_shell::screen) agent_override: Option<Agent>,
@@ -226,6 +228,7 @@ impl AgentPromptView {
         .filter(|id| route.workspaces.iter().any(|w| w.id == *id)),
       issue: route.issue.clone(),
       task_text: route.initial_prompt.clone().unwrap_or_default(),
+      images: Vec::new(),
       route,
       dark,
       picker: None,
@@ -681,7 +684,7 @@ impl AgentPromptView {
     cx.notify();
   }
 
-  /// A pasted image is saved to a file, then attached by its path.
+  /// A pasted image is saved to a file and shown as a thumbnail.
   fn attach_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
     let (host, repo) = (self.env.host.clone(), self.route.repo_path.clone());
     cx.spawn(async move |this, cx| {
@@ -690,7 +693,10 @@ impl AgentPromptView {
         .await;
       this
         .update(cx, |view, cx| match saved {
-          Ok(path) => view.attach_paths(&[path], cx),
+          Ok(path) => {
+            view.images.push(path);
+            cx.notify();
+          }
           Err(err) => view.env.notify(
             Toast::error("Failed to paste the image")
               .description(err)
@@ -794,8 +800,24 @@ impl AgentPromptView {
 
   /// `submitTask`: the backend starts the session, and the dialog closes
   /// once it has.
+  /// Nothing to send: no text, image or issue.
+  fn empty(&self) -> bool {
+    self.task_text.trim().is_empty() && self.images.is_empty() && self.issue.is_none()
+  }
+
+  /// The text the agent gets: the prompt, then the pasted images' paths.
+  fn prompt_text(&self) -> String {
+    if self.images.is_empty() {
+      return self.task_text.clone();
+    }
+    let paths: Vec<String> = self.images.iter().map(|p| format!("'{p}'")).collect();
+    let text = self.task_text.trim_end();
+    let sep = if text.is_empty() { "" } else { "\n\n" };
+    format!("{text}{sep}{}", paths.join(" "))
+  }
+
   pub(in crate::gpui_shell::screen) fn submit(&mut self, cx: &mut Context<Self>) {
-    if self.submitting() || (self.task_text.trim().is_empty() && self.issue.is_none()) {
+    if self.submitting() || self.empty() {
       return;
     }
     self.submitted = true;
@@ -805,7 +827,7 @@ impl AgentPromptView {
     let task = TaskRequest {
       repo_path: self.route.repo_path.clone(),
       workspace_id: self.selected,
-      text: self.task_text.clone(),
+      text: self.prompt_text(),
       issue: self.issue.as_ref().map(Issue::attachment),
       agent: agent.id().into(),
       mode: "acceptEdits".into(),
@@ -1107,6 +1129,7 @@ impl AgentPromptView {
           }
         }))
         .children(issue.map(|issue| self.issue_chip(&issue, p, cx)))
+        .children(self.image_thumbnails(p, cx))
         .child(
           ui::text(div(), TextSize::Sm)
             .selector("task-input")
@@ -1147,6 +1170,69 @@ impl AgentPromptView {
         )
         .children(mention.map(|m| self.mention_dropdown(&m, p, cx)))
         .child(div().mt_auto().child(self.toolbar(p, cx))),
+    )
+  }
+
+  /// The pasted images, each a thumbnail with a remove button.
+  fn image_thumbnails(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    if self.images.is_empty() {
+      return None;
+    }
+    let thumbs = self.images.iter().enumerate().map(|(i, path)| {
+      let n = i + 1;
+      div()
+        .id(("task-image", i))
+        .relative()
+        .size(zpx(56.))
+        .flex_none()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(p.border)
+        .bg(p.muted)
+        .overflow_hidden()
+        .child(
+          div()
+            .selector(SharedString::from(format!("task-image-{n}")))
+            .role(gpui::Role::Image)
+            .aria_label(format!("Pasted image {n}"))
+            .size_full()
+            .child(
+              gpui::img(std::path::PathBuf::from(path))
+                .object_fit(gpui::ObjectFit::Cover)
+                .size_full(),
+            )
+            .test_support(),
+        )
+        .child(
+          div()
+            .selector(SharedString::from(format!("task-image-remove-{n}")))
+            .role(gpui::Role::Button)
+            .aria_label(format!("Remove pasted image {n}"))
+            .absolute()
+            .top(zpx(2.))
+            .right(zpx(2.))
+            .p_0p5()
+            .rounded(radius::SM)
+            .bg(p.background.opacity(0.85))
+            .cursor_pointer()
+            .child(ui::icon(theme::ICON_X, 12., p.foreground))
+            .on_click(cx.listener(move |view, _, _, cx| {
+              if i < view.images.len() {
+                view.images.remove(i);
+              }
+              cx.notify();
+            }))
+            .test_support(),
+        )
+    });
+    Some(
+      div()
+        .flex()
+        .flex_wrap()
+        .gap_2()
+        .px_3()
+        .pt_3()
+        .children(thumbs),
     )
   }
 
@@ -1207,7 +1293,7 @@ impl AgentPromptView {
 
   fn toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let (configured, agent) = self.agents();
-    let empty = self.task_text.trim().is_empty() && self.issue.is_none();
+    let empty = self.empty();
     let small = |b: Button| b.size(Size::Sm).h(zpx(28.));
     let submitting = self.submitting();
 

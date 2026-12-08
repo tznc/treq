@@ -1,6 +1,6 @@
 // Pasting a copied image into the "Start a new agent session" prompt: the
-// image is saved to a temp file and its quoted path goes in the prompt, as
-// the Attach menu does for picked files. Text still pastes as text. The X
+// image is saved to a temp file and shows as a thumbnail above the text; its
+// path goes to the agent on Send, never into the text. Text still pastes as text. The X
 // clipboard is set with xclip, which stays behind to serve it.
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -27,7 +27,7 @@ function copyText(text: string): void {
   });
 }
 
-test("agent prompt: pasting an image attaches its path", async ({ page }) => {
+test("agent prompt: a pasted image shows as a thumbnail", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   focusMain();
   await expect(page.getByRole("button", { name: "Command palette" })).toBeVisible({
@@ -44,13 +44,15 @@ test("agent prompt: pasting an image attaches its path", async ({ page }) => {
   copyImage();
   await page.keyboard.press(`${mod}+v`);
   await settle(page, 1000);
+  await expect(page.getByRole("img", { name: "Pasted image 1" })).toBeVisible();
   await capture(page, {
     name: "37-agent-prompt-paste-image",
-    title: "Agent prompt: text, then a copied image, pasted",
+    title: "Agent prompt: a pasted image as a thumbnail",
     screen: true,
     rest: false,
     expectations: [
-      "The prompt reads 'Match this screenshot: ' followed by a quoted path ending in treq-pasted-images/paste-<uuid>.png",
+      "A thumbnail of the pasted image, with a remove button in its corner, sits above the prompt text",
+      "The prompt text reads only 'Match this screenshot: ' with no file path",
       "No error toast shows; the Send button is enabled",
     ],
   });

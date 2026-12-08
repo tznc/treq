@@ -484,9 +484,7 @@ fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeH
   (h, host)
 }
 
-#[gpui::test]
-fn agent_prompt_attaches_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
-  let (mut h, host) = empty_agent_prompt(cx);
+fn paste_image(h: &mut Harness) {
   h.cx
     .write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
       gpui::ImageFormat::Png,
@@ -494,6 +492,14 @@ fn agent_prompt_attaches_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
     )));
   h.cx.simulate_keystrokes("secondary-v");
   h.cx.run_until_parked();
+}
+
+/// A pasted image shows as a thumbnail; its temporary path stays out of the text.
+#[gpui::test]
+fn agent_prompt_shows_a_pasted_image_as_a_thumbnail(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
+  paste_image(&mut h);
   assert!(
     host
       .calls()
@@ -501,10 +507,44 @@ fn agent_prompt_attaches_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
     "{:?}",
     host.calls()
   );
+  assert_eq!(agent_view(&h, |v| v.task_text.clone()), "");
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Pasted image 1"))).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_enabled();
+}
+
+/// The agent gets the image by its path, after the prompt's text.
+#[gpui::test]
+fn agent_prompt_sends_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
+  h.cx.simulate_input("match this");
+  paste_image(&mut h);
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Send")));
   assert_eq!(
-    agent_view(&h, |v| v.task_text.clone()),
-    "'/tmp/treq-pasted-images/paste-1.png' "
+    tasks(&mut h, &host)[0].text,
+    "match this\n\n'/tmp/treq-pasted-images/paste-1.png'"
   );
+}
+
+#[gpui::test]
+fn agent_prompt_removes_a_pasted_image(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = empty_agent_prompt(cx);
+  paste_image(&mut h);
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Remove pasted image 1")));
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(gpui::Role::Image).name("Pasted image 1"))
+    .is_none());
+  expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_disabled();
 }
 
 #[gpui::test]
