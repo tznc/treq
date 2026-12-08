@@ -7,6 +7,10 @@ import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/empty-event-message";
+// A cell near the top and one near the bottom of a maximized terminal.
+const QA_X = 60;
+const QA_TOP = 180;
+const QA_BOTTOM = 860;
 
 test.describe.configure({ mode: "serial" });
 
@@ -275,5 +279,57 @@ test("terminal: Shift+Enter in Claude Code", async ({ page }) => {
       "Claude Code's prompt box holds `first` and `second` on two lines",
       "No backslash follows `first`",
     ],
+  });
+});
+
+// Click a line, scroll, then shift+click another: the selection spans the
+// scroll, as in VS Code, and copies every line between.
+test("terminal: shift+click extends a selection across a scroll", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Commits");
+  await row(page, BRANCH).hover();
+  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await settle(page, 2500);
+  await page.getByRole("button", { name: "Maximize" }).click();
+  await settle(page, 1200);
+  await page.mouse.click(700, 600);
+  await page.keyboard.type("PS1='$ '; clear; seq -f 'line-%03g' 1 120\n");
+  await settle(page, 1200);
+  // Up into the scrollback; start the selection at the top line shown.
+  await page.mouse.move(700, 500);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -600);
+  await settle(page, 600);
+  await page.mouse.click(QA_X, QA_TOP);
+  await settle(page, 400);
+  await capture(page, {
+    name: "07-terminal-shift-select-01-start",
+    title: "Terminal: a click in the scrollback",
+    expectations: ["The shell is scrolled up into the seq output; a click marks the start"],
+  });
+  // Back down; shift+click near the bottom.
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+  await settle(page, 600);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(QA_X + 60, QA_BOTTOM);
+  await page.keyboard.up("Shift");
+  await settle(page, 400);
+  await capture(page, {
+    name: "07-terminal-shift-select-02-extended",
+    title: "Terminal: shift+click after scrolling down",
+    expectations: [
+      "Every visible line from the top of the view down to the shift+click is highlighted",
+      "The selection was not replaced by a fresh one at the shift+click",
+    ],
+  });
+  // Copy, then count the copied lines in the shell itself.
+  await page.keyboard.press("Control+Shift+C");
+  await page.keyboard.type("clear; wc -l <<'X'\n");
+  await page.keyboard.press("Control+Shift+V");
+  await page.keyboard.type("\nX\n");
+  await settle(page, 1000);
+  await capture(page, {
+    name: "07-terminal-shift-select-03-copied",
+    title: "Terminal: the copied selection, counted",
+    expectations: ["wc -l prints a count far above one screen, so the copy spans the scroll"],
   });
 });
