@@ -5643,6 +5643,25 @@ mod tests {
   }
 
   #[test]
+  fn fork_branches_lists_the_tracked_branches_of_fork_remotes() {
+    let (origin, home) = origin_and_home_clone();
+    let fork = fork_of(&origin);
+    let home_path = home.path().to_str().unwrap();
+    jj_fetch_fork_branch(
+      home_path,
+      "ziinc",
+      fork.path().to_str().unwrap(),
+      "fix/typo",
+    )
+    .expect("fetch fork");
+
+    assert_eq!(
+      jj_fork_branches(home_path),
+      HashSet::from([("ziinc".to_string(), "fix/typo".to_string())])
+    );
+  }
+
+  #[test]
   fn a_fork_branch_is_not_pushed_to_origin() {
     let (origin, home) = origin_and_home_clone();
     let fork = fork_of(&origin);
