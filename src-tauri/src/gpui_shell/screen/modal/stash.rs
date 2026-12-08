@@ -474,7 +474,7 @@ impl StashView {
             .items_start()
             .child(
               div()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .font_weight(FontWeight::MEDIUM)
                 .truncate()
                 .child(entry.workspace_label.clone()),
@@ -486,11 +486,7 @@ impl StashView {
                 .items_center()
                 .gap_2()
                 .text_color(muted)
-                .child(
-                  div()
-                    .font_family(theme::MONO_FONT)
-                    .child(entry.short_commit_id.clone()),
-                )
+                .child(div().map(ui::mono).child(entry.short_commit_id.clone()))
                 .child(time::locale(&entry.created_at)),
             )
             .child(
@@ -556,7 +552,7 @@ impl StashView {
       .flex_col()
       .gap_1()
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .font_family(theme::MONO_FONT)
           .font_weight(FontWeight::MEDIUM)
           .truncate()
@@ -569,11 +565,7 @@ impl StashView {
           .gap_x_3()
           .gap_y_0p5()
           .text_color(p.muted_foreground)
-          .child(
-            div()
-              .font_family(theme::MONO_FONT)
-              .child(entry.short_commit_id.clone()),
-          )
+          .child(div().map(ui::mono).child(entry.short_commit_id.clone()))
           .child(time::locale(&entry.created_at))
           .child(
             div()
@@ -897,7 +889,7 @@ impl StashView {
     };
     let files = &diff.hunks_by_file;
     let hunk = |f: usize, h: usize| files.get(f).and_then(|file| file.hunks.get(h));
-    let text = ui::text(div(), TextSize::Sm).font_family(theme::MONO_FONT);
+    let text = ui::text(div().font_family(theme::MONO_FONT), TextSize::Code);
     match row {
       Row::File(f) => text
         .id(("stash-diff-file", f))

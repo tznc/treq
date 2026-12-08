@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Treq",
-  "version": "0.5.0",
+  "version": "0.5.3",
   "identifier": "com.treq",
   "build": {},
   "app": {
@@ -52,6 +52,10 @@
               "takesValue": true,
               "multiple": true,
               "description": "Path to symlink from the home repo into the new workspace; repeatable (e.g. node_modules)"
+            },
+            {
+              "name": "exact-branch",
+              "description": "Use the branch name as given; by default a new branch gets a random suffix"
             },
             {
               "name": "repo",

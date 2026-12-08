@@ -289,7 +289,7 @@ pub fn row_title(title: &str, number: u64, p: &Palette) -> Div {
     .gap_2()
     .min_w_0()
     .child(
-      ui::text(div(), TextSize::Lg)
+      ui::text(div(), TextSize::Sm)
         .font_weight(FontWeight::MEDIUM)
         .min_w_0()
         .truncate()
@@ -337,7 +337,7 @@ pub fn pr_list_item(pr: &GhPullRequest, branches: bool, p: &Palette) -> Div {
               .items_center()
               .gap_1()
               .min_w_0()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .child(
                 div()
                   .max_w(zpx(256.))

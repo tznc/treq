@@ -72,11 +72,8 @@ impl Tooltips {
       cx.background_executor().timer(DELAY).await;
       this
         .update(cx, |view, cx| {
-          if let Some((k, shown)) = view.tooltips().current.as_mut() {
-            if *k == key && !*shown {
-              *shown = true;
-              cx.notify();
-            }
+          if settle(&mut view.tooltips().current, &key, popup::menu_open()) {
+            cx.notify();
           }
         })
         .ignore_closed();
@@ -207,6 +204,27 @@ pub(crate) fn enter(current: &mut Option<(SharedString, bool)>, key: &SharedStri
   true
 }
 
+/// `key`'s hover delay ran out: shows its pending tooltip, or drops it
+/// while a menu is open, since the menu's popup window would cover it.
+/// Returns whether `current` changed.
+pub(crate) fn settle(
+  current: &mut Option<(SharedString, bool)>,
+  key: &SharedString,
+  menu_open: bool,
+) -> bool {
+  match current {
+    Some((k, shown)) if k == key && !*shown => {
+      if menu_open {
+        *current = None;
+      } else {
+        *shown = true;
+      }
+      true
+    }
+    _ => false,
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -217,6 +235,29 @@ mod tests {
     let mut current = Some((key.clone(), true));
     assert!(!enter(&mut current, &key));
     assert_eq!(current, Some((key, true)));
+  }
+
+  #[test]
+  fn settle_shows_the_pending_tooltip() {
+    let key = SharedString::from("a");
+    let mut current = Some((key.clone(), false));
+    assert!(settle(&mut current, &key, false));
+    assert_eq!(current, Some((key, true)));
+  }
+
+  #[test]
+  fn settle_drops_the_tooltip_while_a_menu_is_open() {
+    let key = SharedString::from("a");
+    let mut current = Some((key.clone(), false));
+    assert!(settle(&mut current, &key, true));
+    assert_eq!(current, None);
+  }
+
+  #[test]
+  fn settle_leaves_another_key_alone() {
+    let mut current = Some((SharedString::from("b"), false));
+    assert!(!settle(&mut current, &SharedString::from("a"), true));
+    assert_eq!(current, Some((SharedString::from("b"), false)));
   }
 
   #[test]

@@ -1084,7 +1084,7 @@ fn issue_meta(identifier: impl IntoElement, issue: &LinearIssue, p: &Palette) ->
     .gap_2()
     .flex_wrap()
     .child(
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.primary)
@@ -1936,13 +1936,13 @@ impl LinearView {
         .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.close_issue(cx))),
       )
       .children(parent.map(|parent| {
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .font_family(theme::MONO_FONT)
           .text_color(p.muted_foreground)
           .child(format!("{} ›", parent.identifier))
       }))
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .font_family(theme::MONO_FONT)
           .font_weight(FontWeight::MEDIUM)
           .child(issue.identifier.clone()),
@@ -2992,7 +2992,6 @@ impl LinearView {
           .child(markdown(
             format!("linear-md-{key}-{ix}"),
             &data::highlight_quoted(block, &anchors),
-            13.,
             self.dark,
           ))
           .children(anchored.into_iter().map(|c| {
@@ -3170,7 +3169,6 @@ impl LinearView {
       .child(markdown(
         format!("linear-comment-md-{}", comment.id),
         &comment.body,
-        13.,
         self.dark,
       ))
       .children(
@@ -3226,5 +3224,6 @@ pub(super) fn review_launch(
     session_name: Some("AI Review".into()),
     link,
     profile: None,
+    review: false,
   }
 }
