@@ -191,7 +191,7 @@ fn add_allow_rules(settings: &mut Map<String, Value>, rules: &[&str]) {
   }
 }
 
-const GIT_IN_WORKSPACE_NOTE: &str = "This Treq workspace has no `.git` folder, so `git` here reads and changes the home repository, not this workspace. Use `treq st`, `treq diff` (`--stat` for a summary), `jj log` and `jj show` instead.";
+const GIT_IN_WORKSPACE_NOTE: &str = "This Treq workspace has no `.git` folder, so `git` here reads and changes the home repository, not this workspace. Use `treq st` instead of `git status`, and `treq diff` (`--stat` for a summary) instead of `git diff`.";
 
 /// Adds a Claude hook that, when a Bash call runs `git`, tells the agent what
 /// to run instead. It adds context only: the call still runs.
@@ -1229,10 +1229,10 @@ mod tests {
     let output: Value = serde_json::from_slice(&run.stdout).unwrap();
     let output = &output["hookSpecificOutput"];
     assert_eq!(output["hookEventName"], "PreToolUse");
-    assert!(output["additionalContext"]
-      .as_str()
-      .unwrap()
-      .contains("`treq diff`"));
+    let note = output["additionalContext"].as_str().unwrap();
+    assert!(note.contains("`treq diff`"), "{note}");
+    // jj may not be installed, so the note names only treq.
+    assert!(!note.contains("jj"), "{note}");
     // Context only: the git call still goes through the normal permission flow.
     assert!(output.get("permissionDecision").is_none());
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
