@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const SENDER = "feat/empty-event-message";
 const TARGET = "feat/keyvalues-cache";
@@ -43,7 +43,7 @@ test("agent msg: a waiting message shows a badge and a banner", async ({ page })
   for (const branch of [SENDER, TARGET]) {
     await openWorkspace(page, branch);
     await row(page, branch).hover();
-    await row(page, branch).getByRole("button", { name: "Start agent" }).click();
+    await pickFromMenu(page, row(page, branch), "Start agent");
     await settle(page, 3000);
   }
   await openTab(page, "Commits");

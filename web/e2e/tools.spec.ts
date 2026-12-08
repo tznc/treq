@@ -30,6 +30,10 @@ test.describe('Tools index (/tools)', () => {
     await expect(page.getByRole('link', { name: /Branch Visualizer/ })).toBeVisible();
   });
 
+  test('does not list the removed tools', async ({ page }) => {
+    await expect(page.getByRole('link', { name: /Rubber Duck|Vibe Idea/ })).toHaveCount(0);
+  });
+
   test('Branch Visualizer card navigates to the tool', async ({ page }) => {
     await page.getByRole('link', { name: /Branch Visualizer/ }).click();
     await expect(page.getByRole('heading', { name: 'Branch Visualizer', level: 1 })).toBeVisible();

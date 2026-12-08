@@ -500,6 +500,10 @@ pub(crate) fn parse_remote_command_request(
       new_name: require_value("new branch name")?,
       idempotency_key: require_idempotency_key(idempotency_key)?,
     }),
+    // Metadata is treq's own bookkeeping; accepting it here would drop it silently.
+    ("workspace", "update") if get_arg_value(matches, "metadata").is_some() => Err(
+      "invalid_arguments: workspace update does not take --metadata; use --title, --target or a value for the description".to_string(),
+    ),
     ("workspace", "update") => Ok(TreqCommandRequest::UpdateWorkspace {
       repo,
       workspace: require_workspace()?,

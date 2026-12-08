@@ -263,7 +263,7 @@ impl Density {
   /// gpui-kit's body and mono text sizes.
   pub fn font_sizes(self) -> (f32, f32) {
     match self {
-      Density::Desktop => (13., 13.),
+      Density::Desktop => (13., 12.),
       Density::Touch => (15., 13.),
     }
   }
@@ -797,7 +797,7 @@ mod tests {
   /// The desktop keeps its sizes; a phone reads nothing under 13px.
   #[test]
   fn touch_raises_small_text_and_desktop_keeps_its_sizes() {
-    assert_eq!(Density::Desktop.font_sizes(), (13., 13.));
+    assert_eq!(Density::Desktop.font_sizes(), (13., 12.));
     assert_eq!(Density::Desktop.caption(), 11.);
     let (body, mono) = Density::Touch.font_sizes();
     assert_eq!(body, 15.);

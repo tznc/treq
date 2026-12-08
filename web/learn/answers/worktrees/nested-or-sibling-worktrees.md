@@ -24,7 +24,7 @@ git worktree add -b feature worktrees/feature
 
 ## Why It Happens
 
-A linked worktree is a full checkout with a `.git` file at its root. Inside the main checkout, Git sees an untracked directory:
+A [linked worktree](/learn/concepts/git/git-worktrees) is a full checkout with a `.git` file at its root. Inside the main checkout, Git sees an untracked directory:
 
 ```text
 $ git worktree add -b nested ./wt-nested

@@ -55,11 +55,12 @@ test("sidebar-icon-clicks: a row button's tooltip draws in the window", async ({
   page,
 }) => {
   await home(page);
-  const branch = row(page, "feat/empty-event-message");
+  // Workspace rows moved their actions to the right-click menu; the home row keeps them.
+  const branch = row(page, "main").first();
   const rowBox = await branch.boundingBox();
-  if (!rowBox) throw new Error("no workspace row");
+  if (!rowBox) throw new Error("no home row");
   await xPointer(page, rowBox.x + 40, rowBox.y + rowBox.height / 2);
-  const shell = page.getByRole("button", { name: "Open shell" }).first();
+  const shell = branch.getByRole("button", { name: "Open shell" });
   const box = await shell.boundingBox();
   if (!box) throw new Error("no Open shell button");
   // The button's lower edge, where the old tooltip window covered it.

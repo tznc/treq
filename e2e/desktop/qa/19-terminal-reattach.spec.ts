@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { windowPage } from "../fixture.ts";
 import { capture, outDir, theme } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const scale = Number(process.env.GDK_SCALE ?? "2");
@@ -134,7 +134,7 @@ test("terminal-reattach: a closed window's terminals open again", async ({ page,
   const video = join(outDir, `19-terminal-reattach-${theme}.mp4`);
   const stop = record(video);
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("PS1='event-bus $ '; clear\n");

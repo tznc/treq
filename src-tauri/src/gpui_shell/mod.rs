@@ -149,7 +149,7 @@ impl Shell {
         within("Input"),
         within(screen::TERMINAL_CONTEXT),
       ) {
-        popup::hide_menus();
+        defer_main(&app, |_| popup::hide_menus());
         action_sink(app.clone(), label.clone())(SidebarAction::ArchiveSelected, cx);
         return;
       }
@@ -291,6 +291,7 @@ impl Render for Shell {
           }),
       )
       .children(confirm)
+      .children(popup::in_window_menus(&self.label))
       .children(toasts)
   }
 }

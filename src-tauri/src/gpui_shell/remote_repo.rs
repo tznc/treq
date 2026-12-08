@@ -1191,14 +1191,37 @@ pub(crate) mod tests {
     pub reported: Mutex<Vec<&'static str>>,
     pub cutoffs: Mutex<Vec<(String, Cutoff)>>,
     pub reachability: Mutex<Vec<(String, bool)>>,
-    /// How long each read takes, to overlap reads in a test.
-    pub latency: Mutex<Duration>,
     pub reading: std::sync::atomic::AtomicUsize,
     pub most_reading: std::sync::atomic::AtomicUsize,
+    /// While true, reads wait: a test holds one in flight for as long as it needs.
+    held: (Mutex<bool>, Condvar),
+    /// While set, only reads of this kind wait.
+    held_kind: Mutex<Option<&'static str>>,
     reads: Reads,
   }
 
   impl FakeTransport {
+    pub fn hold(&self, held: bool) {
+      if !held {
+        *self.held_kind.lock().unwrap() = None;
+      }
+      *self.held.0.lock().unwrap() = held;
+      self.held.1.notify_all();
+    }
+
+    /// Holds only reads of `kind`, until `hold(false)`.
+    pub fn hold_only(&self, kind: &'static str) {
+      *self.held_kind.lock().unwrap() = Some(kind);
+      self.hold(true);
+    }
+
+    /// Waits until at least `count` reads are in flight at once.
+    pub fn wait_for_reads(&self, count: usize) -> bool {
+      crate::test_repo::wait_until(Duration::from_secs(5), || {
+        self.reading.load(std::sync::atomic::Ordering::SeqCst) >= count
+      })
+    }
+
     pub fn answer(&self, kind: &'static str, value: Value) {
       self.answers.lock().unwrap().insert(kind, Ok(value));
     }
@@ -1215,8 +1238,13 @@ pub(crate) mod tests {
       self.sent.lock().unwrap().push(request);
       let now = self.reading.fetch_add(1, SeqCst) + 1;
       self.most_reading.fetch_max(now, SeqCst);
-      let latency = *self.latency.lock().unwrap();
-      std::thread::sleep(latency);
+      let this_kind = self.held_kind.lock().unwrap().is_none_or(|k| k == kind);
+      drop(
+        self
+          .held
+          .1
+          .wait_while(self.held.0.lock().unwrap(), |held| *held && this_kind),
+      );
       self.reading.fetch_sub(1, SeqCst);
       self
         .answers
@@ -1436,16 +1464,9 @@ pub(crate) mod tests {
       .starts_with("workspace_not_found"));
   }
 
-  /// A remote whose every read takes `latency`.
-  fn slow_remote(latency: Duration) -> (Remote, Arc<FakeTransport>) {
-    let (remote, transport) = remote();
-    *transport.latency.lock().unwrap() = latency;
-    (remote, transport)
-  }
-
   #[test]
   fn a_hunk_batch_reads_a_few_files_at_once_in_order() {
-    let (remote, transport) = slow_remote(Duration::from_millis(30));
+    let (remote, transport) = remote();
     transport.answer("DiffFile", serde_json::json!([]));
     // An older host.
     transport.answers.lock().unwrap().insert(
@@ -1453,9 +1474,15 @@ pub(crate) mod tests {
       Err("unknown changes action 'diff-files'".into()),
     );
     let paths: Vec<String> = (0..12).map(|i| format!("f{i}.rs")).collect();
-    let batch = remote
-      .file_hunks_batch(Some(1), paths.clone(), None)
-      .unwrap();
+    transport.hold_only("DiffFile");
+    let batch = std::thread::scope(|scope| {
+      let batch = scope.spawn(|| remote.file_hunks_batch(Some(1), paths.clone(), None));
+      let overlapped = transport.wait_for_reads(2);
+      transport.hold(false);
+      assert!(overlapped, "the file reads never overlapped");
+      batch.join().unwrap()
+    })
+    .unwrap();
     let got: Vec<&str> = batch.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(got, paths.iter().map(String::as_str).collect::<Vec<_>>());
     assert_eq!(transport.sent().len(), 1 + 12);
@@ -1547,13 +1574,26 @@ pub(crate) mod tests {
 
   #[test]
   fn identical_reads_in_flight_share_one_round_trip() {
-    let (remote, transport) = slow_remote(Duration::from_millis(80));
+    let (remote, transport) = remote();
     transport.answer("WorkspaceDiff", serde_json::json!(null));
+    transport.hold(true);
     let asked = |remote: &Remote| remote.read::<Value>(workspace_diff_request());
+    // The map, the read that leads and each read that joins hold the flight.
+    let holders = || {
+      let flights = transport.reads.flights.lock().unwrap();
+      flights.values().map(Arc::strong_count).max().unwrap_or(0)
+    };
     std::thread::scope(|scope| {
       let first = scope.spawn(|| asked(&remote));
-      std::thread::sleep(Duration::from_millis(20));
+      while transport.sent().is_empty() {
+        std::thread::yield_now();
+      }
       let second = scope.spawn(|| asked(&remote));
+      // Or it led a second round trip, which the count below catches.
+      while holders() < 3 && transport.sent().len() < 2 {
+        std::thread::yield_now();
+      }
+      transport.hold(false);
       assert!(first.join().unwrap().is_ok());
       assert!(second.join().unwrap().is_ok());
     });
@@ -1565,15 +1605,19 @@ pub(crate) mod tests {
 
   #[test]
   fn a_change_ends_the_reads_in_flight() {
-    let (remote, transport) = slow_remote(Duration::from_millis(80));
+    let (remote, transport) = remote();
+    transport.hold(true);
     std::thread::scope(|scope| {
       let before = scope.spawn(|| remote.read::<Value>(workspace_diff_request()));
-      std::thread::sleep(Duration::from_millis(20));
+      assert!(transport.wait_for_reads(1));
       remote.delete_workspace(3).unwrap();
       // The change is over: this read must not join the one begun before it.
-      let after = remote.read::<Value>(workspace_diff_request());
-      assert!(after.is_ok());
-      assert!(before.join().unwrap().is_ok());
+      let after = scope.spawn(|| remote.read::<Value>(workspace_diff_request()));
+      let apart = transport.wait_for_reads(2);
+      transport.hold(false);
+      assert!(apart, "the read after the change joined the one before it");
+      after.join().unwrap().unwrap();
+      before.join().unwrap().unwrap();
     });
     let reads = transport
       .sent()

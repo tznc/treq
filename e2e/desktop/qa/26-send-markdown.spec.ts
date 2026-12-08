@@ -1,9 +1,9 @@
 // A Markdown `treq send` attachment opens rendered in the lightbox, with
-// its line comments in the Source tab.
+// line comments written under the picked block or line.
 import { test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -33,7 +33,7 @@ test("send markdown: preview and markdown tabs with comments", async ({ page }) 
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type(`PS1='$ '; cat > HANDOFF.md <<'EOF'\n${DOC}\nEOF\n`);
@@ -68,10 +68,10 @@ test("send markdown: preview and markdown tabs with comments", async ({ page }) 
   await page.keyboard.type("Add the PUT repro steps");
   await capture(page, {
     name: "26-send-markdown-preview-draft",
-    title: "Preview: writing a comment in the margin",
+    title: "Preview: writing a comment under the block",
     expectations: [
-      "The comment box is a card in the right-hand comments column, level with the list, no wider than the column",
-      "Nothing is inserted into the document: no line or box cuts across the preview",
+      "The comment box sits inline directly under the bullet/task list, across the document's width, as in code review",
+      "No right-hand comments column shows while writing the first comment",
     ],
   });
   await page.getByRole("button", { name: "Add comment" }).click();

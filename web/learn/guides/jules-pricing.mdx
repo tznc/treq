@@ -1,0 +1,55 @@
+---
+sidebar_position: 18
+slug: /guides/jules-pricing
+title: "Jules pricing: free plan, Jules in Pro and Jules in Ultra"
+description: Jules pricing explained. A free plan with 15 tasks a day, and higher limits through Google AI Pro at $19.99 or Google AI Ultra from $99.99 a month.
+---
+
+# Jules pricing: free plan, Jules in Pro and Jules in Ultra
+
+_Jules has a free plan. You get higher limits by subscribing to a Google AI plan, not by buying Jules on its own._
+
+Jules is Google's autonomous coding agent. It clones your GitHub repository to a cloud VM, drafts a plan, makes the changes and opens a pull request. Its plans differ by how many tasks you can start in a day and how many can run at once. Limits below are from the [Jules usage limits docs](https://jules.google/docs/usage-limits) and prices from [Google's subscriptions page](https://gemini.google/subscriptions/), as of December 5, 2026.
+
+## Plans
+
+| Plan | How you get it | Price per month | Tasks per day | Concurrent tasks |
+| --- | --- | --- | --- | --- |
+| Jules | Any user | $0 | 15 | 3 |
+| Jules in Pro | Google AI Pro | $19.99 | 100 | 15 |
+| Jules in Ultra | Google AI Ultra | From $99.99 | 300 | 60 |
+
+The daily task count is a rolling 24-hour window, not a reset at midnight. The Jules FAQ describes the base plan as "available to all users without cost."
+
+## What the Paid Plans Add
+
+Beyond the higher limits, the paid plans change which models Jules uses. The base plan is powered by Gemini 2.5 Pro. Jules in Pro gets higher access to the latest models, starting with Gemini 3 Pro, and Jules in Ultra gets priority access to them.
+
+Google AI Ultra comes in two tiers: $99.99 per month and $199.99 per month. Google's subscriptions page lists the difference in other products' limits, not in Jules's. The Jules docs give one set of Ultra limits.
+
+## Who Can Upgrade
+
+Paid Jules plans work only with personal Google accounts ending in @gmail.com. Google Workspace and business accounts cannot upgrade yet. The docs say upgrade paths for other account types are in progress.
+
+On every plan, Google says Jules does not train on private repository content.
+
+## Which Plan Fits
+
+- **A few tasks a week:** the free plan. Fifteen tasks a day is a lot for occasional use.
+- **Daily delegation with several tasks at once:** Jules in Pro, which also brings the other Google AI Pro features.
+- **Many agents in parallel all day:** Jules in Ultra, with 60 concurrent tasks.
+
+A cap on concurrent tasks is a cap on parallel agents. [Devin pricing](./devin-pricing.mdx) and [Codex pricing](./codex-pricing.mdx) cover two other cloud agents that limit parallel work in different ways.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [Jules home page](https://jules.google), [usage limits](https://jules.google/docs/usage-limits) and [FAQ](https://jules.google/docs/faq)
+- [Google AI subscriptions](https://gemini.google/subscriptions/)
+
+## Next Steps
+
+- [Devin Alternatives](/compare/devin-alternatives): Jules next to Copilot's cloud agent, Codex and Devin
+- [Claude Code pricing](./claude-code-pricing.mdx): a flat plan with a local agent instead of a cloud VM
+- [Parallel Coding Agents](/learn/parallel-coding-agents): the ways parallel agents fail and how to avoid each one

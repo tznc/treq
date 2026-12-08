@@ -54,6 +54,7 @@ pub const SECTIONS: &[(&str, &[Shortcut])] = &[
       row(MAXIMIZE_TERMINAL),
       row(NEW_AGENT_SESSION),
       row(NEW_SHELL),
+      (&[SECONDARY, "Enter"], "Duplicate selected terminal"),
       (&[SECONDARY, "W"], "Close selected terminal"),
       (COPY, "Copy selection (or interrupt)"),
       (PASTE, "Paste"),

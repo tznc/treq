@@ -1,0 +1,47 @@
+---
+sidebar_position: 7
+slug: /guides/devin-pricing
+title: "Devin pricing: plans, quotas and parallel sessions"
+description: Devin pricing explained. Free, Pro at $20, Max at $200 and Teams at $80 a month, what uses quota, and what running many Devin sessions costs.
+---
+
+# Devin pricing: plans, quotas and parallel sessions
+
+_Devin's self-serve plans give you a usage quota for its cloud agent, CLI and desktop app, then bill extra work as on-demand credits._
+
+Devin is Cognition's coding agent. It runs cloud sessions on Cognition's machines, a CLI, and Devin Desktop, the editor formerly called Windsurf. Self-serve plans became usage-based in March 2026, and Enterprise contracts bill in Agent Compute Units. Prices below are as of December 4, 2026, from the [Devin pricing page](https://devin.ai/pricing) and the [self-serve plans docs](https://docs.devin.ai/admin/billing/self-serve).
+
+## Plans
+
+| Plan | Price | Quota | Sessions at once |
+| --- | --- | --- | --- |
+| Free | $0 | Limited | Not listed |
+| Pro | $20 per month | Daily and weekly quota | Up to 150 |
+| Max | $200 per month | Larger weekly quota, no daily cap | Up to 150 |
+| Teams | $80 per month flat, up to 100 members | Shared on-demand credits | Up to 150 per user |
+| Enterprise | Custom | Agent Compute Units from your contract | Unlimited |
+
+Pro adds Devin's cloud agents, the CLI, Devin Desktop and the Slack, Linear and MCP integrations. Max includes everything in Pro. Teams adds SSO, centralized billing and Devin Bots. Enterprise adds SCIM, role-based access control and a dedicated deployment option.
+
+## What Uses Quota
+
+Devin meters the work a session does: planning, gathering context, browser actions and running code. Virtual machine time is usually a small share. Per the [usage docs](https://docs.devin.ai/admin/billing/usage), waiting for your reply, waiting on tests and cloning repositories use nothing. Sessions sleep after 5 minutes of inactivity by default. Windows sessions use about 9% more than the same work on Linux.
+
+Past the quota, Pro and Max continue on on-demand credits billed at API pricing. Purchased credits never expire. When both run out, sessions pause until the quota refreshes or you buy more.
+
+## Teams and Free Mode
+
+Teams has no per-member quota. The flat $80 a month is charged as prepaid credits that every member shares, and admins top up the pool. On Teams, members can also pick **Free (powered by SWE-2)** in the agent selector to run cloud sessions at no cost, up to 2 at a time each. Pro allows 2 Free mode sessions and Max allows 4.
+
+## What Parallel Sessions Cost
+
+Pro and Max allow up to 150 sessions at once, so the limit on parallel work is your quota, not a session cap. Every session draws from the same quota. A batch of parallel sessions on Pro reaches the daily cap sooner, then bills on-demand credits. Max suits steady parallel use, because it has only the weekly limit.
+
+Cloud sessions run on Cognition's machines, so they do not need a [git worktree](/learn/concepts/git/git-worktrees) on your laptop. If you run the Devin CLI locally instead, give each session its own directory. Treq can start Devin in a [workspace per task](./parallel-ai-coding-agents.mdx) with your own account.
+
+## Next Steps
+
+- [Windsurf pricing](./windsurf-pricing.mdx): Devin Desktop, the editor on the same plans
+- [Cursor pricing](./cursor-pricing.mdx): how Grok Build meters parallel agents
+- [Augment Code pricing](./augment-code-pricing.mdx): one flat price and a usage balance shared by up to 50 seats
+- [Sandbox Providers for Coding Agents](/compare/sandbox-providers-for-coding-agents): run agents on cloud machines you pick
