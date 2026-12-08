@@ -850,3 +850,38 @@ fn the_code_tab_offers_start_an_agent(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert!(h.sent().contains(&press("code.agentPrompt")));
 }
+
+// Go to file.
+
+#[gpui::test]
+fn go_to_file_lists_every_repo_of_the_project_and_opens_the_pick(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    files: vec!["src/login.rs".into()],
+    ..FakeHost::default()
+  };
+  let (mut h, _) = workspace_harness(cx, host, workspace_route());
+  let scope = file_picker::Scope {
+    repo_path: "/repo".into(),
+    workspace_id: None,
+    workspace_path: "/repo".into(),
+    linked: vec!["/other".into()],
+    query: "log".into(),
+  };
+  h.screen
+    .update(&mut h.cx, |s, cx| s.set_file_picker(Some(scope), cx));
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  let names: Vec<_> = screen
+    .get_all_by_role(by::role(Role::ListBoxOption))
+    .iter()
+    .filter_map(|n| n.name())
+    .collect();
+  assert_eq!(names, ["src/login.rs, repo", "src/login.rs, other"]);
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::ListBoxOption).name("src/login.rs, other")));
+  assert_eq!(
+    fields(&h, "filePicker.select"),
+    [serde_json::json!({"repoPath": "/other", "path": "src/login.rs"})]
+  );
+}
