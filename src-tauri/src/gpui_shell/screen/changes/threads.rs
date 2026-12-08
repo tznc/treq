@@ -102,6 +102,11 @@ impl ChangesView {
   pub(super) fn end_pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.end_drag(cx);
     self.threads.selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+    // Selected text without a copy of its own (a local comment's) copies
+    // through the diff's keys.
+    if !self.threads.selected.trim().is_empty() {
+      window.focus(&self.focus, cx);
+    }
   }
 
   fn read_threads(&mut self, github: bool, cx: &mut Context<Self>) {
@@ -245,6 +250,50 @@ impl ChangesView {
       serde_json::to_value(comment).unwrap_or_default(),
       cx,
     );
+  }
+
+  /// Marks a GitHub thread resolved and folds it; undone if GitHub refuses.
+  fn resolve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+    if !self.set_thread_resolved(id, true) || !self.threads.busy.insert(id.to_string()) {
+      return;
+    }
+    self.threads.collapsed.insert(id.to_string());
+    cx.notify();
+    let id = id.to_string();
+    self.run(
+      {
+        let id = id.clone();
+        move |host, _| host.resolve_thread(&id)
+      },
+      move |view, result, cx| {
+        view.threads.busy.remove(&id);
+        if let Err(err) = result {
+          view.set_thread_resolved(&id, false);
+          view.threads.collapsed.remove(&id);
+          super::tell(
+            view.host.as_ref(),
+            Toast::error("Failed to resolve thread")
+              .description(err)
+              .into(),
+          );
+        }
+        cx.notify();
+      },
+      cx,
+    );
+  }
+
+  /// Sets a thread's resolved flag; false when it is unknown or already so.
+  fn set_thread_resolved(&mut self, id: &str, resolved: bool) -> bool {
+    let Some(t) = self.threads.github.iter_mut().find(|t| t.id == id) else {
+      return false;
+    };
+    if t.is_resolved == resolved {
+      return false;
+    }
+    t.is_resolved = resolved;
+    self.threads.revision += 1;
+    true
   }
 
   fn toggle_sent(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -606,7 +655,22 @@ impl ChangesView {
         }
         comments = comments.child(c);
       }
-      let body = div().w_full().flex().flex_col().gap_2().child(comments);
+      let mut body = div().w_full().flex().flex_col().gap_2().child(comments);
+      if !thread.is_resolved {
+        let id = thread.id.clone();
+        body = body.child(
+          div().flex().child(
+            Button::new(SharedString::from(format!("gh-resolve-{id}")), p)
+              .variant(Variant::Outline)
+              .size(Size::Sm)
+              .gap_1p5()
+              .disabled(self.threads.busy.contains(&id))
+              .icon(theme::ICON_CHECK, 12.)
+              .label("Resolve")
+              .on_click(cx.listener(move |view, _, _, cx| view.resolve_thread(&id, cx))),
+          ),
+        );
+      }
       card = card.child(body.children(self.thread_reply(thread, p, cx)));
     }
     card.into_any_element()
@@ -795,11 +859,18 @@ impl ChangesView {
               .child(format!("{}:{range}", comment.file_path)),
           ),
       )
-      .child(
+      .child({
+        let id = SharedString::from(format!("agent-review-comment-text-{}", comment.id));
         ui::text(div(), TextSize::Sm)
+          .selector(id.clone())
+          .role(gpui::Role::Paragraph)
+          .aria_label(comment.comment_text.clone())
           .whitespace_normal()
-          .child(comment.comment_text.clone()),
-      );
+          .child(gpui_kit::base::SelectableText::new(
+            id,
+            comment.comment_text.clone(),
+          ))
+      });
     if let Some(suggested) = &comment.suggested_replacement {
       card = card.child(suggestion_box(original.as_deref(), suggested, p));
     }
@@ -1149,11 +1220,10 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
     .test_support();
   let body = match suggestion_diff(original, suggested) {
     Some(rows) => {
-      let mut el = ui::text(div(), TextSize::Sm)
+      let mut el = ui::text(div().font_family(theme::MONO_FONT), TextSize::Code)
         .selector("agent-review-suggestion")
         .role(gpui::Role::Group)
-        .aria_label("Suggestion")
-        .font_family(theme::MONO_FONT);
+        .aria_label("Suggestion");
       for row in rows {
         let (marker, bg, mark) = match row.kind {
           RowKind::Removed => ("-", Some(Tone::DiffRemoved.tint(p)), Tone::DiffRemoved),
@@ -1203,7 +1273,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
       }
       el.test_support().into_any_element()
     }
-    None => ui::text(div(), TextSize::Sm)
+    None => ui::text(div(), TextSize::Code)
       .selector("agent-review-suggestion")
       .role(gpui::Role::Group)
       .aria_label("Suggestion")

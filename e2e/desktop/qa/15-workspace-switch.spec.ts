@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { ALERTING, CACHE, MARKETING } from "../landing/seed.ts";
 import { outDir, theme } from "./capture.ts";
-import { openWorkspace, row, settle } from "./helpers.ts";
+import { openWorkspace, row, settle, title } from "./helpers.ts";
 
 const scale = Number(process.env.GDK_SCALE ?? "2");
 
@@ -30,7 +30,7 @@ function record(path: string): () => Promise<void> {
 
 async function select(page: Page, branch: string) {
   await row(page, branch).click();
-  await expect(page.getByRole("button", { name: branch, exact: true, selected: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: title(branch), exact: true, selected: true }).first()).toBeVisible();
   await settle(page, 1500);
 }
 

@@ -1009,6 +1009,9 @@ impl Sidebar {
           .flex()
           .items_center()
           .gap_1()
+          // Keep presses on the arrows from reaching the drag area beneath,
+          // which would start moving the window instead of clicking.
+          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
           .child(arrow(
             "nav-back",
             theme::ICON_ARROW_LEFT,
@@ -1247,7 +1250,7 @@ impl Sidebar {
           repo.home_ref.clone().filter(|_| !repo.missing),
           |this, home_ref| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .min_w_0()
                 .truncate()
                 .font_family(theme::MONO_FONT)
@@ -1261,7 +1264,7 @@ impl Sidebar {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(label.clone())
         .into_any_element(),
     };

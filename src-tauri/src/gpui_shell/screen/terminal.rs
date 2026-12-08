@@ -227,6 +227,12 @@ pub fn scroll_delta(row: (f32, f32), column: (f32, f32)) -> f32 {
   }
 }
 
+/// Whether a click extends the selection instead of starting one:
+/// shift+click, as in VS Code, so a block can span a scroll.
+pub fn click_extends(click_count: usize, shift: bool, has_selection: bool) -> bool {
+  click_count == 1 && shift && has_selection
+}
+
 /// How far shift+wheel scrolls the row right: down is right, whether the
 /// platform reports it vertically or already turned it horizontal.
 pub fn shift_scroll_right(dx: f32, dy: f32) -> f32 {
@@ -353,6 +359,8 @@ pub enum Shortcut {
   ToggleMaximize,
   NewAgent,
   NewShell,
+  /// Cmd+Enter: a fresh agent or shell like the focused one, in its place.
+  Duplicate,
   Close,
   /// Cmd+K, N, Shift+N or P: the app's, which the shell window forwards
   /// to React (`gpui_shell::shortcuts`), so the terminal leaves it.
@@ -368,6 +376,7 @@ pub fn shortcut(key: &str, ctrl: bool, platform: bool, shift: bool, alt: bool) -
     "j" if !shift => Shortcut::ToggleCollapse,
     "]" if !shift => Shortcut::NewAgent,
     "\\" if !shift => Shortcut::NewShell,
+    "enter" if !shift => Shortcut::Duplicate,
     "w" if !shift => Shortcut::Close,
     "k" | "n" | "p" if !shift => Shortcut::App(key.chars().next()?),
     "n" => Shortcut::App('N'),
@@ -1397,6 +1406,16 @@ impl TerminalView {
     let Some((row, col, right)) = self.cell_at(event.position) else {
       return;
     };
+    if click_extends(
+      event.click_count,
+      event.modifiers.shift,
+      self.with_emulator(|e| e.has_selection()).unwrap_or(false),
+    ) {
+      self.with_emulator(|e| e.select_extend(row, col, right));
+      self.selecting = true;
+      cx.notify();
+      return;
+    }
     let kind = match event.click_count {
       2 => SelectKind::Word,
       n if n >= 3 => SelectKind::Line,
@@ -3066,6 +3085,25 @@ impl TerminalPane {
     self.send("terminal.newAgent", dir.into(), cx);
   }
 
+  /// A fresh terminal like the focused one, in its directory: an agent of
+  /// the same kind, or a shell.
+  fn duplicate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(column) = self
+      .active
+      .as_ref()
+      .and_then(|id| self.columns.iter().find(|c| &c.id == id))
+    else {
+      return;
+    };
+    match &column.kind {
+      Kind::Agent { agent, .. } => {
+        let value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        self.send("terminal.newAgent", value, cx);
+      }
+      Kind::Shell { .. } | Kind::Remote { .. } => self.add_shell(None, window, cx),
+    }
+  }
+
   fn add_shell(&mut self, dir: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     let dir = dir.unwrap_or_else(|| self.active_dir());
     if self.route.remote_shell {
@@ -3223,6 +3261,7 @@ impl TerminalPane {
           self.close(&id, window, cx);
         }
       }
+      Shortcut::Duplicate => self.duplicate(window, cx),
       Shortcut::App(_) => {}
     }
   }
@@ -4977,6 +5016,15 @@ mod tests {
   use super::*;
 
   #[test]
+  fn shift_click_extends_a_selection() {
+    assert!(click_extends(1, true, true));
+    assert!(!click_extends(1, false, true));
+    assert!(!click_extends(1, true, false));
+    // Shift+double-click still selects a word.
+    assert!(!click_extends(2, true, true));
+  }
+
+  #[test]
   fn shift_scroll_down_scrolls_right() {
     // GPUI's wheel delta is negative going down.
     assert_eq!(shift_scroll_right(0., -30.), 30.);
@@ -5143,6 +5191,15 @@ mod tests {
       shortcut("n", true, false, true, false),
       Some(Shortcut::App('N'))
     );
+    assert_eq!(
+      shortcut("enter", false, true, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(
+      shortcut("enter", true, false, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(shortcut("enter", false, true, true, false), None);
     assert_eq!(shortcut("c", true, false, false, false), None);
     assert_eq!(shortcut("j", false, false, false, false), None);
   }

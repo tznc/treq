@@ -626,6 +626,48 @@ fn terminal_pane_asks_react_for_a_new_agent(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  assert!(
+    h.sent().contains(&field(
+      "terminal.newAgent",
+      serde_json::json!({ "dir": "/repo/.treq/workspaces/login", "agent": "claude" })
+    )),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
+fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  h.cx.run_until_parked();
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let shells = host
+    .calls()
+    .into_iter()
+    .filter(|c| {
+      c.starts_with("spawn shell--repo--treq-workspaces-login-")
+        && c.contains("Some(\"/repo/.treq/workspaces/login\")")
+    })
+    .count();
+  assert_eq!(shells, 2, "{:?}", host.calls());
+  assert!(
+    !pty_writes(&host).iter().any(|w| w.ends_with("\"\\r\"")),
+    "the shortcut never reaches the shell: {:?}",
+    pty_writes(&host)
+  );
+}
+
+#[gpui::test]
 fn terminal_pane_runs_dashboard_commands(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -1269,6 +1311,54 @@ fn files_dragged_over_a_terminal_highlight_it_as_the_drop_target(cx: &mut TestAp
   h.cx.run_until_parked();
   assert!(!drop_target(&mut h, "agent-"));
   assert!(!drop_target(&mut h, "shell-"));
+}
+
+/// An OS file drag sends no mouse events, so typing just before it must not
+/// leave the highlight stuck or the drop ignored.
+#[gpui::test]
+fn files_dragged_after_typing_highlight_the_terminal_under_them(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(
+    &mut h,
+    serde_json::json!({
+      "activeSessionId": 3,
+      "commands": [{ "nonce": 1, "kind": "newShell", "dir": "/repo" }],
+    }),
+  );
+  h.cx.simulate_input("ls");
+  h.cx.run_until_parked();
+  let writes_before = pty_writes(&host).len();
+
+  let agent = by_id_prefix(&mut h, "terminal-column-agent-")
+    .bounds()
+    .center();
+  let shell = by_id_prefix(&mut h, "terminal-column-shell-")
+    .bounds()
+    .center();
+  let paths = gpui::ExternalPaths(["/tmp/shot.png".into()].into_iter().collect());
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: agent,
+    paths,
+  });
+  h.cx.run_until_parked();
+  assert!(drop_target(&mut h, "agent-"));
+  assert!(!drop_target(&mut h, "shell-"));
+
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Pending { position: shell });
+  h.cx.run_until_parked();
+  assert!(!drop_target(&mut h, "agent-"));
+  assert!(drop_target(&mut h, "shell-"));
+
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: shell });
+  h.cx.run_until_parked();
+  assert_eq!(
+    pty_writes(&host).len(),
+    writes_before + 1,
+    "{:?}",
+    host.calls()
+  );
 }
 
 /// Dragging a `treq send` attachment lights up the terminal it would land in.

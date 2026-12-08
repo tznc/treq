@@ -994,7 +994,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
           .flex()
           .items_center()
           .gap_1p5()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .child(
             svg()
               .path(theme::ICON_BRANCH)
@@ -1037,7 +1037,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
           .child(title.clone()),
       )
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .flex()
           .flex_col()
           .gap_0p5()

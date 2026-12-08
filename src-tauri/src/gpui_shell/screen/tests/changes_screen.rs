@@ -1995,6 +1995,22 @@ fn changes_tab_resolves_an_agent_comment(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Group, "Agent comment on a.rs line 2"));
 }
 
+/// A local review comment's text selects like any other text.
+#[gpui::test]
+fn changes_tab_selects_the_text_of_a_local_review_comment(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  const TEXT: &str = "Use one line here, since the second only repeats the check above.";
+  let host = changes_host();
+  let mut comment = agent_comment(None);
+  comment.comment_text = TEXT.into();
+  *host.agent.lock().unwrap() = vec![comment];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.triple_click(&screen.get_by_role(by::role(gpui::Role::Paragraph).name(TEXT)));
+  assert_eq!(user.copy().as_deref(), Some(TEXT));
+}
+
 #[gpui::test]
 fn changes_tab_marks_a_sent_review_comment_and_folds_it_once_resolved(cx: &mut TestAppContext) {
   use gpui::Role;
@@ -2627,6 +2643,45 @@ fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
   assert_eq!(log, vec!["show"], "tooltip popup requests: {log:?}");
 }
 
+#[gpui::test]
+fn changes_tab_resolves_a_github_thread(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Resolve")));
+  h.cx.run_until_parked();
+  assert!(host.writes().contains(&"resolve thread t1".to_string()));
+  // Resolved threads fold, as they do when read resolved.
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(Role::Button).name("Show review thread"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Resolve"))
+    .is_none());
+}
+
+#[gpui::test]
+fn changes_tab_offers_no_resolve_on_a_resolved_thread(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, true)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Show review thread")));
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(Role::Button).name("Hide review thread"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Resolve"))
+    .is_none());
+}
+
 /// A file moved without edits reads `old -> new` with a Moved label; an
 /// edited rename keeps `old => new`.
 #[gpui::test]
@@ -2710,6 +2765,66 @@ fn changes_tab_menu_marks_one_file_viewed(cx: &mut TestAppContext) {
     "{writes:?}"
   );
   assert!(!writes.iter().any(|w| w.contains("b.rs")), "{writes:?}");
+}
+
+fn changes_host_with_markdown() -> FakeHost {
+  let mut host = changes_host();
+  if let Some(diff) = host.working.as_mut() {
+    let mut md = diff.uncommitted_files[0].clone();
+    md.path = "README.md".into();
+    diff.uncommitted_files.push(md);
+    let mut md = diff.hunks_by_file[0].clone();
+    md.path = "README.md".into();
+    md.hunks[0].header = "@@ -1,2 +1,2 @@".into();
+    md.hunks[0].lines = vec![
+      " # Title".into(),
+      "-Old **text**".into(),
+      "+New **text**".into(),
+    ];
+    diff.hunks_by_file.push(md);
+  }
+  host
+}
+
+/// A Markdown file's card switches between its diff and its hunks drawn as
+/// Markdown, removed and added text marked; other files offer no preview.
+#[gpui::test]
+fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let preview = || by::role(gpui::Role::Group).name("Preview of README.md");
+  let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  assert!(!h.shows(gpui::Role::Tab, "Preview"));
+
+  let (mut h, host) = workspace_harness(cx, changes_host_with_markdown(), changes_route());
+  assert!(h.shows(gpui::Role::Tab, "Preview"));
+  assert!(h.rendered().query_by_role(preview()).is_none());
+  h.click("markdown-preview-README.md");
+  let screen = h.rendered();
+  let card = screen.get_by_role(preview());
+  let blocks: Vec<String> = within(&card)
+    .get_all_by_role(by::role(gpui::Role::Group))
+    .iter()
+    .filter_map(|block| block.name())
+    .collect();
+  assert_eq!(
+    blocks,
+    vec![
+      "Unchanged: # Title".to_string(),
+      "Removed: Old **text**".to_string(),
+      "Added: New **text**".to_string(),
+    ]
+  );
+  // The preview draws the hunks it has, not the whole file.
+  assert!(
+    !host
+      .calls()
+      .iter()
+      .any(|c| c.starts_with("read lines README.md")),
+    "{:?}",
+    host.calls()
+  );
+  h.click("markdown-code-README.md");
+  assert!(h.rendered().query_by_role(preview()).is_none());
 }
 
 /// The tooltips that showed after resting on the element `id`.
