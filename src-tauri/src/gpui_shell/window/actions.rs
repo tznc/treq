@@ -610,6 +610,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: None,
           name: Some("Customize skill".into()),
@@ -622,6 +623,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("plan".into()),
           name: Some("Tune review prompt".into()),
@@ -634,6 +636,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: value["agent"].as_str().map(str::to_string),
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("acceptEdits".into()),
           name: Some("AI Review".into()),
@@ -761,8 +764,9 @@ impl Model {
         }
       }
       "terminal.newAgent" => {
-        // A path, or `{dir, agent}` for an agent like the focused one.
-        let agent = value["agent"].as_str().map(str::to_string);
+        // A path, or `{dir, agent, profile, mode}` for an agent like the focused one.
+        let text = |key: &str| value[key].as_str().map(str::to_string);
+        let (agent, profile, mode) = (text("agent"), text("profile"), text("mode"));
         let Some(dir) = value
           .as_str()
           .or(value["dir"].as_str())
@@ -790,15 +794,22 @@ impl Model {
             repo_path: workspace.repo_path.clone(),
             workspace_id: Some(workspace.id),
             agent,
+            profile,
             prompt: None,
-            mode: None,
+            mode,
             name: None,
             select: true,
           }),
           workspace => {
             let mut start = self.start_agent(workspace.map(|w| w.id), data);
-            if let Effect::StartAgent { agent: kind, .. } = &mut start {
-              *kind = agent;
+            if let Effect::StartAgent {
+              agent: a,
+              profile: p,
+              mode: m,
+              ..
+            } = &mut start
+            {
+              (*a, *p, *m) = (agent, profile, mode);
             }
             with(start)
           }

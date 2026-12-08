@@ -3123,7 +3123,20 @@ impl TerminalPane {
     };
     match &column.kind {
       Kind::Agent { agent, .. } => {
-        let value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        let mut value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        if let Start::Agent { start, .. } = &column.view.read(cx).start {
+          // Its profile and mode, else the permission mode it was asked for.
+          match (&start.profile, &start.mode) {
+            (Some(profile), Some(mode)) => {
+              value["profile"] = format!("{}/{}", profile.name, mode.name).into()
+            }
+            (Some(profile), None) => value["profile"] = profile.name.clone().into(),
+            (None, _) => {}
+          }
+          if let (None, Some(mode)) = (&start.mode, &start.permission_mode) {
+            value["mode"] = mode.clone().into();
+          }
+        }
         self.send("terminal.newAgent", value, cx);
       }
       Kind::Shell { .. } | Kind::Remote { .. } => self.add_shell(None, window, cx),
