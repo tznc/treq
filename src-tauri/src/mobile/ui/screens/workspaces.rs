@@ -1013,7 +1013,7 @@ impl Render for WorkspacesScreen {
 
 /// Opens the sheet that renames `workspace`.
 pub fn rename(repo: String, workspace: Workspace, done: OnDone, cx: &mut App) {
-  sheet::open(Some("Rename workspace".into()), cx, move |window, cx| {
+  sheet::open(Some("Rename branch".into()), cx, move |window, cx| {
     cx.new(|cx| RenameSheet::new(repo, workspace, done, window, cx))
   });
 }

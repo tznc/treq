@@ -52,6 +52,19 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     ],
   });
 
+  // The fake gh puts the demo's stacked pull requests in GitHub stack #7.
+  await expect(
+    page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ }),
+  ).toBeVisible();
+  await capture(page, {
+    name: "03-code-stack-github",
+    title: "Stack card: level button and pull request badges",
+    expectations: [
+      "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
+      "Each stack row with a pull request shows its number as a green badge (#412, #418)",
+    ],
+  });
+
   const alerts = page.getByRole("button", { name: /^Alerts/ });
   await alerts.click();
   const conflicts = page.getByRole("alert", { name: "1 file has conflicts" });
@@ -125,25 +138,50 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
+  // Markdown opens in its preview.
+  await expect(page.getByRole("tab", { name: "Preview", selected: true })).toBeVisible();
+  await capture(page, {
+    name: "03-code-file-view-preview",
+    title: "File view: README.md opens in its Markdown preview",
+    expectations: [
+      "Tree on the left (packages expanded to api/web), README.md highlighted",
+      "Rendered Markdown (headings, no line numbers); Preview selected in the Code/Preview toggle",
+    ],
+  });
+
+  // Cmd+F searches the rendered preview: "ingest" shows twice in it.
+  await page.keyboard.press(`${mod}+f`);
+  const find = page.getByRole("textbox", { name: "Find" });
+  await expect(find).toBeVisible();
+  await page.keyboard.type("ingest");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-file-view-preview-find",
+    title: "File view: find in the Markdown preview",
+    expectations: [
+      "Find bar top right of the preview reads '1 of 2'",
+      "Both 'ingest' words in the rendered text are highlighted, the first stronger",
+    ],
+  });
+  await page.keyboard.press("Enter");
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-file-view-preview-find-next",
+    title: "File view: next match in the Markdown preview",
+    expectations: [
+      "Find bar reads '2 of 2'",
+      "The 'ingest' in the Packages list is now the stronger highlight",
+    ],
+  });
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
+  await page.getByTestId("markdown-code").click();
+  await settle(page, 1000);
   await capture(page, {
     name: "03-code-file-view-markdown",
     title: "File view: README.md as code",
-    expectations: [
-      "Tree on the left (packages expanded to api/web), README.md highlighted",
-      "Line numbers, Markdown highlighting, 'Modified … ago', Code/Preview toggle",
-    ],
-  });
-  const preview = page.getByRole("button", { name: "Preview" });
-  if ((await preview.count()) > 0) {
-    await preview.click();
-  } else {
-    await page.mouse.click(1310, 164);
-  }
-  await settle(page, 1000);
-  await capture(page, {
-    name: "03-code-file-view-preview",
-    title: "File view: README.md Markdown preview",
-    expectations: ["Rendered Markdown; Preview segment selected in the toggle"],
+    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
   });
 
   await page.keyboard.press(`${mod}+p`);

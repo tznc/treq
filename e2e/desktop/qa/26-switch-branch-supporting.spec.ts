@@ -3,7 +3,7 @@
 // branch switcher.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, popupBox, ready, settle, xPointer } from "./helpers.ts";
+import { home, ready, settle, xPointer, menuBox } from "./helpers.ts";
 
 test("switch-branch-supporting: unselected repo menu opens its switcher", async ({ page }) => {
   await ready(page);
@@ -22,7 +22,7 @@ test("switch-branch-supporting: unselected repo menu opens its switcher", async 
     ],
   });
 
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no menu");
   await xPointer(page, menu.x + 40, menu.y + 18, 1);
   await settle(page, 1500);

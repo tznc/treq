@@ -1309,7 +1309,7 @@ impl WorkspaceDialog {
       .child(ui::icon(theme::ICON_BRANCH, 16., p.foreground))
       .child(
         div()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .min_w_0()
           .truncate()
           .child(target.clone().unwrap_or_else(|| "Select…".into())),
@@ -1350,7 +1350,7 @@ impl WorkspaceDialog {
               .selected(active)
               .px_3()
               .rounded_none()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .child(div().flex_1().min_w_0().truncate().child(name))
               .when(checked, |this| {
                 this.trailing(ui::icon(theme::ICON_CHECK, 16., p.popover_foreground))
@@ -1485,7 +1485,7 @@ impl WorkspaceDialog {
                   Styled::h(Input::new(branch).aria_label("Branch name"), zpx(32.)),
                   TextSize::Sm,
                 )
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .when_some(status_icon, |this, icon| this.suffix(icon)),
               ),
             )
@@ -1515,7 +1515,7 @@ impl WorkspaceDialog {
           .mx_neg_2()
           .child(stack_dot(false, &p))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .flex_1()
               .min_w_0()
               .font_family(theme::MONO_FONT)
@@ -1573,7 +1573,7 @@ impl WorkspaceDialog {
                     .child(ui::icon(theme::ICON_ARROW_DOWN, 14., p.muted_foreground)),
                 )
                 .child(
-                  ui::text(div(), TextSize::Sm)
+                  ui::text(div(), TextSize::Code)
                     .flex_1()
                     .min_w_0()
                     .font_family(theme::MONO_FONT)
@@ -1700,7 +1700,7 @@ impl WorkspaceDialog {
                 .disabled(is_locked),
             )
             .child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .flex_none()
                 .font_family(theme::MONO_FONT)
                 .text_color(p.muted_foreground)
@@ -1834,7 +1834,7 @@ impl WorkspaceDialog {
                 })),
             )
             .child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .w_4()
                 .flex_none()
                 .text_center()
@@ -1952,7 +1952,7 @@ impl WorkspaceDialog {
                 .flex_col()
                 .min_w_0()
                 .overflow_hidden()
-                .font_family(theme::MONO_FONT)
+                .map(ui::mono)
                 .child(
                   ui::text(div(), TextSize::Sm)
                     .truncate()

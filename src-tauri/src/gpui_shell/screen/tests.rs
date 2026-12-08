@@ -71,6 +71,10 @@ struct FakeHost {
   pr: workspace_data::PrCache,
   /// Syncing with the remote succeeds.
   synced: bool,
+  /// Pull requests by branch, over `pr` (the stack card's rows).
+  branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
+  /// The native GitHub stack the pull request is in.
+  gh_stack: Option<crate::github_stack::GhStack>,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -238,9 +242,9 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn load_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<crate::local_db::FileBrowserPendingReview>, String> {
-    self.record(format!("read browser review {workspace_id}"));
+    self.record(format!("read browser review {workspace_id:?}"));
     Ok(self.browser_review.lock().unwrap().clone().map(|comments| {
       crate::local_db::FileBrowserPendingReview {
         id: 1,
@@ -256,17 +260,17 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn save_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String> {
-    self.record(format!("save browser review {workspace_id} {summary:?}"));
+    self.record(format!("save browser review {workspace_id:?} {summary:?}"));
     *self.browser_review.lock().unwrap() = Some(comments.to_string());
     Ok(())
   }
 
-  fn clear_browser_review(&self, _: &str, workspace_id: i64) -> Result<(), String> {
-    self.record(format!("clear browser review {workspace_id}"));
+  fn clear_browser_review(&self, _: &str, workspace_id: Option<i64>) -> Result<(), String> {
+    self.record(format!("clear browser review {workspace_id:?}"));
     *self.browser_review.lock().unwrap() = None;
     Ok(())
   }
@@ -604,7 +608,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn pr_cache(&self, _: &str, branch: &str) -> workspace_data::PrCache {
     self.record(format!("read pr {branch}"));
-    self.pr.clone()
+    match self.branch_prs.get(branch) {
+      Some(pr) => workspace_data::PrCache {
+        pr: Some(pr.clone()),
+        ci: None,
+      },
+      None => self.pr.clone(),
+    }
   }
 
   fn push(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
@@ -625,8 +635,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Reset to remote", "Dropped 2 local commits".into())
   }
 
-  fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
-    self.record(format!("rebase {branch}"));
+  fn close_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("close pr {number}"));
+    workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
+  }
+
+  fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {
+    self.record(format!("rebase {branch} onto {onto}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
   }
 
@@ -816,6 +831,11 @@ impl code_data::CodeHost for FakeHost {
   fn workspaces(&self, _: &str) -> Result<Vec<crate::local_db::Workspace>, String> {
     self.record("read workspaces".into());
     Ok(self.workspaces.clone())
+  }
+
+  fn github_stack(&self, _: &str, pr_number: u64) -> Option<crate::github_stack::GhStack> {
+    self.record(format!("read github stack {pr_number}"));
+    self.gh_stack.clone()
   }
 
   fn set_submodule_synced(&self, _: &str, path: &str, enabled: bool) -> Result<(), String> {
@@ -1161,6 +1181,11 @@ impl changes_data::ChangesHost for FakeHost {
     Ok(())
   }
 
+  fn resolve_thread(&self, thread_id: &str) -> Result<(), String> {
+    self.record(format!("resolve thread {thread_id}"));
+    Ok(())
+  }
+
   fn agent_comments(
     &self,
     _: &str,
@@ -1380,8 +1405,10 @@ impl terminal_data::TerminalHost for FakeHost {
     start: &terminal_data::AgentStart,
   ) -> Result<terminal_data::Prepared, String> {
     self.record(format!(
-      "prepare {} {:?}",
-      start.agent, start.pending_prompt
+      "prepare {} {:?}{}",
+      start.agent,
+      start.pending_prompt,
+      if start.review { " review" } else { "" }
     ));
     if let Some(p) = &start.profile {
       self.record(format!("prepare profile {} {}", p.agent, p.name));

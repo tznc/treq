@@ -36,7 +36,9 @@ use super::{
   },
 };
 use crate::gpui_shell::{
+  popup::{PopupSink, Side, TooltipContent},
   theme::{self, Palette},
+  tooltips::{HasTooltips, Tooltips},
   ui::{self, Button, TextSize, Variant},
 };
 
@@ -121,6 +123,7 @@ pub struct Lightbox {
   next_id: u64,
   focus: FocusHandle,
   focus_root: bool,
+  tooltips: Tooltips,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -207,6 +210,12 @@ const LONG_TEXT: usize = 300;
 
 impl EventEmitter<LightboxEvent> for Lightbox {}
 
+impl HasTooltips for Lightbox {
+  fn tooltips(&mut self) -> &mut Tooltips {
+    &mut self.tooltips
+  }
+}
+
 impl Lightbox {
   pub fn new(
     host: Host,
@@ -214,6 +223,7 @@ impl Lightbox {
     index: usize,
     can_review: bool,
     dark: bool,
+    popups: PopupSink,
     cx: &mut Context<Self>,
   ) -> Self {
     let mut this = Self {
@@ -251,6 +261,7 @@ impl Lightbox {
       next_id: 0,
       focus: cx.focus_handle(),
       focus_root: true,
+      tooltips: Tooltips::new(popups, dark),
       _subscriptions: Vec::new(),
     };
     this.set_assets(assets, cx);
@@ -380,20 +391,12 @@ impl Lightbox {
       .child(super::code::markdown(
         format!("treq-send-md-{}-{b}", asset.id),
         &resolve_relative_links(&text, &dir),
-        14.,
         self.dark,
       ));
-    // In the Preview the box sits in the margin beside its first block, so the text never moves.
-    let writing_here = self.composer.is_some()
-      && self
-        .pending
-        .is_some_and(|p| block_at_or_before(&self.blocks, p.start) == Some(b));
-    let composer = writing_here.then(|| self.composer_box(palette, false, cx));
     let blocks = &self.blocks;
     self.annotated(
       row.into_any_element(),
       |c| block_at_or_before(blocks, c.start) == Some(b),
-      composer,
       palette,
     )
   }
@@ -440,7 +443,23 @@ impl Lightbox {
     cx.notify();
   }
 
+  /// Copies a text attachment's text; an image has none, so its path.
   fn copy(&mut self, cx: &mut Context<Self>) {
+    let Some(asset) = self.current() else {
+      return;
+    };
+    if asset.is_image() {
+      return self.copy_path(cx);
+    }
+    let text = match self.texts.get(&asset.path) {
+      Some(lines) => lines.join("\n"),
+      None => self.host.read_send_asset(&asset.path).unwrap_or_default(),
+    };
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    cx.emit(LightboxEvent::Toast(Toast::success("Text copied")));
+  }
+
+  fn copy_path(&mut self, cx: &mut Context<Self>) {
     let Some(asset) = self.current() else {
       return;
     };
@@ -868,6 +887,9 @@ impl Lightbox {
 
 /// A click on the lightbox's content (`data-lightbox-content`), which
 /// leaves it open.
+/// Below this window width the previous/next buttons move into the actions row.
+const NAV_INLINE_BELOW: f32 = 1200.;
+
 fn content<E: InteractiveElement>(el: E) -> E {
   el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
@@ -912,7 +934,7 @@ fn tool_with(
 }
 
 impl Lightbox {
-  fn controls(&self, cx: &mut Context<Self>) -> Div {
+  fn controls(&self, compact: bool, cx: &mut Context<Self>) -> Div {
     let image = self.current().is_some_and(SendAsset::is_image);
     let mut pill = div()
       .flex()
@@ -955,6 +977,7 @@ impl Lightbox {
         )
         .child(div().mx_0p5().h_4().w_px().bg(chrome(0.2)));
     }
+    let copy_name = if image { "Copy path" } else { "Copy text" };
     let pill = content(
       pill
         .child(ui::copy_feedback::copyable("treq-send-copy-feedback", {
@@ -963,7 +986,7 @@ impl Lightbox {
             let success = theme::palette(true).success;
             let icon =
               ui::copy_feedback::copy_icon("treq-send-copy", copied, 16., chrome(1.), success);
-            tool_with("treq-send-copy", "Copy path", icon, false)
+            tool_with("treq-send-copy", copy_name, icon, false)
               .on_click(copy)
               .into_any_element()
           }
@@ -1003,7 +1026,7 @@ impl Lightbox {
           .child(Input::new(&general).appearance(false).bordered(false)),
       )
     });
-    div()
+    let actions = div()
       .flex()
       .flex_wrap()
       .max_w_full()
@@ -1011,7 +1034,19 @@ impl Lightbox {
       .justify_center()
       .gap_2()
       .child(pill)
-      .children(input)
+      .children(input);
+    if !compact {
+      return actions;
+    }
+    // The arrows pin to the row's ends; the actions stay centered between.
+    div()
+      .w_full()
+      .flex()
+      .items_center()
+      .gap_2()
+      .child(self.nav(false, true, cx))
+      .child(actions.flex_1().min_w_0())
+      .child(self.nav(true, true, cx))
   }
 
   fn image_slide(&self, asset: &SendAsset, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1178,8 +1213,17 @@ impl Lightbox {
       None => Vec::new(),
     };
     if self.rendered() {
-      // Comments and the comment box sit in the margin (`annotated`).
-      rows.extend((0..self.blocks.len()).map(|b| (self.index, TextRow::Block(b))));
+      // Comments sit in the margin (`annotated`); the comment box under the last block picked.
+      let under = self
+        .pending
+        .filter(|_| self.composer.is_some())
+        .and_then(|p| block_at_or_before(&self.blocks, p.end));
+      for b in 0..self.blocks.len() {
+        rows.push((self.index, TextRow::Block(b)));
+        if under == Some(b) {
+          rows.push((self.index, TextRow::Composer));
+        }
+      }
     } else if let Some(asset) = self.current().filter(|a| !a.is_image()) {
       let count = self.texts.get(&asset.path).map_or(1, |t| t.len());
       for n in 1..=count {
@@ -1252,20 +1296,15 @@ impl Lightbox {
               }),
           )
           .test_support();
-        self.annotated(row.into_any_element(), |c| c.start == n, None, &palette)
+        self.annotated(row.into_any_element(), |c| c.start == n, &palette)
       }
-      TextRow::Composer => self.composer_box(&palette, true, cx),
+      TextRow::Composer => self.composer_box(&palette, cx),
     }
   }
 
-  /// The box a comment is written in: under the lines in the Markdown
-  /// tab, or a card in the comments column in the Preview.
-  fn composer_box(
-    &self,
-    palette: &Palette,
-    inline: bool,
-    cx: &mut Context<Self>,
-  ) -> gpui::AnyElement {
+  /// The box a comment is written in, under the lines or blocks picked,
+  /// as code review draws it.
+  fn composer_box(&self, palette: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
     let Some(composer) = &self.composer else {
       return div().into_any_element();
     };
@@ -1275,20 +1314,10 @@ impl Lightbox {
       .role(gpui::Role::Group)
       .aria_label("New comment")
       .bg(palette.background)
-      .map(|this| {
-        if inline {
-          this.border_t_1().border_color(palette.border).px_4().py_3()
-        } else {
-          // A card in the comments column, like the comments in it.
-          this
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(palette.border)
-            .shadow_md()
-            .px_3()
-            .py_2()
-        }
-      })
+      .border_t_1()
+      .border_color(palette.border)
+      .px_4()
+      .py_3()
       .font_family(theme::SANS_FONT)
       .child(
         ui::text(div(), TextSize::Sm)
@@ -1339,11 +1368,9 @@ impl Lightbox {
       .into_any_element()
   }
 
-  /// Whether the comments column shows: once the text has a comment, or
-  /// while one is written in it in the Preview.
+  /// Whether the comments column shows: once the text has a comment.
   fn margin_shown(&self) -> bool {
-    let writing = self.rendered() && self.composer.is_some() && self.pending.is_some();
-    !self.current_lines().is_empty() || writing
+    !self.current_lines().is_empty()
   }
 
   /// A row of the text beside its margin, which holds the comments that
@@ -1352,20 +1379,18 @@ impl Lightbox {
     &self,
     content: gpui::AnyElement,
     starts_here: impl Fn(&LineComment) -> bool,
-    composer: Option<gpui::AnyElement>,
     palette: &Palette,
   ) -> gpui::AnyElement {
-    // The text takes the whole width until a comment exists or is being written.
+    // The text takes the whole width until a comment exists.
     if !self.margin_shown() {
       return content;
     }
-    let mut cards: Vec<_> = self
+    let cards: Vec<_> = self
       .current_lines()
       .iter()
       .filter(|c| starts_here(c))
       .map(|c| comment_card(c, palette))
       .collect();
-    cards.extend(composer);
     div()
       .flex()
       .w_full()
@@ -1481,7 +1506,7 @@ impl Lightbox {
           .min_h_0()
           .flex_shrink(1.)
           .when(rendered, |this| this.py_4().font_family(theme::SANS_FONT))
-          // Room below the last block for overhanging cards, writing or not, so text never moves.
+          // Room below the last block for overhanging cards.
           .when(rendered && self.margin_shown(), |this| {
             this.pb(zpx(MARGIN_OVERHANG))
           })
@@ -1506,7 +1531,12 @@ impl Lightbox {
     div().w_full().flex().justify_center().child(content(panel))
   }
 
-  fn nav(&self, next: bool, cx: &mut Context<Self>) -> ObservedElement<Stateful<Div>> {
+  fn nav(
+    &self,
+    next: bool,
+    compact: bool,
+    cx: &mut Context<Self>,
+  ) -> ObservedElement<Stateful<Div>> {
     let disabled = if next {
       self.index + 1 >= self.assets.len()
     } else {
@@ -1527,12 +1557,16 @@ impl Lightbox {
         .selector(id)
         .role(gpui::Role::Button)
         .aria_label(if next { "Next" } else { "Previous" })
-        .absolute()
-        .top(gpui::relative(0.5))
-        .mt_neg_8()
-        .when(next, |d| d.right_3())
-        .when(!next, |d| d.left_3())
-        .size_16()
+        // Narrow windows keep it in the actions row, clear of the slide.
+        .when(compact, |d| d.flex_none().size_8())
+        .when(!compact, |d| {
+          d.absolute()
+            .top(gpui::relative(0.5))
+            .mt_neg_8()
+            .when(next, |d| d.right_3())
+            .when(!next, |d| d.left_3())
+            .size_16()
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -1550,7 +1584,7 @@ impl Lightbox {
               }),
             )
         })
-        .child(ui::icon(icon, 32., chrome(1.))),
+        .child(ui::icon(icon, if compact { 16. } else { 32. }, chrome(1.))),
     )
   }
 
@@ -1593,6 +1627,7 @@ impl Lightbox {
 impl Render for Lightbox {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.ensure_inputs(window, cx);
+    self.tooltips.sync(cx);
     if std::mem::take(&mut self.focus_root) {
       window.focus(&self.focus, cx);
     }
@@ -1607,6 +1642,7 @@ impl Render for Lightbox {
     let p = theme::palette(true);
     let viewport = window.viewport_size();
     let current = self.current().cloned();
+    let compact = f32::from(viewport.width) < NAV_INLINE_BELOW;
     let header = div()
       .mb_3()
       .flex()
@@ -1614,15 +1650,37 @@ impl Render for Lightbox {
       .items_center()
       .gap_1p5()
       .children(current.as_ref().map(|asset| {
-        ui::text(div(), TextSize::Sm)
+        let title = ui::text(div(), TextSize::Sm)
           .selector("treq-send-preview-title")
-          .max_w_full()
+          .role(gpui::Role::Button)
+          .aria_label("Copy path")
           .truncate()
+          .px_4()
+          .py_2()
+          .rounded_full()
+          .border_1()
+          .border_color(chrome(0.15))
+          .bg(scrim(0.4))
+          .shadow_lg()
+          .cursor_pointer()
           .text_color(chrome(0.8))
-          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-          .child(asset.title.clone())
+          .hover(|s| {
+            s.text_color(chrome(1.))
+              .bg(theme::palette(true).hover_on_dark())
+          })
+          .on_click(cx.listener(|view, _, _, cx| view.copy_path(cx)))
+          .child(asset.title.clone());
+        let tip = Some(TooltipContent::Text("Click to copy path".into()));
+        content(
+          div().max_w_full().child(
+            self
+              .tooltips
+              .wrap("treq-send-preview-title", Side::Top, tip, title, cx)
+              .max_w_full(),
+          ),
+        )
       }))
-      .child(self.controls(cx));
+      .child(self.controls(compact, cx));
     let slide = current.as_ref().map(|asset| {
       if asset.is_image() {
         self.image_slide(asset, window, cx)
@@ -1681,8 +1739,10 @@ impl Render for Lightbox {
           .child(header)
           .children(slide),
       )
-      .child(self.nav(false, cx))
-      .child(self.nav(true, cx))
+      .when(!compact, |d| {
+        d.child(self.nav(false, false, cx))
+          .child(self.nav(true, false, cx))
+      })
       .children(self.discard_dialog(&p, cx))
   }
 }

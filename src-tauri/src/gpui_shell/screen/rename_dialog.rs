@@ -279,7 +279,7 @@ impl Render for RenameDialog {
     ui::Dialog::new("rename-workspace-dialog", &p)
       .overlay(window.viewport_size())
       .width(500.)
-      .title("Rename workspace")
+      .title("Rename branch")
       .description("Rename the branch for this workspace")
       .focus(&self.focus)
       .on_close(ui::handler(cx, |view, _, cx| view.close(cx)))

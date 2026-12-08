@@ -8,6 +8,8 @@ description: Treq, Claude Code worktrees, Conductor, Claude Squad, Orca, emdash,
 
 _Every tool on this list isolates agents. They differ in what happens after the agent finishes: review, stacking, and rebasing._
 
+As of November 2026, Treq is the only tool on this list that stacks dependent agent workspaces and rebases the ones above when a lower layer changes, and its desktop app is free. If you run only Claude, Claude Code's built-in `--worktree` flag gives each session its own worktree with no extra install. Terminal-first users should pick Claude Squad, and Conductor is a free Mac app that runs six agent CLIs.
+
 Running [parallel coding agents](/learn/parallel-coding-agents) in one checkout breaks fast. Both edit the same files, and one agent's half-finished change shows up in the other's test run. Every tool below fixes that with isolation, usually one [git worktree](/learn/concepts/git/git-worktrees) per agent. Facts were checked against each project's own site or repository in November 2026.
 
 ## How to Choose
@@ -25,7 +27,7 @@ Pick by the problem after isolation:
 | --- | --- | --- | --- | --- |
 | Treq | Desktop app | Apache 2.0 | Yes | Dependent agent tasks with local review |
 | Claude Code worktrees | Built into Claude Code | Proprietary | No | Claude-only users who want no extra tool |
-| Conductor | Mac desktop app | Proprietary | No | Existing users until early 2027 |
+| Conductor | Mac desktop app | Proprietary | No | A free Mac app for six agent CLIs |
 | Claude Squad | Terminal app | AGPL-3.0 | No | Terminal-first users |
 | Orca | Desktop app | MIT | Not emphasized | One environment for agents, browsing and remote hosts |
 | emdash | Desktop app | Apache 2.0 | No | An open source desktop ADE |
@@ -37,15 +39,15 @@ Pick by the problem after isolation:
 
 ## 1. Treq
 
-[Treq](/) gives each agent its own workspace and connects dependent workspaces into a stack. When a lower workspace changes, Treq rebases the ones above it and sends any conflict back to the agent. You review each layer as a PR-style diff and send line comments to the agent. Claude Code, Codex and Cursor agents run in its workspaces. The desktop app is free. [Pro](/pricing) adds the GitHub App, Linear and cloud workspaces.
+[Treq](/) gives each agent its own workspace and connects dependent workspaces into a stack. When a lower workspace changes, Treq rebases the ones above it and sends any conflict back to the agent. You review each layer as a PR-style diff and send line comments to the agent. Claude Code, Codex, Cursor Agent from Cursor (now Grok Build), GitHub Copilot CLI, Devin and Gemini CLI run in its workspaces. The desktop app is free. [Pro](/pricing) adds the GitHub App, Linear and cloud workspaces.
 
 ## 2. Claude Code Worktrees
 
-Claude Code can start a session in its own worktree with the `--worktree` flag, and its desktop app has a Worktree toggle. It needs no extra install. It covers isolation only, with no stacking or cross-agent review, and runs Claude only.
+Claude Code can start a session in its own worktree with the `--worktree` flag, and its [desktop app](./claude-code-gui.mdx) has a Worktree toggle. It needs no extra install. It covers isolation only, with no stacking or cross-agent review, and runs Claude only.
 
 ## 3. Conductor
 
-Conductor runs Claude Code, Codex and Cursor agents in isolated workspaces on your Mac. In November 2026 it announced it is joining Meta. Conductor Cloud shuts down on November 20, 2026, and the local app gets new models and critical fixes only until early 2027. See [Treq vs Conductor](./treq-vs-conductor.mdx).
+Conductor runs Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity agents in isolated workspaces on your Mac. On November 4, 2026, it announced it was joining Meta and set shutdown dates. On November 13 its changelog said "Conductor isn't shutting down," and releases have continued since. The app is free. See [Treq vs Conductor](./treq-vs-conductor.mdx) and [Conductor Alternatives](./conductor-alternatives.mdx).
 
 ## 4. Claude Squad
 
@@ -61,7 +63,7 @@ emdash is an Apache 2.0 desktop environment for running several agents side by s
 
 ## 7. Paradev, Formerly Superset
 
-Paradev, renamed from Superset, is an MIT-licensed desktop app for running CLI agents in parallel. It has free, Pro, Team, Ultra and Enterprise tiers. See [Treq vs Superset](./treq-vs-superset.mdx).
+Paradev, renamed from Superset, is an MIT-licensed desktop app for running CLI agents in parallel. It has free, Pro, Team, Ultra and Enterprise tiers. See [Treq vs Paradev](./treq-vs-superset.mdx) and [Paradev (Superset) Alternatives](./paradev-alternatives.mdx).
 
 ## 8. Nimbalyst
 
@@ -77,14 +79,15 @@ Vibe Kanban's company closed in April 2026, and the project continues as communi
 
 ## 11. Herdr
 
-Herdr is an Apache 2.0 terminal runtime for agents. It shows which agents are blocked and keeps sessions alive across SSH, but does not isolate code or review it. See [Treq vs Herdr](./treq-vs-herdr.mdx).
+Herdr is an Apache 2.0 terminal runtime for agents. It shows which agents are blocked and keeps sessions alive across SSH, but does not isolate code or review it. See [Treq vs Herdr](./treq-vs-herdr.mdx) and [Herdr Alternatives](./herdr-alternatives.mdx).
 
 ## Doing It Yourself
 
-You can run agents in plain worktrees with `git worktree add` and one terminal per agent. That works for two or three independent tasks. It stops working when tasks depend on each other, because nothing rebases the dependent worktrees for you. [Git Worktrees for AI](/learn/git-worktrees-for-ai) covers the manual setup.
+You can run agents in plain worktrees with `git worktree add` and one terminal per agent. That works for two or three independent tasks. It stops working when tasks depend on each other, because nothing rebases the dependent worktrees for you. [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai) covers the manual setup.
 
 ## Next Steps
 
+- [Agentic Coding Tools](./agentic-coding-tools.mdx): where parallel-agent managers fit among terminal, IDE and cloud agents
 - [Best Graphite Alternatives](./best-graphite-alternatives.mdx): tools for stacked pull requests
 - [Best Git Worktree Managers](./best-git-worktree-managers.mdx): CLIs and apps that manage worktrees
 - [Sandbox Providers for Coding Agents](./sandbox-providers-for-coding-agents.mdx): run agents on cloud machines
