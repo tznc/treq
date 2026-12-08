@@ -626,6 +626,48 @@ fn terminal_pane_asks_react_for_a_new_agent(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  assert!(
+    h.sent().contains(&field(
+      "terminal.newAgent",
+      serde_json::json!({ "dir": "/repo/.treq/workspaces/login", "agent": "claude" })
+    )),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
+fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  h.cx.run_until_parked();
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let shells = host
+    .calls()
+    .into_iter()
+    .filter(|c| {
+      c.starts_with("spawn shell--repo--treq-workspaces-login-")
+        && c.contains("Some(\"/repo/.treq/workspaces/login\")")
+    })
+    .count();
+  assert_eq!(shells, 2, "{:?}", host.calls());
+  assert!(
+    !pty_writes(&host).iter().any(|w| w.ends_with("\"\\r\"")),
+    "the shortcut never reaches the shell: {:?}",
+    pty_writes(&host)
+  );
+}
+
+#[gpui::test]
 fn terminal_pane_runs_dashboard_commands(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));

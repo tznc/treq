@@ -260,6 +260,9 @@ impl WindowHost for FakeHost {
   }
 
   fn launch(&self, request: &LaunchRequest, select: bool) -> Result<(), String> {
+    if let Some(agent) = &request.agent {
+      self.record(format!("launch agent {agent}"));
+    }
     self.record(format!(
       "launch {} {:?} {select}",
       request.repo_path, request.workspace_id
@@ -1491,6 +1494,27 @@ fn starts_an_agent_from_the_sidebar(cx: &mut TestAppContext) {
   assert!(host
     .calls()
     .contains(&"launch /repo Some(1) false".to_string()));
+}
+
+#[gpui::test]
+fn starts_an_agent_of_the_kind_the_terminal_pane_asks_for(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  let dir = super::model::full_path(&workspace(1, "a", Some("main")));
+  window.field(
+    cx,
+    "terminal.newAgent",
+    serde_json::json!({ "dir": dir, "agent": "codex" }),
+  );
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"launch /repo Some(1) false".to_string()),
+    "{calls:?}"
+  );
+  assert!(
+    calls.contains(&"launch agent codex".to_string()),
+    "{calls:?}"
+  );
 }
 
 #[gpui::test]
