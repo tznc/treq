@@ -499,17 +499,23 @@ pub fn jj_fetch_fork_branch(
   branch: &str,
 ) -> Result<(), JjError> {
   if !get_git_remotes(repo_path).contains(remote) {
-    let output = std::process::Command::new("git")
-      .args(["remote", "add", remote, url])
-      .current_dir(repo_path)
-      .output()
-      .map_err(|e| JjError::IoError(format!("Failed to add remote '{remote}': {e}")))?;
-    if !output.status.success() {
-      return Err(JjError::IoError(format!(
-        "Failed to add remote '{remote}': {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-      )));
-    }
+    let repo_lock = repo_op_lock(repo_path);
+    let _guard = repo_lock
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let loaded = load_workspace_repo(repo_path)?;
+    let mut tx = loaded.repo.start_transaction();
+    git::add_remote(
+      tx.repo_mut(),
+      RemoteName::new(remote),
+      url,
+      None,
+      gix::remote::fetch::Tags::None,
+      &StringExpression::all(),
+    )
+    .map_err(|e| JjError::IoError(format!("Failed to add remote '{remote}': {e}")))?;
+    block_on(tx.commit("add fork remote"))
+      .map_err(|e| JjError::IoError(format!("Failed to commit remote '{remote}': {e}")))?;
   }
   fetch_remote_bookmarks(repo_path, remote, StringExpression::exact(branch))?;
   let repo_lock = repo_op_lock(repo_path);
