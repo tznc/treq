@@ -1,6 +1,6 @@
 use crate::result_ext::ResultExt;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -2034,18 +2034,24 @@ struct GhLogin {
 
 /// Parses `gh pr list --json` output into one PR per head branch, picking the
 /// PR `gh pr view <branch>` would: an open one, else the newest. Fork PRs are
-/// skipped, except `fork_owner`'s: in a fork clone those are this checkout's.
-fn parse_pr_list_for(stdout: &[u8], fork_owner: Option<&str>) -> Result<PrListing, String> {
+/// skipped, except `fork_owner`'s (in a fork clone those are this checkout's)
+/// and those whose `(remote, branch)` is in `fork_branches`: opened from a
+/// contributor's fork, whose remote is named after its owner.
+fn parse_pr_list_for(
+  stdout: &[u8],
+  fork_owner: Option<&str>,
+  fork_branches: &HashSet<(String, String)>,
+) -> Result<PrListing, String> {
   let raw: Vec<GhListedPr> =
     serde_json::from_slice(stdout).map_err(|e| format!("Failed to parse gh output: {e}"))?;
   let truncated = raw.len() >= PR_LIST_LIMIT;
   let mut by_branch: HashMap<String, GhListedPr> = HashMap::new();
   let ours = |pr: &GhListedPr| {
     !pr.is_cross_repository
-      || pr
-        .head_repository_owner
-        .as_ref()
-        .is_some_and(|o| Some(o.login.as_str()) == fork_owner)
+      || pr.head_repository_owner.as_ref().is_some_and(|o| {
+        Some(o.login.as_str()) == fork_owner
+          || fork_branches.contains(&(o.login.to_lowercase(), pr.head_ref_name.clone()))
+      })
   };
   for pr in raw.into_iter().filter(ours) {
     let rank = |pr: &GhListedPr| (pr.state == "OPEN", pr.number);
@@ -2114,7 +2120,11 @@ pub fn list_prs_with_checks_via_gh_impl(
       String::from_utf8_lossy(&output.stderr).trim()
     ));
   }
-  parse_pr_list_for(&output.stdout, fork_owner_impl(repo_path).as_deref())
+  parse_pr_list_for(
+    &output.stdout,
+    fork_owner_impl(repo_path).as_deref(),
+    &crate::jj::jj_fork_branches(repo_path),
+  )
 }
 
 /// The PR whose head is `branch`, with its CI rollup, in one `gh pr list`:
@@ -2149,9 +2159,13 @@ pub fn list_pr_for_head_via_gh_impl(
     ));
   }
   Ok(
-    parse_pr_list_for(&output.stdout, fork_owner_impl(repo_path).as_deref())?
-      .by_branch
-      .remove(branch),
+    parse_pr_list_for(
+      &output.stdout,
+      fork_owner_impl(repo_path).as_deref(),
+      &crate::jj::jj_fork_branches(repo_path),
+    )?
+    .by_branch
+    .remove(branch),
   )
 }
 
@@ -2564,7 +2578,7 @@ mod tests {
       ]
       .join(",")
     );
-    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    let listing = super::parse_pr_list_for(json.as_bytes(), None, &HashSet::new()).unwrap();
     assert!(!listing.truncated);
     assert_eq!(listing.by_branch["feat/a"].0.number, 7);
     assert_eq!(listing.by_branch["feat/b"].0.number, 8);
@@ -2583,9 +2597,32 @@ mod tests {
       "\"headRepositoryOwner\":{\"login\":\"other\"},\"isCrossRepository\"",
     );
     let json = format!("[{mine},{theirs}]");
-    let listing = super::parse_pr_list_for(json.as_bytes(), Some("me")).unwrap();
+    let listing = super::parse_pr_list_for(json.as_bytes(), Some("me"), &HashSet::new()).unwrap();
     assert_eq!(listing.by_branch["feat/d"].0.number, 11);
     assert!(!listing.by_branch.contains_key("feat/e"));
+  }
+
+  #[test]
+  fn pr_list_keeps_fork_prs_whose_branch_a_fork_remote_tracks() {
+    let fork = |number: u64, owner: &str, head: &str| {
+      listed_pr(number, head, "OPEN", true, "[]").replace(
+        "\"isCrossRepository\"",
+        &format!("\"headRepositoryOwner\":{{\"login\":\"{owner}\"}},\"isCrossRepository\""),
+      )
+    };
+    // Opened from Ziinc's fork; the same contributor's `main` and another
+    // contributor's PR were not.
+    let json = format!(
+      "[{},{},{}]",
+      fork(21, "Ziinc", "fix/typo"),
+      fork(22, "Ziinc", "main"),
+      fork(23, "other", "fix/other")
+    );
+    let tracked = HashSet::from([("ziinc".to_string(), "fix/typo".to_string())]);
+    let listing = super::parse_pr_list_for(json.as_bytes(), None, &tracked).unwrap();
+    assert_eq!(listing.by_branch["fix/typo"].0.number, 21);
+    assert!(!listing.by_branch.contains_key("main"));
+    assert!(!listing.by_branch.contains_key("fix/other"));
   }
 
   #[test]
@@ -2597,7 +2634,7 @@ mod tests {
       {"__typename":"StatusContext","context":"ci/legacy","state":"FAILURE","targetUrl":"https://x/4"}
     ]"#;
     let json = format!("[{}]", listed_pr(1, "feat/a", "OPEN", false, rollup));
-    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    let listing = super::parse_pr_list_for(json.as_bytes(), None, &HashSet::new()).unwrap();
     let ci = listing.by_branch["feat/a"].1.clone().unwrap();
     assert_eq!(ci.state, "failure");
     assert_eq!((ci.total, ci.passed, ci.failed, ci.pending), (4, 2, 1, 1));
@@ -2612,7 +2649,7 @@ mod tests {
   #[test]
   fn pr_list_carries_the_pr_body() {
     let json = r#"[{"number":1,"title":"t","state":"OPEN","url":"u","headRefName":"feat/a","baseRefName":"main","mergeStateStatus":"CLEAN","isDraft":false,"isCrossRepository":false,"statusCheckRollup":[],"body":"**Why**"}]"#;
-    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    let listing = super::parse_pr_list_for(json.as_bytes(), None, &HashSet::new()).unwrap();
     assert_eq!(listing.by_branch["feat/a"].0.body, "**Why**");
   }
 
@@ -2626,7 +2663,7 @@ mod tests {
         .join(",")
     );
     assert!(
-      super::parse_pr_list_for(json.as_bytes(), None)
+      super::parse_pr_list_for(json.as_bytes(), None, &HashSet::new())
         .unwrap()
         .truncated
     );
