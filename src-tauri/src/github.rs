@@ -937,7 +937,7 @@ pub fn gh_list_prs_impl(
   }
   args.extend([
     "--json",
-    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft,isCrossRepository,headRepositoryOwner,headRepository",
+    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft",
     "--limit",
     fetch_limit.as_str(),
   ]);
@@ -3686,7 +3686,7 @@ echo '[]'"#,
     let bin_dir = TempDir::new().unwrap();
     let gh_path = write_fake_gh(
       &bin_dir,
-      r#"test "$*" = "pr list --repo owner/repo --state open --search sort:created-desc --author @me --json number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft --limit 50" || exit 9
+      r#"test "$*" = "pr list --repo owner/repo --state open --search sort:created-desc --author @me --json number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft,isCrossRepository,headRepositoryOwner,headRepository --limit 50" || exit 9
 echo '[{"number":3,"title":"T","state":"OPEN","url":"u","author":{"login":"a"},"labels":[],"headRefName":"feat","baseRefName":"main","createdAt":"c","updatedAt":"u","isDraft":true}]'"#,
     );
     let prs =

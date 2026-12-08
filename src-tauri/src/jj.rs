@@ -5594,13 +5594,21 @@ mod tests {
   // A contributor's fork of `origin` with branches `fix/typo` and `other`.
   fn fork_of(origin: &TempDir) -> TempDir {
     let fork = TempDir::new().expect("fork");
-    git(fork.path(), &["clone", origin.path().to_str().unwrap(), "."]);
+    git(
+      fork.path(),
+      &["clone", origin.path().to_str().unwrap(), "."],
+    );
     git(fork.path(), &["config", "user.name", "Contributor"]);
     git(fork.path(), &["config", "user.email", "c@example.com"]);
     for branch in ["other", "fix/typo"] {
       git(fork.path(), &["checkout", "-b", branch, "main"]);
-      fs::write(fork.path().join(format!("{}.txt", branch.replace('/', "-"))), "x\n")
-        .expect("write");
+      fs::write(
+        fork
+          .path()
+          .join(format!("{}.txt", branch.replace('/', "-"))),
+        "x\n",
+      )
+      .expect("write");
       git(fork.path(), &["add", "."]);
       git(fork.path(), &["commit", "-m", branch]);
     }
@@ -5619,12 +5627,19 @@ mod tests {
     jj_fetch_fork_branch(home_path, "ziinc", url, "fix/typo").expect("fetch again");
 
     assert!(get_git_remotes(home_path).contains("ziinc"));
-    assert!(check_branch_exists(home_path, "fix/typo").expect("status").local_exists);
+    assert!(
+      check_branch_exists(home_path, "fix/typo")
+        .expect("status")
+        .local_exists
+    );
     assert_eq!(
       git_remote_branch_commit_hex(home_path, "ziinc", "fix/typo"),
       Some(git(fork.path(), &["rev-parse", "fix/typo"]))
     );
-    assert_eq!(git_remote_branch_commit_hex(home_path, "ziinc", "other"), None);
+    assert_eq!(
+      git_remote_branch_commit_hex(home_path, "ziinc", "other"),
+      None
+    );
   }
 
   #[test]
@@ -5632,8 +5647,13 @@ mod tests {
     let (origin, home) = origin_and_home_clone();
     let fork = fork_of(&origin);
     let home_path = home.path().to_str().unwrap();
-    jj_fetch_fork_branch(home_path, "ziinc", fork.path().to_str().unwrap(), "fix/typo")
-      .expect("fetch fork");
+    jj_fetch_fork_branch(
+      home_path,
+      "ziinc",
+      fork.path().to_str().unwrap(),
+      "fix/typo",
+    )
+    .expect("fetch fork");
 
     let err = jj_push_bookmark(home_path, "fix/typo").expect_err("push refused");
 
@@ -5641,7 +5661,10 @@ mod tests {
       err.to_string().contains("from the ziinc fork"),
       "unexpected error: {err}"
     );
-    assert_eq!(git_remote_branch_commit_hex(home_path, "origin", "fix/typo"), None);
+    assert_eq!(
+      git_remote_branch_commit_hex(home_path, "origin", "fix/typo"),
+      None
+    );
   }
 
   #[test]
