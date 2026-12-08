@@ -12637,7 +12637,7 @@ dependencies = [
 
 [[package]]
 name = "treq"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "alacritty_terminal",
  "android_logger",
