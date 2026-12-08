@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { fixture, mod } from "../fixture.ts";
 import { capture } from "./capture.ts";
-import { home, row, settle } from "./helpers.ts";
+import { focusMain, home, row, settle } from "./helpers.ts";
 
 /** Gives the QA repository a Linear API key (`Database::make_repo_key`), so
  * it reaches the fake Linear; `null` takes it away. */
@@ -462,7 +462,8 @@ for (const [state, key] of [
 test("open-workspaces: fork pull request links open from the fork", async ({
   page,
 }) => {
-  await home(page);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  focusMain();
   await page.getByRole("button", { name: "New workspace…" }).first().click();
   await expect(
     page.getByRole("heading", { name: "New workspace" }),
@@ -470,7 +471,9 @@ test("open-workspaces: fork pull request links open from the fork", async ({
   await page
     .getByLabel("Workspaces", { exact: true })
     .fill("https://github.com/lorem-ipsum/event-bus/pull/430");
-  await expect(page.getByRole("status")).toHaveAccessibleName(
+  // The dialog's summary, not the pull request pane's empty state.
+  const summary = page.getByTestId("open-workspaces-status");
+  await expect(summary).toHaveAccessibleName(
     "Will create fix/readme-typo from PR #430",
     { timeout: 20_000 },
   );
@@ -487,7 +490,10 @@ test("open-workspaces: fork pull request links open from the fork", async ({
   await page
     .getByLabel("Workspaces", { exact: true })
     .fill("https://github.com/lorem-ipsum/event-bus/pull/431");
-  await page.getByRole("status").click();
+  await expect(summary).not.toHaveAccessibleName(/Checking/, {
+    timeout: 20_000,
+  });
+  await summary.click();
   const reason =
     "Pull request #431's branch 'main' is in the contrib fork, and lorem-ipsum/event-bus has a branch of that name";
   await expect(page.getByText(reason, { exact: false })).toBeVisible({
