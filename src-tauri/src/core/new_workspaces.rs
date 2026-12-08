@@ -462,6 +462,7 @@ pub fn run(
           title: row.title.clone(),
           description: None,
           pr_number: None,
+          fork: None,
         },
       )
       .map(|(w, _)| (w.id, branch.clone())),

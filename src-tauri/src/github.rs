@@ -293,6 +293,32 @@ pub struct GhPullRequest {
   /// Every submitted review, oldest first.
   #[serde(default)]
   pub reviews: Vec<GhReview>,
+  /// The head branch is in another repository: a fork's.
+  #[serde(default, alias = "is_cross_repository")]
+  pub is_cross_repository: bool,
+  #[serde(default, alias = "head_repository_owner")]
+  pub head_repository_owner: Option<GhAuthor>,
+  #[serde(default, alias = "head_repository")]
+  pub head_repository: Option<GhRepoName>,
+}
+
+/// A repository's name, without its owner (`headRepository`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+pub struct GhRepoName {
+  pub name: String,
+}
+
+impl GhPullRequest {
+  /// The fork the head branch is in, as `(owner, name)`; `None` for a branch
+  /// of the base repository.
+  pub fn head_fork(&self) -> Option<(&str, &str)> {
+    if !self.is_cross_repository {
+      return None;
+    }
+    let owner = self.head_repository_owner.as_ref()?;
+    let repo = self.head_repository.as_ref()?;
+    Some((owner.login.as_str(), repo.name.as_str()))
+  }
 }
 
 /// One submitted review (`reviews`).
@@ -911,7 +937,7 @@ pub fn gh_list_prs_impl(
   }
   args.extend([
     "--json",
-    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft",
+    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft,isCrossRepository,headRepositoryOwner,headRepository",
     "--limit",
     fetch_limit.as_str(),
   ]);
@@ -979,7 +1005,7 @@ pub fn gh_search_open_prs_impl(
   }
   args.extend([
     "--json",
-    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft",
+    "number,title,state,url,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,isDraft,isCrossRepository,headRepositoryOwner,headRepository",
     "--limit",
     limit.as_str(),
   ]);
@@ -1004,7 +1030,7 @@ pub fn gh_view_pr_impl(
             "--repo",
             repo_full_name,
             "--json",
-            "number,title,state,url,body,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,comments,isDraft,reviewDecision,latestReviews,reviews",
+            "number,title,state,url,body,author,labels,headRefName,baseRefName,mergeStateStatus,createdAt,updatedAt,comments,isDraft,reviewDecision,latestReviews,reviews,isCrossRepository,headRepositoryOwner,headRepository",
         ],
         extended_path,
     )?;
@@ -2703,6 +2729,9 @@ mod tests {
         review_decision: None,
         latest_reviews: vec![],
         reviews: vec![],
+        is_cross_repository: false,
+        head_repository_owner: None,
+        head_repository: None,
       }],
       has_more: true,
       end_cursor: Some("x".into()),

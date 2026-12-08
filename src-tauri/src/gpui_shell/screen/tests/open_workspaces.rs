@@ -57,7 +57,13 @@ impl OpenWorkspacesHost for FakeHost {
   ) -> Vec<Result<(i64, bool), String>> {
     let branches: Vec<String> = requests
       .iter()
-      .map(|r| format!("{}@{}", r.head_branch, r.base_branch))
+      .map(|r| match &r.fork {
+        Some(fork) => format!(
+          "{}@{} from {} {}",
+          r.head_branch, r.base_branch, fork.remote, fork.url
+        ),
+        None => format!("{}@{}", r.head_branch, r.base_branch),
+      })
       .collect();
     self.record(format!(
       "open workspaces {repo_path} {}",
@@ -234,6 +240,62 @@ fn pull_request_links_open_their_head_branch(cx: &mut TestAppContext) {
   assert!(host
     .calls()
     .contains(&"open workspaces /repo feat/x@release".to_string()));
+}
+
+fn fork_pr(number: u64, owner: &str, head: &str) -> GhPullRequest {
+  GhPullRequest {
+    is_cross_repository: true,
+    head_repository_owner: Some(crate::github::GhAuthor {
+      login: owner.into(),
+      avatar_url: None,
+    }),
+    head_repository: Some(crate::github::GhRepoName {
+      name: "treq".into(),
+    }),
+    ..pr(number, head, "main")
+  }
+}
+
+#[gpui::test]
+fn fork_pull_request_links_open_their_head_branch_from_the_fork(cx: &mut TestAppContext) {
+  let mut host = with_branches(FakeHost::default());
+  host.github.remote = acme();
+  host.github.pr = Some(fork_pr(42, "Ziinc", "fix/typo"));
+  let (mut h, host) = dialog(host, cx);
+  let screen = settled(&mut h);
+
+  screen.user().type_text(
+    &screen.get_by_label_text("Workspaces"),
+    "https://github.com/acme/treq/pull/42",
+  );
+  let screen = show_lines(&mut h);
+  assert_eq!(status(&screen), "Will create fix/typo from PR #42");
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create workspace")));
+  h.cx.run_until_parked();
+  assert!(host.calls().contains(
+    &"open workspaces /repo fix/typo@main from ziinc https://github.com/Ziinc/treq.git".to_string()
+  ));
+}
+
+#[gpui::test]
+fn a_fork_pull_request_whose_branch_name_is_taken_cant_be_opened(cx: &mut TestAppContext) {
+  let mut host = with_branches(FakeHost::default());
+  host.github.remote = acme();
+  host.github.pr = Some(fork_pr(42, "Ziinc", "feat/a"));
+  let (mut h, _) = dialog(host, cx);
+  let screen = settled(&mut h);
+
+  screen.user().type_text(
+    &screen.get_by_label_text("Workspaces"),
+    "https://github.com/acme/treq/pull/42",
+  );
+  let screen = show_lines(&mut h);
+  expect(screen.get_by_role(by::role(Role::ListItem).name(
+    "https://github.com/acme/treq/pull/42: Pull request #42's branch 'feat/a' is in the Ziinc fork, and acme/treq has a branch of that name",
+  )))
+  .to_be_visible();
 }
 
 #[gpui::test]
