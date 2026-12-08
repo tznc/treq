@@ -811,6 +811,23 @@ impl Render for Screen {
       .font_family(theme::SANS_FONT)
       // A mouse-down blurs inputs, as in a browser. One under the pointer refocuses on bubbling.
       .capture_any_mouse_down(|_, window, cx| window.blur(cx))
+      // GPUI keeps keyboard modality through an OS file drag, which unhovers every drop
+      // target after typing: no highlight, and the drop is ignored. A real mouse move ends it.
+      .on_drag_move::<gpui::ExternalPaths>(|e, window, cx| {
+        if window.last_input_was_keyboard() {
+          let position = e.event.position;
+          window.defer(cx, move |window, cx| {
+            window.dispatch_event(
+              gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position,
+                pressed_button: Some(gpui::MouseButton::Left),
+                modifiers: gpui::Modifiers::default(),
+              }),
+              cx,
+            );
+          });
+        }
+      })
       // Lets text drawn with gpui-kit (Markdown, comments) be selected.
       .child(gpui_kit::base::TextSelectionLayer)
       .child(body)
