@@ -8,7 +8,7 @@ import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/empty-event-message";
 // A cell near the top and one near the bottom of a maximized terminal.
-const QA_X = 60;
+const QA_X = 320;
 const QA_TOP = 180;
 const QA_BOTTOM = 860;
 
@@ -296,7 +296,7 @@ test("terminal: shift+click extends a selection across a scroll", async ({ page 
   await page.keyboard.type("PS1='$ '; clear; seq -f 'line-%03g' 1 120\n");
   await settle(page, 1200);
   // Up into the scrollback; start the selection at the top line shown.
-  await page.mouse.move(700, 500);
+  await page.mouse.move(QA_X, 500);
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -600);
   await settle(page, 600);
   await page.mouse.click(QA_X, QA_TOP);
@@ -306,11 +306,12 @@ test("terminal: shift+click extends a selection across a scroll", async ({ page 
     title: "Terminal: a click in the scrollback",
     expectations: ["The shell is scrolled up into the seq output; a click marks the start"],
   });
-  // Back down; shift+click near the bottom.
+  // Back down; shift+click near the bottom. The capture moved the pointer away.
+  await page.mouse.move(QA_X, 500);
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
   await settle(page, 600);
   await page.keyboard.down("Shift");
-  await page.mouse.click(QA_X + 60, QA_BOTTOM);
+  await page.mouse.click(QA_X + 40, QA_BOTTOM);
   await page.keyboard.up("Shift");
   await settle(page, 400);
   await capture(page, {
@@ -330,6 +331,6 @@ test("terminal: shift+click extends a selection across a scroll", async ({ page 
   await capture(page, {
     name: "07-terminal-shift-select-03-copied",
     title: "Terminal: the copied selection, counted",
-    expectations: ["wc -l prints a count far above one screen, so the copy spans the scroll"],
+    expectations: ["wc -l prints a count above one screen's 45 rows, so the copy spans the scroll"],
   });
 });
