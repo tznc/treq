@@ -13,7 +13,7 @@ import { appBinary } from "../env.ts";
 import { errorMessage } from "../error-message.ts";
 import { appEnv } from "../harness.ts";
 import { ALERTING, CACHE, MARKETING, STACK_PARENT, workspaceDir } from "../landing/seed.ts";
-import { mod, openWorkspace, ready, settle } from "./helpers.ts";
+import { mod, openWorkspace, ready, settle, title } from "./helpers.ts";
 
 const STEPS = Number(process.env.CHAOS_STEPS ?? 80);
 let seed = Number(process.env.SEED ?? 11);
@@ -89,7 +89,7 @@ test("rebase chaos: uncommitted edits never cross workspaces", async ({ page }) 
   }
 
   async function check(): Promise<void> {
-    await expect(page.getByRole("button", { name: MARKETING }).first(), trail.join("; ")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: title(MARKETING) }).first(), trail.join("; ")).toBeVisible({ timeout: 15_000 });
     for (const b of BRANCHES) {
       for (const other of BRANCHES.filter((o) => o !== b)) {
         expect(existsSync(join(dir(b), wipFile(other))), `${wipFile(other)} leaked into ${b}: ${trail.join("; ")}`).toBe(false);
