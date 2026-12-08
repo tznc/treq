@@ -45,6 +45,13 @@ pub struct WorkspaceBookmarkConflict {
 /// Records what holds `workspace` back from rebasing onto `sync`'s target,
 /// and whether the rebase may run. A stale target only warns.
 pub(crate) fn passes_guard(repo_path: &str, workspace: &Workspace, sync: &TargetSync) -> bool {
+  if crate::core::resolve::has_open_resolve(repo_path, workspace.id) {
+    tracing::info!(
+      "Rebase of workspace '{}' waits: a conflict resolve is open",
+      workspace.workspace_name
+    );
+    return false;
+  }
   let hold = sync.hold();
   let blocked = hold.as_ref().is_some_and(|h| h.blocks());
   if let Some(hold) = &hold {
