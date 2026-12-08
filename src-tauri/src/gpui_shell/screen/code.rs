@@ -945,10 +945,10 @@ impl CodeView {
     Some(pr_sync::state(workspace, self.pr_sync.1.as_ref()?))
   }
 
-  /// The card's footer on a workspace with a pull request: a check and a
-  /// Sync that reads the PR again while title and description match it,
-  /// else that a local draft waits for the next push.
-  fn pr_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+  /// The card's header on a workspace with a pull request: whether title
+  /// and description match the PR, with the description's menu and edit
+  /// button at its right.
+  fn pr_header(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
     let note = |id: &'static str, text: String| {
       ui::text(div(), TextSize::Sm)
@@ -959,110 +959,126 @@ impl CodeView {
         .text_color(p.muted_foreground)
         .child(text)
     };
-    let footer = div()
-      .flex()
-      .flex_wrap()
-      .items_center()
-      .justify_between()
-      .gap_2()
-      .pt_3()
-      .border_t_1()
-      .border_color(p.border);
-    if sync.title && sync.description {
-      return Some(
-        footer
-          .child(
-            div()
-              .flex()
-              .items_center()
-              .gap_1p5()
-              .child(ui::icon(theme::ICON_CHECK, 14., p.success))
-              .child(note(
-                "workspace-description-synced",
-                format!("Synced with PR #{}", sync.pr_number),
-              )),
-          )
-          .child(
-            Button::new("workspace-pr-refresh", p)
-              .variant(Variant::Ghost)
-              .size(Size::Sm)
-              .h(zpx(20.))
-              .disabled(self.resyncing)
-              .label("Sync")
-              .on_click(cx.listener(|view, _, _, cx| view.sync_with_pr(cx))),
-          )
-          .into_any_element(),
-      );
-    }
-    Some(
-      footer
+    let status = if sync.title && sync.description {
+      div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .child(ui::icon(theme::ICON_CHECK, 14., p.success))
         .child(note(
-          "workspace-pr-draft",
-          format!(
-            "Local draft, sent to PR #{} on your next push",
-            sync.pr_number
-          ),
+          "workspace-description-synced",
+          format!("Synced with PR #{}", sync.pr_number),
         ))
+        .into_any_element()
+    } else {
+      note(
+        "workspace-pr-draft",
+        format!(
+          "Local draft, sent to PR #{} on your next push",
+          sync.pr_number
+        ),
+      )
+      .into_any_element()
+    };
+    // Edit lives here while the description shows, not under the GitHub tab
+    // or while its editor is open.
+    let edit = (self.about_tab == AboutTab::Draft && self.description_draft.is_none())
+      .then(|| self.parent.workspace.as_ref().and_then(description))
+      .flatten()
+      .map(|text| self.edit_button(text, p, cx));
+    Some(
+      div()
+        .debug_selector(|| "workspace-pr-header".into())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .pb_3()
+        .border_b_1()
+        .border_color(p.border)
+        .child(div().min_w_0().child(status))
+        .child(
+          div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .child(self.more_menu(&sync, p, cx))
+            .children(edit),
+        )
         .into_any_element(),
     )
   }
 
-  /// Sync, while the text differs from the PR: a menu that saves the local
-  /// version to the PR or takes GitHub's.
-  fn sync_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let sync = self.pr_sync()?;
-    if sync.title && sync.description {
-      return None;
-    }
+  /// The pencil that opens the description's editor on `text`.
+  fn edit_button(&self, text: String, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    Button::new("workspace-description-edit", p)
+      .aria_label("Edit description")
+      .variant(Variant::Ghost)
+      .size(Size::Icon)
+      .w(zpx(20.))
+      .h(zpx(20.))
+      .child(ui::icon(theme::ICON_PENCIL, 16., p.muted_foreground))
+      .on_click(
+        cx.listener(move |view, _, window, cx| view.edit_description(text.clone(), window, cx)),
+      )
+      .into_any_element()
+  }
+
+  /// The description's ⋮ menu: read the PR again and, while the text differs
+  /// from it, save the local version to the PR or take GitHub's.
+  fn more_menu(&self, sync: &SyncState, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
     let open = self.menu == Some(Menu::SyncDescription);
+    let differs = !(sync.title && sync.description);
     let panel = menu_panel("workspace-description-sync-menu", p)
       .top(zpx(24.))
       .right_0()
       .w(zpx(240.))
       .child(
-        ui::MenuItem::new("workspace-description-sync-local", "Save local version", p)
-          .description("Update the pull request with the text here")
-          .on_click(cx.listener(|view, _, _, cx| view.push_to_pr(cx))),
+        ui::MenuItem::new("workspace-pr-refresh", "Sync with GitHub", p)
+          .description("Read the pull request again now")
+          .on_click(cx.listener(|view, _, _, cx| view.sync_with_pr(cx))),
       )
-      .child(
-        ui::MenuItem::new(
-          "workspace-description-sync-github",
-          "Save GitHub version",
-          p,
-        )
-        .description("Replace the text here with the pull request's")
-        .on_click(cx.listener(|view, _, _, cx| {
-          view.menu = None;
-          view.resync_from_pr(cx)
-        })),
-      );
-    Some(
-      div()
-        .relative()
-        .child(
-          Button::new("workspace-description-sync", p)
-            .variant(Variant::Warning)
-            .size(Size::Sm)
-            .h(zpx(20.))
-            .disabled(self.resyncing)
-            .label("Sync")
+      .when(differs, |panel| {
+        panel
+          .child(
+            ui::MenuItem::new("workspace-description-sync-local", "Save local version", p)
+              .description("Update the pull request with the text here")
+              .on_click(cx.listener(|view, _, _, cx| view.push_to_pr(cx))),
+          )
+          .child(
+            ui::MenuItem::new(
+              "workspace-description-sync-github",
+              "Save GitHub version",
+              p,
+            )
+            .description("Replace the text here with the pull request's")
             .on_click(cx.listener(|view, _, _, cx| {
-              if view.menu == Some(Menu::SyncDescription) {
-                view.toggle_menu(Menu::SyncDescription, cx);
-              } else {
-                view.sync_with_pr(cx);
-              }
+              view.menu = None;
+              view.resync_from_pr(cx)
             })),
-        )
-        .when(open, |this| {
-          this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
-        })
-        .into_any_element(),
-    )
+          )
+      });
+    div()
+      .relative()
+      .child(
+        Button::new("workspace-description-more", p)
+          .aria_label("More description actions")
+          .variant(Variant::Ghost)
+          .size(Size::Icon)
+          .w(zpx(20.))
+          .h(zpx(20.))
+          .disabled(self.resyncing)
+          .child(ui::icon(theme::ICON_MORE, 16., p.muted_foreground))
+          .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::SyncDescription, cx))),
+      )
+      .when(open, |this| {
+        this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
+      })
+      .into_any_element()
   }
 
-  /// Reads the PR from GitHub again, then offers the Sync menu if the text
-  /// here still differs from it.
+  /// Reads the PR from GitHub again now instead of waiting for the poll.
   fn sync_with_pr(&mut self, cx: &mut Context<Self>) {
     let Some(ws) = &self.parent.workspace else {
       return;
@@ -1082,12 +1098,6 @@ impl CodeView {
       |view, read, _| {
         view.resyncing = false;
         view.take_pr_sync(read);
-        if view
-          .pr_sync()
-          .is_some_and(|sync| !(sync.title && sync.description))
-        {
-          view.menu = Some(Menu::SyncDescription);
-        }
         tell(
           view.host.as_ref(),
           NativeEvent::WorkspaceChanged {
@@ -1765,7 +1775,7 @@ impl CodeView {
   /// The workspace's full title, wrapped rather than truncated, with an
   /// inline editor behind its pencil.
   /// The workspace's title and description in one card, with the pull
-  /// request's sync state in its footer. While a local draft differs from
+  /// request's sync state in its header. While a local draft differs from
   /// the PR, tabs switch between the draft and what GitHub has.
   fn about(
     &mut self,
@@ -1783,24 +1793,14 @@ impl CodeView {
     self.parent.workspace.as_ref()?;
     let github = draft && self.about_tab == AboutTab::GitHub;
     let body = if github {
-      Some(
-        div()
-          .relative()
-          .child(self.github_text(p))
-          .children(
-            self
-              .sync_button(p, cx)
-              .map(|sync| div().absolute().top_0().right_0().child(sync)),
-          )
-          .into_any_element(),
-      )
+      Some(self.github_text(p).into_any_element())
     } else {
       self
         .description(p, window, cx)
         .map(IntoElement::into_any_element)
     };
-    let footer = self.pr_footer(p, cx).map(IntoElement::into_any_element);
-    if !draft && body.is_none() && footer.is_none() {
+    let header = self.pr_header(p, cx);
+    if !draft && body.is_none() && header.is_none() {
       return None;
     }
     let card = section(p)
@@ -1813,8 +1813,9 @@ impl CodeView {
       .flex()
       .flex_col()
       .gap_3()
+      .children(header)
       .when(draft, |card| card.child(self.about_tabs(p, cx)));
-    Some(card.children(body).children(footer).test_support())
+    Some(card.children(body).test_support())
   }
 
   fn about_tabs(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1907,42 +1908,30 @@ impl CodeView {
       .aria_label("Description")
       .relative();
     let Some(draft) = self.description_draft.clone() else {
+      // With a PR, the edit button sits in the card's header instead.
+      let overlay = self.pr_sync().is_none();
       let shown = if looks_like_markdown(&text) {
         div()
-          .pr_8()
+          .when(overlay, |d| d.pr_8())
           .child(markdown("workspace-description-md", &text, self.dark))
           .into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
-          .pr_8()
+          .when(overlay, |d| d.pr_8())
           .whitespace_normal()
           .child(text.clone())
           .into_any_element()
       };
+      let edit = overlay.then(|| {
+        div()
+          .absolute()
+          .top_0()
+          .right_0()
+          .child(self.edit_button(text, p, cx))
+      });
       return Some(
         card
-          .child(
-            div()
-              .absolute()
-              .top_0()
-              .right_0()
-              .flex()
-              .items_center()
-              .gap_2()
-              .children(self.sync_button(p, cx))
-              .child(
-                Button::new("workspace-description-edit", p)
-                  .aria_label("Edit description")
-                  .variant(Variant::Ghost)
-                  .size(Size::Icon)
-                  .w(zpx(20.))
-                  .h(zpx(20.))
-                  .child(ui::icon(theme::ICON_PENCIL, 16., p.muted_foreground))
-                  .on_click(cx.listener(move |view, _, window, cx| {
-                    view.edit_description(text.clone(), window, cx)
-                  })),
-              ),
-          )
+          .children(edit)
           .child(shown)
           .test_support()
           .into_any_element(),

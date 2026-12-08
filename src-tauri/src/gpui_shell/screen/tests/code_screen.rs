@@ -285,14 +285,19 @@ fn code_tab_says_the_description_follows_the_pr(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn code_tab_sync_rereads_the_pr_while_synced(cx: &mut TestAppContext) {
+fn code_tab_more_menu_rereads_the_pr_while_synced(cx: &mut TestAppContext) {
   let host = FakeHost {
     pr_sync: synced(true),
     ..code_host()
   };
   let (mut h, host) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
-  assert!(h.shows(gpui::Role::Button, "Sync"));
+  // No Sync buttons: the actions live in the description's menu.
+  assert!(!h.shows(gpui::Role::Button, "Sync"));
+  h.click("workspace-description-more");
+  h.cx.run_until_parked();
+  // In sync: only the re-read, nothing to resolve.
+  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
   h.click("workspace-pr-refresh");
   h.cx.run_until_parked();
   assert!(
@@ -300,13 +305,11 @@ fn code_tab_sync_rereads_the_pr_while_synced(cx: &mut TestAppContext) {
     "{:?}",
     host.writes()
   );
-  // Still in sync: nothing to choose.
-  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
   assert!(h.shows(gpui::Role::Label, "Synced with PR #42"));
 }
 
 /// PR #42 with a locally edited description: `code_tab`'s harness, the
-/// Sync menu open.
+/// description's menu open.
 fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>) {
   let host = FakeHost {
     pr_sync: synced(false),
@@ -319,21 +322,27 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
     gpui::Role::Label,
     "Local draft, sent to PR #42 on your next push"
   ));
-  // Beside the edit button, at the top of the description.
-  let sync = h.cx.debug_bounds("workspace-description-sync").unwrap();
+  assert!(!h.shows(gpui::Role::Button, "Sync"));
+  // The sync state is the card's header, the menu and edit at its right,
+  // above the description so long text never runs under them.
+  let header = h.cx.debug_bounds("workspace-pr-header").unwrap();
+  let more = h.cx.debug_bounds("workspace-description-more").unwrap();
   let edit = h.cx.debug_bounds("workspace-description-edit").unwrap();
-  assert!(sync.right() <= edit.left(), "{sync:?} {edit:?}");
-  assert!(sync.top() <= edit.bottom(), "{sync:?} {edit:?}");
+  let text = h.cx.debug_bounds("workspace-description").unwrap();
+  assert!(more.right() <= edit.left(), "{more:?} {edit:?}");
+  for b in [more, edit] {
+    assert!(
+      b.top() >= header.top() && b.bottom() <= header.bottom(),
+      "{b:?} {header:?}"
+    );
+  }
+  assert!(header.bottom() <= text.top(), "{header:?} {text:?}");
   assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
-  h.click("workspace-description-sync");
+  h.click("workspace-description-more");
   h.cx.run_until_parked();
-  // The PR is read again first; it still differs, so the menu opens.
-  assert!(
-    host.writes().contains(&"refresh PR 7".to_string()),
-    "{:?}",
-    host.writes()
-  );
+  assert!(h.shows(gpui::Role::MenuItem, "Sync with GitHub"));
   assert!(h.shows(gpui::Role::MenuItem, "Save local version"));
+  assert!(h.shows(gpui::Role::MenuItem, "Save GitHub version"));
   (h, host)
 }
 
@@ -401,8 +410,8 @@ fn code_tab_shows_github_beside_a_local_draft(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Group, "Pull request on GitHub"));
   assert!(!h.shows(gpui::Role::Button, "Edit description"));
   assert!(host.calls().contains(&"read pr text".to_string()));
-  // Sync shows under either tab.
-  assert!(h.shows(gpui::Role::Button, "Sync"));
+  // The menu shows under either tab.
+  assert!(h.shows(gpui::Role::Button, "More description actions"));
   h.click("workspace-about-tab-draft");
   assert!(h.shows(gpui::Role::Button, "Edit description"));
 }

@@ -31,6 +31,10 @@ function describe(text: string): void {
 test.describe.configure({ mode: "serial" });
 test.afterAll(() => rmSync(overrides(), { force: true }));
 
+/** Long enough to wrap across the card, as an agent's descriptions do. */
+const LOCAL =
+  "Adds a keyvalues cache in front of the lookup service so repeated reads within a request are served from memory, with misses falling through to the service and a counter for the hit rate exposed on /metrics for the dashboards.";
+
 test("pr-description-branch-pr: out of sync, then synced", async ({ page }) => {
   test.setTimeout(180_000);
   await ready(page);
@@ -40,56 +44,58 @@ test("pr-description-branch-pr: out of sync, then synced", async ({ page }) => {
     overrides(),
     JSON.stringify({ [BRANCH]: { title: BRANCH, body: "Caches keyvalues lookups for 60 s." } }),
   );
-  describe("Adds a keyvalues cache.");
+  describe(LOCAL);
   await home(page);
   await settle(page, 25_000);
   await openWorkspace(page, BRANCH);
 
   const draft = page.getByText("Local draft, sent to PR #401 on your next push");
   await expect(draft).toBeVisible({ timeout: 30_000 });
-  const sync = page.getByRole("button", { name: "Sync", exact: true });
-  await expect(sync).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync", exact: true })).toBeHidden();
+  const more = page.getByRole("button", { name: "More description actions" });
+  await expect(more).toBeVisible();
   await settle(page);
   await capture(page, {
     name: "32-pr-description-branch-pr-out-of-sync",
-    title: "Workspace not opened from its PR, text differs",
+    title: "Text differs from the PR: status in the header",
     expectations: [
-      "The About card has 'Local draft' and 'GitHub' tabs, and the description 'Adds a keyvalues cache.'",
-      "Its footer reads 'Local draft, sent to PR #401 on your next push' with an amber 'Sync' button",
+      "The About card opens with a header row: 'Local draft, sent to PR #401 on your next push' on the left, a ⋮ button then the edit pencil on the right, a divider under it",
+      "Under it, 'Local draft' and 'GitHub' tabs, then the long description wrapping across the full card width with no button over its text",
     ],
   });
 
-  await sync.click();
+  await more.click();
+  await expect(page.getByText("Save GitHub version")).toBeVisible();
+  await settle(page, 500);
+  await capture(page, {
+    name: "32-pr-description-branch-pr-menu",
+    title: "The ⋮ menu while out of sync",
+    expectations: [
+      "A menu under the ⋮ button lists 'Sync with GitHub', 'Save local version' and 'Save GitHub version', each with a one-line description",
+    ],
+  });
   await page.getByText("Save GitHub version").click();
   const synced = page.getByText("Synced with PR #401");
   await expect(synced).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Adds a keyvalues cache.")).toBeHidden();
-  await settle(page);
-  await capture(page, {
-    name: "32-pr-description-branch-pr-synced",
-    title: "After taking GitHub's version",
-    expectations: [
-      "The description reads 'Caches keyvalues lookups for 60 s.'",
-      "The footer shows a green check and 'Synced with PR #401'; no Sync button",
-    ],
-  });
+  await expect(page.getByText(LOCAL)).toBeHidden();
 
-  // GitHub changes the body; the footer's Sync reads it now instead of
+  // GitHub changes the body; Sync with GitHub reads it now instead of
   // waiting for the next poll.
   writeFileSync(
     overrides(),
     JSON.stringify({ [BRANCH]: { title: BRANCH, body: "Caches keyvalues lookups for 5 min." } }),
   );
-  await page.getByRole("button", { name: "Sync", exact: true }).click();
-  await expect(synced).toBeVisible({ timeout: 20_000 });
+  await more.click();
   await expect(page.getByText("Save GitHub version")).toBeHidden();
-  await settle(page);
+  await page.getByText("Sync with GitHub").click();
+  await expect(synced).toBeVisible({ timeout: 20_000 });
+  await settle(page, 1500);
   await capture(page, {
     name: "32-pr-description-branch-pr-resynced",
-    title: "Footer Sync picks up a PR edit",
+    title: "Synced, after Sync with GitHub picked up a PR edit",
     expectations: [
-      "The description reads 'Caches keyvalues lookups for 5 min.'",
-      "The footer shows a green check, 'Synced with PR #401' and a plain 'Sync' text button at its right",
+      "The header row shows a green check and 'Synced with PR #401' on the left, ⋮ and the pencil on the right; no tabs",
+      "The description under it reads 'Caches keyvalues lookups for 5 min.'",
     ],
   });
 });
