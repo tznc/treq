@@ -226,6 +226,12 @@ pub fn scroll_delta(row: (f32, f32), column: (f32, f32)) -> f32 {
   }
 }
 
+/// Whether a click extends the selection instead of starting one:
+/// shift+click, as in VS Code, so a block can span a scroll.
+pub fn click_extends(click_count: usize, shift: bool, has_selection: bool) -> bool {
+  click_count == 1 && shift && has_selection
+}
+
 /// How far shift+wheel scrolls the row right: down is right, whether the
 /// platform reports it vertically or already turned it horizontal.
 pub fn shift_scroll_right(dx: f32, dy: f32) -> f32 {
@@ -1396,6 +1402,16 @@ impl TerminalView {
     let Some((row, col, right)) = self.cell_at(event.position) else {
       return;
     };
+    if click_extends(
+      event.click_count,
+      event.modifiers.shift,
+      self.with_emulator(|e| e.has_selection()).unwrap_or(false),
+    ) {
+      self.with_emulator(|e| e.select_extend(row, col, right));
+      self.selecting = true;
+      cx.notify();
+      return;
+    }
     let kind = match event.click_count {
       2 => SelectKind::Word,
       n if n >= 3 => SelectKind::Line,
@@ -4972,6 +4988,15 @@ impl Render for TerminalPane {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn shift_click_extends_a_selection() {
+    assert!(click_extends(1, true, true));
+    assert!(!click_extends(1, false, true));
+    assert!(!click_extends(1, true, false));
+    // Shift+double-click still selects a word.
+    assert!(!click_extends(2, true, true));
+  }
 
   #[test]
   fn shift_scroll_down_scrolls_right() {
