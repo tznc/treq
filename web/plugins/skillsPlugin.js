@@ -8,7 +8,7 @@ const {canRedistribute, truncateDescription, relatedSkills, installCommands, tri
 // rendering a shared SkillDetailPage component with that skill's data as props.
 // This is the standard Docusaurus pattern for turning a data file into many
 // pages without hand-writing one file per route.
-/** @typedef {{id: string, name: string, url: string, stars?: number}} Source */
+/** @typedef {{id: string, name: string, url: string, stars?: number | null}} Source */
 /** @typedef {{id: string, name: string, description: string | null, source: string, category: string | null, route: string, path?: string, license?: string | null, files?: unknown[]}} Skill */
 /** @typedef {{sources: Source[], skills: Skill[]}} Catalog */
 /** @typedef {Record<string, {body: string | null, licenseUrl: string | null, manualOnly: boolean}>} SkillPages */
@@ -58,7 +58,7 @@ function buildAuthorPages(catalog, writeups = {}) {
  */
 function skillPageTitle(skill, sources) {
   const author = sources.find((source) => source.id === skill.source)?.name ?? skill.source;
-  return `${skill.name} skill by ${author}`;
+  return `${skill.name} Claude Code skill by ${author}`;
 }
 
 /**
@@ -138,5 +138,6 @@ function skillsPlugin(context) {
 module.exports = skillsPlugin;
 module.exports.buildAuthorPages = buildAuthorPages;
 module.exports.loadAuthorWriteups = loadAuthorWriteups;
+module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageProps = skillPageProps;

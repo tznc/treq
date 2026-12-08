@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { focusMain, openWorkspace, popupBox, settle, xPointer } from "./helpers.ts";
+import { focusMain, openWorkspace, settle, xPointer, menuBox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -41,7 +41,7 @@ test("reset-to-remote: More menu item and its question", async ({ page }) => {
   await page.getByRole("button", { name: "More workspace actions" }).click();
   await settle(page, 900);
   focusMain();
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no More menu");
   await capture(page, {
     name: "20-reset-to-remote-menu",

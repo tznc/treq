@@ -2,7 +2,7 @@
 // right, up goes left.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -10,7 +10,7 @@ test("terminal: shift+scroll moves the row of columns", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press(`${mod}+\\`);

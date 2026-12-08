@@ -278,10 +278,16 @@ test.describe('Navbar navigation', () => {
     await expect(page.getByRole('heading', { name: 'Roadmap', level: 1 })).toBeVisible();
   });
 
-  test('Tools link navigates to tools page', async ({ page }) => {
+  test('Discover holds Learn, Skills and Tools, and Skills navigates to the skills page', async ({ page }) => {
     await page.goto('/');
-    await clickNavDropdownItem(page, 'Discover', 'Tools');
-    await expect(page.getByRole('heading', { name: 'Tools', level: 1 })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'Discover' }).hover();
+    const menu = nav(page)
+      .getByRole('list')
+      .filter({ has: page.getByRole('link', { name: 'Learn', exact: true }) });
+    await expect(menu.getByRole('link')).toHaveText(['Learn', 'Skills', 'Tools']);
+    await expect(nav(page).getByRole('link', { name: 'Skills', exact: true })).toHaveCount(1);
+    await menu.getByRole('link', { name: 'Skills', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Skills Library', level: 1 })).toBeVisible();
   });
 
   test('Changelog link navigates to changelog page', async ({ page }) => {
@@ -378,7 +384,7 @@ test.describe('Learn sidebar navigation', () => {
     await page.goto('/');
     await clickNavDropdownItem(page, 'Discover', 'Learn');
     await sidebar(page).getByRole('link', { name: 'Tutorials' }).click();
-    await page.locator('article').getByRole('link', { name: 'Setting Up Claude Code' }).click();
+    await page.locator('article').getByRole('link', { name: 'Setting Up Claude Code' }).first().click();
     await expect(page.getByRole('heading', { name: 'Setting Up Claude Code', level: 1 })).toBeVisible();
   });
 

@@ -305,7 +305,7 @@ pub fn input_field(
   div().selector(id).w_full().child(
     // `Input::h` sets a multi-line height; a single line takes its own.
     Styled::h(ui::input(state).disabled(disabled), zpx(FIELD_HEIGHT))
-      .when(mono, |this| this.font_family(theme::MONO_FONT)),
+      .when(mono, |this| this.map(ui::mono)),
   )
 }
 
@@ -315,7 +315,7 @@ pub fn textarea_field(
   mono: bool,
   disabled: bool,
 ) -> impl IntoElement {
-  ui::text(Textarea::new(state), TextSize::Sm)
+  ui::text(Textarea::new(state), TextSize::Code)
     .disabled(disabled)
     .when(mono, |this| this.font_family(theme::MONO_FONT))
 }

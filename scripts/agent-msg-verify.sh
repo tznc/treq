@@ -113,7 +113,7 @@ new_log_lines() {
 workspaces=()
 start_agent() {
   local harness="$1" workspace="$2" prompt="$3"
-  treq add "$workspace" -d "treq agent msg check" >/dev/null
+  treq add "$workspace" --exact-branch -d "treq agent msg check" >/dev/null
   treq agent start "$workspace" "$prompt" --agent "$harness" -m edit >/dev/null
   workspaces+=("$workspace")
 }

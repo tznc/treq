@@ -4,7 +4,7 @@ title: Orca vs Paradev (formerly Superset) Compared (2026)
 description: Orca vs Paradev, formerly Superset. Two MIT-licensed desktop apps for parallel coding agents, compared on platforms, remote work and price.
 ---
 
-# Orca vs Superset
+# Orca vs Paradev (formerly Superset)
 
 _Both run any CLI agent in its own worktree under MIT. Orca is free on every desktop OS. Superset, now Paradev, is Mac-first and sells paid team tiers._
 
@@ -16,7 +16,7 @@ Superset is now called Paradev. Its old site redirects to paradev.com, and its C
 | --- | --- | --- |
 | Form | Desktop app, CLI and mobile app | Desktop app, CLI, TypeScript SDK, MCP server and mobile app |
 | Desktop platforms | macOS, Windows and Linux | macOS, with an experimental Linux AppImage. No Windows build |
-| Mobile | iOS and Android | iPhone and iPad, on the Pro plan |
+| Mobile | iOS and Android | iPhone, iPad and Android, on the Pro plan |
 | Isolation | One git worktree per task | One git worktree and branch per task |
 | Agents | Any CLI agent | Any CLI agent, with 21 fully supported |
 | Review | Diff view with line notes sent back to the agent | Changes pane for review, commit and push, plus a PR pane for checks, review threads and merge |
@@ -48,7 +48,7 @@ Its plugins connect agents to GitHub, Sentry, Slack, Notion and other services. 
 
 Choose **Orca** if you:
 
-- Work on Windows or Linux, or want an Android companion.
+- Work on Windows or Linux.
 - Want SSH hosts and per-worktree cloud VMs in the free app.
 - Want to self-host the whole setup inside your own network.
 
@@ -60,10 +60,10 @@ Choose **Paradev** if you:
 
 ## Stacking Agent Work
 
-In both apps, a local branch that depends on another agent's branch stays where it is when the lower branch changes, and you rebase it yourself. [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Superset](./treq-vs-superset.mdx) cover how Treq stacks dependent workspaces and rebases them automatically.
+In both apps, a local branch that depends on another agent's branch stays where it is when the lower branch changes, and you rebase it yourself. [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Paradev](./treq-vs-superset.mdx) cover how Treq stacks dependent workspaces and rebases them automatically.
 
 ## Next Steps
 
-- [Conductor vs Superset](./conductor-vs-superset.mdx): Paradev against a Mac-only alternative
+- [Conductor vs Paradev](./conductor-vs-superset.mdx): Paradev against a Mac-only alternative
 - [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field
 - [Parallel Coding Agents](/learn/parallel-coding-agents): why each agent needs its own working copy

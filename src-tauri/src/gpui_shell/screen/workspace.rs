@@ -43,9 +43,7 @@ use super::{
   prefetch,
   terminal::{Place, TerminalPane},
   terminal_data::TerminalHost,
-  workspace_data::{
-    workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost, DEFAULT_BRANCH,
-  },
+  workspace_data::{workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost},
   workspace_title::TitleEditor,
   ActionSink, ScreenAction,
 };
@@ -823,7 +821,7 @@ impl WorkspaceView {
   fn pr_branch(&self) -> Option<String> {
     let loaded = self.loaded.as_ref()?;
     let workspace = loaded.workspace.as_ref()?;
-    (loaded.remote.is_some() && workspace.branch_name != DEFAULT_BRANCH)
+    (loaded.remote.is_some() && workspace.branch_name != self.route.default_branch())
       .then(|| workspace.branch_name.clone())
   }
 
@@ -985,13 +983,22 @@ impl WorkspaceView {
         }),
         "workspace.homeRebase" if !self.route.home_branch.is_empty() => {
           let branch = self.route.home_branch.clone();
+          let onto = self.route.default_branch().to_string();
           self.run(Pending::HomeRebase, cx, move |host| {
-            host.rebase_home(&repo, &branch)
+            host.rebase_home(&repo, &branch, &onto)
           })
         }
         "workspace.details" => self.open_popover("workspace-details", cx),
         "workspace.target" => self.open_popover("workspace-target", cx),
         "workspace.checks" => self.open_popover("workspace-checks", cx),
+        "workspace.closePr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ClosePr, cx, move |host| {
+              host.close_pr(&repo, number)
+            });
+          }
+        }
         "workspace.viewPrWeb" => {
           if let Some(Some(pr)) = &self.pr.pr {
             self.host.open_url(&pr.url);
@@ -1090,6 +1097,49 @@ impl WorkspaceView {
       let host = host.clone();
       let menu = popup::copy_link_menu(url, e.position, dark, move |e| host.notify(e));
       popups(menu, cx);
+    }
+  }
+
+  /// A right-click on the PR pill: its copy-link menu, plus Close pull
+  /// request while the PR is open.
+  fn pr_menu(&self, open: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (popups, host, dark, sink) = (
+      self.popups.clone(),
+      self.host.clone(),
+      self.dark,
+      self.sink.clone(),
+    );
+    let url = self.pr_url();
+    move |e, _, cx| {
+      let Some(url) = url.clone() else {
+        return;
+      };
+      let host = host.clone();
+      let mut items = popup::copy_link_items(url, move |e| host.notify(e));
+      if open {
+        let sink = sink.clone();
+        items.push(popup::NativeMenuItem::Separator);
+        items.push(
+          popup::NativeMenuItem::item("Close pull request", move |cx| {
+            sink(
+              ScreenAction::Press {
+                id: "workspace.closePr".into(),
+              },
+              cx,
+            )
+          })
+          .icon(popup::MenuIcon::PrClosed)
+          .destructive(),
+        );
+      }
+      popups(
+        popup::PopupRequest::ShowMenu {
+          entries: popup::native_entries(items),
+          at: e.position,
+          dark,
+        },
+        cx,
+      );
     }
   }
 
@@ -1264,7 +1314,7 @@ impl WorkspaceView {
     cx: &mut Context<Self>,
   ) -> ObservedElement<gpui::Stateful<Div>> {
     let mono_title = |text: &str| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .font_weight(FontWeight::SEMIBOLD)
         .min_w_0()
@@ -1321,7 +1371,7 @@ impl WorkspaceView {
         left = left
           .child(ui::icon(theme::ICON_ARROW_RIGHT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .text_color(p.muted_foreground)
               .min_w_0()
@@ -1550,7 +1600,7 @@ impl WorkspaceView {
       PrState::Closed => ("Closed", theme::ICON_PR_CLOSED, ui::Tone::GitClosed),
       PrState::Merged => ("Merged", theme::ICON_MERGE, ui::Tone::GitMerged),
     };
-    let copy = self.copy_link(self.pr_url());
+    let copy = self.pr_menu(pr.state == PrState::Open);
     let pill = ui::SplitButton::new("workspace-view-pr", label, p)
       .pill(tone)
       .icon(icon)
@@ -1832,7 +1882,7 @@ async fn in_front(this: &WeakEntity<WorkspaceView>, cx: &mut gpui::AsyncWindowCo
 
 /// One of `LocDiffMarker`'s counts, `+N` or `-N`, in its tone's color.
 pub(super) fn loc_count(text: String, color: Hsla) -> Div {
-  ui::text(div(), TextSize::Sm)
+  ui::text(div(), TextSize::Code)
     .font_family(theme::MONO_FONT)
     .text_color(color)
     .child(text)
@@ -1934,6 +1984,7 @@ impl WorkspaceView {
         session_name: Some(name.into()),
         link: None,
         profile: None,
+        review: false,
       }
     };
     let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
@@ -1951,7 +2002,10 @@ impl WorkspaceView {
         );
         self.start_then(cx, Some(started), "Failed to create agent", move |host| {
           let agent = host.resolve_agent(&repo, agent.as_deref());
-          request("AI Review", prompt, "acceptEdits", agent)
+          LaunchRequest {
+            review: true,
+            ..request("AI Review", prompt, "acceptEdits", agent)
+          }
         });
       }
       "changes.review" | "fileBrowser.review" => {

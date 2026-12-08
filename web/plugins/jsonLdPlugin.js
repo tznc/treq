@@ -34,6 +34,7 @@ module.exports = function jsonLdPlugin() {
             innerHTML: JSON.stringify({
               '@context': 'https://schema.org',
               '@type': 'Organization',
+              '@id': `${SITE_URL}/#organization`,
               name: 'Treq',
               url: SITE_URL,
               logo: `${SITE_URL}/img/favicon.svg`,

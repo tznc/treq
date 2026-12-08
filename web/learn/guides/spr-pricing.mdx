@@ -1,0 +1,46 @@
+---
+sidebar_position: 20
+slug: /guides/spr-pricing
+title: "spr pricing: free, open source stacked pull requests"
+description: Is spr free? Yes. Both spr tools for stacked pull requests on GitHub are free under the MIT license, with no paid plan or hosted service.
+---
+
+# spr pricing: free, open source stacked pull requests
+
+_spr is free. Both tools named spr are MIT-licensed command-line programs with no paid plan, account or hosted service._
+
+spr turns local commits into [stacked pull requests](/learn/concepts/git/stacked-prs) on GitHub. Two separate projects use the name, and both work the same way: you write commits on one branch, and spr opens and updates one pull request per commit. Neither sells anything. Facts below were checked on each project's repository as of December 5, 2026.
+
+## The Two spr Tools
+
+| | ejoffe/spr | spacedentist/spr |
+| --- | --- | --- |
+| Command | `git spr` | `spr` |
+| Language | Go | Rust |
+| License | MIT | MIT |
+| Price | Free | Free |
+| Install | `brew install ejoffe/tap/spr`, Nix or a release binary | `brew install spr`, Nix or `cargo install spr` |
+| Versions | Released builds on GitHub | 1.x, with 2.0 in pre-release |
+
+ejoffe/spr's readme says it "works with native GitHub. No extra services, no custom merge bots." spacedentist/spr is the project behind the `spr` Homebrew formula. Its 2.0 pre-release pushes directly to GitHub over HTTPS with your token.
+
+## What You Do Pay For
+
+spr calls the GitHub API with your own token, so the only costs are the GitHub plan you already have. spr itself has no usage limits, seats or tiers.
+
+## Free Tools vs Paid Stacking Services
+
+spr covers the core loop: one commit, one pull request, kept in order as you amend and rebase. Paid services add a review interface, a merge queue or AI review on top of the same idea. [Graphite pricing](./graphite-pricing.mdx) and [Aviator pricing](./aviator-pricing.mdx) cover two of them. [Best Graphite Alternatives](/compare/best-graphite-alternatives) compares spr with ghstack, git-town, GitButler and GitHub's native stacks.
+
+## Sources
+
+Checked December 5, 2026:
+
+- [ejoffe/spr](https://github.com/ejoffe/spr)
+- [spacedentist/spr](https://github.com/spacedentist/spr) and its [documentation](https://spacedentist.github.io/spr/)
+
+## Next Steps
+
+- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): how to build and land a stack of dependent changes
+- [Treq vs GitHub Stacked PRs](/compare/treq-vs-github-stacked-prs): GitHub's native stacks next to Treq's
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): why dependent changes need stacks

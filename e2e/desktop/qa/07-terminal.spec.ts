@@ -3,7 +3,7 @@
 // maximize/restore, collapse/expand and the header tooltips.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/empty-event-message";
@@ -26,12 +26,12 @@ test("terminal: shell and agent sessions", async ({ page }) => {
   // An agent of another workspace, which shares the row with BRANCH's.
   await openWorkspace(page, OTHER);
   await row(page, OTHER).hover();
-  await row(page, OTHER).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, OTHER), "Start agent");
   await settle(page, 3000);
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780); // focus the new shell (rightmost column)
   await page.keyboard.type("PS1='event-bus $ '; clear\n");
@@ -58,7 +58,7 @@ test("terminal: shell and agent sessions", async ({ page }) => {
   });
 
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-agent",
@@ -145,7 +145,7 @@ test("terminal: a narrower column redraws in place", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("clear; claude\n");
@@ -156,7 +156,7 @@ test("terminal: a narrower column redraws in place", async ({ page }) => {
     expectations: ["The dimmed ==== rule is one line ending at the right edge"],
   });
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-redraw-narrow",
@@ -173,7 +173,7 @@ test("terminal: agent in a supporting repository", async ({ page }) => {
   await openWorkspace(page, docs);
   await openTab(page, "Commits");
   await row(page, docs).hover();
-  await row(page, docs).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, docs), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-supporting-agent",
@@ -191,11 +191,11 @@ test("terminal: sessions survive a trip to Settings", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   for (let i = 0; i < 2; i++) {
     await row(page, BRANCH).hover();
-    await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+    await pickFromMenu(page, row(page, BRANCH), "Start agent");
     await settle(page, 3000);
   }
   await capture(page, {
@@ -226,7 +226,7 @@ test("terminal: Shift+Enter continues the line", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("PS1='$ '; PS2='> '; clear\n");
@@ -263,7 +263,7 @@ test("terminal: Shift+Enter in Claude Code", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type(`clear; ${claude}\n`);
