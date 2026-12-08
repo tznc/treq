@@ -1112,7 +1112,7 @@ impl changes_data::ChangesHost for FakeHost {
   }
 
   fn github_remote(&self, _: &str) -> bool {
-    false
+    self.loaded.remote.is_some()
   }
 
   fn editor_apps(&self) -> changes_data::EditorApps {
