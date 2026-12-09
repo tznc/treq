@@ -383,6 +383,8 @@ pub struct PreviewFeatureRow {
   pub id: String,
   pub title: String,
   pub checked: bool,
+  /// Needs a Pro plan: a `PRO` badge beside the title.
+  pub pro: bool,
 }
 
 /// `{ value, label }` pairs as `SelectOption`s.
@@ -2098,6 +2100,7 @@ impl SettingsView {
           id: feature.as_str().to_string(),
           title: title.to_string(),
           checked: self.preview_on(*feature),
+          pro: feature.pro_only(),
         })
         .collect(),
     });
@@ -3497,10 +3500,18 @@ impl SettingsView {
               .border_color(p.border)
               .p_4()
               .child(
-                ui::text(div(), TextSize::Sm)
+                div()
+                  .flex()
+                  .items_center()
+                  .gap_2()
                   .min_w_0()
-                  .font_weight(FontWeight::MEDIUM)
-                  .child(feature.title.clone()),
+                  .child(
+                    ui::text(div(), TextSize::Sm)
+                      .min_w_0()
+                      .font_weight(FontWeight::MEDIUM)
+                      .child(feature.title.clone()),
+                  )
+                  .when(feature.pro, |this| this.child(ui::Badge::new("PRO", p))),
               )
               .child(
                 div()

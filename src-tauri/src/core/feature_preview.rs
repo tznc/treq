@@ -11,6 +11,7 @@ pub enum PreviewFeature {
   RemoteSsh,
   LinearIntegration,
   Devcontainers,
+  CloudSandboxes,
 }
 
 impl PreviewFeature {
@@ -20,7 +21,13 @@ impl PreviewFeature {
       Self::RemoteSsh => "remoteSsh",
       Self::LinearIntegration => "linearIntegration",
       Self::Devcontainers => "devcontainers",
+      Self::CloudSandboxes => "cloudSandboxes",
     }
+  }
+
+  /// Whether the feature needs a Pro plan, shown as a badge on its switch.
+  pub fn pro_only(self) -> bool {
+    matches!(self, Self::CloudSandboxes)
   }
 
   pub fn setting_key(self) -> String {
@@ -115,6 +122,14 @@ mod tests {
     assert!(!package_json_default(PreviewFeature::SkillsInstallation));
     assert!(!package_json_default(PreviewFeature::RemoteSsh));
     assert!(!package_json_default(PreviewFeature::LinearIntegration));
+    assert!(!package_json_default(PreviewFeature::CloudSandboxes));
+  }
+
+  #[test]
+  fn only_cloud_sandboxes_is_pro_only() {
+    assert!(PreviewFeature::CloudSandboxes.pro_only());
+    assert!(!PreviewFeature::RemoteSsh.pro_only());
+    assert!(!PreviewFeature::Devcontainers.pro_only());
   }
 
   #[test]

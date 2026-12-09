@@ -10,7 +10,8 @@
     "skillsInstallation": false,
     "remoteSsh": false,
     "devcontainers": false,
-    "linearIntegration": false
+    "linearIntegration": false,
+    "cloudSandboxes": false
   },
   "env": {
     "dev": {
