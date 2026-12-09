@@ -11,7 +11,7 @@ These guides define the category:
 
 - [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents)
 - [Parallel Coding Agents](/learn/parallel-coding-agents)
-- [Human in the Loop AI Code Review](/learn/ai-code-review)
+- [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review)
 - [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
 - [Stacked PRs](/learn/concepts/git/stacked-prs)
 - [Best Graphite Alternatives](/compare/best-graphite-alternatives)

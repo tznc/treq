@@ -53,7 +53,6 @@ const sidebars: SidebarsConfig = {
             'concepts/ai-engineering/ai-pair-programming',
             'concepts/ai-engineering/ai-software-engineer',
             'concepts/ai-engineering/ai-code-review',
-            'concepts/ai-engineering/human-in-the-loop-ai-code-review',
             'concepts/ai-engineering/parallel-coding-agents',
             'concepts/ai-engineering/multi-agent-and-background-coding-agents',
             'concepts/ai-engineering/agent-orchestration',
@@ -95,7 +94,6 @@ const sidebars: SidebarsConfig = {
           items: [
             'workflows/ai/ai-feature-development',
             'workflows/ai/ai-bug-fix',
-            'workflows/ai/ai-code-review',
             'workflows/ai/ai-refactoring',
             'workflows/ai/ai-documentation-writing',
             'workflows/ai/ai-marketing-copy',
