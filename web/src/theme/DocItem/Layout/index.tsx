@@ -4,7 +4,6 @@ import type {Props} from '@theme/DocItem/Layout';
 import Head from '@docusaurus/Head';
 import {useDoc} from '@docusaurus/plugin-content-docs/client';
 import {usePluginData} from '@docusaurus/useGlobalData';
-import DownloadCTA from '@site/src/components/DownloadCTA';
 import {buildDocSchema} from '@site/src/lib/docSchema';
 
 export default function DocItemLayoutWrapper(props: Props): React.ReactElement {
@@ -19,10 +18,7 @@ export default function DocItemLayoutWrapper(props: Props): React.ReactElement {
           {JSON.stringify(buildDocSchema({...metadata, createdAt}))}
         </script>
       </Head>
-      <DocItemLayout {...props}>
-        {props.children}
-        {/^\/(learn|compare)\//.test(metadata.permalink) ? <DownloadCTA /> : null}
-      </DocItemLayout>
+      <DocItemLayout {...props}>{props.children}</DocItemLayout>
     </>
   );
 }

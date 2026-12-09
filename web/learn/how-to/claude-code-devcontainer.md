@@ -81,3 +81,4 @@ Treq adds the Claude Code feature for you unless your config already lists it, a
 - [How to add a Claude Code MCP server](./claude-code-mcp.md): share one `.mcp.json` across containers and worktrees
 - [Sandbox providers for coding agents](/compare/sandbox-providers-for-coding-agents): cloud machines for unattended agents
 - [Cloud development environments](/compare/cloud-development-environments): Codespaces and other hosts that start from `devcontainer.json`
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page
