@@ -222,6 +222,31 @@ pub(super) fn spans(language: &'static str, line: &str) -> Spans {
   highlighted(language, line, |l| l.spans.clone())
 }
 
+/// One file's hunk spans, each worked out the first time a row asks for
+/// it. A row reading [`hunk_spans`] itself would hash its whole hunk to
+/// find the cached spans, on every frame.
+pub(super) struct FileSpans {
+  language: Option<&'static str>,
+  hunks: Vec<std::cell::OnceCell<Rc<Vec<Spans>>>>,
+}
+
+impl FileSpans {
+  pub(super) fn new(path: &str, hunks: usize) -> Self {
+    Self {
+      language: language(path),
+      hunks: (0..hunks).map(|_| std::cell::OnceCell::new()).collect(),
+    }
+  }
+
+  /// Hunk `h`'s spans, from `lines` the first time; `None` for a language
+  /// with no highlighting.
+  pub(super) fn hunk(&self, h: usize, lines: &[String]) -> Option<Rc<Vec<Spans>>> {
+    let language = self.language?;
+    let cell = self.hunks.get(h)?;
+    Some(cell.get_or_init(|| hunk_spans(language, lines)).clone())
+  }
+}
+
 #[cfg(test)]
 thread_local! {
   static HUNK_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

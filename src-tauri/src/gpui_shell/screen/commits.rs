@@ -35,6 +35,7 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   code::Parent,
   code_data::Agent,
+  highlight,
   commits_data::{
     comment_prompt, comment_target, empty_diff, first_diff, first_file_diff, first_line,
     has_content, headline, line_label, resolve_session_name, revisions, selection, CommentTarget,
@@ -83,6 +84,8 @@ pub(super) struct DiffState {
   pub deferred_errors: HashMap<String, String>,
   /// Each shown file's line numbers, by hunk.
   pub numbers: HashMap<String, Rc<Vec<Vec<LineNumbers>>>>,
+  /// Each shown file's highlighting, by hunk, worked out as rows ask.
+  pub spans: HashMap<String, Rc<highlight::FileSpans>>,
 }
 
 /// A diff line's old and new numbers.
@@ -622,6 +625,7 @@ impl CommitsView {
           match result {
             Ok(file) => {
               state.numbers.remove(&file.path);
+              state.spans.remove(&file.path);
               if let Some(diff) = state.diff.as_mut() {
                 diff.hunks_by_file.retain(|f| f.path != file.path);
                 diff.hunks_by_file.push(file);

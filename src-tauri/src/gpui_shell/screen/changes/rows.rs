@@ -101,12 +101,14 @@ struct Prepared {
   source: Option<Arc<Vec<JjDiffHunk>>>,
   numbers: Vec<Vec<(Option<u32>, Option<u32>)>>,
   changed: Vec<HashMap<usize, Vec<Range<usize>>>>,
+  spans: highlight::FileSpans,
 }
 
 impl Prepared {
-  fn new(source: Option<&Arc<Vec<JjDiffHunk>>>) -> Self {
+  fn new(path: &str, source: Option<&Arc<Vec<JjDiffHunk>>>) -> Self {
     let hunks = source.map_or(&[][..], |h| h.as_slice());
     Self {
+      spans: highlight::FileSpans::new(path, hunks.len()),
       source: source.cloned(),
       numbers: hunks.iter().map(line_numbers).collect(),
       changed: hunks
@@ -359,7 +361,7 @@ impl ChangesView {
         let source = data.map(|d| &d.hunks);
         let prep = match prepared.remove(&key) {
           Some(p) if p.matches(source) => p,
-          _ => Rc::new(Prepared::new(source)),
+          _ => Rc::new(Prepared::new(&card.path, source)),
         };
         card.regions = conflicts(&card.path, hunks);
         if self.options.show_committed == Some(false) {
@@ -834,7 +836,10 @@ impl ChangesView {
                 l,
                 numbers,
                 changed,
-                language,
+                card
+                  .prepared
+                  .as_ref()
+                  .and_then(|prep| prep.spans.hunk(h, &hunk.lines)),
                 card.conflicted,
                 p,
                 cx,
