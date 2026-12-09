@@ -19,6 +19,7 @@ use crate::{
   core::{
     auth::{SessionStore, SESSION_SETTING},
     cloud::{AccountSnapshot, Cloud, CloudEffects, ManagedEndpointEvent},
+    feature_preview::PreviewFeature,
     managed::MANAGED_REPOSITORIES_ROOT,
     remote::{self, MachineUsageReport, TreqCommandRequest},
     remote_control_plane::SshEndpoint,
@@ -386,6 +387,23 @@ pub enum CloudAction {
   },
 }
 
+impl CloudAction {
+  /// Whether the action starts or uses a cloud sandbox, which the
+  /// `cloudSandboxes` preview gates. Reading, deleting and billing stay open
+  /// so a workspace made before the gate can still be cleaned up.
+  pub fn uses_sandbox(&self) -> bool {
+    matches!(
+      self,
+      Self::Provision
+        | Self::ProvisionOn { .. }
+        | Self::Wake
+        | Self::Repair
+        | Self::OpenRepositories
+        | Self::Resize { .. }
+    )
+  }
+}
+
 /// Runs `action`, sending any endpoint it connects to window `label`.
 pub async fn run_cloud_action(
   app: &AppHandle,
@@ -395,6 +413,13 @@ pub async fn run_cloud_action(
   let state = app
     .try_state::<CloudState>()
     .ok_or("The account is not available in this window.")?;
+  if action.uses_sandbox() {
+    let app_state = app
+      .try_state::<AppState>()
+      .ok_or("The app is not ready.")?;
+    let db = app_state.db.lock_or_recover();
+    crate::core::feature_preview::require(&db, PreviewFeature::CloudSandboxes)?;
+  }
   *state.effects.window.lock_or_recover() = Some(label.to_string());
   let cloud = state.cloud.clone();
   use crate::core::control_plane::ProcessAction;
@@ -453,6 +478,15 @@ pub async fn run_cloud_action(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn uses_sandbox_covers_starting_actions_only() {
+    assert!(CloudAction::Provision.uses_sandbox());
+    assert!(CloudAction::Wake.uses_sandbox());
+    assert!(CloudAction::OpenRepositories.uses_sandbox());
+    assert!(!CloudAction::Refresh.uses_sandbox());
+    assert!(!CloudAction::Delete.uses_sandbox());
+  }
 
   #[test]
   fn reads_the_actions_the_webview_sends() {
