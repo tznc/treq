@@ -8,9 +8,6 @@ import { STRIPE_PUBLISHABLE_KEY_PROD } from '../src/lib/constants';
 // at the network layer. The stub keeps a small in-memory organization so
 // each action shows up on the next read, the way the real tables would.
 const checkoutLive = STRIPE_PUBLISHABLE_KEY_PROD !== '';
-// Invites show when the build has the `teams` feature flag on, or for a team
-// whose owner an admin flagged (profiles.can_own_team).
-const teamsOn = Boolean((pkg.featureFlags as { teams?: boolean }).teams);
 
 const ME = '6f1c1f4e-6a8f-4a39-9d55-2b1f0b3f9a10';
 const MIA = '7a2d2e5f-7b9a-4b4a-8e66-3c2a1c4f0b21';
@@ -559,7 +556,7 @@ test.describe('Dashboard team tab', () => {
     const { page, close } = await openTeamTab(browser, team);
     const acme = orgCard(page, 'Acme');
     await expect(acme.getByRole('group', { name: 'Your role' })).toContainText('Admin');
-    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(teamsOn ? 1 : 0);
+    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(1);
     await expect(acme.getByRole('button', { name: 'Buy Team' })).toHaveCount(1);
     await expect(acme.getByRole('button', { name: /^Remove / })).toHaveCount(0);
     await expect(acme.getByRole('button', { name: /^Make / })).toHaveCount(0);
@@ -632,19 +629,13 @@ test.describe('Dashboard team tab', () => {
     await close();
   });
 
-  test('an owner an admin has not flagged sees no invites while the teams flag is off', async ({
-    browser,
-  }) => {
-    test.skip(teamsOn, 'the teams flag is on');
+  test('an existing team keeps its invites when its owner cannot own a team', async ({ browser }) => {
     const team = acmeTeam('owner');
     team.profiles[0]!.can_own_team = false;
     const { page, close } = await openTeamTab(browser, team);
     const acme = orgCard(page, 'Acme');
-    await expect(acme.getByRole('list', { name: 'Members' })).toContainText('Mia Member');
-    await expect(acme.getByRole('list', { name: 'Pending invites' })).toHaveCount(0);
-    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(0);
-    await expect(acme.getByRole('button', { name: 'Generate invite link' })).toHaveCount(0);
-    await expect(acme).not.toContainText(/invite/i);
+    await expect(acme.getByRole('list', { name: 'Pending invites' })).toBeVisible();
+    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(1);
     await close();
   });
 

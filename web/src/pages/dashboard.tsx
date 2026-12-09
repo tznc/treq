@@ -545,8 +545,6 @@ interface MemberProfile {
   id: string;
   email: string | null;
   full_name: string | null;
-  /** Set by an admin: the account may own a team (083_team_owner_flag.sql). */
-  can_own_team: boolean;
 }
 
 interface PendingInvite {
@@ -578,19 +576,10 @@ interface TeamData {
   subscriptions: TeamSubscription[];
   billingOrgIds: Set<string>;
   installations: Installation[];
-  /** Whether this account may create, and so own, a team. */
+  /** Set by an admin (083_team_owner_flag.sql): this account may create a team. */
   canOwnTeam: boolean;
 }
 
-/** A team serves invites when one of its owners may own a team. */
-function teamEnabled(data: TeamData, orgId: string): boolean {
-  return data.memberships.some(
-    (m) =>
-      m.org_id === orgId &&
-      m.role === "owner" &&
-      data.profiles.get(m.user_id)?.can_own_team === true,
-  );
-}
 
 // A to-one embed arrives as one row or null; the untyped client types it as a list.
 function embeddedOrganization(value: unknown): OrgMembership["organizations"] {
@@ -616,10 +605,7 @@ async function loadTeamData(userId: string): Promise<TeamData> {
   const [profiles, me, invites, subscriptions, customers, installations] =
     await Promise.all([
       userIds.length > 0
-        ? supabase
-            .from("profiles")
-            .select("id, email, full_name, can_own_team")
-            .in("id", userIds)
+        ? supabase.from("profiles").select("id, email, full_name").in("id", userIds)
         : Promise.resolve({ data: [] }),
       supabase.from("profiles").select("can_own_team").eq("id", userId).maybeSingle(),
       supabase
@@ -673,18 +659,6 @@ function memberName(profile: MemberProfile | undefined): string {
   return profile?.full_name || profile?.email || "Unknown member";
 }
 
-// Invites ship behind the `teams` build flag (package.json featureFlags),
-// compiled in so users cannot turn it on, and for teams whose owner an admin
-// flagged (profiles.can_own_team). This only hides them: the organizations
-// function still serves invites.
-function useInvitesEnabled(): boolean {
-  const { siteConfig } = useDocusaurusContext();
-  const flags = siteConfig.customFields?.featureFlags as
-    | { teams?: boolean }
-    | undefined;
-  return Boolean(flags?.teams);
-}
-
 function OrganizationCard({
   org,
   userId,
@@ -703,7 +677,6 @@ function OrganizationCard({
   const isOwner = myRole === "owner";
   // Owners and admins manage the team's billing account and its invites.
   const isManager = isOwner || myRole === "admin";
-  const invitesEnabled = useInvitesEnabled() || teamEnabled(data, org.id);
   const ownerCount = members.filter((m) => m.role === "owner").length;
   const invites = data.invites.filter((i) => i.org_id === org.id);
   const subscription = data.subscriptions.find((s) => s.owner_id === org.id);
@@ -972,7 +945,7 @@ function OrganizationCard({
         })}
       </ul>
 
-      {isManager && invitesEnabled && (
+      {isManager && (
         <>
           <div style={styles.teamSubheading}>Pending invites</div>
           {invites.length === 0 ? (
