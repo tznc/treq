@@ -17,15 +17,18 @@ pub type RunAction = Rc<dyn Fn(MenuAction, &mut App)>;
 fn icon(icon: context_menu::MenuIcon) -> MenuIcon {
   match icon {
     context_menu::MenuIcon::Archive => MenuIcon::Archive,
+    context_menu::MenuIcon::Bot => MenuIcon::Bot,
     context_menu::MenuIcon::Copy => MenuIcon::Copy,
     context_menu::MenuIcon::FolderOpen => MenuIcon::FolderOpen,
     context_menu::MenuIcon::FolderPlus => MenuIcon::FolderPlus,
     context_menu::MenuIcon::FolderSearch => MenuIcon::FolderSearch,
     context_menu::MenuIcon::GitBranch => MenuIcon::GitBranch,
+    context_menu::MenuIcon::Layers => MenuIcon::Layers,
     context_menu::MenuIcon::Link => MenuIcon::Link,
     context_menu::MenuIcon::Pencil => MenuIcon::Pencil,
     context_menu::MenuIcon::RotateCcw => MenuIcon::RotateCcw,
     context_menu::MenuIcon::Settings => MenuIcon::Settings,
+    context_menu::MenuIcon::Terminal => MenuIcon::Terminal,
     context_menu::MenuIcon::Trash => MenuIcon::Trash2,
   }
 }

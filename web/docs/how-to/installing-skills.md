@@ -32,9 +32,9 @@ The trash control in the upper right of the card uninstalls the stored pack. Hov
 
 Creating a workspace copies every installed library skill into:
 
-- `.agents/skills/<skill-name>/` (Codex and Cursor Agent)
+- `.agents/skills/<skill-name>/` (Codex and Cursor Agent, from Cursor, now Grok Build)
 - `.claude/skills/<skill-name>/` (Claude Code)
 
-Treq marks those copies with `.treq-generated`. It does not overwrite a folder that already exists without that marker. Each generated copy also gets its own `.gitignore`, so Git ignores it without changes to your repository's `.gitignore`; user-owned skills remain available to commit.
+Treq marks those copies with `.treq-generated`. It does not overwrite a folder that already exists without that marker. Each generated copy also gets its own `.gitignore`, so Git ignores it without changes to your repository's `.gitignore`. User-owned skills remain available to commit.
 
 Application-level skills copy into workspaces for every repository. Repository-level skills copy only for that repository.

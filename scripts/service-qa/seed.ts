@@ -66,6 +66,21 @@ export async function deleteTestUser(
 }
 
 /**
+ * deleteTestUser for cleanup, where the test may have deleted the user
+ * itself: a missing user (404) is fine. Any other failure is logged, not
+ * thrown, so cleanup cannot mask the test's own error.
+ */
+export async function cleanUpTestUser(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<void> {
+  const { error } = await admin.auth.admin.deleteUser(userId);
+  if (error && error.status !== 404) {
+    console.warn(`cleanup: could not delete test user ${userId}:`, error);
+  }
+}
+
+/**
  * Email/password sign-in returning a fresh anon client that holds the session.
  */
 export async function signInWithEmailPassword(
@@ -120,6 +135,7 @@ export async function linkGithubRepo(
     opts?.repoId ?? Math.floor(Math.random() * 1_000_000_000) + 2_000_000;
   const fullName = opts?.fullName ?? `service-qa/repo-${repoId}`;
   const [owner, name] = fullName.split("/");
+  if (!owner || !name) throw new Error(`linkGithubRepo: fullName must be owner/name, got ${fullName}`);
   const defaultBranch = opts?.defaultBranch ?? "main";
 
   const { error: installError } = await admin

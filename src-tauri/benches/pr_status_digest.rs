@@ -26,6 +26,7 @@ fn caches(count: usize) -> (RepoPrCache, RepoCiCache) {
         merge_state_status: Some("CLEAN".into()),
         is_draft: false,
         body: "x".repeat(2048),
+        review_decision: None,
       }),
     );
     let checks = (0..8)

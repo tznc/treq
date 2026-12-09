@@ -99,10 +99,15 @@ pub fn handle(
       true
     }
     SidebarAction::WorkspaceMenu { id } => {
-      workspace_menu(app, label, backend, &active.path, *id, true, cx)
+      let lead = context_menu::workspace_action_items(
+        *id,
+        snapshot.agent_unavailable.is_none(),
+        snapshot.shell_unavailable.is_none(),
+      );
+      workspace_menu(app, label, backend, &active.path, *id, lead, cx)
     }
     SidebarAction::RepoWorkspaceMenu { repo_path, id } => {
-      workspace_menu(app, label, backend, repo_path, *id, false, cx)
+      workspace_menu(app, label, backend, repo_path, *id, Vec::new(), cx)
     }
     SidebarAction::WorkspacesMenu => {
       let ids = selected_ids(active);
@@ -120,8 +125,13 @@ pub fn handle(
           .into_iter()
           .filter(|w| ids.contains(&w.id))
           .collect();
+        let pr_urls: Vec<String> = selected
+          .iter()
+          .filter_map(|w| pr_url(&repo_path, w))
+          .collect();
         super::defer_main(&app.clone(), move |app| {
-          let items = context_menu::workspaces_items(&selected, &repo_path, editors(&*backend));
+          let items =
+            context_menu::workspaces_items(&selected, &repo_path, &pr_urls, editors(&*backend));
           show(app, &label, backend, items);
         });
       });
@@ -251,30 +261,31 @@ fn editors(host: &dyn ChangesHost) -> EditorApps {
 }
 
 /// `workspaceMenuEntries` for workspace `id` of `repo_path`, which may be
-/// a repository that is not on screen (`archive` false). The workspace
+/// a repository that is not on screen. The workspace
 /// comes from what the window last read; one it has not read (and a remote
 /// repository's, which has no pull request poller) is read off the main
-/// thread, so the menu never waits on the repository or SSH.
+/// thread, so the menu never waits on the repository or SSH. `lead` goes
+/// first.
 fn workspace_menu(
   app: &AppHandle,
   label: &str,
   backend: Arc<Backend>,
   repo_path: &str,
   id: i64,
-  archive: bool,
+  lead: Vec<context_menu::MenuItem>,
   cx: &App,
 ) -> bool {
   let remote = backend.remote(repo_path).is_some();
   if !remote {
     if let Some(workspace) = super::window::workspace(label, repo_path, id, cx) {
       let pr_url = pr_url(repo_path, &workspace);
-      let items = context_menu::workspace_items(
+      let mut items = lead;
+      items.extend(context_menu::workspace_items(
         &workspace,
         repo_path,
         pr_url.as_deref(),
         editors(&*backend),
-        archive,
-      );
+      ));
       show(app, label, backend, items);
       return true;
     }
@@ -291,13 +302,13 @@ fn workspace_menu(
     };
     let pr_url = (!remote).then(|| pr_url(&repo_path, &workspace)).flatten();
     super::defer_main(&app.clone(), move |app| {
-      let items = context_menu::workspace_items(
+      let mut items = lead;
+      items.extend(context_menu::workspace_items(
         &workspace,
         &repo_path,
         pr_url.as_deref(),
         editors(&*backend),
-        archive,
-      );
+      ));
       show(app, &label, backend, items);
     });
   });
@@ -322,12 +333,35 @@ fn pr_url(repo_path: &str, workspace: &Workspace) -> Option<String> {
     .map(|pr| pr.url)
 }
 
+/// The sidebar action a workspace row's agent, shell or stack item stands for.
+fn row_action(action: &MenuAction) -> Option<SidebarAction> {
+  match *action {
+    MenuAction::StartAgent { workspace_id } => Some(SidebarAction::StartAgent {
+      id: Some(workspace_id),
+    }),
+    MenuAction::OpenShell { workspace_id } => Some(SidebarAction::OpenShell {
+      id: Some(workspace_id),
+    }),
+    MenuAction::StackOn { workspace_id } => Some(SidebarAction::Stack {
+      id: Some(workspace_id),
+    }),
+    _ => None,
+  }
+}
+
 /// Opens `items` at the sidebar's last right-click.
 fn show(app: &AppHandle, label: &str, backend: Arc<Backend>, items: Vec<context_menu::MenuItem>) {
-  let run_app = app.clone();
+  let (run_app, run_label) = (app.clone(), label.to_string());
   let entries = menus::entries(
     items,
     std::rc::Rc::new(move |action, cx: &mut App| {
+      if let Some(action) = row_action(&action) {
+        let label = run_label.clone();
+        cx.defer(move |cx| {
+          super::window::sidebar_action(&label, &action, cx);
+        });
+        return;
+      }
       if let Some(action) = menus::run_common(action, &*backend, cx) {
         run(&run_app, backend.clone(), action);
       }

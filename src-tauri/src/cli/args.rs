@@ -238,6 +238,11 @@ mod tests {
       Value::Array(vec![Value::from("a"), Value::from("b")])
     );
     assert_eq!(sub.matches.args["title"].value, Value::Null);
+    assert_eq!(sub.matches.args["exact-branch"].value, Value::Bool(false));
+
+    let matches = parse(["treq", "add", "feat/x", "--exact-branch"]).unwrap();
+    let sub = matches.subcommand.unwrap();
+    assert_eq!(sub.matches.args["exact-branch"].value, Value::Bool(true));
 
     let matches = parse(["treq", "commit", "feat/x", "-m", "msg", "--push"]).unwrap();
     let sub = matches.subcommand.unwrap();

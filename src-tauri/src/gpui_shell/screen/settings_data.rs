@@ -355,7 +355,7 @@ pub fn skill_details(skill: &SkillCatalogEntry) -> Vec<(String, String)> {
 pub const NOTIFY_AGENT_FINISHED: &str = "notify_agent_finished";
 
 /// Each preview feature's title and its page on the website.
-pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 4] = [
+pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 5] = [
   (
     PreviewFeature::SkillsInstallation,
     "Skills installation",
@@ -376,19 +376,40 @@ pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 4] = [
     "Devcontainer environments",
     "/docs/how-to/devcontainer-environments",
   ),
+  (
+    PreviewFeature::CloudSandboxes,
+    "Cloud sandboxes",
+    "/docs/how-to/cloud-workspaces",
+  ),
 ];
 
 /// `MIN_ZOOM`, `MAX_ZOOM` and `ZOOM_STEP`.
 pub const ZOOM: (f32, f32, f32) = (50., 200., 5.);
 
 /// `FONT_SIZE_PRESETS`: size and label.
+/// Medium matches the UI's body text (`Density::Desktop`).
 pub const FONT_SIZES: [(u32, &str); 5] = [
   (10, "Extra small"),
   (12, "Small"),
-  (14, "Medium (default)"),
+  (DEFAULT_FONT_SIZE, "Medium (default)"),
   (16, "Large"),
   (18, "Extra large"),
 ];
+
+pub const DEFAULT_FONT_SIZE: u32 = 13;
+
+/// The stored terminal size snapped to a preset, so the old 14px default
+/// reads as Medium.
+pub fn terminal_preset(stored: Option<&str>) -> u32 {
+  stored
+    .and_then(|v| v.parse::<f32>().ok())
+    .map_or(DEFAULT_FONT_SIZE, |v| nearest_font_size(v.round() as u32))
+}
+
+/// The terminal's unzoomed mono size: a step below its preset's sans size.
+pub fn terminal_font_size(stored: Option<&str>) -> f32 {
+  treq_ui::mono_px(terminal_preset(stored) as f32)
+}
 
 /// `nearestFontSizePreset`: older builds allowed any size from 8 to 32.
 pub fn nearest_font_size(size: u32) -> u32 {
@@ -472,7 +493,7 @@ impl AppFields {
     Self {
       theme,
       zoom: int_in(values, "ui_zoom", ZOOM.0 as u32, ZOOM.1 as u32).unwrap_or(100) as f32,
-      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(14),
+      font_size: int_in(values, "terminal_font_size", 8, 32).unwrap_or(DEFAULT_FONT_SIZE),
       default_model: string(values, "default_model").unwrap_or_default(),
       default_agent: string(values, "default_agent").unwrap_or_default(),
       conflict_marker_style: string(values, "conflict_marker_style")
@@ -753,6 +774,15 @@ pub fn save_repo_settings(
 #[cfg(test)]
 mod save_timing_tests {
   use super::*;
+
+  #[test]
+  fn terminal_size_snaps_to_a_preset() {
+    assert_eq!(terminal_preset(None), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("junk")), DEFAULT_FONT_SIZE);
+    // The old 14px default reads as Medium.
+    assert_eq!(terminal_preset(Some("14")), DEFAULT_FONT_SIZE);
+    assert_eq!(terminal_preset(Some("16")), 16);
+  }
 
   #[test]
   fn preview_features_omit_logs() {

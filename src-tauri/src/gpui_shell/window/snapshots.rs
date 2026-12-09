@@ -59,9 +59,12 @@ pub fn screen(model: &Model, data: &Data) -> Option<ScreenSnapshot> {
 /// The remote dialogs open over the screen (`gpuiRemoteDialogs`).
 fn remote_dialogs(model: &Model, data: &Data) -> Value {
   let remote = &model.remote;
-  let setup = remote.setup.then(|| {
+  // With neither the cloud workspace nor "Your own VM" on, there is nothing to set up.
+  let offers = data.flags.remote_ssh || data.flags.cloud_sandboxes;
+  let setup = (remote.setup && offers).then(|| {
     json!({
       "allowUserManaged": data.flags.remote_ssh,
+      "hideManaged": !data.flags.cloud_sandboxes,
       "screen": remote.setup_screen,
       "registering": remote.registering,
       "registerError": remote.register_error,
@@ -147,11 +150,12 @@ fn view(model: &Model, data: &Data) -> Value {
       "currentBranch": model.default_branch(data),
       "installRequest": model.skill_install,
     }),
-    Page::Github(github) => match github.review {
-      Some(number) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
-      None => json!({
+    Page::Github(github) => match (github.review, model.github_repo(github, data)) {
+      (Some(number), repo) => json!({"kind": "prReview", "repoPath": repo, "prNumber": number}),
+      (None, repo) => json!({
         "kind": "github",
         "repoPath": repo,
+        "repos": model.project_repos(data),
         "tab": if github.tab == GithubTab::Issues { "issues" } else { "prs" },
         "filter": github.filter,
         "selected": github.selected,
@@ -233,9 +237,16 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
   let repo = model.repo();
   let workspace = model.selected_workspace(data);
   let home_branch = model.default_branch(data);
+  let default_branch = data
+    .repo_default_branch(repo)
+    .filter(|b| !b.is_empty())
+    .unwrap_or_else(|| "main".into());
   let view = &model.view;
-  let committed_toggle =
-    workspace.is_some_and(crate::gpui_shell::screen::workspace_data::has_committed_changes);
+  // Home has commits of its own only off the default branch.
+  let committed_toggle = match workspace {
+    Some(w) => crate::gpui_shell::screen::workspace_data::has_committed_changes(w, &default_branch),
+    None => data.home_off_default_branch(repo),
+  };
   let source = workspace.map_or(HOME_MOVE_ENDPOINT, |w| w.branch_name.as_str());
   let move_targets: Vec<Value> = std::iter::once(json!({
     "branch": HOME_MOVE_ENDPOINT,
@@ -259,6 +270,7 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
     "repoPath": repo,
     "workspaceId": workspace.map(|w| w.id),
     "homeBranch": home_branch,
+    "defaultBranch": default_branch,
     "homeRef": data.home_ref(repo),
     "tab": view.tab.value(),
     "retargeting": false,
@@ -505,7 +517,7 @@ mod tests {
     *,
   };
   use crate::{
-    core::repo::RepoBranch,
+    core::{repo::RepoBranch, supporting_repos::SupportingRepo},
     gpui_shell::{native::NativeEvent, overlay::OverlayView, screen::View, window::model::Effect},
   };
 
@@ -528,6 +540,23 @@ mod tests {
       },
     );
     data
+  }
+
+  #[test]
+  fn the_workspace_route_carries_the_repo_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        default_branch: Some(Some("master".into())),
+        ..RepoRead::default()
+      },
+    );
+    let snapshot = screen(&Model::new(Some("/repo".into())), &data).unwrap();
+    let View::Workspace(route) = snapshot.view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.default_branch(), "master");
   }
 
   #[test]
@@ -598,6 +627,28 @@ mod tests {
   }
 
   #[test]
+  fn the_home_repository_offers_the_committed_toggle_off_the_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        branch: Some(Some(RepoBranch {
+          current_branch: Some("feat/outside".into()),
+          display_ref: "feat/outside".into(),
+          is_detached: false,
+        })),
+        default_branch: Some(Some("main".into())),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let View::Workspace(route) = screen(&model, &data).unwrap().view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.show_committed, Some(true));
+  }
+
+  #[test]
   fn the_home_route_carries_the_ref_the_sidebar_shows() {
     let mut data = data();
     data.apply(
@@ -638,6 +689,40 @@ mod tests {
     };
     assert_eq!(route.repo_path, None);
     assert_eq!(route.install_request.as_deref(), Some("anthropic/pdf"));
+  }
+
+  #[test]
+  fn the_github_route_lists_the_projects_repositories() {
+    let mut data = data();
+    data.set_supporting(vec![
+      SupportingRepo {
+        path: "/docs".into(),
+        exists: true,
+      },
+      SupportingRepo {
+        path: "/gone".into(),
+        exists: false,
+      },
+    ]);
+    let mut model = Model::new(Some("/repo".into()));
+    model.open_github();
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo");
+    assert_eq!(route.repos, vec!["/repo".to_string(), "/docs".to_string()]);
+    if let Page::Github(github) = &mut model.page {
+      github.repo = Some("/docs".into());
+    }
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/docs");
+    data.set_supporting(Vec::new());
+    let View::Github(route) = screen(&model, &data).unwrap().view else {
+      panic!("not GitHub");
+    };
+    assert_eq!(route.repo_path, "/repo", "a removed repository falls back");
   }
 
   #[test]
@@ -840,11 +925,28 @@ mod tests {
     model.remote.setup = true;
     model.remote.terminal = true;
     model.remote.ambiguous = Some("lost".into());
-    let remote = screen(&model, &Data::default()).unwrap().remote;
+    let mut data = Data::default();
+    data.flags.cloud_sandboxes = true;
+    let remote = screen(&model, &data).unwrap().remote;
     assert!(remote.setup.is_some());
     let terminal = remote.terminal.unwrap();
     assert_eq!(terminal.workspace_id, "root");
     assert_eq!(remote.ambiguous.as_deref(), Some("lost"));
+  }
+
+  #[test]
+  fn hides_the_cloud_workspace_in_setup_without_cloud_sandboxes() {
+    let mut model = remote_model();
+    model.remote.setup = true;
+    let with = |remote_ssh| {
+      let mut data = Data::default();
+      data.flags.remote_ssh = remote_ssh;
+      data
+    };
+    let setup = screen(&model, &with(true)).unwrap().remote.setup.unwrap();
+    assert!(setup.hide_managed);
+    // Neither path is on: the dialog has nothing to offer.
+    assert!(screen(&model, &with(false)).unwrap().remote.setup.is_none());
   }
 
   #[test]

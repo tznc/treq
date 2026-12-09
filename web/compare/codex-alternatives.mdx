@@ -1,0 +1,91 @@
+---
+sidebar_position: 41
+title: Best Codex Alternatives (2026)
+description: OpenAI Codex alternatives compared on price, models, license and sandboxing, from Claude Code and OpenCode to Copilot CLI, Grok Build and Aider.
+---
+
+# Best Codex Alternatives
+
+_Codex is open source, sandboxed by default and included in every ChatGPT plan. An alternative earns its place by offering other models, another editor, or a plan you already pay for._
+
+Codex is OpenAI's [coding agent](/learn/concepts/ai-engineering/coding-agents). It ships as the Apache 2.0 Codex CLI, an IDE extension, Codex Cloud, and inside the ChatGPT desktop, web and mobile apps. It runs OpenAI models. People look for an alternative when they want Claude or Gemini models, model choice per task, or an agent that comes with their Copilot or Google plan. Every price and product fact below was checked on the vendor's own site as of December 4, 2026. Sources are listed at the end.
+
+## Decision Table
+
+| Tool | License | Entry price | Models | Sandbox by default | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| Codex CLI | Apache 2.0 | Every ChatGPT plan, including Free | OpenAI models, GPT-6.2 Astra and Sol recommended | Yes | You use ChatGPT and want safe defaults |
+| Claude Code | Proprietary | Claude Pro, $20 per month billed monthly | Claude only, Opus 5.5 by default | No, opt in | You want Claude models |
+| OpenCode | MIT | Free with your own provider. OpenCode Go from $10 per month | 200+ providers, ChatGPT sign-in, local models | No | You want open source and any model |
+| GitHub Copilot CLI | Proprietary | Included in Copilot Free. Pro is $10 per month | Claude, GPT, Gemini and other models, or your own provider | Not checked | Your team buys Copilot |
+| Grok Build, formerly Cursor | Proprietary | Free tier. Plus at $8 per month | Grok and Composer. Third-party models from Premium up | Not checked | You want an editor with an agent |
+| Antigravity CLI | No source published | Free for individuals with Gemini 4 Hydrogen | Gemini 4 models. Claude Sonnet 5.5 and Opus 5.5 on Google AI Pro and Ultra | Not checked | You want Gemini models |
+| Aider | Apache 2.0 | Free with your own provider | Almost any model, including local | Not documented | You want each edit as a git commit |
+
+"Not checked" means this page did not verify the default on the vendor's site. "Not documented" means the vendor's docs do not describe one.
+
+## Treq Runs Codex Alongside the Others
+
+[Treq](/) is not a Codex replacement. It is a free, open source desktop app that runs coding agents in separate [workspaces](/docs/concepts/workspaces), and it can start Codex, Claude Code, Cursor Agent, GitHub Copilot CLI, Devin and Gemini CLI. If you are deciding whether to leave Codex, give the same task to Codex and to Claude Code in two Treq workspaces and review both diffs.
+
+## 1. Claude Code
+
+Claude Code is Anthropic's agent. It runs in the terminal, VS Code, JetBrains, a desktop app and the browser. Claude Pro costs $20 per month billed monthly, Max $100 and Ultra $200, and the free Claude plan does not include Claude Code. It defaults to Claude Opus 5.5 on paid plans and the Anthropic API, and it can also run through Amazon Bedrock, Google Cloud or Microsoft Foundry.
+
+The trade is safety defaults for model choice. Codex sandboxes commands out of the box. Claude Code's sandbox is off until you enable it, with Seatbelt on macOS and bubblewrap on Linux and WSL2, and native Windows has none. See [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx) and [Claude Code Alternatives](./claude-code-alternatives.mdx).
+
+## 2. OpenCode
+
+OpenCode is an MIT-licensed agent with a terminal UI, desktop and mobile apps and an SDK. It is the closest open source match to Codex CLI, with one difference that matters: it is not tied to one vendor. It reaches 200+ providers through models.dev and runs local models. You can even sign in with ChatGPT Plus or Pro, so you keep your OpenAI subscription and gain the option to switch.
+
+OpenCode allows every action by default except `.env` reads, and its shell runs with your user's full access. Coming from Codex, that is a step down in isolation. Add deny rules or a container. See [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx).
+
+## 3. GitHub Copilot CLI
+
+Copilot CLI comes with Copilot Free, Pro at $10, Pro+ at $39 and Max at $100 per user per month. One plan reaches several vendors: the list includes OpenAI's GPT-6.2 Sol and GPT-5.3-Codex, Claude Opus 5.5 and Sonnet 5.5, and Gemini 4 Neon. Usage draws on GitHub AI Credits at a per-model rate.
+
+It also takes your own OpenAI-compatible, Azure or Anthropic endpoint, including local models through Ollama or vLLM. Run it headless with `copilot -p`, like `codex exec`.
+
+## 4. Grok Build, Formerly Cursor
+
+Cursor was renamed Grok Build on November 30, 2026, and the editor became the Grok Build desktop app. Plus at $8 per month runs only Grok 4.7, 4.6, 4.5 and Composer 2.5. Premium at $30, Super at $100 and Ultra at $200 add third-party models at API list price. See [Cursor vs Claude Code](./cursor-vs-claude-code.mdx), which also covers Codex vs Cursor.
+
+## 5. Antigravity CLI
+
+Antigravity CLI is Google's terminal agent for individuals. The free plan runs Gemini 4 Hydrogen. Google AI Pro and Ultra add Gemini 4 Neon and Carbon, plus Claude Sonnet 5.5 and Opus 5.5. Business plans through Google Cloud start at $30 per seat per month. See [Claude Code vs Gemini CLI and Antigravity CLI](./claude-code-vs-gemini-cli.mdx).
+
+## 6. Aider
+
+Aider is an Apache 2.0 terminal agent that connects to almost any model, including local ones. It commits each change with a generated message, so the git log records every step the agent took.
+
+## How to Choose
+
+- **You want Claude models.** Claude Code, or Copilot CLI if you would rather keep several vendors in one plan.
+- **You want open source like Codex CLI, without the vendor lock.** OpenCode or Aider.
+- **Your company pays for Copilot or Google AI.** Copilot CLI or Antigravity CLI cost nothing extra.
+- **You want an editor.** Grok Build, the former Cursor, or keep Codex and use its IDE extension.
+- **You run agents unattended.** Stay on Codex, or give any other agent a container or a [cloud sandbox](./sandbox-providers-for-coding-agents.mdx).
+
+[Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares every current terminal agent in one table.
+
+## Running Several Agents at Once
+
+Agents that share one checkout overwrite each other's work. Give each agent its own git worktree. [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx) compares the apps that set this up for you.
+
+## Sources
+
+Checked December 4, 2026:
+
+- Codex: [overview](https://learn.chatgpt.com/docs), [pricing](https://learn.chatgpt.com/docs/pricing), [models](https://learn.chatgpt.com/docs/models), [sandboxing](https://learn.chatgpt.com/docs/sandboxing), [repository](https://github.com/openai/codex)
+- Claude Code: [pricing](https://claude.com/pricing), [overview](https://code.claude.com/docs/en/overview), [model configuration](https://code.claude.com/docs/en/model-config), [sandboxing](https://code.claude.com/docs/en/sandboxing)
+- OpenCode: [home page](https://opencode.ai), [permissions](https://opencode.ai/docs/permissions/)
+- GitHub Copilot: [plans](https://github.com/features/copilot/plans), [about Copilot CLI](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)
+- Grok Build: [pricing](https://grok.com/pricing), [models and pricing](https://docs.grok.com/build/agents-window/models-and-pricing), [rename announcement](https://forum.cursor.com/t/cursor-is-now-grok-build/179623)
+- Antigravity: [pricing](https://antigravity.google/pricing)
+- Aider: [repository](https://github.com/Aider-AI/aider)
+
+## Next Steps
+
+- [Claude vs GPT for Coding](./claude-vs-gpt-for-coding.mdx): the models behind Claude Code and Codex
+- [Best LLM for Coding](./best-llms-for-coding-agents.mdx): which model to put behind whichever agent you pick
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges

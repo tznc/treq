@@ -269,7 +269,7 @@ fn browser(form: &Form, react: &ActionSink, p: &Palette) -> ObservedElement<gpui
           d.child(ui::icon(theme::ICON_CHEVRON_RIGHT, 12., p.muted_foreground))
         })
         .child(
-          ui::text(div(), TextSize::Sm)
+          ui::text(div(), TextSize::Code)
             .selector(format!("remote-browse-crumb-{i}"))
             .role(gpui::Role::Button)
             .aria_label(format!("Go to {path}"))

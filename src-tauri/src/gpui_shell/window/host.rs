@@ -441,6 +441,7 @@ impl WindowHost for Backend {
       linear: feature_preview::is_enabled(db, PreviewFeature::LinearIntegration),
       logs: true,
       remote_ssh: feature_preview::is_enabled(db, PreviewFeature::RemoteSsh),
+      cloud_sandboxes: feature_preview::is_enabled(db, PreviewFeature::CloudSandboxes),
     })
   }
 

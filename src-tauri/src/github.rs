@@ -24,6 +24,10 @@ pub struct PrInfo {
   /// The PR description, markdown. Empty when the PR has none.
   #[serde(default)]
   pub body: String,
+  /// GitHub's `reviewDecision`: `APPROVED`, `CHANGES_REQUESTED`,
+  /// `REVIEW_REQUIRED`, or `None` without branch protection.
+  #[serde(default)]
+  pub review_decision: Option<String>,
 }
 
 /// Parse owner/repo from a GitHub remote URL in SSH or HTTPS form.
@@ -361,7 +365,7 @@ const ETXTBSY: i32 = 26;
 /// for good.
 const GH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-fn spawn_with_etxtbsy_retry(
+pub(crate) fn spawn_with_etxtbsy_retry(
   mut cmd: std::process::Command,
 ) -> Result<std::process::Output, String> {
   use std::process::Stdio;
@@ -470,9 +474,12 @@ fn run_gh_with_stdin(
   // Separate thread: a large body must not deadlock against gh's output pipes.
   let writer = std::thread::spawn(move || pipe.write_all(&data));
   let output = wait_with_deadline(child, GH_TIMEOUT)?;
-  let written = writer
-    .join()
-    .map_err(|_| "gh stdin writer panicked".to_string())?;
+  let written = writer.join().map_err(|payload| {
+    format!(
+      "gh stdin writer panicked: {}",
+      crate::telemetry::panic_message(payload.as_ref())
+    )
+  })?;
   // Broken pipe: gh exited unread; on failure check_gh_output reports gh's error.
   match written {
     Err(e) if output.status.success() && e.kind() != std::io::ErrorKind::BrokenPipe => {
@@ -485,7 +492,7 @@ fn run_gh_with_stdin(
 pub const GH_NOT_AUTHENTICATED: &str =
   "gh is not authenticated. Run `gh auth login` in a terminal, then try again.";
 
-fn check_gh_output(output: std::process::Output) -> Result<Vec<u8>, String> {
+pub(crate) fn check_gh_output(output: std::process::Output) -> Result<Vec<u8>, String> {
   if output.status.success() {
     Ok(output.stdout)
   } else {
@@ -1134,7 +1141,7 @@ pub fn gh_pr_file_impl(
 pub(crate) const REPLY_THREAD_MUTATION: &str = "mutation($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $threadId, body: $body}) { comment { id } } }";
 
 /// `gh api` exits 0 on GraphQL-level errors, so check the `errors` field.
-fn check_graphql_errors(bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn check_graphql_errors(bytes: &[u8]) -> Result<(), String> {
   let value: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
   match value.get("errors").and_then(|e| e.as_array()) {
     Some(errors) if !errors.is_empty() => Err(
@@ -1390,7 +1397,7 @@ pub enum GhMergeMethod {
 }
 
 impl GhMergeMethod {
-  fn flag(self) -> &'static str {
+  pub(crate) fn flag(self) -> &'static str {
     match self {
       GhMergeMethod::Merge => "--merge",
       GhMergeMethod::Squash => "--squash",
@@ -1859,6 +1866,8 @@ pub fn get_pr_info_via_gh_impl(
     is_draft: bool,
     #[serde(default)]
     body: String,
+    #[serde(default)]
+    review_decision: Option<String>,
   }
 
   let mut cmd = std::process::Command::new(gh_path);
@@ -1868,7 +1877,7 @@ pub fn get_pr_info_via_gh_impl(
       "pr",
       "view",
       "--json",
-      "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body",
+      "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision",
       "--",
       branch_name,
     ])
@@ -1900,6 +1909,7 @@ pub fn get_pr_info_via_gh_impl(
     merge_state_status: raw.merge_state_status,
     is_draft: raw.is_draft,
     body: raw.body,
+    review_decision: raw.review_decision,
   }))
 }
 
@@ -1907,7 +1917,7 @@ pub fn get_pr_info_via_gh_impl(
 /// may have a branch's PR beyond the page; see [`PrListing::truncated`].
 const PR_LIST_LIMIT: usize = 100;
 
-const PR_LIST_JSON_FIELDS: &str = "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,isCrossRepository,headRepositoryOwner,statusCheckRollup,body";
+const PR_LIST_JSON_FIELDS: &str = "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,isCrossRepository,headRepositoryOwner,statusCheckRollup,body,reviewDecision";
 
 /// One `statusCheckRollup` entry: a check run or a commit status.
 #[derive(serde::Deserialize)]
@@ -1989,6 +1999,8 @@ struct GhListedPr {
   status_check_rollup: Option<Vec<GhRollupEntry>>,
   #[serde(default)]
   body: String,
+  #[serde(default)]
+  review_decision: Option<String>,
 }
 
 /// The PR and rolled-up CI status of each head branch in a `gh pr list` page.
@@ -2047,6 +2059,7 @@ fn parse_pr_list_for(stdout: &[u8], fork_owner: Option<&str>) -> Result<PrListin
         merge_state_status: pr.merge_state_status,
         is_draft: pr.is_draft,
         body: pr.body,
+        review_decision: pr.review_decision,
       };
       (branch, (info, ci))
     })
@@ -2153,6 +2166,12 @@ pub struct GhReviewThread {
   /// First line of a multi-line comment; `None` for a single line.
   #[serde(default)]
   pub start_line: Option<i64>,
+  /// The line and first line the thread had when it was left, which an
+  /// outdated thread keeps after `line` goes away.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub original_line: Option<i64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub original_start_line: Option<i64>,
   pub diff_side: String,
   pub comments: Vec<GhReviewComment>,
 }
@@ -2169,6 +2188,8 @@ pub(crate) const REVIEW_THREADS_QUERY: &str = r#"query($owner: String!, $repo: S
           path
           line
           startLine
+          originalLine
+          originalStartLine
           diffSide
           comments(first: 50) {
             nodes {
@@ -2239,6 +2260,10 @@ struct GqlReviewThread {
   line: Option<i64>,
   #[serde(rename = "startLine", default)]
   start_line: Option<i64>,
+  #[serde(rename = "originalLine", default)]
+  original_line: Option<i64>,
+  #[serde(rename = "originalStartLine", default)]
+  original_start_line: Option<i64>,
   #[serde(rename = "diffSide")]
   diff_side: String,
   comments: GqlCommentsConnection,
@@ -2290,6 +2315,8 @@ impl GqlResponse {
         path: node.path,
         line: node.line,
         start_line: node.start_line,
+        original_line: node.original_line,
+        original_start_line: node.original_start_line,
         diff_side: node.diff_side,
         comments: node
           .comments
@@ -2544,6 +2571,22 @@ mod tests {
   }
 
   #[test]
+  fn pr_list_reads_review_decision() {
+    let approved = listed_pr(3, "feat/a", "OPEN", false, "[]")
+      .replace("\"isDraft\"", "\"reviewDecision\":\"APPROVED\",\"isDraft\"");
+    let json = format!(
+      "[{approved},{}]",
+      listed_pr(4, "feat/b", "OPEN", false, "[]")
+    );
+    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    assert_eq!(
+      listing.by_branch["feat/a"].0.review_decision.as_deref(),
+      Some("APPROVED")
+    );
+    assert_eq!(listing.by_branch["feat/b"].0.review_decision, None);
+  }
+
+  #[test]
   fn pr_list_keeps_fork_prs_from_our_own_fork() {
     let mine = listed_pr(11, "feat/d", "OPEN", true, "[]").replace(
       "\"isCrossRepository\"",
@@ -2712,6 +2755,8 @@ mod tests {
       path: "a.rs".into(),
       line: Some(4),
       start_line: None,
+      original_line: None,
+      original_start_line: None,
       diff_side: "RIGHT".into(),
       comments: vec![GhReviewComment {
         author_id: None,
@@ -3020,7 +3065,7 @@ mod tests {
     let expected_dir = expected_dir.display();
     let script = format!(
       r#"test "$PWD" = "{expected_dir}" || exit 8
-test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat" || exit 9
+test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat" || exit 9
 echo '{{"number":42,"title":"My PR","state":"OPEN","url":"https://github.com/o/r/pull/42","headRefName":"feat","baseRefName":"main","mergeStateStatus":null,"isDraft":false}}'"#,
     );
     let gh_path = write_fake_gh(&bin_dir, &script);
@@ -3041,7 +3086,7 @@ echo '{{"number":42,"title":"My PR","state":"OPEN","url":"https://github.com/o/r
     let bin_dir = TempDir::new().unwrap();
     let gh_path = write_fake_gh(
       &bin_dir,
-      r#"test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- --web" || exit 9
+      r#"test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- --web" || exit 9
 echo 'no pull requests found for branch "--web"' >&2
 exit 1"#,
     );
@@ -4056,6 +4101,32 @@ echo '[{"name":"build","bucket":"pass","link":"https://x/1"}]'"#,
 
   #[test]
   #[cfg(unix)]
+  fn test_gh_list_pr_review_threads_maps_an_outdated_threads_original_lines() {
+    let bin_dir = TempDir::new().unwrap();
+    let response = serde_json::json!({
+        "data": {"repository": {"pullRequest": {"reviewThreads": {
+            "pageInfo": {"hasNextPage": false, "endCursor": null},
+            "nodes": [{
+                "id": "PRRT_1", "isResolved": false, "isOutdated": true,
+                "path": "a.rs", "line": null, "originalLine": 7, "originalStartLine": 5,
+                "diffSide": "RIGHT",
+                "comments": {"nodes": []}
+            }]
+        }}}}
+    });
+    let script = format!("cat <<'EOF'\n{response}\nEOF\n");
+    let gh_path = write_fake_gh(&bin_dir, &script);
+
+    let threads =
+      gh_list_pr_review_threads_impl(&gh_path, "owner", "repo", 1, "/usr/bin:/bin").unwrap();
+
+    assert_eq!(threads[0].line, None);
+    assert_eq!(threads[0].original_line, Some(7));
+    assert_eq!(threads[0].original_start_line, Some(5));
+  }
+
+  #[test]
+  #[cfg(unix)]
   fn test_gh_list_pr_review_threads_defaults_deleted_author_to_ghost() {
     let bin_dir = TempDir::new().unwrap();
     let response = serde_json::json!({
@@ -4585,11 +4656,11 @@ echo '{"viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":false,"squashMer
     let log = repo_dir.path().join("edits.log");
     let script = format!(
       r#"case "$*" in
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/open")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/open")
     echo '{{"number":8,"title":"Open","state":"OPEN","url":"u","headRefName":"feat/open","baseRefName":"feat/parent","mergeStateStatus":null,"isDraft":false}}' ;;
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/closed")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/closed")
     echo '{{"number":9,"title":"Closed","state":"CLOSED","url":"u","headRefName":"feat/closed","baseRefName":"feat/parent","mergeStateStatus":null,"isDraft":false}}' ;;
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/none")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/none")
     echo 'no pull requests found for branch "feat/none"' >&2; exit 1 ;;
   "pr edit"*) echo "$*" >> {log} ;;
   *) exit 9 ;;

@@ -1,0 +1,84 @@
+---
+sidebar_position: 44
+title: Best GitHub Copilot Alternatives (2026)
+description: GitHub Copilot alternatives compared on price and models, from Claude Code and Codex to Grok Build, formerly Cursor, Zed, Devin Desktop and Kiro.
+---
+
+# Best GitHub Copilot Alternatives
+
+_Copilot already reaches several vendors' models from one plan. Alternatives win on a different editor, a vendor's own agent, or an open source tool._
+
+GitHub Copilot covers completions and chat in VS Code, Visual Studio, JetBrains IDEs, Xcode, Vim, Neovim, Zed and Eclipse. It adds Copilot CLI in the terminal and a coding agent that you assign work to and that returns a pull request. Plans are Free, Pro at $10, Pro+ at $39 and Max at $100 per user per month, and usage draws on GitHub AI Credits. [GitHub Copilot pricing](/learn/guides/github-copilot-pricing) breaks down each plan's credits and what the coding agent spends. People look for an alternative when they want a different editor, a deeper agent for one vendor's models, or open source code. Every price and product fact below was checked on the vendor's own site as of December 4, 2026. Sources are listed at the end.
+
+## Decision Table
+
+| Tool | Form | Entry price | Models | Pick it if |
+| --- | --- | --- | --- | --- |
+| GitHub Copilot | Editor extensions, Copilot CLI, coding agent | Free. Pro at $10 per month | Claude, GPT, Gemini, Grok and others, or your own key | You live on GitHub and want one plan for many models |
+| Claude Code | Terminal agent, IDE extensions, desktop app, web | Claude Pro, $20 per month billed monthly | Claude only, Opus 5.5 by default | You mostly use Claude models |
+| Codex | CLI, IDE extension, Codex Cloud, ChatGPT apps | Every ChatGPT plan, including Free | OpenAI models, GPT-6.2 Astra and Sol recommended | You already pay for ChatGPT |
+| Grok Build, formerly Cursor | Desktop editor and terminal agent | Free tier. Plus at $8 per month | Grok and Composer. Third-party models from Premium up at API list price | You want an AI-first editor |
+| Zed | Open source editor | Free with your own keys or external agents. Pro at $10 per month | Zed-hosted models, your own keys, or external agents | You want an open source editor |
+| Devin Desktop, formerly Windsurf | Desktop editor with an agent command center | Free tier. Pro at $20 per month | Model access by plan, plus external agents through ACP | You want to manage several agents from the editor |
+| Kiro | Editor and CLI | Free tier. Pro at $20 per user per month | Auto routing across Claude, GPT, Grok and open-weight models | You want one plan for an editor and a CLI |
+| OpenCode | Open source terminal agent | Free with your own provider | 200+ providers, Copilot sign-in, local models | You want open source and any model |
+
+## Treq Runs Copilot CLI Alongside the Others
+
+[Treq](/) is a free, open source desktop app that runs coding agents in separate [workspaces](/docs/concepts/workspaces). It can start GitHub Copilot CLI, Claude Code, Codex, Cursor Agent, Devin and Gemini CLI. Treq starts Copilot CLI with `--allow-all-tools`, so read the [agent sessions](/docs/concepts/agent-sessions) page before you use it. Running Copilot CLI and Claude Code side by side on one task shows you whether a switch is worth it.
+
+## 1. Claude Code
+
+Claude Code is Anthropic's agent for the terminal, VS Code, JetBrains, a desktop app and the browser. It comes with Claude Pro at $20 per month billed monthly, Max at $100 and Ultra at $200, and defaults to Claude Opus 5.5. Copilot also offers Claude Opus 5.5 and Sonnet 5.5, so the difference is the agent around the model, not access to it. See [Claude Code Alternatives](./claude-code-alternatives.mdx).
+
+## 2. Codex
+
+Codex is OpenAI's agent: the Apache 2.0 Codex CLI, an IDE extension, Codex Cloud and the ChatGPT apps. Every ChatGPT plan includes it, from Free and Go at $8 to Plus at $20 and Pro from $100 per month. Codex CLI sandboxes commands by default. See [Codex Alternatives](./codex-alternatives.mdx).
+
+## 3. Grok Build, Formerly Cursor
+
+Cursor was renamed Grok Build on November 30, 2026, and its editor became the Grok Build desktop app. Plus at $8 per month runs Grok 4.7, 4.6, 4.5 and Composer 2.5 only. Claude and Gemini models come from Premium at $30 per month up, billed at API list price on top of the plan. That makes multi-vendor use more expensive than in Copilot. See [Cursor Alternatives](./cursor-alternatives.mdx).
+
+## 4. Zed
+
+Zed is an open source editor, licensed mainly under GPL-3.0, for macOS, Linux and Windows. The free plan allows unlimited use with your own keys or external agents, and Zed lists Copilot, Claude Agent, Codex and OpenCode among the agents it can host. You can switch editors and keep Copilot as the agent.
+
+## 5. Devin Desktop, Formerly Windsurf
+
+Cognition renamed Windsurf to Devin Desktop on June 2, 2026. The editor stays compatible with VS Code extensions and keybindings, and runs external agents such as Codex, Claude Agent and OpenCode through the Agent Client Protocol. Plans are Free, Pro at $20, Max at $200 and Teams at $80 per month. For Devin's cloud agent rather than its editor, see [Devin Alternatives](./devin-alternatives.mdx).
+
+## 6. Kiro
+
+Kiro is an editor and a CLI on one subscription, from Free with 50 credits to Pro at $20 and Power at $200 per user per month. Teams pay $20 per seat with 500 credits each. Paid plans reach several Claude models, GPT-5.6, Grok 4.7 and open-weight models.
+
+## 7. OpenCode
+
+OpenCode is an MIT-licensed terminal agent that connects to 200+ providers and local models. It accepts a GitHub Copilot sign-in, so you can keep your Copilot plan and use OpenCode as the agent. It allows every action by default, so add deny rules. See [OpenCode Alternatives](./opencode-alternatives.mdx).
+
+## How to Choose
+
+- **You want to keep many vendors on one bill.** Stay on Copilot, or try Kiro if you also want a new editor.
+- **You want the vendor's own agent.** Claude Code for Claude, Codex for OpenAI.
+- **You want a different editor.** Grok Build, Zed or Devin Desktop. Zed and Devin Desktop can still run Copilot or Codex as the agent.
+- **You want open source.** OpenCode, Codex CLI or Zed.
+
+[Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares Copilot CLI with every other terminal agent.
+
+## Sources
+
+Checked December 4, 2026:
+
+- GitHub Copilot: [features](https://github.com/features/copilot), [plans](https://github.com/features/copilot/plans), [about Copilot CLI](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)
+- Claude Code: [pricing](https://claude.com/pricing), [overview](https://code.claude.com/docs/en/overview), [model configuration](https://code.claude.com/docs/en/model-config)
+- Codex: [overview](https://learn.chatgpt.com/docs), [pricing](https://learn.chatgpt.com/docs/pricing), [sandboxing](https://learn.chatgpt.com/docs/sandboxing)
+- Grok Build: [pricing](https://grok.com/pricing), [models and pricing](https://docs.grok.com/build/agents-window/models-and-pricing), [rename announcement](https://forum.cursor.com/t/cursor-is-now-grok-build/179623)
+- Zed: [pricing](https://zed.dev/pricing), [external agents](https://zed.dev/docs/ai/external-agents), [repository](https://github.com/zed-industries/zed)
+- Devin Desktop: [rename announcement](https://devin.ai/blog/windsurf-is-now-devin-desktop), [pricing](https://devin.ai/pricing)
+- Kiro: [pricing](https://kiro.dev/pricing/)
+- OpenCode: [home page](https://opencode.ai), [permissions](https://opencode.ai/docs/permissions/)
+
+## Next Steps
+
+- [Treq vs GitHub Stacked PRs](./treq-vs-github-stacked-prs.mdx): stacking agent work before and after it reaches GitHub
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges

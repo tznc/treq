@@ -3,7 +3,7 @@
 // adds up most) and inside vim.
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -37,7 +37,7 @@ test("terminal-cursor: on its cell at 80%, 100% and 150% zoom", async ({
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.getByRole("button", { name: "Maximize" }).first().click();
   await settle(page, 1000);

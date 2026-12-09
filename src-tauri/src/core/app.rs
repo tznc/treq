@@ -224,6 +224,7 @@ pub fn init_deferring_rebase(repo_path: &str) -> Result<bool, InitError> {
 /// rebase pass alone compares against local targets, which only this moves.
 /// Errs with the fetch error after rebasing onto the local targets.
 pub fn sync_with_remote(repo_path: &str, conflict_style: &str) -> Result<(), String> {
+  let _syncing = crate::core::remote_sync::start(repo_path);
   let workspaces = local_db::get_workspaces(repo_path)?;
   let fetched = jj::jj_git_fetch(repo_path).map_err(|e| e.to_string());
   if fetched.is_ok() {
