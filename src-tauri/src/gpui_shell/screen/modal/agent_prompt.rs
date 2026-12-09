@@ -636,6 +636,7 @@ impl AgentPromptView {
       repo_path: self.route.repo_path.clone(),
       workspace_id: self.selected,
       workspace_path: self.working_directory(),
+      linked: Vec::new(),
       query: String::new(),
     };
     let host: std::sync::Arc<dyn code_data::CodeHost> = self.env.host.clone();
@@ -643,8 +644,8 @@ impl AgentPromptView {
     let picker = cx.new(|cx| FilePicker::new(host, scope, dark, cx));
     self._subscriptions.push(
       cx.subscribe(&picker, |view, _, event: &FilePickerEvent, cx| {
-        if let FilePickerEvent::Selected(path) = event {
-          view.insert = Some(format!("@{path} "));
+        if let FilePickerEvent::Selected(hit) = event {
+          view.insert = Some(format!("@{} ", hit.path));
         }
         view.file_picker = None;
         cx.notify();
@@ -1140,7 +1141,7 @@ impl AgentPromptView {
           .rounded_none()
           .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .min_w_0()
               .truncate()

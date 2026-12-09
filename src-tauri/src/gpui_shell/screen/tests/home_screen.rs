@@ -45,15 +45,6 @@ fn workspace_header_is_what_react_drew() {
 }
 
 #[test]
-fn labels_header_create_button_new_at_home_and_stack_in_a_workspace() {
-  assert_eq!(super::super::workspace::stack_label(true), "New workspace…");
-  assert_eq!(
-    super::super::workspace::stack_label(false),
-    "Stack on this…"
-  );
-}
-
-#[test]
 fn workspace_header_shows_the_home_ref_the_sidebar_shows() {
   let mut json = route_json(None, "main");
   json["homeRef"] = "65a12f90fd6d".into();
@@ -370,12 +361,17 @@ fn home_workspace_opens_the_branch_switcher(cx: &mut TestAppContext) {
   let route = serde_json::from_value(route_json(None, "main")).expect("route");
   let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
   h.click("workspace-branch");
-  h.click("workspace-stack");
   h.cx.run_until_parked();
-  assert_eq!(
-    h.sent(),
-    vec![press("workspace.branchSwitcher"), press("workspace.stack")]
-  );
+  assert_eq!(h.sent(), vec![press("workspace.branchSwitcher")]);
+}
+
+/// Home's header has no New workspace… button.
+#[gpui::test]
+fn home_header_has_no_new_workspace_button(cx: &mut TestAppContext) {
+  let route = serde_json::from_value(route_json(None, "main")).expect("route");
+  let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
+  h.cx.run_until_parked();
+  assert!(h.cx.debug_bounds("workspace-stack").is_none());
 }
 
 /// A repeat hover-enter, as a popup window opening can send, keeps a shown
@@ -449,4 +445,53 @@ fn a_disabled_merge_button_says_why_first(cx: &mut TestAppContext) {
     })
     .expect("a tooltip on the disabled Merge… button");
   assert!(text.starts_with("Resolve conflicts to merge"), "{text}");
+}
+
+fn home_route_on(home_branch: &str, default_branch: &str) -> ScreenSnapshot {
+  let mut json = route_json(None, home_branch);
+  json["defaultBranch"] = default_branch.into();
+  serde_json::from_value(json).expect("route")
+}
+
+#[test]
+fn workspace_header_shows_no_target_at_home_on_the_repo_default_branch() {
+  let route = home_route_on("master", "master");
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&route),
+    &workspace_data::Loaded::default(),
+    &workspace_data::PrCache::default(),
+    workspace_data::Pending::None,
+  );
+  assert_eq!(header.branch, "master");
+  assert!(header.home_target.is_none(), "master is the default branch");
+}
+
+#[test]
+fn workspace_header_offers_the_home_rebase_onto_the_repo_default_branch() {
+  let route = home_route_on("feat/home", "master");
+  let loaded = workspace_data::Loaded {
+    home_ahead: 1,
+    ..Default::default()
+  };
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&route),
+    &loaded,
+    &workspace_data::PrCache::default(),
+    workspace_data::Pending::None,
+  );
+  let target = header.home_target.expect("home target");
+  assert_eq!(target.branch, "master");
+  assert_eq!(
+    target.rebase.expect("rebase").tooltip,
+    "Rebase feat/home onto master (1 new commit)"
+  );
+}
+
+#[test]
+fn a_workspace_without_a_target_compares_with_the_repo_default_branch() {
+  let mut row: crate::local_db::Workspace =
+    serde_json::from_value(workspace_row("master")).expect("row");
+  row.target_branch = None;
+  assert!(!workspace_data::has_committed_changes(&row, "master"));
+  assert!(workspace_data::has_committed_changes(&row, "main"));
 }

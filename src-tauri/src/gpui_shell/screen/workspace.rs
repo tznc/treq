@@ -43,9 +43,7 @@ use super::{
   prefetch,
   terminal::{Place, TerminalPane},
   terminal_data::TerminalHost,
-  workspace_data::{
-    workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost, DEFAULT_BRANCH,
-  },
+  workspace_data::{workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost},
   workspace_title::TitleEditor,
   ActionSink, ScreenAction,
 };
@@ -171,16 +169,6 @@ pub struct ViewPr {
 
 /// React's `View PR (#12, open)`: the number and state the icon and color show.
 /// What the sync pip signals, as its tooltip and accessible name say it.
-/// The header's create button: a new workspace at home, one stacked on the
-/// workspace on screen elsewhere.
-pub(super) fn stack_label(home: bool) -> &'static str {
-  if home {
-    "New workspace…"
-  } else {
-    "Stack on this…"
-  }
-}
-
 fn sync_state(sync: &Sync) -> String {
   match (sync.ahead, sync.behind) {
     _ if sync.not_on_remote => "Not on remote".into(),
@@ -823,7 +811,7 @@ impl WorkspaceView {
   fn pr_branch(&self) -> Option<String> {
     let loaded = self.loaded.as_ref()?;
     let workspace = loaded.workspace.as_ref()?;
-    (loaded.remote.is_some() && workspace.branch_name != DEFAULT_BRANCH)
+    (loaded.remote.is_some() && workspace.branch_name != self.route.default_branch())
       .then(|| workspace.branch_name.clone())
   }
 
@@ -985,8 +973,9 @@ impl WorkspaceView {
         }),
         "workspace.homeRebase" if !self.route.home_branch.is_empty() => {
           let branch = self.route.home_branch.clone();
+          let onto = self.route.default_branch().to_string();
           self.run(Pending::HomeRebase, cx, move |host| {
-            host.rebase_home(&repo, &branch)
+            host.rebase_home(&repo, &branch, &onto)
           })
         }
         "workspace.details" => self.open_popover("workspace-details", cx),
@@ -1315,7 +1304,7 @@ impl WorkspaceView {
     cx: &mut Context<Self>,
   ) -> ObservedElement<gpui::Stateful<Div>> {
     let mono_title = |text: &str| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .font_weight(FontWeight::SEMIBOLD)
         .min_w_0()
@@ -1372,7 +1361,7 @@ impl WorkspaceView {
         left = left
           .child(ui::icon(theme::ICON_ARROW_RIGHT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .text_color(p.muted_foreground)
               .min_w_0()
@@ -1422,21 +1411,6 @@ impl WorkspaceView {
           ));
         }
       }
-    }
-    if let Some(stack) = h.stack.as_ref().filter(|_| h.home) {
-      let button = Button::new("workspace-stack", p)
-        .size(Size::Sm)
-        .gap_1()
-        .px_2()
-        .icon(theme::ICON_PR_CREATE, 16.)
-        .label(stack_label(h.home))
-        .on_click(self.press("workspace.stack"));
-      left = left.child(self.with_tooltip(
-        "workspace-stack",
-        Some(TooltipContent::Text(stack.tooltip.clone().into())),
-        button,
-        cx,
-      ));
     }
 
     // The row wraps the group whole first. At a large zoom its buttons wrap too, right-aligned.
@@ -1883,7 +1857,7 @@ async fn in_front(this: &WeakEntity<WorkspaceView>, cx: &mut gpui::AsyncWindowCo
 
 /// One of `LocDiffMarker`'s counts, `+N` or `-N`, in its tone's color.
 pub(super) fn loc_count(text: String, color: Hsla) -> Div {
-  ui::text(div(), TextSize::Sm)
+  ui::text(div(), TextSize::Code)
     .font_family(theme::MONO_FONT)
     .text_color(color)
     .child(text)
@@ -1950,7 +1924,7 @@ fn archives(action: &ScreenAction) -> bool {
 
 /// The header's actions the Code tab's stack card presses.
 fn header_press(action: &ScreenAction) -> bool {
-  matches!(action, ScreenAction::Press { id } if id == "workspace.target")
+  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr"))
 }
 
 fn launches(action: &ScreenAction) -> bool {

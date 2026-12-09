@@ -743,9 +743,6 @@ pub(super) fn pr_color(pr: PrState, palette: &Palette) -> Hsla {
   }
 }
 
-/// Three 20px row buttons with 2px gaps.
-const ROW_ACTIONS_WIDTH: f32 = 3. * 20. + 2. * 2.;
-
 /// How long the project button's chevron takes to turn over: the design
 /// system's full-width dropdown turn.
 const CHEVRON_TURN: Duration = ui::picker::CHEVRON_TURN;
@@ -1012,6 +1009,9 @@ impl Sidebar {
           .flex()
           .items_center()
           .gap_1()
+          // Keep presses on the arrows from reaching the drag area beneath,
+          // which would start moving the window instead of clicking.
+          .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
           .child(arrow(
             "nav-back",
             theme::ICON_ARROW_LEFT,
@@ -1130,8 +1130,7 @@ impl Sidebar {
       })
   }
 
-  /// The agent, shell and stack buttons of a home or workspace row, laid out
-  /// [`ROW_ACTIONS_WIDTH`] wide.
+  /// The agent, shell and stack buttons of a home row.
   fn row_actions(
     &self,
     prefix: &str,
@@ -1182,7 +1181,7 @@ impl Sidebar {
   }
 
   /// A repository's home row: its checked-out branch, with the agent, shell
-  /// and stack buttons always showing for the active repository.
+  /// and stack buttons showing on hover for the active repository.
   fn home_row(
     &self,
     repo: &RepoSection,
@@ -1251,7 +1250,7 @@ impl Sidebar {
           repo.home_ref.clone().filter(|_| !repo.missing),
           |this, home_ref| {
             this.child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .min_w_0()
                 .truncate()
                 .font_family(theme::MONO_FONT)
@@ -1265,7 +1264,7 @@ impl Sidebar {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(label.clone())
         .into_any_element(),
     };
@@ -1310,7 +1309,7 @@ impl Sidebar {
             .child("missing"),
         )
       })
-      // Like a workspace row's, the actions show only while hovered.
+      // The actions show only while hovered.
       .when(
         repo.active && self.hovered_row.as_ref() == Some(&key),
         |this| this.child(self.row_actions("home", None, palette, cx)),
@@ -1425,6 +1424,8 @@ impl Sidebar {
                 .update(cx, |this, cx| {
                   this.menu_generation += 1;
                   this.project_menu_open = true;
+                  // A click closes the tooltip, as header buttons do.
+                  this.tooltip = None;
                   cx.notify();
                 })
                 .ignore_closed();
@@ -1636,7 +1637,6 @@ impl Sidebar {
     } else {
       format!("repo{repo_index}-")
     };
-    let group = SharedString::from(format!("{prefix}workspace-row-{id}"));
     let key = SharedString::from(format!("{prefix}workspace:{id}"));
     let selector = format!("{prefix}workspace-{id}");
     let branch_color = match row.pr {
@@ -1667,15 +1667,11 @@ impl Sidebar {
         .into_any_element()
     };
 
-    // The status dot gives way to the action buttons on hover.
     let indicators = div()
       .flex()
       .flex_none()
       .items_center()
       .gap_1()
-      .when(repo_active, |this| {
-        this.group_hover(group.clone(), |style| style.invisible())
-      })
       // A conflict is one danger dot: the red status dot already says it.
       .when(
         row.conflicted
@@ -1725,7 +1721,6 @@ impl Sidebar {
       .density(ui::RowDensity::Compact)
       .selected(row.selected)
       .interactive(!row.archiving)
-      .group(group.clone())
       .relative()
       .gap_1p5()
       .pl(zpx(row_indent(row.depth) + group_indent))
@@ -1779,30 +1774,7 @@ impl Sidebar {
           .text_color(palette.sidebar_foreground)
           .child(label.clone()),
       )
-      .child(
-        div()
-          .relative()
-          .flex()
-          .flex_none()
-          .items_center()
-          .justify_end()
-          .child(indicators)
-          .when(interactive, |this| {
-            // Hover styles skip layout: `hovered_row` makes the title truncate before the buttons.
-            this
-              .when(self.hovered_row.as_ref() == Some(&key), |this| {
-                this.min_w(zpx(ROW_ACTIONS_WIDTH))
-              })
-              .child(
-                self
-                  .row_actions(&format!("workspace-{id}"), Some(id), palette, cx)
-                  .absolute()
-                  .right_0()
-                  .invisible()
-                  .group_hover(group.clone(), |style| style.visible()),
-              )
-          }),
-      )
+      .child(indicators)
       .on_hover(cx.listener({
         let key = key.clone();
         let prefetch = !row.archiving && !row.selected && repo_active;

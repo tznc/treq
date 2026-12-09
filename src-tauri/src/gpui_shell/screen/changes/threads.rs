@@ -102,6 +102,11 @@ impl ChangesView {
   pub(super) fn end_pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.end_drag(cx);
     self.threads.selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+    // Selected text without a copy of its own (a local comment's) copies
+    // through the diff's keys.
+    if !self.threads.selected.trim().is_empty() {
+      window.focus(&self.focus, cx);
+    }
   }
 
   fn read_threads(&mut self, github: bool, cx: &mut Context<Self>) {
@@ -990,11 +995,18 @@ impl ChangesView {
               .child(format!("{}:{range}", comment.file_path)),
           ),
       )
-      .child(
+      .child({
+        let id = SharedString::from(format!("agent-review-comment-text-{}", comment.id));
         ui::text(div(), TextSize::Sm)
+          .selector(id.clone())
+          .role(gpui::Role::Paragraph)
+          .aria_label(comment.comment_text.clone())
           .whitespace_normal()
-          .child(comment.comment_text.clone()),
-      );
+          .child(gpui_kit::base::SelectableText::new(
+            id,
+            comment.comment_text.clone(),
+          ))
+      });
     if let Some(suggested) = &comment.suggested_replacement {
       card = card.child(suggestion_box(original.as_deref(), suggested, p));
     }
@@ -1344,11 +1356,10 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
     .test_support();
   let body = match suggestion_diff(original, suggested) {
     Some(rows) => {
-      let mut el = ui::text(div(), TextSize::Sm)
+      let mut el = ui::text(div().font_family(theme::MONO_FONT), TextSize::Code)
         .selector("agent-review-suggestion")
         .role(gpui::Role::Group)
-        .aria_label("Suggestion")
-        .font_family(theme::MONO_FONT);
+        .aria_label("Suggestion");
       for row in rows {
         let (marker, bg, mark) = match row.kind {
           RowKind::Removed => ("-", Some(Tone::DiffRemoved.tint(p)), Tone::DiffRemoved),
@@ -1398,7 +1409,7 @@ pub(in crate::gpui_shell::screen) fn suggestion_box(
       }
       el.test_support().into_any_element()
     }
-    None => ui::text(div(), TextSize::Sm)
+    None => ui::text(div(), TextSize::Code)
       .selector("agent-review-suggestion")
       .role(gpui::Role::Group)
       .aria_label("Suggestion")

@@ -1,16 +1,33 @@
 // Navigation the QA specs share. Every spec starts from `ready`, so one
 // area can run alone (`--grep`).
 import { execFileSync } from "node:child_process";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { mod } from "../fixture.ts";
+import { ALERTING, CACHE, MARKETING, STACK_PARENT } from "../landing/seed.ts";
 
 export { mod };
 
 const scale = Number(process.env.GDK_SCALE ?? "2");
 
-/** A sidebar row: a workspace (by branch) or a home row (by repo name). */
+/** The sidebar names a seeded workspace by its title: its first commit's message. */
+const TITLES: Record<string, string> = {
+  [STACK_PARENT]: "feat: ingest Discord and Slack events",
+  [MARKETING]: "feat: handle empty event messages",
+  [CACHE]: "feat: keyvalues cache",
+  [ALERTING]: "feat: alerting logs",
+};
+
+/** The sidebar label of a workspace given by branch (or of any other row). */
+export function title(name: string): string {
+  return TITLES[name] ?? name;
+}
+
+/**
+ * A sidebar row: a workspace (by branch or title) or a home row (by repo
+ * name). Commit rows can share a workspace's title; the sidebar draws first.
+ */
 export function row(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
+  return page.getByRole("button", { name: title(name), exact: true }).first();
 }
 
 /** The window is up on the demo repository, at the QA window size. */
@@ -102,7 +119,7 @@ export async function openWorkspace(page: Page, branch: string): Promise<void> {
   await ready(page);
   await row(page, branch).click();
   await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
+    page.getByRole("button", { name: title(branch), exact: true, selected: true }).first(),
   ).toBeVisible();
   await page.waitForTimeout(800);
 }
@@ -174,4 +191,11 @@ export function noteMiss(note: (what: string) => void, action: string): (err: un
     note(`${action} missed: ${err instanceof Error ? err.message.split("\n")[0] : "non-Error rejection"}`);
     return null;
   };
+}
+
+/** Picks `item` (Start agent, Open shell, Stack on this…) from a workspace
+ * row's right-click menu. */
+export async function pickFromMenu(page: Page, target: Locator, item: string): Promise<void> {
+  await target.click({ button: "right" });
+  await page.getByRole("menuitem", { name: item }).click();
 }

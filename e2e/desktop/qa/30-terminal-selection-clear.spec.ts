@@ -2,7 +2,7 @@
 // user clicks outside the terminal: no highlight blocks are left behind.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -12,7 +12,7 @@ test("terminal-selection: clicking outside clears a blank selection", async ({
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.getByRole("button", { name: "Maximize" }).first().click();
   await settle(page, 1000);

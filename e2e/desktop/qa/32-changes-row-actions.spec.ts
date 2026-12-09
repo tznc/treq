@@ -13,7 +13,8 @@ import { capture } from "./capture.ts";
 import { openTab, openWorkspace, settle } from "./helpers.ts";
 
 const BRANCH = "feat/row-actions";
-const FILES = ["lib/backends.ex", "lib/users.ex", "lib/source.ex", "test/test_helper.exs"];
+const LONG = "deploy/pulumi/o11y-stack/environments/production/stack.ts";
+const FILES = ["lib/backends.ex", "lib/users.ex", "lib/source.ex", "test/test_helper.exs", LONG];
 
 test("changes rows: aligned status letters, actions on hover or click", async ({ page }) => {
   const f = fixture();
@@ -39,6 +40,7 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
   treq("commit", BRANCH, "-m", "feat: committed edits");
   writeInWorkspace(f.repo, BRANCH, "lib/backends.ex", "# lib/backends.ex\n\nwip\n");
   writeInWorkspace(f.repo, BRANCH, "lib/users.ex", "# lib/users.ex\n\nwip\n");
+  writeInWorkspace(f.repo, BRANCH, LONG, `# ${LONG}\n\nwip\n`);
 
   await openWorkspace(page, BRANCH);
   await openTab(page, "Changes");
@@ -51,7 +53,7 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
     x: Math.max(0, list.x - 16),
     y: Math.max(0, list.y - 24),
     width: list.width + 32,
-    height: 200,
+    height: 230,
   };
 
   await capture(page, {
@@ -61,6 +63,22 @@ test("changes rows: aligned status letters, actions on hover or click", async ({
     expectations: [
       "Every M letter, Uncommitted and Committed, sits in one column at the rows' right edge",
       "No row shows discard or + buttons",
+      "stack.ts's truncated path runs up to its letter, with no gap before it",
+    ],
+  });
+
+  // A long path's buttons cover its tail, on the row's fill.
+  const long = page.getByRole("button", { name: LONG, exact: true });
+  await long.hover();
+  await settle(page, 400);
+  await capture(page, {
+    name: "32-changes-row-actions-01b-long-hover",
+    title: "Hovered long-path row",
+    clip,
+    rest: false,
+    expectations: [
+      "stack.ts shows discard and + over the end of its path, on the hover fill",
+      "No path text shows through the buttons",
     ],
   });
 

@@ -642,8 +642,8 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
   }
 
-  fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
-    self.record(format!("rebase {branch}"));
+  fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {
+    self.record(format!("rebase {branch} onto {onto}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
   }
 
@@ -1114,7 +1114,7 @@ impl changes_data::ChangesHost for FakeHost {
   }
 
   fn github_remote(&self, _: &str) -> bool {
-    false
+    self.loaded.remote.is_some()
   }
 
   fn editor_apps(&self) -> changes_data::EditorApps {
@@ -3194,6 +3194,7 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 
 mod account_screen;
 mod allocs;
+mod bulk_copy;
 mod changes_large;
 mod changes_screen;
 mod code_files_large;

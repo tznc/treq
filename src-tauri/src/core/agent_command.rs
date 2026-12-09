@@ -84,6 +84,8 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
       format!("Your current working directory and direct filesystem scope is {workspace}."),
       format!("The Treq home repository is {}.", paths.repo_path),
       "The home repository and sibling workspaces are outside your direct filesystem scope.".into(),
+      "This workspace has no `.git` folder, so `git` here reads and writes the home repository: never run `git`.".into(),
+      "Use `treq st` for status, `treq diff` for the diff (`treq diff --stat` for a summary), and `jj log`, `jj show` and `jj file annotate` for history.".into(),
     ],
     None => vec![
       "You are operating in the Treq home repository.".into(),
@@ -97,8 +99,8 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
     [
       "You may freely read and write files within this directory and its descendants.",
       "Do not directly read, write, edit, or delete files outside this directory.",
-      "A Treq skill named treq is loaded automatically for this session.",
-      "Follow it for the treq CLI, workspaces, sending files to the user, and commits.",
+      "A Treq skill named treq is available in this session.",
+      "Invoke it before you use the treq CLI, check status or diffs, create workspaces, send files to the user, or commit.",
       "You may run treq CLI commands even when they create or manage workspaces outside the current working directory.",
     ]
     .map(String::from),
@@ -185,6 +187,30 @@ fn add_allow_rules(settings: &mut Map<String, Value>, rules: &[&str]) {
           allow.push(json!(rule));
         }
       }
+    }
+  }
+}
+
+const GIT_IN_WORKSPACE_NOTE: &str = "This Treq workspace has no `.git` folder, so `git` here reads and changes the home repository, not this workspace. Use `treq st` instead of `git status`, and `treq diff` (`--stat` for a summary) instead of `git diff`.";
+
+/// Adds a Claude hook that, when a Bash call runs `git`, tells the agent what
+/// to run instead. It adds context only: the call still runs.
+fn add_git_hook(settings: &mut Map<String, Value>) {
+  let output = json!({ "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "additionalContext": GIT_IN_WORKSPACE_NOTE,
+  }});
+  let hook = json!({
+    "matcher": "Bash",
+    "hooks": [{
+      "type": "command",
+      "if": "Bash(git *)",
+      "command": format!("echo {}", shell_quote(&output.to_string())),
+    }],
+  });
+  if let Value::Object(hooks) = settings.entry("hooks").or_insert_with(|| json!({})) {
+    if let Value::Array(pre_tool_use) = hooks.entry("PreToolUse").or_insert_with(|| json!([])) {
+      pre_tool_use.push(hook);
     }
   }
 }
@@ -441,7 +467,10 @@ pub fn prepare_auto_command(
           Value::Object(map) => Some(map),
           _ => None,
         });
-      let merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      let mut merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      if let (Some(_), Value::Object(settings)) = (paths.workspace_path, &mut merged) {
+        add_git_hook(settings);
+      }
       let json = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
       (system, Some(json))
     }
@@ -681,9 +710,27 @@ mod tests {
       "Your current working directory and direct filesystem scope is /repos/treq/.treq/workspaces/fix-parser."
     ));
     assert!(prompt.contains("The Treq home repository is /repos/treq."));
-    assert!(prompt.contains("A Treq skill named treq is loaded automatically for this session."));
+    assert!(prompt.contains("Invoke it before you use the treq CLI, check status or diffs"));
     assert!(!prompt.contains('\n'));
     assert!(!prompt.contains("Supporting repositories"));
+  }
+
+  /// A jj workspace has no `.git`, so `git` there reads the home repo.
+  #[test]
+  fn workspace_prompt_forbids_git_and_names_the_treq_commands() {
+    let prompt = system_prompt(&AgentPaths {
+      workspace_path: Some("/repos/treq/.treq/workspaces/fix-parser"),
+      repo_path: "/repos/treq",
+      supporting_repo_paths: NONE,
+      project: None,
+      app_instructions: None,
+      repo_instructions: None,
+      mode_instructions: None,
+      review: None,
+    });
+    assert!(prompt.contains("never run `git`"), "{prompt}");
+    assert!(prompt.contains("`treq st`"), "{prompt}");
+    assert!(prompt.contains("`treq diff`"), "{prompt}");
   }
 
   #[test]
@@ -701,6 +748,8 @@ mod tests {
     });
     assert!(prompt.contains("You are operating in the Treq home repository."));
     assert!(!prompt.contains("sibling workspaces"));
+    // The home repository is a real Git checkout.
+    assert!(!prompt.contains("never run `git`"));
     assert!(prompt.contains("Supporting repositories: /repos/api, /repos/web."));
     assert!(prompt.contains("treq agent start -r <repo> <created-branch> \"<prompt>\""));
   }
@@ -1135,6 +1184,57 @@ mod tests {
     let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
     assert_eq!(written["extra"], 1);
     assert!(written.get("sandbox").is_none());
+    // The home repository is a Git checkout, so it gets no git hook.
+    assert!(written.get("hooks").is_none());
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+  }
+
+  /// A workspace has no `.git`, so `git` there reads the home repository.
+  #[test]
+  fn workspace_claude_settings_add_a_git_hook_after_local_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+    std::fs::write(
+      dir.path().join(".claude/settings.local.json"),
+      r#"{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}]}}"#,
+    )
+    .unwrap();
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: Some(cwd),
+        repo_path: "/repos/app",
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &opts("claude"),
+    )
+    .unwrap();
+    let files = launch_files(&prepared);
+    let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    let pre_tool_use = &written["hooks"]["PreToolUse"];
+    assert_eq!(pre_tool_use[0], json!({ "matcher": "Edit", "hooks": [] }));
+    assert_eq!(pre_tool_use[1]["matcher"], "Bash");
+    let hook = &pre_tool_use[1]["hooks"][0];
+    assert_eq!(hook["if"], "Bash(git *)");
+    let run = std::process::Command::new("sh")
+      .args(["-c", hook["command"].as_str().unwrap()])
+      .output()
+      .unwrap();
+    let output: Value = serde_json::from_slice(&run.stdout).unwrap();
+    let output = &output["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    let note = output["additionalContext"].as_str().unwrap();
+    assert!(note.contains("`treq diff`"), "{note}");
+    // jj may not be installed, so the note names only treq.
+    assert!(!note.contains("jj"), "{note}");
+    // Context only: the git call still goes through the normal permission flow.
+    assert!(output.get("permissionDecision").is_none());
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
   }
 
@@ -1470,7 +1570,7 @@ mod tests {
       .unwrap();
 
     crate::test_repo::wait_until(Duration::from_secs(10), || out.exists());
-    child.kill().ok();
+    child.kill().expect("kill the shell");
     std::fs::read(&out)
       .ok()
       .map(|b| String::from_utf8(b).unwrap())

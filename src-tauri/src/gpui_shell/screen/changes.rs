@@ -45,14 +45,16 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
-    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, path_tip,
-    pending_label, renamed_to, review_prompt, section_label, select_all_label, split_path, stashed,
-    total_lines, visible_committed_at, with_moved_from, Body, BodyInput, ChangedFile, ChangesHost,
-    CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host, List, Snapshot, Staging,
-    BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT, LARGE_CHANGESET_LINES,
+    diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, markdown_runs,
+    path_tip, pending_label, renamed_to, review_prompt, section_label, select_all_label,
+    split_path, stashed, total_lines, visible_committed_at, with_moved_from, Body, BodyInput,
+    ChangedFile, ChangesHost, CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host,
+    List, Run, Snapshot, Staging, BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT,
+    LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
+  file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
   ActionSink, ScreenAction,
@@ -212,6 +214,8 @@ pub struct ChangesView {
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
+  /// Markdown files whose hunks show drawn as Markdown.
+  pub(super) previews: HashSet<String>,
   /// Lines read by "Show more lines", by file, hunk and side.
   pub(super) context: HashMap<(String, usize, Dir), Vec<String>>,
   /// Hunks whose last read below came back short: the file ends there.
@@ -322,6 +326,7 @@ impl ChangesView {
       hide_generated: false,
       changeset_expanded: false,
       viewed: HashMap::new(),
+      previews: HashSet::new(),
       context: HashMap::new(),
       context_ended: HashSet::new(),
       message: String::new(),
@@ -394,6 +399,7 @@ impl ChangesView {
       self.loaded_generated.clear();
       self.changeset_expanded = false;
       self.viewed.clear();
+      self.previews.clear();
       self.context.clear();
       self.context_ended.clear();
       self.message.clear();
@@ -1496,6 +1502,17 @@ impl ChangesView {
     cx.notify();
   }
 
+  /// Switches a Markdown file between its diff and its hunks drawn as Markdown.
+  fn set_preview(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+    if on {
+      self.previews.insert(path.to_string());
+    } else {
+      self.previews.remove(path);
+    }
+    self.layout_gen += 1;
+    cx.notify();
+  }
+
   /// `handleMarkFileViewed` / `handleUnmarkFileViewed`: viewed files shut.
   fn toggle_viewed(&mut self, path: &str, cx: &mut Context<Self>) {
     let on = !self.viewed.contains_key(path);
@@ -2025,6 +2042,14 @@ impl Render for ChangesView {
           if let Some(text) = view.selected_code() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
           }
+          cx.stop_propagation();
+        } else if k.key == "c"
+          && (held.platform || held.control)
+          && !held.shift
+          && !view.threads.selected.trim().is_empty()
+        {
+          let text = view.threads.selected.trim().to_string();
+          cx.write_to_clipboard(ClipboardItem::new_string(text));
           cx.stop_propagation();
         } else if k.key == "a"
           && (crate::gpui_shell::keys::held(k.modifiers).platform
@@ -2941,7 +2966,7 @@ impl ChangesView {
     // The selection's last row keeps its buttons; the others show them on hover.
     let shown = selected && (staged || last);
     let hidden = !shown;
-    let mut actions = div().flex().items_center().gap_1().flex_none();
+    let mut actions = div().flex().items_center().gap_1();
     if !staged {
       let target = path.clone();
       let tip_key = format!("discard-tip-{}", file.path);
@@ -2991,28 +3016,23 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // Over the last button, at the committed rows' right edge, and hidden
-    // while the buttons show. Visibility, not display: a hover that changes
-    // layout can skip a child's prepaint and then panic in paint.
-    let letter = div()
-      .absolute()
-      .top_0()
-      .bottom_0()
-      .right_0()
-      .flex()
-      .items_center()
-      .child(self.status_letter(
-        format!("{list:?}-{}", file.path),
-        &file.status,
-        status_color,
-        cx,
-      ));
-    actions = actions.relative().child(match shown {
+    // The row's only trailing element, at the committed rows' right edge,
+    // so the path runs up to it. The buttons sit over the path's tail, on
+    // the row's fill, and swap with it. Visibility, not display: a hover
+    // that changes layout can skip a child's prepaint and then panic in
+    // paint. Hidden buttons also take no clicks meant for the path.
+    let letter = div().flex_none().child(self.status_letter(
+      format!("{list:?}-{}", file.path),
+      &file.status,
+      status_color,
+      cx,
+    ));
+    let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
-    });
+    };
     let (click, menu) = (path.clone(), path);
-    ui::Row::new(
+    let row = ui::Row::new(
       SharedString::from(format!(
         "{}-row-{}",
         if staged { "selected" } else { "changes" },
@@ -3020,61 +3040,78 @@ impl ChangesView {
       )),
       p,
     )
-    .debug_selector({
-      let id = format!("file-row-{}", file.path);
-      move || id
-    })
-    .label(file.path.clone())
-    .selected(selected || active)
-    .group("file-row")
-    .relative()
-    .min_w_0()
-    .gap_1()
-    .px_0()
-    // The committed rows' right inset.
-    .pr_1p5()
-    .rounded_none()
-    .border_l_2()
-    .border_color(gpui::transparent_black())
-    .child(
-      div()
-        .ml_1()
-        .flex_1()
-        .flex()
-        .items_center()
-        .gap_2()
-        .min_w_0()
-        .child(
-          div()
-            .min_w_0()
-            .truncate()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(name_color)
-            .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
-            .child(name),
-        )
-        .when_some(dir, |this, dir| {
-          this.child(
-            ui::text(div(), TextSize::Sm)
+    .selected(selected || active);
+    // The row's own fill, over the sidebar, so no path text shows through.
+    let fill = row
+      .fill()
+      .or_else(|| row.hover_fill())
+      .map_or(p.sidebar, |f| p.sidebar.blend(f));
+    let actions = actions
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .right_1p5()
+      .pl_1()
+      .bg(fill)
+      .when(!shown, |this| {
+        this.invisible().group_hover("file-row", |s| s.visible())
+      });
+    row
+      .debug_selector({
+        let id = format!("file-row-{}", file.path);
+        move || id
+      })
+      .label(file.path.clone())
+      .group("file-row")
+      .relative()
+      .min_w_0()
+      .gap_1()
+      .px_0()
+      // The committed rows' right inset.
+      .pr_1p5()
+      .rounded_none()
+      .border_l_2()
+      .border_color(gpui::transparent_black())
+      .child(
+        div()
+          .ml_1()
+          .flex_1()
+          .flex()
+          .items_center()
+          .gap_2()
+          .min_w_0()
+          .child(
+            div()
               .min_w_0()
-              .flex_1()
               .truncate()
-              .text_color(dir_color)
-              .child(dir),
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(name_color)
+              .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
+              .child(name),
           )
+          .when_some(dir, |this, dir| {
+            this.child(
+              ui::text(div(), TextSize::Sm)
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_color(dir_color)
+                .child(dir),
+            )
+          }),
+      )
+      .trailing(letter)
+      .overlay(actions)
+      .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
+          view.file_menu(&menu, !staged, e.position, cx);
         }),
-    )
-    .trailing(actions)
-    .on_mouse_down(
-      MouseButton::Right,
-      cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
-        view.file_menu(&menu, !staged, e.position, cx);
-      }),
-    )
-    .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
-      let m = e.modifiers();
-      view.click_file(list, &click, m.shift, m.platform || m.control, cx);
-    }))
+      )
+      .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
+        let m = e.modifiers();
+        view.click_file(list, &click, m.shift, m.platform || m.control, cx);
+      }))
   }
 
   /// `ReviewActionBar`: for now, "Start review" on workspaces.
@@ -3244,8 +3281,7 @@ impl ChangesView {
       .child(div().when(pinned, |this| this.invisible()).child(header))
       .children(self.file_comments(&path, p, cx));
     let muted = p.muted_foreground;
-    let placeholder =
-      |el: ObservedElement<gpui::Stateful<Div>>| div().font_family(theme::MONO_FONT).child(el);
+    let placeholder = |el: ObservedElement<gpui::Stateful<Div>>| div().map(ui::mono).child(el);
     match kind {
       Body::Binary | Body::Deleted => card.child(placeholder(
         div()
@@ -3346,9 +3382,57 @@ impl ChangesView {
       Body::Hunks => card
         .children(self.unplaced_threads(&path, p, cx))
         .children(self.outdated_comments(&path, p, cx)),
+      Body::Preview => card.child(self.markdown_diff(&path, p)),
       Body::Collapsed | Body::Bare => card,
     }
     .into_any_element()
+  }
+
+  /// A Markdown file's hunks drawn as Markdown, removed and added runs
+  /// marked like diff lines; a rule between hunks.
+  fn markdown_diff(&self, path: &str, p: &Palette) -> impl IntoElement {
+    let hunks = self.shown_hunks(path).map(|d| d.hunks.clone());
+    let mut blocks: Vec<gpui::AnyElement> = Vec::new();
+    for (h, hunk) in hunks.iter().flat_map(|h| h.iter()).enumerate() {
+      if h > 0 {
+        blocks.push(div().h_px().mx_8().my_2().bg(p.border).into_any_element());
+      }
+      for (i, (run, text)) in markdown_runs(&hunk.lines).into_iter().enumerate() {
+        let (label, tone) = match run {
+          Run::Context => ("Unchanged", None),
+          Run::Added => ("Added", Some(Tone::DiffAdded)),
+          Run::Removed => ("Removed", Some(Tone::DiffRemoved)),
+        };
+        let block = div()
+          .id(SharedString::from(format!("diff-markdown-{path}-{h}-{i}")))
+          .role(gpui::Role::Group)
+          .aria_label(format!("{label}: {text}"))
+          .px_8()
+          .py_1()
+          .when_some(tone, |this, tone| {
+            this
+              .bg(tone.tint(p))
+              .border_l_2()
+              .border_color(tone.color(p))
+          })
+          .child(super::code::markdown(
+            format!("diff-markdown-{path}-{h}-{i}"),
+            &text,
+            self.dark,
+          ))
+          .test_support();
+        blocks.push(block.into_any_element());
+      }
+    }
+    div()
+      .id(SharedString::from(format!("diff-markdown-{path}")))
+      .role(gpui::Role::Group)
+      .aria_label(format!("Preview of {path}"))
+      .flex()
+      .flex_col()
+      .py_2()
+      .children(blocks)
+      .test_support()
   }
 
   /// A card's file header: its path, actions and counts.
@@ -3605,6 +3689,27 @@ impl ChangesView {
         ),
       );
     }
+    if is_markdown(path) && draws_hunks(path, status) {
+      let file = path.to_string();
+      let view = cx.entity().downgrade();
+      right = right.child(
+        ui::Tabs::new(SharedString::from(format!("markdown-view-{path}")), p)
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-code-{path}")),
+            "Code",
+          ))
+          .tab(ui::Tab::new(
+            SharedString::from(format!("markdown-preview-{path}")),
+            "Preview",
+          ))
+          .selected(usize::from(self.previews.contains(path)))
+          .on_select(move |ix, _, cx| {
+            if let Err(err) = view.update(cx, |view, cx| view.set_preview(&file, ix == 1, cx)) {
+              log::debug!("Markdown preview tab: the Changes view is gone: {err}");
+            }
+          }),
+      );
+    }
     let file = path.to_string();
     right = right.child(
       self.tip(
@@ -3654,7 +3759,7 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_1()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .child(
             div()
               .text_color(Tone::DiffAdded.color(p))
@@ -3721,7 +3826,7 @@ impl ChangesView {
     let region = &conflict.region;
     let (left_deleted, right_deleted) = deleted_sides(region);
     let mut pre = div()
-      .font_family(theme::MONO_FONT)
+      .map(ui::mono)
       .bg(p.muted.opacity(0.3))
       .p_3()
       .rounded(radius::SM);

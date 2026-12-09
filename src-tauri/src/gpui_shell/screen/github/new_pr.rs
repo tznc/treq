@@ -415,7 +415,7 @@ impl GithubView {
                 }),
             )
             .child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .flex()
                 .items_center()
                 .gap_1()
