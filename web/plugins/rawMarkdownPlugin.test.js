@@ -2,7 +2,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {collectMarkdownPages, buildLlmsTxt, buildLlmsFullTxt, PRODUCT_PAGES, indexedSkillLinks} = require('./rawMarkdownPlugin');
+const {
+  collectMarkdownPages,
+  buildLlmsTxt,
+  buildLlmsFullTxt,
+  PRODUCT_PAGES,
+  indexedSkillLinks,
+  markdownAlternates,
+  addMarkdownAlternate,
+} = require('./rawMarkdownPlugin');
 
 function fixtureSite() {
   const siteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llms-'));
@@ -83,4 +91,28 @@ test('indexedSkillLinks keeps only skill pages listed in skills-indexed.json', (
 test('llms-full.txt is served noindex, as a generated dump of pages indexed elsewhere', () => {
   const headers = fs.readFileSync(path.join(__dirname, '..', 'static', '_headers'), 'utf8');
   expect(headers).toMatch(/^\/llms-full\.txt\n {2}X-Robots-Tag: noindex$/m);
+});
+
+// A slug can move a page away from its file path, so the link follows the
+// doc's permalink to the HTML and its source file to the .md twin.
+test('markdownAlternates pairs each doc page with the .md file emitted for it', () => {
+  const pages = collectMarkdownPages(fixtureSite());
+  const docs = [
+    {source: '@site/docs/intro.md', permalink: '/docs/'},
+    {source: '@site/learn/git/rerere.mdx', permalink: '/learn/rerere/'},
+    {source: '@site/learn/draft.md', permalink: '/learn/draft/'},
+  ];
+  expect(markdownAlternates(pages, docs, 'https://treq.dev')).toEqual([
+    {htmlPath: 'docs/index.html', href: 'https://treq.dev/docs/intro.md'},
+    {htmlPath: 'learn/rerere/index.html', href: 'https://treq.dev/learn/git/rerere.md'},
+  ]);
+});
+
+test('addMarkdownAlternate puts one markdown alternate link in the head', () => {
+  const href = 'https://treq.dev/docs/intro.md';
+  const once = addMarkdownAlternate('<html><head><title>T</title></head><body></body></html>', href);
+  expect(once).toBe(
+    `<html><head><title>T</title><link rel="alternate" type="text/markdown" href="${href}"></head><body></body></html>`,
+  );
+  expect(addMarkdownAlternate(once, href)).toBe(once);
 });
