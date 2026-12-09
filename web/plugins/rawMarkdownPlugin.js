@@ -1,8 +1,6 @@
 // @ts-check
 const fs = require('fs');
 const path = require('path');
-const {skillPageTitle} = require('./skillsPlugin');
-const {truncateDescription} = require('./skillPageContent');
 
 const CONTENT_SOURCES = [
   {contentPath: 'docs', routeBasePath: 'docs'},
@@ -122,25 +120,6 @@ const PRODUCT_PAGES = [
 ];
 
 /**
- * Skill pages that stay in search (skills-indexed.json). Every other skill
- * page renders noindex, so it stays out of llms.txt too.
- * @param {import('./skillsPlugin').Catalog} catalog
- * @param {string[]} indexedRoutes
- * @returns {LinkEntry[]}
- */
-function indexedSkillLinks(catalog, indexedRoutes) {
-  const indexed = new Set(indexedRoutes);
-  return catalog.skills
-    .filter((skill) => indexed.has(skill.route))
-    .sort((a, b) => a.route.localeCompare(b.route))
-    .map((skill) => ({
-      title: skillPageTitle(skill, catalog.sources),
-      path: `${skill.route}/`,
-      description: truncateDescription(skill.description ?? ''),
-    }));
-}
-
-/**
  * @param {string} heading
  * @param {LinkEntry[]} entries
  * @param {string} url
@@ -151,14 +130,17 @@ function linkSection(heading, entries, url) {
   return `## ${heading}\n\n${links.join('\n')}\n`;
 }
 
+// llms.txt section order: what Treq is first, the docs last.
+const LLMS_SECTION_ORDER = ['compare', 'learn', 'docs'];
+
 /**
  * @param {MarkdownPage[]} pages
  * @param {SiteInfo} site
- * @param {{product?: LinkEntry[], optional?: LinkEntry[]}} [extra] product pages, and the llms.txt "Optional" section (indexed skill pages)
+ * @param {{product?: LinkEntry[]}} [extra] product pages, listed before the markdown sections
  * @returns {string}
  */
-function buildLlmsTxt(pages, {title, description, url}, {product = [], optional = []} = {}) {
-  const sections = CONTENT_SOURCES.map(({routeBasePath}) => {
+function buildLlmsTxt(pages, {title, description, url}, {product = []} = {}) {
+  const sections = LLMS_SECTION_ORDER.map((routeBasePath) => {
     const links = pages
       .filter((page) => page.section === routeBasePath)
       .sort((a, b) => a.outputPath.localeCompare(b.outputPath))
@@ -169,21 +151,8 @@ function buildLlmsTxt(pages, {title, description, url}, {product = [], optional 
     const heading = routeBasePath.charAt(0).toUpperCase() + routeBasePath.slice(1);
     return links.length ? `## ${heading}\n\n${links.join('\n')}\n` : '';
   });
-  sections.push(linkSection('Product', product, url), linkSection('Optional', optional, url));
+  sections.unshift(linkSection('Product', product, url));
   return [`# ${title}\n\n> ${description}\n\n${NOT_PYTHON_TREQ}\n`, ...sections.filter(Boolean)].join('\n');
-}
-
-/**
- * Indexed skill pages, or none when the skills catalog was not generated.
- * @param {string} siteDir
- * @returns {LinkEntry[]}
- */
-function loadIndexedSkillLinks(siteDir) {
-  const catalogPath = path.join(siteDir, 'src', 'data', 'skills.json');
-  if (!fs.existsSync(catalogPath)) return [];
-  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
-  const {routes} = JSON.parse(fs.readFileSync(path.join(siteDir, 'skills-indexed.json'), 'utf8'));
-  return indexedSkillLinks(catalog, routes);
 }
 
 /**
@@ -272,7 +241,7 @@ function rawMarkdownPlugin(context) {
       const site = {title, description: tagline, url};
       fs.writeFileSync(
         path.join(outDir, 'llms.txt'),
-        buildLlmsTxt(content, site, {product: PRODUCT_PAGES, optional: loadIndexedSkillLinks(context.siteDir)}),
+        buildLlmsTxt(content, site, {product: PRODUCT_PAGES}),
         'utf8',
       );
       fs.writeFileSync(path.join(outDir, 'llms-full.txt'), buildLlmsFullTxt(content, site), 'utf8');
@@ -288,6 +257,5 @@ module.exports.buildLlmsTxt = buildLlmsTxt;
 module.exports.buildLlmsFullTxt = buildLlmsFullTxt;
 module.exports.PRODUCT_PAGES = PRODUCT_PAGES;
 module.exports.NOT_PYTHON_TREQ = NOT_PYTHON_TREQ;
-module.exports.indexedSkillLinks = indexedSkillLinks;
 module.exports.markdownAlternates = markdownAlternates;
 module.exports.addMarkdownAlternate = addMarkdownAlternate;
