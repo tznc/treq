@@ -1,0 +1,63 @@
+---
+sidebar_position: 21
+slug: /guides/orca-pricing
+title: "Orca pricing: free, MIT licensed, on your own agent plans"
+description: Orca pricing explained. The Orca ADE is free and MIT licensed on every desktop OS and phone. Your bill is the agent plans and cloud machines you bring.
+---
+
+# Orca pricing: free, MIT licensed, on your own agent plans
+
+_Orca costs nothing. It runs the coding agents and machines you already pay for, and those are your whole bill._
+
+Orca is an agent development environment, or ADE, built by Stably AI. It gives each coding agent its own [git worktree](/learn/concepts/git/git-worktrees), terminal, diff view and browser, and it runs Claude Code, Codex, Gemini, Cursor CLI and other CLI agents side by side. Its FAQ answers "Is Orca free?" with "Yes, Orca is completely free and open source under the MIT license." Facts below were checked on [orca.dev](https://www.orca.dev), its docs and its app store listings as of December 2026.
+
+## What It Costs
+
+| Part | Price |
+| --- | --- |
+| Desktop app for macOS, Windows and Linux | Free |
+| iOS and Android companion apps | Free |
+| Source code | Free under the MIT license |
+| Orca Bots | Free, they run on your own Claude Code or Codex |
+| Orca server and SSH hosts | Free, on machines you run |
+| Cloud VM per worktree | Free in Orca, you pay the cloud provider |
+| Models and agents | Whatever your Claude, ChatGPT or other agent plan costs |
+
+Orca lists no paid plan, subscription or seat price. Its enterprise page offers help with rollout, approved agents and data handling through a conversation with the team, and it publishes no price for that either.
+
+## What You Pay For Instead
+
+Orca drives agent CLIs that you install and sign in to. Its site says to "Plug in the subscriptions you already have." Each agent bills the way it would without Orca:
+
+- **Claude Code** uses your Claude plan or API key. See [Claude Code pricing](./claude-code-pricing.mdx).
+- **Codex** uses your ChatGPT plan or API key. See [Codex pricing](./codex-pricing.mdx).
+- **Cursor CLI** uses your Cursor plan. See [Cursor pricing](./cursor-pricing.mdx).
+- **OpenCode, Cline, Qwen Code** and other open source agents use whichever model provider you configure.
+
+Running several agents at once spends those plans in parallel. Four Claude Code worktrees use four times the Claude usage of one, and you hit the 5-hour and weekly limits sooner. Orca's usage view shows how close each account is to its limits and gives an estimated cost from a local price table. Its docs say to trust the provider's console for real spend.
+
+## Remote Machines and Cloud VMs
+
+Orca can run agents away from your laptop in three ways. You can point a worktree at an SSH host or run an always-on Orca server on a machine you control. You can also boot a disposable environment per worktree from a recipe in the repository. The docs name Vercel Sandbox, Fly, Modal, plain SSH hosts and local Docker for that last mode.
+
+Orca does not host these machines. Its docs say "You bring the provider (and pay that provider)." They also say Orca "does not sell managed VPS hosting." A cloud VM per worktree costs what your provider charges for the hours it runs, and Orca adds no fee on top.
+
+## How Orca Compares on Price
+
+Most agent managers in this space are free, and the paid ones charge for hosted cloud time or team features. Paradev, formerly Superset, sells Pro at $20 per user per month with hosted workspaces on its Team plan. [Orca vs Paradev](/compare/orca-vs-superset) covers that split. The Treq desktop app is also free, with [Pro](/pricing) at $15 per user per month for its paid features.
+
+## Sources
+
+Checked December 9, 2026:
+
+- [Orca home page and FAQ](https://www.orca.dev)
+- [Orca enterprise page](https://www.orca.dev/enterprise)
+- [Ways to run Orca](https://www.orca.dev/docs/ways-to-run) and [usage tracking](https://www.orca.dev/docs/agents/usage-tracking) in the Orca docs
+- [Orca on the App Store](https://apps.apple.com/us/app/orca-ide/id6766130217) and [Google Play](https://play.google.com/store/apps/details?id=dev.orca.app)
+
+## Next Steps
+
+- [Treq vs Orca](/compare/treq-vs-orca): two open source ADEs, one for breadth and one for stacked review
+- [Orca vs Herdr](/compare/orca-vs-herdr): Orca against a terminal runtime for agents
+- [T3 Code pricing](./t3-code-pricing.mdx): another free app that runs on your own agent plans
+- [Best Tools for Running AI Coding Agents in Parallel](/compare/best-parallel-agent-tools): the wider field of agent managers

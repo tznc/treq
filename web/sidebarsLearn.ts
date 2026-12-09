@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
         'guides/amp-pricing',
         'guides/aider-pricing',
         'guides/crystal-pricing',
+        'guides/orca-pricing',
       ],
     },
     {
