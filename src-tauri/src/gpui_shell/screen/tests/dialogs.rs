@@ -509,7 +509,7 @@ fn agent_prompt_shows_a_pasted_image_as_a_thumbnail(cx: &mut TestAppContext) {
   );
   assert_eq!(agent_view(&h, |v| v.task_text.clone()), "");
   let screen = h.rendered();
-  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Pasted image 1"))).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Image 1"))).to_be_visible();
   expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_enabled();
 }
 
@@ -538,27 +538,27 @@ fn agent_prompt_removes_a_pasted_image(cx: &mut TestAppContext) {
   let screen = h.rendered();
   screen
     .user()
-    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Remove pasted image 1")));
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Remove image 1")));
   h.cx.run_until_parked();
   let screen = h.rendered();
   assert!(screen
-    .query_by_role(by::role(gpui::Role::Image).name("Pasted image 1"))
+    .query_by_role(by::role(gpui::Role::Image).name("Image 1"))
     .is_none());
   expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_disabled();
 }
 
+/// Dropped images show as thumbnails, as pasted ones do; other files go in as paths.
 #[gpui::test]
 fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
-  let (mut h, _) = empty_agent_prompt(cx);
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
   let at = h
     .rendered()
-    .get_by_role(
-      gpui_testing_library::by::role(gpui::Role::MultilineTextInput).name("Describe a task…"),
-    )
+    .get_by_role(by::role(gpui::Role::MultilineTextInput).name("Describe a task…"))
     .bounds()
     .center();
   let paths = gpui::ExternalPaths(
-    ["/tmp/a b.png".into(), "/tmp/c.txt".into()]
+    ["/tmp/a b.PNG".into(), "/tmp/c.txt".into()]
       .into_iter()
       .collect(),
   );
@@ -569,9 +569,15 @@ fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
   h.cx
     .simulate_event(gpui::FileDropEvent::Submit { position: at });
   h.cx.run_until_parked();
+  assert_eq!(agent_view(&h, |v| v.task_text.clone()), "'/tmp/c.txt' ");
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Image 1"))).to_be_visible();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Send")));
   assert_eq!(
-    agent_view(&h, |v| v.task_text.clone()),
-    "'/tmp/a b.png' '/tmp/c.txt' "
+    tasks(&mut h, &host)[0].text,
+    "'/tmp/c.txt'\n\n'/tmp/a b.PNG'"
   );
 }
 

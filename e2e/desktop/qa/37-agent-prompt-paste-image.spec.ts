@@ -44,7 +44,7 @@ test("agent prompt: a pasted image shows as a thumbnail", async ({ page }) => {
   copyImage();
   await page.keyboard.press(`${mod}+v`);
   await settle(page, 1000);
-  await expect(page.getByRole("img", { name: "Pasted image 1" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Image 1" })).toBeVisible();
   await capture(page, {
     name: "37-agent-prompt-paste-image",
     title: "Agent prompt: a pasted image as a thumbnail",

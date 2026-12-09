@@ -161,7 +161,7 @@ pub struct AgentPromptView {
   pub(in crate::gpui_shell::screen) issue: Option<Issue>,
   task: Option<Entity<TextareaState>>,
   pub(in crate::gpui_shell::screen) task_text: String,
-  /// Pasted images, saved to temporary files: thumbnails here, paths to the agent.
+  /// Pasted (saved to temporary files) and dropped images: thumbnails here, paths to the agent.
   images: Vec<String>,
   focused: bool,
   pub(in crate::gpui_shell::screen) settings: Option<TaskSettings>,
@@ -805,7 +805,7 @@ impl AgentPromptView {
     self.task_text.trim().is_empty() && self.images.is_empty() && self.issue.is_none()
   }
 
-  /// The text the agent gets: the prompt, then the pasted images' paths.
+  /// The text the agent gets: the prompt, then the images' paths.
   fn prompt_text(&self) -> String {
     if self.images.is_empty() {
       return self.task_text.clone();
@@ -1088,7 +1088,14 @@ impl AgentPromptView {
         .flex_col()
         .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(p_primary))
         .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
-          view.attach_paths(&paths_of(paths), cx);
+          let (images, files): (Vec<String>, Vec<String>) =
+            paths_of(paths).into_iter().partition(|p| {
+              crate::send_dispatch::detect_media_type_from_path(std::path::Path::new(p))
+                == crate::send_dispatch::MEDIA_IMAGE
+            });
+          view.images.extend(images);
+          view.attach_paths(&files, cx);
+          cx.notify();
         }))
         .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
           if view.mention_open() {
@@ -1173,7 +1180,7 @@ impl AgentPromptView {
     )
   }
 
-  /// The pasted images, each a thumbnail with a remove button.
+  /// The attached images, each a thumbnail with a remove button.
   fn image_thumbnails(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     if self.images.is_empty() {
       return None;
@@ -1194,7 +1201,7 @@ impl AgentPromptView {
           div()
             .selector(SharedString::from(format!("task-image-{n}")))
             .role(gpui::Role::Image)
-            .aria_label(format!("Pasted image {n}"))
+            .aria_label(format!("Image {n}"))
             .size_full()
             .child(
               gpui::img(std::path::PathBuf::from(path))
@@ -1207,7 +1214,7 @@ impl AgentPromptView {
           div()
             .selector(SharedString::from(format!("task-image-remove-{n}")))
             .role(gpui::Role::Button)
-            .aria_label(format!("Remove pasted image {n}"))
+            .aria_label(format!("Remove image {n}"))
             .absolute()
             .top(zpx(2.))
             .right(zpx(2.))
