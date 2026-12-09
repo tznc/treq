@@ -68,6 +68,7 @@ fn the_file_picker_opens_on_its_query(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: None,
     workspace_path: "/repo".into(),
+    linked: Vec::new(),
     query: "zzzz".into(),
   };
   h.screen
@@ -157,6 +158,7 @@ fn the_window_models_file_picker_reports_a_dismissal(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: None,
     workspace_path: "/repo".into(),
+    linked: Vec::new(),
     query: String::new(),
   };
   h.screen
