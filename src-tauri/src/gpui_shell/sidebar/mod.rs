@@ -366,6 +366,9 @@ pub struct Sidebar {
   project_button_bounds: Rc<Cell<gpui::Bounds<Pixels>>>,
   /// The project menu is open, so the button's chevron points up.
   project_menu_open: bool,
+  /// The press under way began with the project menu open: the shell's
+  /// press closes it, so its click must not open it again.
+  press_closes_menu: bool,
   /// How many times the project menu opened.
   menu_generation: u64,
   /// The element the pointer rests on, and whether its tooltip shows yet.
@@ -465,6 +468,7 @@ impl Sidebar {
       menu_anchor: Rc::default(),
       project_button_bounds: Rc::default(),
       project_menu_open: false,
+      press_closes_menu: false,
       menu_generation: 0,
       tooltip: None,
       hovered_row: None,
@@ -1366,6 +1370,12 @@ impl Sidebar {
         .on_click({
           let bounds = bounds.clone();
           move |_, _, cx| {
+            let closing = this
+              .update(cx, |this, _| std::mem::take(&mut this.press_closes_menu))
+              .unwrap_or(false);
+            if closing {
+              return;
+            }
             anchor.set(MenuAnchor::Button(bounds.get()));
             this
               .update(cx, |this, cx| {
@@ -1389,6 +1399,13 @@ impl Sidebar {
       .relative()
       .flex_1()
       .min_w_0()
+      // Whether the menu was open at the press, before the shell's press
+      // closes it. Not a control itself: the picker inside is.
+      .cursor_default()
+      .on_mouse_down(
+        gpui::MouseButton::Left,
+        cx.listener(|this, _, _, _| this.press_closes_menu = this.project_menu_open),
+      )
       .child(picker)
       // The button's outer edge, so its menu opens under it at its width.
       .child(
