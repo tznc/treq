@@ -1073,11 +1073,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
-  }
-
   fn stash_all(
     &self,
     _: &str,

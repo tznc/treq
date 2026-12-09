@@ -463,6 +463,20 @@ fn changes_tab_commits_the_working_copy(cx: &mut TestAppContext) {
   );
 }
 
+/// "Commit and push" hands the push to the header, so its Sync spins.
+#[gpui::test]
+fn changes_tab_commit_and_push_pushes_from_the_header(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("commit-message");
+  h.cx.simulate_input("Fix");
+  h.click("commit-options");
+  h.pick("Commit and push");
+  let writes = host.writes();
+  let commit = writes.iter().position(|w| w == "commit Some(7) \"Fix\"");
+  let push = writes.iter().position(|w| w == "push Some(7)");
+  assert!(commit.is_some() && commit < push, "{writes:?}");
+}
+
 /// A long name and path truncate before the row's action buttons.
 #[gpui::test]
 fn changes_tab_keeps_file_actions_inside_a_long_row(cx: &mut TestAppContext) {

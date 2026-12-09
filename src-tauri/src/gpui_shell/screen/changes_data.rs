@@ -96,7 +96,6 @@ pub trait ChangesHost: CommitsHost {
     message: &str,
     paths: Vec<String>,
   ) -> Result<String, String>;
-  fn push_remote(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<String, String>;
   fn stash_all(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<StashEntry, String>;
   fn mark_viewed(&self, workspace_path: &str, path: &str, hash: &str) -> Result<(), String>;
   fn unmark_viewed(&self, workspace_path: &str, path: &str) -> Result<(), String>;
@@ -274,13 +273,6 @@ impl ChangesHost for Backend {
     match self.remote_containing(workspace_path) {
       Some(remote) => remote.split(workspace_path, message, paths),
       None => core::split_working_copy(workspace_path, message, paths),
-    }
-  }
-
-  fn push_remote(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    match self.remote_containing(repo_path) {
-      Some(remote) => remote.push(workspace_id),
-      None => core::push_workspace_to_remote(repo_path, workspace_id),
     }
   }
 
