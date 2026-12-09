@@ -98,7 +98,8 @@ test('disables analytics for windows with no size, as headless browsers report',
 
 /** @param {any} page */
 const pageViews = (page) =>
-  page.dataLayer.map((/** @type {IArguments} */ a) => Array.from(a)).filter(([c, e]) => c === 'event' && e === 'page_view');
+  page.dataLayer.map((/** @type {IArguments} */ a) => Array.from(a))
+    .filter((/** @type {any[]} */ [c, e]) => c === 'event' && e === 'page_view');
 
 test('config does not send a page_view on load', () => {
   const config = gtagCalls().find(([command]) => command === 'config');
