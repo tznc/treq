@@ -1266,7 +1266,7 @@ mod tests {
   #[test]
   fn setting_a_clone_dir_needs_an_existing_project() {
     let (_dir, db) = app_db();
-    assert!(set_project_clone_dir(&db, "nope", "/x").is_err());
+    set_project_clone_dir(&db, "nope", "/x").expect_err("no such project");
   }
 
   #[test]
