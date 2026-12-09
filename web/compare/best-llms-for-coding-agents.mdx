@@ -8,20 +8,43 @@ description: The best LLM for coding in December 2026. Claude, GPT, Gemini and o
 
 _Start with the model each vendor recommends for coding, then move cheaper work to a smaller model wherever your own tests still pass._
 
-A coding agent calls the model once per step, often hundreds of times per task, and resends the conversation each time. Price per token, cached-input price and the context window decide what a task costs. This page compares the current models from Anthropic, OpenAI and Google with the leading open-weight models. All figures come from each vendor's official model and pricing pages, checked on December 4, 2026.
+As of December 2026, the best LLM for coding is Claude Opus 5.5. It ties Claude Fable 5.2 for the highest Terminal-Bench 4.1 score in the table below, 65.8%, at half Fable's token price. Gemini 4 Carbon is close behind at 64.5%, and its benchmark run cost less than either Claude model's. GPT-6.2 Sol is the best value: 61.5% at $2 per million input tokens.
+
+Last checked: December 9, 2026. Benchmark scores come from the [Terminal-Bench 4.1 leaderboard](https://www.tbench.ai/leaderboard), and prices from each vendor's pricing page.
+
+## Ranked: The Best LLMs for Coding
+
+Terminal-Bench 4.1 scores a model running inside a coding agent, such as Claude Code or Codex, on tasks done in a terminal. That makes it close to how agentic coding works. The table ranks the current models from each vendor by that score. Prices are standard API list prices per million tokens, input then output.
+
+| Rank | Model | Terminal-Bench 4.1 | Agent and effort | Benchmark run cost | Price in / out |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Claude Opus 5.5 | 65.8% | Claude Code, max | $4.7k | $4 / $20 |
+| 1 | Claude Fable 5.2 | 65.8% | Claude Code, max | $16.5k | $8 / $40 |
+| 3 | Gemini 4 Carbon | 64.5% | Antigravity CLI, high | $1.4k | $4 / $20 |
+| 4 | Claude Sonnet 5.5 | 63.9% | Claude Code, max | $7.3k | $2 / $10 |
+| 5 | GPT-6.2 Astra | 62.1% | Codex, max | $1.4k | $8 / $40 |
+| 6 | GPT-6.2 Sol | 61.5% | Codex, max | $0.3k | $2 / $10 |
+| 7 | Gemini 4 Neon | 61.2% | Antigravity CLI, xhigh | $1.9k | $3 / $15 |
+| 8 | Kimi K3.1 Pro, open weights | 59.7% | Claude Code, max | $1.1k | See [open-weight models](./best-open-weight-coding-models.mdx) |
+| 9 | Gemini 4 Hydrogen | 56.4% | Antigravity CLI, high | $0.8k | $1.50 / $7.50 |
+| 10 | GLM-5.4 | 44.2% | Claude Code, max | $1.5k | $1.40 / $4.40 |
+| 11 | Claude Haiku 5.5 | 40.0% | Claude Code, max | $1.0k | $0.10 / $0.50 |
+| 12 | DeepSeek-V4.1-Flash-1017 | 38.5% | Claude Code, max | $0.2k | $0.30 / $1.20 |
+
+The leaderboard's top entry is Copilot Fusion at 71.2%, submitted with the GitHub Copilot agent. It is left out because the table covers models sold through the Anthropic, OpenAI, Google and open-weight APIs. Each score carries a 95% interval of about plus or minus 3 points, so the top four models are close to a tie. DeepSeek-V4-Pro-0813 scored 6.7% on its run, so test it in your own agent before you rely on it.
 
 ## Quick Answer
 
 - **Default for agentic coding:** Claude Opus 5.5. Anthropic tells you to start with it for most workloads, and it is the `opus` model in Claude Code. GPT-6.2 Sol is OpenAI's everyday coding model at half the price.
 - **Hardest long-running tasks:** Claude Fable 5.2 or GPT-6.2 Astra, both at $8 input and $40 output per million tokens. Gemini 4 Carbon is Google's pick for complex software engineering at $4 and $20.
 - **Subagents and bulk work:** Claude Haiku 5.5 or GPT-6 Luna, both at $0.10 input and $0.50 output.
-- **Open weights:** DeepSeek-V4-Pro-0813 under the MIT license, or GLM-5.3.
+- **Open weights:** Kimi K3.1 Pro scores highest on Terminal-Bench 4.1. DeepSeek-V4-Pro-0813 is MIT licensed.
 
-No single model wins every repository. Vendor benchmarks use different agent setups, so the last section shows how to test candidates on your own code.
+A coding agent calls the model once per step, often hundreds of times per task, and resends the conversation each time. Price per token, cached-input price and the context window decide what a task costs. No single model wins every repository, so the last section shows how to test candidates on your own code.
 
 ## Decision Table
 
-Prices are standard API list prices in US dollars per million tokens, input then output, as of December 4, 2026.
+Prices are standard API list prices in US dollars per million tokens, input then output, rechecked December 9, 2026. Context windows and tool availability were checked December 4, 2026.
 
 | Model | Best for | Context window | Price in / out | Where it's available |
 | --- | --- | --- | --- | --- |
@@ -85,11 +108,15 @@ Running several agents at once multiplies every price on this page. [Best Parall
 
 ## Test on Your Own Code
 
-Vendor benchmark tables use different agent setups and effort settings, so they do not rank models for your repository. Build a small eval instead: 20 to 50 closed issues from your own codebase, each with a test that fails before the fix. Run every candidate at matched effort and compare cost per passing task, not cost per token.
+Vendor benchmark tables use different agent setups and effort settings, and even a shared leaderboard such as Terminal-Bench measures terminal tasks, not your repository. Build a small eval instead: 20 to 50 closed issues from your own codebase, each with a test that fails before the fix. Run every candidate at matched effort and compare cost per passing task, not cost per token.
 
 ## Sources
 
-Checked December 4, 2026:
+Benchmark scores, checked December 9, 2026: the [Terminal-Bench 4.1 leaderboard](https://www.tbench.ai/leaderboard), hosted by Stanford, Harbor and the Laude Institute. The [SWE-bench Verified leaderboard](https://www.swebench.com/) has no entries newer than February 2026, so it does not cover these models.
+
+Release posts: [Claude Opus 5.5](https://www.anthropic.com/news/claude-opus-5-5), published September 22, 2026, [GPT-6.2 Astra and Sol](https://openai.com/index/introducing-gpt-6-2-astra-sol) and [Gemini 4 Carbon is now available](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/), published November 10, 2026. Carbon's introductory price of $2 and $10 ended on November 30, 2026.
+
+Prices rechecked December 9, 2026, on the Anthropic, OpenAI, Google, DeepSeek and Z.ai pricing pages below. Other facts checked December 4, 2026:
 
 - Anthropic: [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) and [pricing](https://platform.claude.com/docs/en/about-claude/pricing)
 - Claude Code: [model configuration](https://code.claude.com/docs/en/model-config)
