@@ -53,7 +53,7 @@ struct Thumb {
 
 /// The thumbnails' side, and their row's height with its top padding.
 const THUMB: f32 = 36.;
-const THUMB_ROW: f32 = THUMB + 4.;
+const THUMB_ROW: f32 = THUMB + 12.;
 const THUMB_TRANSITION: std::time::Duration = std::time::Duration::from_millis(160);
 
 /// A workspace the prompt can run in.
@@ -1203,6 +1203,7 @@ impl AgentPromptView {
           }
         }))
         .children(issue.map(|issue| self.issue_chip(&issue, p, cx)))
+        .children(self.image_thumbnails(p, cx))
         .child(
           ui::text(div(), TextSize::Sm)
             .selector("task-input")
@@ -1241,7 +1242,6 @@ impl AgentPromptView {
               TextSize::Sm,
             )),
         )
-        .children(self.image_thumbnails(p, cx))
         .children(mention.map(|m| self.mention_dropdown(&m, p, cx)))
         .child(div().mt_auto().child(self.toolbar(p, cx))),
     )
@@ -1312,7 +1312,7 @@ impl AgentPromptView {
       .flex()
       .gap_1p5()
       .px_3()
-      .pt_1()
+      .pt_3()
       .overflow_hidden()
       .children(thumbs);
     let epoch = self.image_rows;

@@ -51,7 +51,7 @@ test("agent prompt: a pasted image shows as a thumbnail", async ({ page }) => {
     screen: true,
     rest: false,
     expectations: [
-      "A small thumbnail of the pasted image, with a remove button in its corner, sits below the prompt text and above the Add/agent toolbar",
+      "A small thumbnail of the pasted image, with a remove button in its corner, sits above the prompt text",
       "The prompt text reads only 'Match this screenshot: ' with no file path",
       "No error toast shows; the Send button is enabled",
     ],
