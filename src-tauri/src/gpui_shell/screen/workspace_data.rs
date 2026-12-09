@@ -153,7 +153,8 @@ pub struct Loaded {
   pub checks: Option<ChecksData>,
   pub linear_enabled: bool,
   pub logs_enabled: bool,
-  /// A sync of the repository with its remote runs (`core::remote_sync`).
+  /// A sync of the repository with its remote runs: set when drawn, from
+  /// the `RemoteSyncing` global, never read.
   pub syncing: bool,
 }
 
@@ -299,7 +300,7 @@ impl WorkspaceHost for Backend {
         checks: super::joined(checks),
         linear_enabled,
         logs_enabled,
-        syncing: crate::core::remote_sync::syncing(repo),
+        syncing: false,
       }
     })
   }

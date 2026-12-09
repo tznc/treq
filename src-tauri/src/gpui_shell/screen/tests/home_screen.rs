@@ -88,6 +88,39 @@ fn workspace_header_spins_sync_while_the_repo_syncs_elsewhere() {
   assert!(sync.spinning && sync.disabled);
 }
 
+/// A sync started elsewhere redraws the header of its repository's
+/// windows only, from what they already read: nothing reads again.
+#[gpui::test]
+fn workspace_header_follows_syncs_of_its_own_repository(cx: &mut TestAppContext) {
+  use crate::gpui_shell::screen::workspace::RemoteSyncing;
+  use gpui_testing_library::{by, expect};
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  let reads = || {
+    host
+      .calls()
+      .iter()
+      .filter(|c| c.starts_with("read workspace"))
+      .count()
+  };
+  let before = reads();
+  let sync = |h: &mut Harness| {
+    h.rendered()
+      .get_by_role(by::role(gpui::Role::Button).name("Sync with remote: 2 to push"))
+  };
+  h.cx
+    .update(|_, cx| cx.set_global(RemoteSyncing(["/other".to_string()].into())));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_enabled();
+  h.cx
+    .update(|_, cx| cx.set_global(RemoteSyncing(["/repo".to_string()].into())));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_disabled();
+  h.cx.update(|_, cx| cx.set_global(RemoteSyncing::default()));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_enabled();
+  assert_eq!(reads(), before, "a sync's start and end read nothing again");
+}
+
 #[test]
 fn workspace_header_shows_the_home_ref_the_sidebar_shows() {
   let mut json = route_json(None, "main");

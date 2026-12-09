@@ -297,16 +297,19 @@ pub fn window_focused(app: &AppHandle, label: &str, focused: bool) {
 /// The app, for [`repo_sync_changed`], which `core::remote_sync` calls bare.
 static SYNC_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
-/// A repository started or stopped syncing with its remote: every window
-/// reads it again, so its header's Sync spins or stops. Any thread.
-fn repo_sync_changed(repo_path: &str) {
+/// A repository started or stopped syncing with its remote: the headers
+/// showing it spin or stop, from what they already read. Any thread.
+fn repo_sync_changed(_repo_path: &str) {
   let Some(app) = SYNC_APP.get() else {
     return;
   };
-  for label in labels() {
-    let repo_path = repo_path.to_string();
-    native_event(app, &label, NativeEvent::WorkspaceChanged { repo_path });
-  }
+  defer_main(app, |_| {
+    tauri_plugin_gpui::with_app(|cx| {
+      let repos = crate::core::remote_sync::repos();
+      cx.set_global(screen::RemoteSyncing(repos));
+    })
+    .ignore_closed();
+  });
 }
 
 /// Follows the app-wide events the window's data depends on. Once.

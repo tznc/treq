@@ -320,6 +320,13 @@ const PR_POLL: Duration = Duration::from_secs(5);
 /// read again: GitHub starts the pushed commit's checks a moment after.
 const CHECKS_AFTER_PUSH: Duration = Duration::from_secs(5);
 
+/// The repositories syncing with their remote now (`core::remote_sync`),
+/// app-wide: a header spins its Sync while its repository is in it.
+#[derive(Default, Clone, PartialEq)]
+pub struct RemoteSyncing(pub std::collections::BTreeSet<String>);
+
+impl gpui::Global for RemoteSyncing {}
+
 /// The header and tab row, drawn from what they read from the backend.
 pub struct WorkspaceView {
   host: Arc<dyn WorkspaceHost>,
@@ -402,6 +409,7 @@ pub struct WorkspaceView {
   _place: Task<()>,
   /// Draws checks as running while one runs anywhere in the app.
   _running: gpui::Subscription,
+  _syncing: gpui::Subscription,
 }
 
 impl WorkspaceView {
@@ -451,6 +459,8 @@ impl WorkspaceView {
     });
     let running =
       cx.observe_global::<crate::gpui_shell::checks_run::Running>(|view, cx| view.rebuild(cx));
+    // Redraws from what the header read: a sync's start and end read nothing again.
+    let syncing = cx.observe_global::<RemoteSyncing>(|view, cx| view.rebuild(cx));
     let mut this = Self {
       host: host.clone(),
       actions: host.clone(),
@@ -495,6 +505,7 @@ impl WorkspaceView {
       _poll: poll,
       _place: Task::ready(()),
       _running: running,
+      _syncing: syncing,
     };
     this.load(cx);
     this.warm_file_index(cx);
@@ -840,10 +851,15 @@ impl WorkspaceView {
   fn rebuild(&mut self, cx: &mut Context<Self>) {
     let route = self.drawn_route(cx);
     // The last workspace stays drawn until the next one loads, so the header never flashes empty.
-    let Some(loaded) = self.loaded.as_ref() else {
+    let syncing = cx
+      .try_global::<RemoteSyncing>()
+      .is_some_and(|s| s.0.contains(&route.repo_path));
+    let Some(loaded) = self.loaded.as_mut() else {
       self.sync_popover(cx);
       return;
     };
+    loaded.syncing = syncing;
+    let loaded = &*loaded;
     let (header, tab_row) = workspace_view(&route, loaded, &self.pr, self.pending);
     if let (Some((pane, _)), Some(workspace)) = (&self.terminal, &loaded.workspace) {
       let loc = tab_row.as_ref().and_then(|row| row.loc.clone());

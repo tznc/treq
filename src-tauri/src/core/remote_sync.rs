@@ -18,6 +18,16 @@ pub fn syncing(repo_path: &str) -> bool {
     .is_some_and(|m| m.contains_key(repo_path))
 }
 
+/// The repositories syncing now.
+pub fn repos() -> std::collections::BTreeSet<String> {
+  SYNCING
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+    .as_ref()
+    .map(|m| m.keys().cloned().collect())
+    .unwrap_or_default()
+}
+
 /// Marks `repo_path` syncing until the guard drops.
 pub fn start(repo_path: &str) -> Guard {
   let first = {
@@ -91,8 +101,10 @@ mod tests {
     assert!(!syncing("/tmp/remote-sync-test-other"));
     drop(first);
     assert!(syncing(repo), "another sync still runs");
+    assert!(repos().contains(&repo.to_string()));
     drop(second);
     assert!(!syncing(repo));
+    assert!(!repos().contains(&repo.to_string()));
   }
 
   #[test]
