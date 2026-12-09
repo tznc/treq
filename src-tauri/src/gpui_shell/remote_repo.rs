@@ -1495,7 +1495,10 @@ pub(crate) mod tests {
       "ReadFileVersion",
       Err("invalid_arguments: unknown file action 'read-version'".into()),
     );
-    assert!(remote.file_version(Some(1), "a.rs", "fv1").is_err());
+    let err = remote
+      .file_version(Some(1), "a.rs", "fv1")
+      .expect_err("an older host cannot read file versions");
+    assert!(err.contains("unknown file action"), "{err}");
   }
 
   #[test]
