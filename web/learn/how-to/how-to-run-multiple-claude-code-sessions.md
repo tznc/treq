@@ -110,3 +110,4 @@ git branch -d agent/payments-retry agent/search-filters
 - [Run Claude Code on a Remote Machine over SSH](./claude-code-remote-ssh.md)
 - [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks)
 - [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp)
+- [Claude Code Guide](/learn/claude-code)

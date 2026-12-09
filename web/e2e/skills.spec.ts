@@ -193,7 +193,7 @@ test.describe("Skill detail page", () => {
     page,
   }) => {
     test.setTimeout(30_000);
-    const tabs = page.getByRole("tablist");
+    const tabs = page.getByTestId("skill-file-browser").getByRole("tablist");
     await expect(tabs.getByRole("tab", { name: "Preview" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -218,8 +218,8 @@ test.describe("Skill detail page", () => {
     await expect(
       viewerBody.getByRole("heading", { level: 1 }).first(),
     ).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByRole("tab", { name: "Code" })).toHaveAttribute(
+    await page.getByTestId("skill-file-browser").getByRole("tab", { name: "Code" }).click();
+    await expect(page.getByTestId("skill-file-browser").getByRole("tab", { name: "Code" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

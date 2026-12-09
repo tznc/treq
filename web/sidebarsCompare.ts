@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
         'best-parallel-agent-tools',
         'best-graphite-alternatives',
         'best-git-worktree-managers',
+        'best-ai-code-review-tools',
         'sandbox-providers-for-coding-agents',
         'cloud-development-environments',
       ],
@@ -73,6 +74,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Coding Agents',
       items: [
+        'best-ai-coding-assistants',
         'agentic-coding-tools',
         'best-coding-agent-clis',
         'open-source-coding-agents',

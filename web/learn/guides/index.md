@@ -8,6 +8,7 @@ description: "Long-form guides that tie Treq concepts and workflows together, en
 _Long-form, end-to-end guides that tie the concepts, workflows and Treq docs together._
 
 - [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents): plan, isolate, stack, review and merge work from several agents with Treq
+- [Claude Code Guide: Pricing, Setup, MCP, Hooks and Alternatives](/learn/claude-code): every Claude Code question in one place, with links to the full answers
 - [Codex pricing: ChatGPT plans vs API](/learn/guides/codex-pricing): what Codex costs on each ChatGPT plan, on an API key, and with several agents in parallel
 - [Claude Code pricing: plans, Max limits and API costs](/learn/guides/claude-code-pricing): what each plan costs and which fits parallel agents
 - [Claude Code Max plan: price, limits and Max vs Pro vs Ultra](/learn/guides/claude-code-max-plan): what $100 a month buys in Claude Code, and when Pro or Ultra fits better
@@ -28,3 +29,4 @@ _Long-form, end-to-end guides that tie the concepts, workflows and Treq docs tog
 - [Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs](/learn/guides/amp-pricing): Amp credits, your own keys, and Orb minutes on Amp's cloud machines
 - [Aider pricing: free and open source, you pay for the model](/learn/guides/aider-pricing): what the model behind Aider costs, from paid APIs to local models
 - [Crystal pricing: free, MIT licensed, and now Nimbalyst](/learn/guides/crystal-pricing): what Crystal cost, what changed when it became Nimbalyst, and what you pay for instead
+- [Orca pricing: free, MIT licensed, on your own agent plans](/learn/guides/orca-pricing): what the Orca ADE costs, and the agent plans and cloud machines you pay for instead
