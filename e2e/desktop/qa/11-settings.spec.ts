@@ -203,13 +203,14 @@ test("settings: account, integrations, skills, feature preview", async ({ page }
   await page.getByRole("textbox", { name: "Search by name or description" }).fill("");
 
   await settings(page, "Feature preview");
-  await expect(page.getByRole("button", { name: "Logs docs" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cloud sandboxes docs" })).toBeVisible();
   await capture(page, {
     name: "11-settings-feature-preview",
     title: "Settings: Feature Preview tab",
     expectations: [
       "Feature names in plain text, not link-coloured",
       "Each row has a Docs button and a switch on the right",
+      "Only the Cloud sandboxes row has a PRO badge, right after its title",
     ],
   });
   await page.getByRole("button", { name: "Back", exact: true }).click();
