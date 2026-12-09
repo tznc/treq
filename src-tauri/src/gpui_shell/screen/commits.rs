@@ -35,12 +35,12 @@ use tauri_plugin_gpui::gpui::{
 use super::{
   code::Parent,
   code_data::Agent,
-  highlight,
   commits_data::{
     comment_prompt, comment_target, empty_diff, first_diff, first_file_diff, first_line,
     has_content, headline, line_label, resolve_session_name, revisions, selection, CommentTarget,
     CommitsHost, History, Host, LineRef, ShiftForm, HOME_PAGE, TARGET_PAGE,
   },
+  highlight,
   prefetch::{self, CommitDiffs},
   ActionSink, ScreenAction,
 };
