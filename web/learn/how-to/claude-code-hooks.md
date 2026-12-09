@@ -179,3 +179,4 @@ echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | ./my-hook.sh
 - [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): design the checks a hook should run
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): run agents side by side in worktrees
 - [How to Review Code with Claude Code](/learn/how-to/claude-code-review): review what the agent produced
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

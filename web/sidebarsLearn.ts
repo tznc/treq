@@ -13,6 +13,7 @@ const sidebars: SidebarsConfig = {
       link: {type: 'doc', id: 'guides/index'},
       items: [
         'guides/parallel-ai-coding-agents',
+        'guides/claude-code',
         'guides/codex-pricing',
         'guides/claude-code-pricing',
         'guides/claude-code-max-plan',

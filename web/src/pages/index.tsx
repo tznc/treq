@@ -137,8 +137,13 @@ const GLANCE: {question: string; answer: ReactNode}[] = [
   },
   {
     question: 'Who is it for?',
-    answer:
-      'Developers who run several coding agents on one repository at the same time and want to ship the results as small, stacked pull requests. It works with Claude Code, Codex, Cursor, Copilot, Devin and Gemini.',
+    answer: (
+      <>
+        Developers who run several coding agents on one repository at the same time and want to ship the results as
+        small, stacked pull requests. It works with <Link to="/learn/claude-code">Claude Code</Link>, Codex, Cursor,
+        Copilot, Devin and Gemini.
+      </>
+    ),
   },
   {
     question: 'What does it cost?',
