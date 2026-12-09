@@ -7,17 +7,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Refactoring Workflow
 
-_Change code structure while preserving observable behavior._
-
-## Introduction
+_To refactor with an AI coding agent, pin down current behavior with tests, limit the scope, and change structure in small stages that you check against those tests._
 
 Coding agents are good at broad mechanical edits: moving modules, renaming symbols, and updating call sites. The risk is a change in behavior hidden inside a large structural diff.
 
-This workflow pins down current behavior first, limits the scope of the change, and checks after each step that behavior still matches.
+## What Makes a Refactor Safe to Hand to an Agent?
 
-## Understanding the Workflow
-
-**Refactoring** changes how code is built inside without changing what it does. A bug fix or a feature belongs in its own change, because it asks the reviewer a different question.
+A refactor is safe to delegate when tests pin down current behavior and the change only moves structure. **Refactoring** changes how code is built inside without changing what it does. A bug fix or a feature belongs in its own change, because it asks the reviewer a different question.
 
 <DefinitionCard
   term="Refactoring"
@@ -35,7 +31,9 @@ A **characterization test** records how the system behaves today. It gives you a
 
 Keep structural changes apart from behavior changes. The diff stays readable, and you can undo the refactor without also undoing a feature or a fix.
 
-## Applying It in Practice
+## How to Refactor Code With a Coding Agent
+
+Write down the scope and what must not change, add characterization tests where coverage is missing, then have the agent work in stages: move code, update callers, remove old structure, rename. Run the tests after each stage and review each small diff for changed contracts, errors, and side-effect order.
 
 Write down what you are changing and where it stops:
 
@@ -69,25 +67,25 @@ During review, check:
 
 Run the full test suite, static analysis, and the build before you merge. Benchmark when the refactor touches a hot path you measure, because a change meant to be structural can still slow things down.
 
-## Engineering Considerations
+## Coding Agent vs Codemod for Refactoring
 
-Tests lower the risk, but they only prove what they assert. Add type checking, static analysis, runtime traces, and targeted benchmarks where each one catches a failure the others miss.
+Use a codemod or a language-server refactor when it can express the change exactly, and a coding agent when call sites need different edits or context from the whole repository. Either way, tests only prove what they assert. Add type checking, static analysis, and benchmarks where each catches a failure the others miss.
 
-Prefer a codemod or a language-server refactor when it can express the change exactly. Use a [coding agent](/learn/concepts/ai-engineering/coding-agents) when the change needs context from the whole repository, or when call sites need different edits.
+| | Codemod or language-server refactor | Coding agent |
+| --- | --- | --- |
+| Best for | Renames, moves and signature changes a rule can describe | Edits that differ per call site or need repository context |
+| Output | Exact and repeatable | Plausible, needs review |
+| Main risk | Rule misses an unusual call site | Hidden behavior change or unrequested cleanup |
 
-Do not let the agent "clean up nearby code" during the refactor. Record useful follow-up work as separate tasks.
+[Coding agents](/learn/concepts/ai-engineering/coding-agents) need tighter limits. Do not let the agent "clean up nearby code" during the refactor. Record useful follow-up work as separate tasks.
 
 Moving modules or renaming interfaces forces some test changes. Review those on their own and confirm no assertion got weaker.
 
-## Scaling and Operations
+## How to Run Large Refactors and Migrations
 
-Run refactors that touch shared interfaces one after another. [Parallel agents](/learn/parallel-coding-agents) editing the same callers create conflicts and make the diff harder to review.
+Run refactors that touch shared interfaces one after another, move callers in small groups behind a temporary shim, and keep the repository building after each group. Record baseline test and benchmark results with the change, and set an explicit condition for deleting the shim so two code paths do not stay forever.
 
-For large migrations, add a temporary shim layer and move callers in small groups. Keep the repository building after each group.
-
-Record the baseline test and benchmark results with the change. When a regression shows up after merge, a refactor that stands alone is easier to revert and bisect.
-
-Set an explicit condition for deleting the shim layer. Without one, a staged refactor leaves two code paths in place for good.
+[Parallel agents](/learn/parallel-coding-agents) editing the same callers create conflicts and make the diff harder to review. When a regression shows up after merge, a refactor that stands alone is easier to revert and bisect.
 
 ## Next Steps
 

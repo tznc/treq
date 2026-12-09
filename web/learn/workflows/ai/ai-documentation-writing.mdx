@@ -7,31 +7,27 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Documentation Writing Workflow
 
-_Draft from authoritative sources, then verify the document as a reader would use it._
+_To write documentation with AI, draft from authoritative sources for a named reader, then run every command and check every claim the way that reader would use the page._
 
-## Introduction
+AI can turn code, specs, and notes into a first draft. It also makes up believable commands, options, and behavior wherever the source runs thin. Treat the draft as raw material for guides, tutorials, concept articles, runbooks, and architecture records.
 
-AI can turn code, specs, and notes into a first draft. It also makes up believable commands, options, and behavior wherever the source runs thin. Treat the draft as raw material, not a result.
+## What Does an AI Documentation Draft Need?
 
-This works for guides, tutorials, concept articles, runbooks, and architecture records.
-
-## Understanding the Workflow
-
-Start with an **audience contract**. It names the reader, says what they already know, and says what they should be able to do once they finish.
+An AI documentation draft needs an audience contract and authoritative sources. The **audience contract** names the reader, says what they already know, and says what they should be able to do once they finish. The sources are current code, commands you ran, and accepted design records, so every claim in the draft can be checked.
 
 <DefinitionCard
   term="Audience Contract"
   definition="A short statement of the intended reader's existing knowledge and the outcome the document must enable."
 />
 
-The draft has to come from **authoritative sources**: current code, commands you have run, API schemas, real product behavior, and design records the team accepted. Search results and an old article give you leads, not facts about how the thing works today.
+**Authoritative sources** include current code, commands you have run, API schemas, real product behavior, and design records the team accepted. Search results and an old article give you leads, not facts about how the thing works today.
 
 <DefinitionCard
   term="Authoritative Source"
   definition="The current implementation, specification, or approved decision that determines whether a documentation claim is correct."
 />
 
-Review the draft against three criteria:
+Review the draft against three criteria. Technical accuracy, reader fit, and task completeness each catch a different kind of failure:
 
 | Criterion | Question |
 | --- | --- |
@@ -41,7 +37,9 @@ Review the draft against three criteria:
 
 {/* Diagram: Show sources and audience contract feeding a draft, followed by accuracy review, reader walkthrough, build validation, and publication. */}
 
-## Applying It in Practice
+## How to Write Documentation With AI
+
+Give the model the audience contract, the sources, the structure, and the style rules. Then check the draft in order: run every command and follow every link, reread it as the target reader, walk through the task using only the page, and run the build. Cut any claim you cannot trace to a source.
 
 Prepare the prompt with:
 
@@ -62,9 +60,9 @@ Walk the whole thing through using nothing but the page. Write down every missin
 
 Run the formatter, the linter, the link checker, and the production build. Preview the rendered page to catch broken components, bad headings, and code blocks nobody can read.
 
-## Engineering Considerations
+## Common Mistakes in AI-Written Documentation
 
-Fluent prose can hide factual errors, the documentation form of [AI slop](/learn/concepts/ai-engineering/ai-assisted-software-engineering). Verify details before polishing sentences, because a clear false statement is still harmful.
+The common mistakes are polishing prose before checking facts, publishing examples nobody ran, and letting a generator write the task order and explanations. Fluent prose can hide factual errors, the documentation form of [AI slop](/learn/concepts/ai-engineering/ai-assisted-software-engineering). A clearly written false statement still sends the reader the wrong way.
 
 Keep generated examples small enough to run. If one cannot run as written, say so, and never dress up invented output as something you observed.
 
@@ -72,15 +70,13 @@ Let a generator handle the mechanical facts, such as function signatures. Write 
 
 Documentation changes should ship with the behavior they describe when possible. That keeps reviewers close to the source and reduces drift, and it fits naturally into an [AI feature development workflow](./ai-feature-development.mdx).
 
-## Scaling and Operations
+## How to Keep AI-Written Docs Accurate Over Time
 
-Give each docs area an owner, and put docs in your definition of done. No amount of automated drafting makes up for nobody owning the page.
+Give each docs area an owner, put docs in your definition of done, and flag a page for review when its source files change. No amount of automated drafting makes up for nobody owning the page. Ship fewer pages you have checked instead of filling gaps with drafts nobody has read.
 
 Keep shared audience definitions, terminology, and style rules somewhere both writers and agents can read them. Keep prompt templates short and tied to a source.
 
 Track the pages that depend on a versioned API or command. Run the runnable examples in CI where the upkeep is worth it, and flag a page for review when its source files change.
-
-Put trust ahead of volume. Ship fewer pages you have checked instead of filling gaps with drafts nobody has read.
 
 ## Next Steps
 
