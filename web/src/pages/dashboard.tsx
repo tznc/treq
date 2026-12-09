@@ -675,7 +675,8 @@ function memberName(profile: MemberProfile | undefined): string {
 
 // Invites ship behind the `teams` build flag (package.json featureFlags),
 // compiled in so users cannot turn it on, and for teams whose owner an admin
-// flagged (profiles.can_own_team). The organizations function enforces both.
+// flagged (profiles.can_own_team). This only hides them: the organizations
+// function still serves invites.
 function useInvitesEnabled(): boolean {
   const { siteConfig } = useDocusaurusContext();
   const flags = siteConfig.customFields?.featureFlags as
@@ -1313,7 +1314,6 @@ function TeamTab({
   const checkoutAvailable = STRIPE_PUBLISHABLE_KEY !== "";
   const [data, setData] = useState<TeamData | null>(null);
   // From the invite link's #invite= fragment, or stashed before sign-in.
-  // Only an enabled team can issue one; the server refuses the rest.
   const [inviteToken, setInviteToken] = useState<string | null>(() =>
     pendingInviteToken(invitePage()),
   );
