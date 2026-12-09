@@ -11,22 +11,24 @@ _A quality gate is an automated pass or fail check that a coding agent's change 
 
 A [coding agent](/learn/concepts/ai-engineering/coding-agents) reports that a task is done when it believes the task is done. That belief comes from the model, not from the code. A gate replaces the belief with an exit code.
 
-## Introduction
-
-An agent can write a patch that reads well, compiles on its machine, and still breaks the build. It can also skip a failing test and say the work is complete. Reviewers catch some of this, but reviewing every plausible diff by eye does not scale once several agents run at once.
-
-A **quality gate** moves the first judgment to a command. If the command exits non-zero, the change is not ready, and no one needs to read the diff yet.
-
 <DefinitionCard
   term="Quality Gate"
   definition="An automated check with a binary result that a change must pass before the next stage, such as human review or merge."
 />
 
-## Understanding the Concept
+## Why Do Coding Agents Need Quality Gates?
 
-A gate has three properties. It runs without a person. It returns pass or fail from an observable result, usually a process exit code. It runs the same way every time. A prompt that asks the agent to "make sure the tests pass" has none of these, because the agent grades its own work.
+Agents can write a patch that reads well and still breaks the build, or skip a failing test and call the work complete. A **quality gate** moves the first judgment from a reviewer's eyes to a command. If the command exits non-zero, the change is not ready, and no one needs to read the diff yet.
 
-Gates sit at different distances from the merge.
+Reviewers catch some of these failures, but reviewing every plausible diff by eye does not scale once several agents run at once.
+
+## What Makes a Good Quality Gate?
+
+A good gate runs without a person, returns pass or fail from an observable result such as a process exit code, and behaves the same way every time. A prompt that asks the agent to "make sure the tests pass" has none of these properties, because the agent grades its own work.
+
+## Where Do Quality Gates Run?
+
+Gates run at four distances from the merge: inside the agent session, in the agent's workspace before review, in CI on the pull request, and in human review. The workspace gate is the cheap one. A failure there costs the agent a retry and costs you nothing, because it runs before you push or read the diff.
 
 | Gate | Runs where | What it catches |
 | --- | --- | --- |
@@ -35,32 +37,33 @@ Gates sit at different distances from the merge.
 | CI on the pull request | On a hosted runner, after push | Failures in a clean environment and across the full suite |
 | Human review | In the review UI | Intent, design, and risk the commands cannot see |
 
-The workspace gate is the cheap one. It runs before you push and before you read the diff, so a failure costs the agent a retry and costs you nothing. It does not replace CI, which runs in a clean environment. It does not replace [human-in-the-loop review](/learn/ai-code-review), because commands cannot judge whether the change is the right one.
+The workspace gate does not replace CI, which runs in a clean environment. It does not replace [human-in-the-loop review](/learn/ai-code-review), because commands cannot judge whether the change is the right one.
 
-## Applying It in Practice
+## How to Set Up a Quality Gate for a Coding Agent
 
-Start with the commands you already trust. Install, lint, typecheck, and unit tests make a first gate. Order them from fastest to slowest so a cheap failure stops the run early.
+Start with the commands you already trust: install, lint, typecheck, and unit tests. Order them from fastest to slowest so a cheap failure stops the run early. Set a time limit on every step, and send the full failing output back to the agent when the gate goes red.
 
-Keep each gate narrow and deterministic. A test that fails one run in ten teaches you to ignore the gate. Set a time limit on every step, so a hung process fails instead of blocking the workspace.
+Keep each gate narrow and deterministic. A test that fails one run in ten teaches you to ignore the gate.
 
-Then decide what a failure does. The simplest rule is that a red gate sends the change back to the agent with the failing output. The agent needs the log, not a summary, because the log holds the file and line that failed. In Claude Code, a `Stop` [hook](/learn/how-to/claude-code-hooks) can run the gate each time the agent tries to finish and hand it the failing output.
+The agent needs the log, not a summary, because the log holds the file and line that failed. In Claude Code, a `Stop` [hook](/learn/how-to/claude-code-hooks) can run the gate each time the agent tries to finish and hand it the failing output.
 
 When agents work in [parallel](/learn/parallel-coding-agents), each one needs its own gate run against its own files. A shared checkout produces results that belong to no one change.
 
-## Engineering Considerations
+## How to Keep Quality Gates Trustworthy
 
-Gates measure what you wrote down. A change can pass every command and still be wrong, so write gates for the failures you have seen before and add one after each new escape.
+Write gates for failures you have seen, stop the agent from editing the gate it must pass, and fix or remove any gate that fails at random. A change can pass every command and still be wrong, because gates measure only what you wrote down. Add a new gate after each defect that slips through.
 
-Do not let the agent edit the gate it must pass. If the agent can loosen a test or delete a step, a green result tells you nothing. Review changes to workflow files and test configuration as carefully as the code.
+If the agent can loosen a test or delete a step, a green result tells you nothing. Review changes to workflow files and test configuration as carefully as the code.
 
-Treat a flaky gate as a defect in the gate. Fix it or remove it, because a gate that fails at random trains everyone to rerun until it is green.
+Treat a flaky gate as a defect in the gate. A gate that fails at random trains everyone to rerun until it is green.
 
-## Scaling and Operational Considerations
+## How Fast Should a Quality Gate Be?
 
-Gate time adds to every agent loop. Keep the workspace gate under a few minutes and move the slow suites to CI. Track how often a change passes the workspace gate and then fails CI. A high rate means the workspace gate is missing something CI catches.
+Keep the workspace gate under a few minutes and move the slow suites to CI, because gate time adds to every agent loop. Then track how often a change passes the workspace gate and fails CI. A high rate means the workspace gate is missing a check that CI catches.
 
 ## Next Steps
 
 - [Human in the Loop AI Code Review](/learn/ai-code-review): the human checkpoint after the gates pass
 - [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review): add AI findings on top of command results
 - [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): a checklist for agent pull requests
+- [What is Human-in-the-Loop Development?](/learn/concepts/ai-engineering/human-in-the-loop-development): where review checkpoints belong around agent work
