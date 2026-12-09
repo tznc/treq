@@ -32,6 +32,7 @@ const sidebars: SidebarsConfig = {
         'guides/github-copilot-pricing',
         'guides/amp-pricing',
         'guides/aider-pricing',
+        'guides/crystal-pricing',
       ],
     },
     {

@@ -1,0 +1,62 @@
+---
+sidebar_position: 20
+slug: /guides/crystal-pricing
+title: "Crystal pricing: free, MIT licensed, and now Nimbalyst"
+description: Crystal pricing explained. Crystal was free and MIT licensed, and is now Nimbalyst. Nimbalyst Individual is free and Teams is $20 per user, free in beta.
+---
+
+# Crystal pricing: free, MIT licensed, and now Nimbalyst
+
+_Crystal never had a price. It was a free, MIT-licensed app, and its makers replaced it with Nimbalyst in February 2026. Your real cost is the Claude Code or Codex plan behind it._
+
+Crystal, by stravu, was a desktop app that ran several Codex and Claude Code sessions in parallel, each in its own Git worktree. The repository is MIT licensed and now reads "Crystal Is Now Nimbalyst". As of December 9, 2026, Nimbalyst's Individual plan is free and its Teams plan is $20 per user per month, free while in beta. Facts below come from the [Crystal repository](https://github.com/stravu/crystal), the [Nimbalyst repository](https://github.com/Nimbalyst/nimbalyst) and [Nimbalyst pricing](https://nimbalyst.com/pricing), checked December 9, 2026.
+
+## How much does Crystal cost?
+
+Crystal is free. Its source is published under the MIT license, so you can use, fork and change it at no cost. The repository lists no paid plan. The Crystal repository marks the app deprecated as of February 2026, so it gets no new features. The maintainers recommend Nimbalyst for active updates.
+
+| Product | Price, as of Dec 9, 2026 | License |
+| --- | --- | --- |
+| Crystal | Free, deprecated in February 2026 | MIT |
+| Nimbalyst Individual | $0, no credit card required | MIT |
+| Nimbalyst Teams (beta) | $20 per user per month, or $200 per user per year. Free during the beta | Not stated on the pricing page |
+| Claude Code or Codex behind it | Your own Claude or ChatGPT plan, or an API key | Not applicable |
+
+## What happened to Crystal?
+
+Crystal's makers deprecated it in February 2026 and replaced it with Nimbalyst. The Crystal README now opens with "Crystal Is Now Nimbalyst" and links to Nimbalyst's download page. Its FAQ says you can keep using Crystal, but recommends moving to Nimbalyst. Downloads, docs and updates now live on nimbalyst.com.
+
+Nimbalyst keeps Crystal's core idea, Git worktree isolation for parallel AI coding sessions, and adds more around it. It describes itself as an "open-source visual workspace for building with Codex, Claude Code, OpenCode, and other coding agents".
+
+## What does Nimbalyst cost?
+
+The Individual plan is free and needs no credit card. It includes the visual editor, Claude Code, Codex, OpenCode and Copilot integrations, a session manager, task tracking, Git and terminal tools, a mobile app and MCP server support. Teams lists $20 per user per month or $200 per user per year, and is free during its beta.
+
+Teams adds real-time multiplayer editing of docs and diagrams, shared docs with change history, shared trackers and kanban boards, and shared extensions. If you work alone, the free plan covers what Crystal did. The Nimbalyst repository is MIT licensed and has desktop builds for macOS 13 and later, Windows 10 and later, and Linux.
+
+## What do you actually pay for?
+
+You pay for the agents. Crystal and Nimbalyst start the Claude Code or Codex CLI you have installed and signed in to, so each session draws on that account. Running four sessions at once uses your plan's allowance about four times as fast as one. A faster app does not change that bill.
+
+- **Claude Code** needs a paid Claude plan or an API key. See [Claude Code pricing](./claude-code-pricing.mdx).
+- **Codex** comes with ChatGPT plans or an API key. See [Codex pricing](./codex-pricing.mdx).
+- **OpenCode** uses whichever provider you configure, including local models.
+
+## Is Crystal or Nimbalyst the right choice?
+
+If you still run Crystal, it keeps working, but it gets no updates. Move to Nimbalyst if you want the same worktree model with active development and visual editing for markdown and diagrams. Choose a different tool if you need stacked branches, automatic rebasing or a review step between agents.
+
+[Best tools for running AI coding agents in parallel](/compare/best-parallel-agent-tools) compares Nimbalyst with Treq, Conductor, Claude Squad and others.
+
+## Where does Treq fit?
+
+Treq is a free, Apache 2.0 desktop app that covers the same ground as Crystal: several coding agents on one repository, each in its own [workspace](/docs/concepts/workspaces). It starts the agent CLIs you already have installed, so your agent plans stay your only bill. It runs on macOS, Windows and Linux.
+
+Treq differs in what happens after the agent finishes. You review each diff with inline comments and send them back to the agent. Dependent workspaces form a stack that Treq rebases when a lower one changes. See [the guide to parallel coding agents](./parallel-ai-coding-agents.mdx) for the full workflow.
+
+## Next Steps
+
+- [T3 Code pricing](./t3-code-pricing.mdx): another free, open source app that runs on your own agent plans
+- [Claude Code GUI options](/compare/claude-code-gui): desktop apps that put a window around Claude Code
+- [How to run multiple Claude Code sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): the manual worktree setup these apps automate
+- [Git worktrees for AI agents](/learn/git-worktrees-for-ai): why each agent needs its own checkout

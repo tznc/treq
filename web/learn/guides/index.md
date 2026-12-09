@@ -27,3 +27,4 @@ _Long-form, end-to-end guides that tie the concepts, workflows and Treq docs tog
 - [GitHub Copilot pricing: plans, AI credits and the cloud agent](/learn/guides/github-copilot-pricing): each Copilot plan's AI credits and what a cloud agent session spends
 - [Amp Code pricing: Hobby, Megawatt, Gigawatt and Orbs](/learn/guides/amp-pricing): Amp credits, your own keys, and Orb minutes on Amp's cloud machines
 - [Aider pricing: free and open source, you pay for the model](/learn/guides/aider-pricing): what the model behind Aider costs, from paid APIs to local models
+- [Crystal pricing: free, MIT licensed, and now Nimbalyst](/learn/guides/crystal-pricing): what Crystal cost, what changed when it became Nimbalyst, and what you pay for instead
