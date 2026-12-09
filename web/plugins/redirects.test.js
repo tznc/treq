@@ -45,6 +45,12 @@ test('moved worktree vs clone guide redirects to the concept page', () => {
   expect(rules).toContainEqual(['/learn/how-to/git-worktrees-vs-clones-for-agents/', '/learn/concepts/git/git-worktrees-vs-clones/', '301']);
 });
 
+test('merged Graphite alternative page redirects to the alternatives list', () => {
+  for (const from of ['/learn/graphite-alternative/', '/learn/graphite-alternative']) {
+    expect(rules).toContainEqual([from, '/compare/best-graphite-alternatives/', '301']);
+  }
+});
+
 test('retired AI-assisted stacked PRs page redirects to the concept page', () => {
   for (const from of ['/learn/stacked-prs/', '/learn/stacked-prs']) {
     expect(rules).toContainEqual([from, '/learn/concepts/git/stacked-prs/', '301']);
