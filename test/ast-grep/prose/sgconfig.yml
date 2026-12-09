@@ -1,0 +1,12 @@
+# Prose hard bans from the explain-to-me skill, checked on Markdown structure.
+# Separate from the root sgconfig.yml: the grammar is built on demand, and a
+# missing library would fail every root ast-grep run.
+# Build it first: scripts/build-ast-grep-markdown.sh (npm run lint:prose does).
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: __tests__
+customLanguages:
+  markdown:
+    libraryPath: lib/markdown.so
+    extensions: [md, mdx]

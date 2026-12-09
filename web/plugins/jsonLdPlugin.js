@@ -1,8 +1,13 @@
-
+// @ts-check
+const {NOT_PYTHON_TREQ} = require('./rawMarkdownPlugin');
 
 const SITE_URL = 'https://treq.dev';
 
-module.exports = function jsonLdPlugin() {
+// "treq" also names a Python HTTP library. The Organization's description and
+// disambiguatingDescription use the same words as llms.txt: the site tagline,
+// then the line that sets the two apart.
+/** @param {import('@docusaurus/types').LoadContext} context */
+module.exports = function jsonLdPlugin(context) {
   return {
     name: 'json-ld-plugin',
     injectHtmlTags() {
@@ -18,6 +23,7 @@ module.exports = function jsonLdPlugin() {
               alternateName: ['Treq AI', 'treq.dev'],
               url: SITE_URL,
               description: 'Isolates each agent and rebases stacked PRs when the base moves',
+              disambiguatingDescription: NOT_PYTHON_TREQ,
               potentialAction: {
                 '@type': 'SearchAction',
                 target: {
@@ -38,6 +44,8 @@ module.exports = function jsonLdPlugin() {
               name: 'Treq',
               url: SITE_URL,
               logo: `${SITE_URL}/img/favicon.svg`,
+              description: context.siteConfig.tagline,
+              disambiguatingDescription: NOT_PYTHON_TREQ,
               sameAs: ['https://github.com/tznc/treq'],
             }),
           },

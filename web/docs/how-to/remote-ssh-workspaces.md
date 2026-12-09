@@ -40,7 +40,7 @@ Treq combines recent hosts with aliases discovered from SSH configuration and of
 
 ## How the client and remote node interact
 
-The MVP uses a layered model:
+Remote SSH uses a layered model:
 
 ```text
 Local Treq UI

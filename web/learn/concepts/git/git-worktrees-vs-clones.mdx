@@ -1,8 +1,8 @@
 ---
 sidebar_position: 3
-title: "Git Worktree vs Clone: Disk, Speed and Isolation Compared"
+title: "Git Worktree vs Clone: Which to Use and When"
 sidebar_label: Git Worktree vs Clone
-description: "Git worktree vs clone: a worktree shares one repository, a clone copies it. Compare disk use, setup speed and isolation, then pick the right one."
+description: "Git worktree vs clone: a worktree adds a checkout that shares one .git, a clone copies the whole repo. Use worktrees for branches, clones for isolation."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -13,13 +13,17 @@ _Worktrees share one repository. Clones create separate repositories._
 
 Use a worktree when you want another checkout of the same repository, with shared branches and history. Use a clone when the second copy needs its own remotes, config, or lifecycle. Pick on the isolation you need, not on setup time or disk use.
 
-## Introduction
+## What is the difference between a Git worktree and a clone?
+
+A worktree is another working directory for the same repository, so it shares objects, branches and tags with the original. A clone is a new repository with its own copy of all of them. A commit made in a worktree shows up in the others at once, while clones exchange commits only through fetch and push.
 
 [Git worktrees](./git-worktrees.mdx) and clones both give you another directory in which to check out files. A worktree links that directory to an existing repository. A clone builds a whole new repository with its own object database, refs, config, and admin state.
 
 [Git worktree vs branch](/learn/answers/worktrees/worktree-vs-branch) explains how a worktree differs from the branch it holds.
 
-## Understanding the Concept
+## What does a worktree share that a clone does not?
+
+A worktree shares the object database, local branches, tags, most config, the reflog and the stash. It keeps only its own `HEAD`, index and working files. A clone keeps its own copy of every one of those, which is why it can check out the same branch as another clone.
 
 A **linked worktree** has its own working tree, `HEAD`, and index. It shares the object database and most refs with the main worktree. Git keeps its admin files under the common Git directory.
 
@@ -50,7 +54,9 @@ A **clone** has its own Git directory. Its local branches, remote-tracking refs,
 
 Worktrees save you copying Git objects, but each checkout still holds a full set of working files unless sparse checkout or a filesystem trick cuts it down. Clones can share objects too, through local clone optimizations or alternates, so a clone is not always a full copy on disk. Sharing objects does not make their refs or config shared.
 
-## Applying It in Practice
+## How do you create a worktree or a clone for a second checkout?
+
+Run `git worktree add <path> <branch>` for a worktree and `git clone <url> <path>` for a clone. Remove a worktree with `git worktree remove` and a clone by deleting its directory. The commands below cover a read-only review, a branch for changes, and a clone with its own remote.
 
 Create a temporary worktree for a review:
 
@@ -81,7 +87,9 @@ git -C ../repo-integration remote set-url origin git@staging.example.com:org/rep
 
 Credentials are not stored per clone. Git can pull them from a global credential helper, an SSH agent, the environment, or the OS keychain. Separate clones let you set different remotes and repo-level credential settings, but full credential isolation needs a separate process or account.
 
-## Engineering Considerations
+## When should you use a worktree instead of a clone?
+
+Use a worktree for parallel work in one repository you trust, such as reviews, hotfixes and local agents. Use a clone when the copy needs its own refs, config, hooks or lifecycle. Neither one is a security boundary.
 
 Worktrees fit parallel work in one trusted repository. Commits and branches show up at once, setup is quick, and a single fetch updates remote-tracking refs for every worktree. They are a good default for local reviews and for [coding agents](/learn/git-worktrees-for-ai) that run under the same trust boundary.
 
@@ -89,7 +97,9 @@ Shared state is the catch. A fetch, a branch deletion, a tag update, a stash, or
 
 Clones fit jobs that need their own refs, config, maintenance, or deletion. They are not a security boundary on their own. Two clones running as the same OS user still reach the same files, credentials, processes, and network. When one project must pin another project's history inside its tree, use [Git submodules](./git-submodules.mdx) instead of a second clone.
 
-## Choosing for Coding Agents
+## Should coding agents use worktrees or clones?
+
+Use worktrees for local agents that work on one repository you trust. Use a clone when an agent needs a different remote or its own Git config. Use a container, VM or separate OS user when an agent must not reach your credentials.
 
 Each coding agent needs its own working directory, so two agents never edit the same files. The table below picks the directory type from what the agent's task needs.
 
@@ -118,7 +128,9 @@ git worktree add -b agent/cache-headers ../app-cache-headers origin/main
 
 Treq follows the worktree model. Each [Treq workspace](/docs/concepts/workspaces) is a separate working copy under `.treq/workspaces/` that shares history through a colocated Jujutsu and Git repository. Treq adds automatic rebase of dependent workspaces on top.
 
-## Scaling and Operations
+## How do you run many worktrees or clones at once?
+
+Use one branch per writer, clean up through Git rather than `rm -rf`, and measure dependency size as well as Git object size.
 
 Give every concurrent writer its own branch. By default Git blocks one local branch from being checked out in two linked worktrees, because both directories could race to move the same ref. [Fix "branch is already used by worktree"](/learn/answers/worktrees/branch-already-used-by-worktree) covers the error and its workarounds.
 
@@ -130,7 +142,7 @@ git worktree prune
 
 For large pools of short-lived jobs, measure Git object size and working-tree size separately. Worktrees cut duplicate object storage, but installed dependencies, build output, and generated files usually take up far more space.
 
-Use clones or a stronger sandbox when jobs must not share Git refs or config. [Choosing for coding agents](#choosing-for-coding-agents) walks through the decision. Use containers, virtual machines, or separate user accounts when they must not share credentials or host access.
+Use clones or a stronger sandbox when jobs must not share Git refs or config. [Should coding agents use worktrees or clones?](#should-coding-agents-use-worktrees-or-clones) walks through the decision. Use containers, virtual machines, or separate user accounts when they must not share credentials or host access.
 
 ## Next Steps
 

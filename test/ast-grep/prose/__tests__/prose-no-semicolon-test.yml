@@ -1,0 +1,27 @@
+id: prose-no-semicolon
+valid:
+  - "Treq rebases the stack. Then it pushes."
+  - "Run `cd web; npm test` from the root."
+  - "Escape it as &amp; or &#59; in HTML."
+  - |
+    ```sh
+    for f in *.md; do echo "$f"; done
+    ```
+  - |
+    ---
+    description: "Front matter; not prose."
+    ---
+
+    Body text.
+  - "import DocCardList from '@theme/DocCardList';"
+  - "{/* TODO: document this later; maybe — after the release. */}"
+invalid:
+  - "Treq rebases the stack; then it pushes."
+  - "- Empty input clears it; `-` reads stdin."
+  - "Run `jj log`; it lists the stack."
+  - "Tom &amp; Jerry; a cartoon."
+  - |
+    | Plan | Price |
+    | --- | --- |
+    | Free | Free today; cloud needs Pro |
+  - "## Setup; first run"

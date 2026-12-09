@@ -4,15 +4,17 @@ Install Docker (Docker Desktop or an equivalent engine) and the VS Code
 Dev Containers extension, then open the repository and run **Dev Containers:
 Reopen in Container**. This configuration also works with GitHub Codespaces.
 
-The Debian Bookworm container includes Node 24, npm, Rust stable, Git, GitHub CLI,
+The Debian Bookworm container includes Node 24, npm, Rust stable, Deno, Git, GitHub CLI,
 Jujutsu 0.40.0, and the Tauri v2 Linux build dependencies. Creation runs `npm ci`
-and installs the Jujutsu CLI; its first Rust compilation can take several minutes.
+and installs the Jujutsu CLI plus the Rust tools CI uses (cargo-nextest, typos,
+cargo-machete, cargo-deny); compiling them can take 10 minutes.
 
 Run commands from the repository root:
 
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml
 npm test                          # Supabase-side unit tests
+npm run test:functions            # Edge Function tests (Deno)
 ```
 
 The container supports Linux compilation and the Rust tests. Running the

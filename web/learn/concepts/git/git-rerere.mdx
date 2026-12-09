@@ -9,15 +9,17 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Git rerere records how you resolved a merge conflict and reuses that resolution when the same conflict returns._
 
-## Introduction
+Git rerere remembers how you resolved a conflict and applies the same fix when that conflict comes back in a later merge or rebase. Turn it on with `git config --global rerere.enabled true`.
+
+## What does git rerere do?
 
 **Rerere** stands for reuse recorded resolution. When a merge or [rebase](./merge-vs-rebase.mdx) hits the same conflict again, Git can apply the resolution you already chose instead of asking you to edit the markers by hand.
 
 That matters when a long-lived branch keeps meeting the same overlapping edits on `main`, or when you rebuild an integration branch after dropping one topic. You still review the result. You stop retyping the same fix.
 
-## Understanding the Concept
+## How do you enable git rerere, and how does it work?
 
-Turn the feature on with:
+Set `rerere.enabled` to `true`. Git then saves each conflict and your resolution in `rr-cache`, and reuses the resolution when a matching conflict appears. Merge and rebase call it for you. Turn the feature on with:
 
 ```bash
 git config --global rerere.enabled true
@@ -47,7 +49,9 @@ Merge and rebase call rerere for you once it is on. You do not need to run `git 
 | Postimage | Hand-resolved file content |
 | `$GIT_COMMON_DIR/rr-cache/` | Repo-wide cache shared by [linked worktrees](./git-worktrees.mdx) |
 
-## Applying It in Practice
+## How do you use git rerere during a rebase?
+
+You rebase as usual. On the first conflict, resolve it and continue, and rerere records the result. On later rebases, Git prints `Resolved FILE using previous resolution`. You check the file, stage it and continue. `git rerere status`, `diff`, `forget` and `remaining` inspect the cache.
 
 Rebase a long-lived feature branch onto current `main`:
 
@@ -88,7 +92,9 @@ Paths that still need a hand fix after autoresolve, including cases rerere canno
 git rerere remaining
 ```
 
-## Engineering Considerations
+## When is git rerere worth turning on?
+
+Turn it on when you rebase a long-lived branch often, or rebuild an integration branch from many topics. Both replay the same conflicts again and again.
 
 Rerere helps when the same text conflict returns across many updates. A long-lived feature branch rebased against a moving `main` often replays older commits through the same overlapped hunks. Without a cache, you fix those hunks on every rebase.
 
@@ -102,7 +108,9 @@ For agent-produced conflicts, keep the same review bar described in [How to Fix 
 
 Rerere depends on conflict markers in the file. If the file already contains lines that look like markers, recording can fail. Raise `conflict-marker-size` in `.gitattributes` for those paths when that happens.
 
-## Scaling and Operations
+## Does git rerere work across worktrees and teams?
+
+It works across linked worktrees of one repository, because they share one `rr-cache`. Separate clones and teammates do not share it unless you copy the cache.
 
 Teams that merge many topic branches into one integration branch for testing benefit from the same cache. If the aggregate build fails, you rewind the integration tip, drop the bad topic, and merge the remaining branches again. Rerere re-applies the resolutions you already paid for on the branches that remain.
 

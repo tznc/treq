@@ -1,28 +1,28 @@
 ---
 sidebar_position: 3
-description: A coding agent is an AI system that edits files, runs commands, and reacts to the results. How coding agents work and what to check.
+title: "What is a Coding Agent? How Coding Agents Work"
+sidebar_label: "What are Coding Agents?"
+description: "What is a coding agent? An AI system that edits files, runs commands and reacts to the results. How coding agents work and what to check."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
 
-# What are Coding Agents?
+# What is a Coding Agent?
 
-## Introduction
-
-A **coding agent** is an AI system that can inspect a codebase, edit files, run commands, and respond to the results. You give it a goal instead of every individual step, and it works through the task until it finishes or needs help.
+A **coding agent** is an AI system that inspects a codebase, edits files, runs commands, and reacts to the results until a task is done. You give it a goal instead of every individual step, and it works through the task until it finishes or needs help.
 
 <DefinitionCard
   term="Coding Agent"
   definition="An AI system that uses tools to inspect and change a codebase, run development commands, and complete a software task from a stated goal."
 />
 
-This is different from asking a chatbot to produce a code snippet. A chatbot returns text for you to apply. A coding agent acts on real files, which makes it more useful but also gives its mistakes real consequences.
+A chatbot returns text for you to apply. A coding agent acts on real files, which makes it more useful but also gives its mistakes real consequences.
 
-This article explains how coding agents work, where they are useful, and what developers need to check before shipping their changes.
+## How Does a Coding Agent Work?
 
-## Understanding the Concept
+A coding agent runs a loop. A language model picks a tool, such as code search, a file editor, a shell, or a test runner, and reads the result. It decides the next action from that result. The loop repeats until the task is done, a check fails in a way it cannot fix, or it needs your input.
 
-A coding agent combines a language model with tools such as code search, a file editor, a shell, a test runner, and sometimes external services connected through [MCP servers](/learn/how-to/claude-code-mcp). The model chooses a tool, examines the result, and then decides what to do next.
+Some agents also reach external services through [MCP servers](/learn/how-to/claude-code-mcp).
 
 <DefinitionCard
   term="Agent Loop"
@@ -30,15 +30,6 @@ A coding agent combines a language model with tools such as code search, a file 
 />
 
 {/* TODO: Add diagram showing the agent loop: observe, decide, act, verify, then repeat or finish. */}
-
-The underlying model may be the same one used in a chat tool. The difference is that the agent can take actions and keep working across several steps. Working this way is often called agentic coding, and [Agentic Coding Tools](/compare/agentic-coding-tools) groups the current agents by type. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
-
-| | Chat tool | Coding agent |
-| --- | --- | --- |
-| Result | Suggested text or code | Changes made to working files |
-| Tools | Usually limited | File search, editing, shell, tests, and APIs |
-| Work | Guided one response at a time | Continues through a multi-step task |
-| Mistakes | Remain in the response until copied | Can change files or run commands immediately |
 
 Agents cannot read an entire large codebase at once. They search for what appears relevant and bring a limited amount of it into the model's context. The search can miss an existing helper, an important convention, or a related code path. When it does, the agent produces a change that looks reasonable on its own but does not fit the rest of the system.
 
@@ -49,9 +40,22 @@ Agents cannot read an entire large codebase at once. They search for what appear
 
 Narrow tasks are easier because they require less context. Clear file references and project rules help the agent find the right starting point, but it should still inspect the code before acting on the prompt.
 
-## Applying It in Practice
+## Coding Agent vs AI Chat Assistant
 
-Give the agent one clear outcome and enough context to begin. For example: "Add pagination to the user list endpoint in `api/users.py`. Reuse the helper in `utils/pagination.py`, preserve the current response shape, and add tests for the first and final pages."
+The difference is who applies the change. A chat assistant returns suggested code, and you copy it into your files. A coding agent edits the files, runs the tests, and continues through several steps on its own. The underlying model can be the same. The tools and the number of steps between your checks are what differ.
+
+| | Chat tool | Coding agent |
+| --- | --- | --- |
+| Result | Suggested text or code | Changes made to working files |
+| Tools | Usually limited | File search, editing, shell, tests, and APIs |
+| Work | Guided one response at a time | Continues through a multi-step task |
+| Mistakes | Remain in the response until copied | Can change files or run commands immediately |
+
+Working this way is often called agentic coding, and [Agentic Coding Tools](/compare/agentic-coding-tools) groups the current agents by type. Chat tools and agents sit at different points on the [AI-assisted software engineering](/learn/concepts/ai-engineering/ai-assisted-software-engineering) spectrum.
+
+## How to Give a Coding Agent a Task
+
+Give the agent one clear outcome, the files to start from, and the checks that prove it worked. For example: "Add pagination to the user list endpoint in `api/users.py`. Reuse the helper in `utils/pagination.py`, preserve the current response shape, and add tests for the first and final pages."
 
 A capable agent will usually:
 
@@ -62,36 +66,38 @@ A capable agent will usually:
 5. investigate failures and revise the change
 6. report what changed and anything it could not verify
 
-Watch for a wrong assumption early in the run. If the agent is reading unrelated files, rebuilding an existing helper, or repeatedly trying the same failed approach, give it the missing context or narrow the remaining task.
+Watch for a wrong assumption early in the run. If the agent is reading unrelated files, rebuilding an existing helper, or repeatedly trying the same failed approach, give it the missing context or narrow the remaining task. [Claude Code Best Practices and Tips](/learn/how-to/claude-code-best-practices) covers the project rules and context that make the first attempt land.
 
-Always review the complete diff, which is the heart of a working [human-in-the-loop review system](/learn/ai-code-review). Tests may pass because the agent made the same incorrect assumption in both the code and the tests. Check for unrequested changes, new dependencies, missed edge cases, security-sensitive behaviour, and code that departs from established project patterns.
+## What to Check Before You Merge Agent Code
 
-## Engineering Considerations
+Read the complete diff, not the agent's summary or the test result. Tests can pass because the agent made the same wrong assumption in both the code and the tests. Look for unrequested changes, new dependencies, missed edge cases, security-sensitive behavior, and code that departs from established project patterns.
 
-Coding agents work best on tasks with clear outcomes and familiar implementation patterns. Examples include adding tests, updating an API usage, implementing a standard endpoint, or applying a repeated change across several files.
+That review is the heart of a working [human-in-the-loop review system](/learn/ai-code-review). Agents can also invent methods, options, or library behavior that look valid but do not exist in the installed version. Tests, type checks, and builds catch many of these errors. Checking unfamiliar API calls against the actual dependency catches the rest.
 
-They are less reliable when the work depends on unclear requirements, new architecture, unusual domain knowledge, or security decisions. In those cases, explaining and reviewing the result can take longer than writing it directly.
+A mistaken assumption can spread through every later step. An agent may misunderstand a schema, change several callers to match, and write tests that confirm its own reading. Clear scope and early observation cost less than untangling a broad change at the end.
 
-Do not delegate work that nobody on the team can evaluate. Plausible-looking code is not evidence that it is correct. Use autocomplete or [AI pair programming](./ai-pair-programming.mdx) when a developer needs to retain close control over each decision.
+## When Should You Use a Coding Agent?
+
+Use a coding agent for tasks with a clear outcome and a familiar implementation pattern. Adding tests, updating an API usage, building a standard endpoint, or applying one change across many files all fit. Agents are less reliable when the work depends on unclear requirements, new architecture, unusual domain knowledge, or security decisions.
+
+In those cases, explaining and reviewing the result can take longer than writing it directly. Do not delegate work that nobody on the team can evaluate, because plausible-looking code is not evidence that it is correct. Use autocomplete or [AI pair programming](./ai-pair-programming.mdx) when a developer needs to keep close control over each decision.
 
 Agent reliability is specific to both the task and the codebase. Good results on test generation do not prove that the same agent should design an authentication system. Build trust by observing repeated results in a narrow category, not by assuming one success applies everywhere.
 
-## Scaling and Operations
+## How to Run Several Coding Agents Safely
 
-A mistaken assumption can spread through every later step. An agent may misunderstand a schema, change several callers to match that misunderstanding, and write tests that confirm its own interpretation. Clear scope and early observation are cheaper than untangling a broad change at the end.
+Give each agent its own working copy and the narrowest permissions its task needs. Two agents in one directory overwrite each other's files. A separate [Git worktree](/learn/concepts/git/git-worktrees), branch, sandbox, or clone per agent keeps their changes apart until you review and merge each one.
 
-Agents may also invent methods, options, or library behaviour that look valid but do not exist in the installed version. Running tests, type checks, and builds catches many of these errors. Reviewing unfamiliar API calls against local documentation or the actual dependency catches the rest.
-
-[Parallel agents](/learn/parallel-coding-agents) need separate workspaces. Agents that run unattended on a cloud machine are covered in [multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx). If several agents edit the same directory, their changes can conflict or overwrite each other. Give each agent its own worktree, branch, sandbox, or clone, then merge changes only after review.
+[Parallel agents](/learn/parallel-coding-agents) covers the local setup. Agents that run unattended on a cloud machine are covered in [multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx).
 
 {/* TODO: Add diagram showing several coding agents working in isolated worktrees and submitting separate changes for review. */}
 
-Limit each agent's permissions to what its task requires. A documentation task should not have production credentials, and an agent that only needs to run tests should not be able to deploy. Record important commands and file changes so failures can be investigated.
+A documentation task should not have production credentials, and an agent that only needs to run tests should not be able to deploy. Record important commands and file changes so failures can be investigated.
 
 ## Next Steps
 
 - [What is Human-in-the-Loop Development?](./human-in-the-loop-development.mdx): learn how people review and approve agent output
 - [What is Agent Orchestration?](./agent-orchestration.mdx): coordinate several agents working on separate tasks
-- [What are Git Worktrees?](/learn/concepts/git/git-worktrees): isolate parallel changes in separate working directories
+- [What is an AI Software Engineer?](./ai-software-engineer.mdx): agents that take a ticket and return a pull request
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): use a coding agent to implement a feature from start to review
-- [Claude Code Best Practices and Tips](/learn/how-to/claude-code-best-practices): give one agent the context and checks it needs
+- [Quality Gates for Agent Output](./quality-gates-for-agent-output.mdx): checks an agent's change must pass before review
