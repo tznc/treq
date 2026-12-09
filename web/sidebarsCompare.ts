@@ -75,6 +75,8 @@ const sidebars: SidebarsConfig = {
       items: [
         'agentic-coding-tools',
         'best-coding-agent-clis',
+        'open-source-coding-agents',
+        'vibe-coding-tools',
         'claude-code-vs-codex-cli',
         'codex-vs-cursor',
         'claude-code-vs-cline',
