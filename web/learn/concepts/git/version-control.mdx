@@ -9,13 +9,17 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Version control records file history so people can inspect, combine, and recover changes._
 
-## Introduction
+Version control is software that records every change to a set of files, so you can see who changed what, combine work from several people and go back to any earlier state. Git is the most widely used version control system.
+
+## What does a version control system do?
 
 A version control system keeps the changes to a set of files as a history. You use that history to work with others, review changes, go back to an earlier state, and find when a bug crept in.
 
 Git is the default for most software projects. [Jujutsu](/compare/jj-vs-git) offers a different set of commands and can sit on top of a Git repository for storage.
 
-## Understanding the Concept
+## What are repositories, commits and branches in Git?
+
+A repository holds the files and their history. A commit is a snapshot linked to its parents. A branch is a movable name that points at one commit. Remotes point at other copies of the repository.
 
 A **repository** holds your files plus the history needed to rebuild any past state of them. Git is distributed, so each normal [clone](./git-worktrees-vs-clones.mdx) carries that history and can make commits without reaching a central server.
 
@@ -42,7 +46,7 @@ A **branch** in Git is just a movable name for a commit. Make a commit while tha
 
 A **remote** is a named pointer to another repository, usually with a fetch and a push URL. A hosting service is where most teams meet, but Git needs no central server to make commits or read local history.
 
-## Applying It in Practice
+## What does a basic Git workflow look like?
 
 A basic Git workflow creates a branch, records a focused change, and publishes the branch:
 
@@ -74,7 +78,7 @@ git diff --staged
 
 Use `git log` to read ancestry, `git show` for one commit, and `git blame` to trace a line back to its commit. Use `git revert` to undo a published change with a new one. [Discarding uncommitted changes](/docs/how-to/discarding-changes) in Treq is reversible from the Undo button on the discard toast. Commands that rewrite history, such as rebase and reset, need more care, because other work may sit on the old commit IDs.
 
-## Git and Jujutsu
+## How does Jujutsu differ from Git?
 
 Jujutsu works differently. In the usual colocated setup, Jujutsu and Git share the same commits and refs, and Jujutsu keeps extra metadata about operations and changes on the side.
 
@@ -96,7 +100,7 @@ Jujutsu also logs every command that changes the repository. `jj undo` reverses 
 
 Pick Jujutsu because its working-copy, conflict, and history-editing model suits your team. Do not pick it expecting Git hosting and tooling to go away, because most collaboration still crosses a Git boundary.
 
-## Engineering Considerations
+## What makes a good commit history?
 
 A commit should hold one coherent change and say why in its message. Small commits that still build are easier to review and make `git bisect` far more useful.
 
@@ -106,7 +110,7 @@ Version control is not a backup. A clone can leave out unreachable objects, loca
 
 Git keeps file contents in its object database, so large binaries that change often bloat history fast. Git LFS puts a small pointer file in Git and moves the real object through a separate service.
 
-## Scaling and Operations
+## How do you keep a large Git repository fast and safe?
 
 Large repositories may need partial clone, sparse checkout, commit-graph upkeep, or a filesystem monitor. Reach for these only after you measure which step is slow: fetching objects, walking history, or scanning the working tree.
 

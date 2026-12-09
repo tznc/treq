@@ -11,13 +11,17 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _The reflog is a local journal of where `HEAD` and branch refs pointed over time._
 
-## Introduction
+The Git reflog is a local log of every commit that `HEAD` and each branch pointed at. Run `git reflog` to find a commit lost after a reset, rebase or deleted branch, then `git branch <name> <hash>` or `git reset --hard <hash>` to get it back.
+
+## What is the Git reflog?
 
 Git's commit history is the directed acyclic graph of parent links. The **reflog** records something else: each time a local reference moves. Checkouts, commits, resets, [rebases](./merge-vs-rebase.mdx), and similar commands append entries so you can find commits that no longer hang from any branch tip.
 
 That journal stays on the machine that wrote it. `git push` and `git fetch` do not send reflogs, so recovery with them is always local.
 
-## Understanding the Concept
+## How is the reflog different from git log?
+
+`git log` follows parent links, so it shows only commits reachable from a tip. The reflog lists where a ref pointed after each local command, including commits no branch reaches any more. That is why it can find what `git log` no longer shows.
 
 A **reflog** is an append-only log of reference updates for one [clone](./git-worktrees-vs-clones.mdx). Global `HEAD` updates go in `.git/logs/HEAD`. Branch updates go in files such as `.git/logs/refs/heads/main`. Each entry stores the previous and new tip hashes, who made the change, a timestamp, and a short description of the action.
 
@@ -44,7 +48,9 @@ Git also writes **`ORIG_HEAD`** before some rewrite operations such as reset, me
   definition="A local reference Git sets to the previous HEAD value before selected rewrite operations, so you can reset back to that tip quickly."
 />
 
-## Applying It in Practice
+## How do you recover a lost commit with git reflog?
+
+Run `git reflog`, find the entry from before the mistake, and point a branch back at it. Use `HEAD@{n}` or the hash in the first column. `ORIG_HEAD` is a shortcut to the tip from before the last reset, merge or rebase.
 
 Inspect recent `HEAD` movements:
 
@@ -88,9 +94,9 @@ git reset --hard ORIG_HEAD
 
 Message search such as `HEAD^{/fix login}` walks ancestors of `HEAD` by commit message. That is revision syntax on the commit graph, not a reflog query.
 
-## Engineering Considerations
+## What can the reflog not recover?
 
-The reflog recovers commits that were once referenced locally. It does not recover uncommitted working-tree edits or deleted untracked files, because those states never entered the object database.
+Uncommitted edits, deleted untracked files, and commits that only ever existed in another clone. The reflog recovers commits that were once referenced locally. It does not recover uncommitted working-tree edits or deleted untracked files, because those states never entered the object database.
 
 It also cannot recover history rewritten only on a remote by someone else. Another clone's reflog never reaches you. A branch that was never checked out in this clone leaves no local `HEAD` footprint, so remote pull-request metadata or another clone must supply the tip hash.
 
@@ -102,9 +108,9 @@ Jujutsu logs repository-changing commands in an [operation log](./version-contro
 
 In Treq, [discard and abandon](/docs/how-to/discarding-changes) restore from the **Undo** button on the success toast while that operation is still HEAD. Use the reflog for Git-side ref movement, not for those Treq working-copy actions.
 
-## Scaling and Operations
+## How long does Git keep reflog entries?
 
-`git gc` expires reflog entries using two settings:
+By default, 90 days for entries that are still reachable and 30 days for unreachable ones. `git gc` expires reflog entries using two settings:
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
