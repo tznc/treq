@@ -236,4 +236,5 @@ module.exports.collectMarkdownPages = collectMarkdownPages;
 module.exports.buildLlmsTxt = buildLlmsTxt;
 module.exports.buildLlmsFullTxt = buildLlmsFullTxt;
 module.exports.PRODUCT_PAGES = PRODUCT_PAGES;
+module.exports.NOT_PYTHON_TREQ = NOT_PYTHON_TREQ;
 module.exports.indexedSkillLinks = indexedSkillLinks;
