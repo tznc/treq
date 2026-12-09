@@ -7,17 +7,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Marketing Copy Workflow
 
-_Generate copy from a factual brief, then evaluate it against a specific message and audience._
+_To write marketing copy with AI, give the model a factual brief for one audience and one message, then check every variant for supported claims before you test it with real readers._
 
-## Introduction
+AI can turn out copy variants fast. Without a tight brief, those variants fall back on stock marketing phrasing and make claims the product cannot back up. Use the model to draft and revise. Keep positioning, sign-off on facts, and experiment design with the people who know the product and the audience.
 
-AI can turn out copy variants fast. Without a tight brief, those variants fall back on stock marketing phrasing and make claims the product cannot back up.
+## What Goes in an AI Copy Brief?
 
-Use the model to draft and revise. Keep positioning, sign-off on facts, and experiment design with the people who know the product and the audience.
-
-## Understanding the Workflow
-
-A **copy brief** sets out the product truth, the audience, the message, the voice, and what you want the reader to do.
+A **copy brief** sets out the product truth, the audience, the message, the voice, and what you want the reader to do. It is the only source the model should draw claims from. Without one, a model fills gaps with stock phrasing and promises the product cannot keep, and you cannot tell which variant failed or why.
 
 <DefinitionCard
   term="Copy Brief"
@@ -35,7 +31,9 @@ Good copy and copy that works are two different things. A clear sentence can sti
 
 {/* Diagram: Show product evidence and audience research feeding a copy brief, variant generation, factual and brand review, experiment design, measurement, and brief revision. */}
 
-## Applying It in Practice
+## How to Generate and Review Marketing Copy With AI
+
+Write a brief with one audience, one supported claim, and its evidence. Ask for variants that test different ideas about the message, check each against the brief for truth, audience, message, voice and action, then revise with concrete constraints. Only a real experiment tells you which variant works.
 
 Prepare a brief with:
 
@@ -65,9 +63,9 @@ On a page that already works, leave the structure alone unless the structure is 
 
 Test variants through an agreed experiment or a user-research method. No model can read prose and tell you how it will convert.
 
-## Engineering Considerations
+## What Should a Person Decide in AI Marketing Copy?
 
-Do not ask the model to invent positioning from a feature list. Positioning needs customer evidence, a read on competitors, and a decision about who you are serving.
+A person decides positioning, checks implied claims, and signs off on pricing, legal claims, regulated products, testimonials, and comparisons. Do not ask the model to invent positioning from a feature list. Positioning needs customer evidence, a read on competitors, and a decision about who you are serving.
 
 Check implied claims as carefully as explicit ones. Words such as "automatic," "secure," and "instant" create expectations even when the copy gives no number.
 
@@ -75,9 +73,9 @@ Keep customer data and unreleased product details out of prompts. Use approved t
 
 A person has to sign off on pricing, legal claims, regulated products, testimonials, and any comparison. Match the depth of that review to the risk, as in [human-in-the-loop development](/learn/concepts/ai-engineering/human-in-the-loop-development).
 
-## Scaling and Operations
+## How to Run AI Copy Generation at Team Scale
 
-Keep briefs in version control like any other source. Update them when the product, the evidence, the positioning, or the voice moves. Do not reuse a campaign brief for a different audience or a different ask.
+Keep briefs in version control, generate only as many variants as the team can review and test, and record every experiment's result. Update a brief when the product, the evidence, the positioning, or the voice moves. Do not reuse a campaign brief for a different audience or a different ask.
 
 Limit generation to the team's evaluation and testing capacity. Unreviewed variants create inventory, not learning. Review capacity caps generated copy the same way it caps [generated code](/learn/concepts/ai-engineering/ai-assisted-software-engineering).
 

@@ -7,17 +7,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Bug Fix Workflow
 
-_Reproduce the failure, identify its cause, then make the smallest verified fix._
+_To fix a bug with an AI coding agent, have it reproduce the failure in a test, explain the root cause, then make the smallest fix that the test verifies._
 
-## Introduction
+A [coding agent](/learn/concepts/ai-engineering/coding-agents) can search code it has never seen, follow call paths, and test hunches. It can also hand you a believable patch before it understands the failure. This workflow keeps the diagnosis ahead of the fix. Use it when you can reproduce the bug, or when you can collect enough runtime evidence to get there.
 
-A [coding agent](/learn/concepts/ai-engineering/coding-agents) can search code it has never seen, follow call paths, and test hunches. It can also hand you a believable patch before it understands the failure. This workflow keeps the diagnosis ahead of the fix.
+## Why Start With a Reproduction Test?
 
-Use it when you can reproduce the bug, or when you can collect enough runtime evidence to get there.
-
-## Understanding the Workflow
-
-A **reproduction test** shows the reported failure before you touch production code. It has to fail for the right reason. A test that fails because the setup is broken tells you nothing about the bug.
+A **reproduction test** proves the agent has found the reported failure before anyone touches production code. It has to fail for the same reason the user saw. A test that fails because the setup is broken tells you nothing about the bug, and a fix without one is a guess you cannot verify.
 
 <DefinitionCard
   term="Reproduction Test"
@@ -35,7 +31,9 @@ Next comes the **root cause**, the thing in the system that actually produces th
 
 The agent collects evidence and offers a diagnosis. You decide whether the evidence holds it up, and whether the patch leaves nearby behavior alone.
 
-## Applying It in Practice
+## How to Fix a Bug With a Coding Agent
+
+Record the evidence, reproduce the bug in an isolated workspace, have the agent write a failing test, check its explanation of the cause, then ask for the smallest fix. Run the reproduction test, the component tests, the regression suite and the build. Keep the reproduction test as a regression test.
 
 Record the problem before starting:
 
@@ -62,9 +60,9 @@ Run:
 
 Keep the reproduction test as a regression test. It is part of the fix, not scaffolding you throw away.
 
-## Engineering Considerations
+## Common Mistakes When Fixing Bugs With AI
 
-Do not name a solution in the first report unless you have already proved it. A suggested fix anchors the investigation, and the agent will bend the evidence to fit your guess.
+The common mistakes are naming a fix in the first prompt, trusting a test that shares the patch's mistake, and shipping a guess for a flaky failure. A suggested fix anchors the investigation, and the agent bends the evidence to fit your guess. Do not name a solution unless you have already proved it.
 
 Tests are evidence, not a finished diagnosis. A test can carry the same mistake as the patch, which is why the [human-in-the-loop review](/learn/ai-code-review) still has to read the reasoning. Check that the setup matches the real failure, and that the assertions tell correct behavior apart from a convenient workaround.
 
@@ -72,11 +70,11 @@ Flaky and environment-specific failures need runtime evidence first. Use the age
 
 Security and data-corruption bugs need a wider response. Fix the code, work out which data and versions were hit, rotate any exposed credentials, and follow the incident process.
 
-## Scaling and Operations
+## How to Handle Recurring Bugs and Incidents
 
-Add fields for the reproduction and the root cause to your bug-fix pull requests. Reviewers can then read the report, the failing test, the diagnosis, and the patch as one chain.
+Put the reproduction and the root cause in every bug-fix pull request, so reviewers read the report, the failing test, the diagnosis, and the patch as one chain. Track recurring defect patterns and fix them in separate tasks. In a production incident, choose a fix you can undo and agree rollback criteria first.
 
-Track recurring defect patterns. If the same API misuse appears in several places, create a separate remediation task after the immediate fix, and consider [running agents in parallel](/learn/parallel-coding-agents) across the independent call sites. Keep broad cleanup out of an urgent patch unless leaving it creates immediate risk.
+If the same API misuse appears in several places, create a separate remediation task after the immediate fix, and consider [running agents in parallel](/learn/parallel-coding-agents) across the independent call sites. Keep broad cleanup out of an urgent patch unless leaving it creates immediate risk.
 
 In a production incident, pick a fix you can undo and agree on rollback criteria before you deploy. Watch both the original failure signal and the behavior around it after release.
 

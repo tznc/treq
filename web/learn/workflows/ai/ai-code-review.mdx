@@ -7,17 +7,15 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Code Review Workflow
 
-_Use AI to find candidate defects, then verify every finding against the code._
-
-## Introduction
+_To review code with AI, run deterministic checks first, ask a model for focused findings on the diff, then confirm or reject every finding against the code before a human approves._
 
 AI review can scan a diff for logic errors, missing tests, unsafe data handling, and things that do not line up. Its findings are guesses. A person has to confirm each one, and still judge intent, design, and how the product behaves.
 
 Run the deterministic tools first. A compiler, linter, or static analyzer beats a model on any rule it can state.
 
-## Understanding the Workflow
+## What Does an AI Reviewer Need to See?
 
-An AI reviewer needs to know why the change exists, see the diff, and read enough of the code around it to follow what the change touches. A bare diff hides the rules set by callers, schemas, config, and tests.
+An AI reviewer needs the reason for the change, the diff, and enough surrounding code to follow what the change touches. A bare diff hides the rules set by callers, schemas, config, and tests. Without that context, the model guesses, and its findings turn into plausible claims about code it never read.
 
 A **review finding** should name a real failure, say what triggers it, and point at the line. Advice with no visible consequence is not something anyone can act on.
 
@@ -36,7 +34,9 @@ Every finding belongs in one of three states:
 
 {/* Diagram: Show deterministic checks, focused AI passes, finding triage, fixes, and human review. Show rejected and unresolved findings as separate paths. */}
 
-## Applying It in Practice
+## How to Run an AI Code Review on a Diff
+
+Give the model the diff, a short description, and the acceptance criteria, then run several focused passes instead of one broad request. Ask only for findings that name a failure and cite a line. Triage every finding against the code, fix the confirmed ones, and hand the whole diff to a human reviewer.
 
 Start with a clean diff and a one-paragraph description of the change. Add the acceptance criteria, the constraints you know about, and links to related code outside the diff.
 
@@ -56,19 +56,19 @@ Fix the confirmed issues before a human looks at it. Rerun the relevant checks, 
 
 A human reviewer should read the whole diff. They decide whether the change solves the right problem, fits the system, and creates trouble that the local code does not show.
 
-## Engineering Considerations
+## What AI Code Review Misses
 
-AI review works best when the bug is visible in the code you handed it. It gets weak when the answer depends on unwritten product rules, how production is wired, or code it never read. Runtime behavior is the biggest blind spot, which is why the [React development workflow](/learn/workflows/frontend/react-development) leans on user-facing tests instead of static checks.
+AI review misses bugs that are not visible in the code you handed it. It gets weak when the answer depends on unwritten product rules, how production is wired, or code it never read. A model can also be wrong at length and in detail, so check each claimed trigger and trace the data flow yourself.
 
-A model can be wrong at length and in detail. Precise wording is not evidence. Check what it says triggers the bug, and trace the data or control flow yourself.
+Runtime behavior is the biggest blind spot, which is why the [React development workflow](/learn/workflows/frontend/react-development) leans on user-facing tests instead of static checks. Precise wording in a finding is not evidence.
 
 Do not send secrets, customer data, or restricted source to a provider without an approved data-handling agreement. The prompts and replies may need the same retention rules as the code itself.
 
 Run a real security analysis on high-risk changes. A general AI pass is no substitute for threat modeling, dependency scanning, or a reviewer who knows the security boundary. Pair it with a [human-in-the-loop review system](/learn/ai-code-review) instead of treating it as the gate.
 
-## Scaling and Operations
+## How to Run AI Code Review Across a Team
 
-Automated review should post a short, ranked list. Flood people with comments and they learn to ignore the whole thing. Keep it to issues someone can act on, and fold repeats into one explanation.
+Post a short, ranked list of actionable findings, count how many get confirmed or rejected, and keep prompts in version control. Flood people with comments and they learn to ignore the whole thing. Fold repeats into one explanation, and keep a human accountable for every merge decision.
 
 Count confirmed, rejected, and unresolved findings for each kind of review. A high rejection rate means the prompt is short on context or the scope is too wide. Few findings does not mean the review is good, so compare it against the bugs you find later.
 

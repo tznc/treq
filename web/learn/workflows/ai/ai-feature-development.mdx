@@ -7,17 +7,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # AI Feature Development Workflow
 
-_Give a coding agent a bounded contract, then verify the implementation before merge._
+_To build a feature with a coding agent, write a bounded task contract, let the agent implement it in an isolated workspace, then review the full diff before merge._
 
-## Introduction
+A [coding agent](/learn/concepts/ai-engineering/coding-agents) can read a repository, build a feature, and run checks across several files. It works best when the expected behavior and the boundaries are clear. You stay responsible for the design and for the diff you accept. Use this workflow for well-defined changes you can accept or reject on observable behavior.
 
-A coding agent can read a repository, build a feature, and run checks across several files. It works best when the expected behavior and the boundaries are clear. You stay responsible for the design and for the diff you accept.
+## What Is a Task Contract?
 
-Use this workflow for well-defined changes you can accept or reject on observable behavior.
-
-## Understanding the Workflow
-
-A **task contract** sets out the user-visible behavior, the scope, the constraints, and how you will check the result. It tells the agent enough to start digging without spelling out every step.
+A **task contract** is a short written description of the feature that sets out the user-visible behavior, the scope, the constraints, and how you will check the result. It tells the agent enough to start digging without spelling out every step. It also gives you the standard you review the diff against.
 
 <DefinitionCard
   term="Task Contract"
@@ -33,7 +29,9 @@ The agent works in an **isolated workspace** with its own files and branch, usua
 
 {/* Diagram: Show task contract, isolated implementation, automated checks, diff review, revision loop, and merge approval. */}
 
-## Applying It in Practice
+## How to Build a Feature With a Coding Agent
+
+Write the task contract, ask for a plan when the design is open, let the agent implement and test in its own workspace, then review the complete diff and rerun the checks after each revision. Step in early when the agent drifts. Merge through your normal human review process.
 
 Write the task contract before opening the agent session. Include:
 
@@ -67,21 +65,21 @@ Review the complete diff in this order:
 
 Point every comment at observable behavior or at a specific line. Rerun the tests, the static checks, and the production build after each revision. Then use your normal human review and merge process.
 
-## Engineering Considerations
+## Which Features Should You Give a Coding Agent?
 
-Do not hand off a change nobody on the team can review. Passing tests and a confident summary do not make it correct.
+Give an agent features with clear behavior you can verify, a narrow scope, and a reviewer on the team who understands the code. Do not hand off a change nobody can review, because passing tests and a confident summary do not make it correct. Exploratory product work needs a different process.
 
 Narrow tasks cut the context the agent has to find on its own. They also yield smaller diffs, which are cheaper to review and make a wrong assumption easier to spot.
 
 Use test-driven development when the repository calls for it, or when you can pin down the behavior up front. Read the failing test before you accept any production change.
 
-Exploratory product work needs a different process. Settle the user problem and the design first, or keep the agent on research and throwaway prototypes.
+For exploratory work, settle the user problem and the design first, or keep the agent on research and throwaway prototypes.
 
-## Scaling and Operations
+## How to Run Several Feature Agents at Once
 
-Review capacity is what caps parallel agent work. Starting ten tasks helps nobody when the finished diffs sit unread or get waved through.
+Give each agent its own workspace and branch, settle shared interfaces before parallel work starts, and start only as many tasks as you can review. Review capacity is what caps parallel agent work. Starting ten tasks helps nobody when the finished diffs sit unread or get waved through.
 
-Give each agent its own workspace and branch, as in [running coding agents in parallel](/learn/parallel-coding-agents). Say who owns what when tasks touch shared interfaces. Run dependent tasks in order, or settle the interface before they start in parallel.
+[Running coding agents in parallel](/learn/parallel-coding-agents) covers the workspace setup. Say who owns what when tasks touch shared interfaces. Run dependent tasks in order, or settle the interface before they start in parallel.
 
 Limit credentials and commands to what the task needs. Keep the prompt, the tool output that mattered, the checks, and the final diff when a change carries operational or compliance weight.
 
@@ -92,5 +90,4 @@ Track rework by kind of task. When one class of work keeps failing, something ha
 - [AI Code Review Workflow](./ai-code-review.mdx): run focused checks on the resulting diff
 - [AI Bug Fix Workflow](./ai-bug-fix.mdx): diagnose incorrect existing behavior
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): isolate concurrent tasks
-- [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): understand agent capabilities and limits
 - [What is Human-in-the-Loop Development?](/learn/concepts/ai-engineering/human-in-the-loop-development): choose review checkpoints
