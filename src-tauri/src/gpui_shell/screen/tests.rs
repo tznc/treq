@@ -1073,11 +1073,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
-  }
-
   fn stash_all(
     &self,
     _: &str,
@@ -2259,6 +2254,7 @@ fn open_pr() -> workspace_data::PrCache {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     })),
     ci: Some(crate::github::PrCiStatus {
       state: "success".into(),

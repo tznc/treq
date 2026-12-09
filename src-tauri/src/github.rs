@@ -24,6 +24,10 @@ pub struct PrInfo {
   /// The PR description, markdown. Empty when the PR has none.
   #[serde(default)]
   pub body: String,
+  /// GitHub's `reviewDecision`: `APPROVED`, `CHANGES_REQUESTED`,
+  /// `REVIEW_REQUIRED`, or `None` without branch protection.
+  #[serde(default)]
+  pub review_decision: Option<String>,
 }
 
 /// Parse owner/repo from a GitHub remote URL in SSH or HTTPS form.
@@ -1862,6 +1866,8 @@ pub fn get_pr_info_via_gh_impl(
     is_draft: bool,
     #[serde(default)]
     body: String,
+    #[serde(default)]
+    review_decision: Option<String>,
   }
 
   let mut cmd = std::process::Command::new(gh_path);
@@ -1871,7 +1877,7 @@ pub fn get_pr_info_via_gh_impl(
       "pr",
       "view",
       "--json",
-      "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body",
+      "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision",
       "--",
       branch_name,
     ])
@@ -1903,6 +1909,7 @@ pub fn get_pr_info_via_gh_impl(
     merge_state_status: raw.merge_state_status,
     is_draft: raw.is_draft,
     body: raw.body,
+    review_decision: raw.review_decision,
   }))
 }
 
@@ -1910,7 +1917,7 @@ pub fn get_pr_info_via_gh_impl(
 /// may have a branch's PR beyond the page; see [`PrListing::truncated`].
 const PR_LIST_LIMIT: usize = 100;
 
-const PR_LIST_JSON_FIELDS: &str = "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,isCrossRepository,headRepositoryOwner,statusCheckRollup,body";
+const PR_LIST_JSON_FIELDS: &str = "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,isCrossRepository,headRepositoryOwner,statusCheckRollup,body,reviewDecision";
 
 /// One `statusCheckRollup` entry: a check run or a commit status.
 #[derive(serde::Deserialize)]
@@ -1992,6 +1999,8 @@ struct GhListedPr {
   status_check_rollup: Option<Vec<GhRollupEntry>>,
   #[serde(default)]
   body: String,
+  #[serde(default)]
+  review_decision: Option<String>,
 }
 
 /// The PR and rolled-up CI status of each head branch in a `gh pr list` page.
@@ -2050,6 +2059,7 @@ fn parse_pr_list_for(stdout: &[u8], fork_owner: Option<&str>) -> Result<PrListin
         merge_state_status: pr.merge_state_status,
         is_draft: pr.is_draft,
         body: pr.body,
+        review_decision: pr.review_decision,
       };
       (branch, (info, ci))
     })
@@ -2561,6 +2571,22 @@ mod tests {
   }
 
   #[test]
+  fn pr_list_reads_review_decision() {
+    let approved = listed_pr(3, "feat/a", "OPEN", false, "[]")
+      .replace("\"isDraft\"", "\"reviewDecision\":\"APPROVED\",\"isDraft\"");
+    let json = format!(
+      "[{approved},{}]",
+      listed_pr(4, "feat/b", "OPEN", false, "[]")
+    );
+    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    assert_eq!(
+      listing.by_branch["feat/a"].0.review_decision.as_deref(),
+      Some("APPROVED")
+    );
+    assert_eq!(listing.by_branch["feat/b"].0.review_decision, None);
+  }
+
+  #[test]
   fn pr_list_keeps_fork_prs_from_our_own_fork() {
     let mine = listed_pr(11, "feat/d", "OPEN", true, "[]").replace(
       "\"isCrossRepository\"",
@@ -3039,7 +3065,7 @@ mod tests {
     let expected_dir = expected_dir.display();
     let script = format!(
       r#"test "$PWD" = "{expected_dir}" || exit 8
-test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat" || exit 9
+test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat" || exit 9
 echo '{{"number":42,"title":"My PR","state":"OPEN","url":"https://github.com/o/r/pull/42","headRefName":"feat","baseRefName":"main","mergeStateStatus":null,"isDraft":false}}'"#,
     );
     let gh_path = write_fake_gh(&bin_dir, &script);
@@ -3060,7 +3086,7 @@ echo '{{"number":42,"title":"My PR","state":"OPEN","url":"https://github.com/o/r
     let bin_dir = TempDir::new().unwrap();
     let gh_path = write_fake_gh(
       &bin_dir,
-      r#"test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- --web" || exit 9
+      r#"test "$*" = "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- --web" || exit 9
 echo 'no pull requests found for branch "--web"' >&2
 exit 1"#,
     );
@@ -4630,11 +4656,11 @@ echo '{"viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":false,"squashMer
     let log = repo_dir.path().join("edits.log");
     let script = format!(
       r#"case "$*" in
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/open")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/open")
     echo '{{"number":8,"title":"Open","state":"OPEN","url":"u","headRefName":"feat/open","baseRefName":"feat/parent","mergeStateStatus":null,"isDraft":false}}' ;;
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/closed")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/closed")
     echo '{{"number":9,"title":"Closed","state":"CLOSED","url":"u","headRefName":"feat/closed","baseRefName":"feat/parent","mergeStateStatus":null,"isDraft":false}}' ;;
-  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body -- feat/none")
+  "pr view --json number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision -- feat/none")
     echo 'no pull requests found for branch "feat/none"' >&2; exit 1 ;;
   "pr edit"*) echo "$*" >> {log} ;;
   *) exit 9 ;;

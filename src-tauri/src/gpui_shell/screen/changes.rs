@@ -1375,7 +1375,7 @@ impl ChangesView {
     let split = !staged.is_empty();
     let (host, parent) = (self.host.clone(), self.parent.clone());
     let key = parent.key();
-    // The commit reports on landing. The push follows with its own feedback, even if the tab moved.
+    // The commit reports on landing; the header then pushes, spinning its Sync.
     cx.spawn(async move |this, cx| {
       let (work_host, work_parent) = (host.clone(), parent.clone());
       let committed = cx
@@ -1387,15 +1387,12 @@ impl ChangesView {
           }
         })
         .await;
-      let pushing = committed.is_ok() && action == CommitAction::Push;
       this
         .update(cx, |view, cx| {
           if view.parent.key() != key {
             return;
           }
-          if !pushing {
-            view.pending = None;
-          }
+          view.pending = None;
           if split {
             view.staging.staged.clear();
           }
@@ -1410,45 +1407,18 @@ impl ChangesView {
               view.committed_collapsed = true;
               // Its own write: the read after it is not stale.
               view.review.apply_next = true;
-              if action == CommitAction::Pr {
-                view.send_react(
-                  ScreenAction::Press {
-                    id: "workspace.createPr".into(),
-                  },
-                  cx,
-                );
+              let id = match action {
+                CommitAction::Push => Some("workspace.push"),
+                CommitAction::Pr => Some("workspace.createPr"),
+                CommitAction::Commit => None,
+              };
+              if let Some(id) = id {
+                view.send_react(ScreenAction::Press { id: id.into() }, cx);
               }
             }
             Err(err) => tell(
               view.host.as_ref(),
               Toast::error("Commit failed").description(err).into(),
-            ),
-          }
-          Self::changed(view.host.as_ref(), &view.parent);
-          view.load(cx);
-          cx.notify();
-        })
-        .ignore_closed();
-      if !pushing {
-        return;
-      }
-      let pushed = cx
-        .background_spawn(async move { host.push_remote(&parent.repo_path, parent.workspace_id()) })
-        .await;
-      this
-        .update(cx, |view, cx| {
-          if view.parent.key() != key {
-            return;
-          }
-          view.pending = None;
-          match pushed {
-            Ok(_) => tell(
-              view.host.as_ref(),
-              Toast::success("Pushed to remote").into(),
-            ),
-            Err(err) => tell(
-              view.host.as_ref(),
-              Toast::error("Failed to push").description(err).into(),
             ),
           }
           Self::changed(view.host.as_ref(), &view.parent);
