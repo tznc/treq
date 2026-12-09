@@ -4,6 +4,8 @@ const {buildGoogleTagHeadTags, CONSENT_REGIONS} = require('./googleTagPlugin');
 
 /**
  * Runs the inline head script the way a browser would and returns its window.
+ * @param {{userAgent: string, webdriver: boolean, languages?: string[]}} [navigator]
+ * @param {{outerWidth: number, outerHeight: number}} [screen]
  * @returns {any}
  */
 function runHeadScript(
