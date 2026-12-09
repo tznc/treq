@@ -196,6 +196,52 @@ function buildLlmsFullTxt(pages, {title, description, url}) {
   return [`# ${title}\n\n> ${description}\n`, ...bodies].join('\n');
 }
 
+/** @typedef {{source: string, permalink: string}} DocRoute */
+
+/**
+ * The HTML file of each doc page that has a .md twin, and that twin's URL.
+ * The twin's path comes from the source file, which a slug can differ from.
+ * @param {MarkdownPage[]} pages
+ * @param {DocRoute[]} docs
+ * @param {string} url
+ * @returns {{htmlPath: string, href: string}[]}
+ */
+function markdownAlternates(pages, docs, url) {
+  const bySource = new Map(pages.map((page) => [page.sourcePath, page]));
+  return docs.flatMap(({source, permalink}) => {
+    const page = bySource.get(source.replace(/^@site\//, ''));
+    if (!page) return [];
+    const htmlPath = path.posix.join(permalink.replace(/^\/+/, ''), 'index.html');
+    return [{htmlPath, href: `${url}/${page.outputPath}`}];
+  });
+}
+
+/**
+ * Points crawlers at the page's markdown so they need not run the JS bundles.
+ * @param {string} html
+ * @param {string} href
+ * @returns {string}
+ */
+function addMarkdownAlternate(html, href) {
+  const link = `<link rel="alternate" type="text/markdown" href="${href}">`;
+  if (html.includes(link)) return html;
+  return html.replace('</head>', `${link}</head>`);
+}
+
+/**
+ * Every doc page the docs, Learn and Compare plugins built.
+ * @param {import('@docusaurus/types').LoadedPlugin[]} plugins
+ * @returns {DocRoute[]}
+ */
+function builtDocRoutes(plugins) {
+  return plugins
+    .filter((plugin) => plugin.name === 'docusaurus-plugin-content-docs')
+    .flatMap((plugin) => {
+      const content = /** @type {{loadedVersions?: {docs: DocRoute[]}[]}} */ (plugin.content);
+      return (content?.loadedVersions ?? []).flatMap((version) => version.docs);
+    });
+}
+
 /**
  * @param {import('@docusaurus/types').LoadContext} context
  * @returns {import('@docusaurus/types').Plugin<MarkdownPage[]>}
@@ -211,13 +257,18 @@ function rawMarkdownPlugin(context) {
         Object.fromEntries(content.map((page) => [page.sourcePath, page.content])),
       );
     },
-    async postBuild({outDir, content}) {
+    async postBuild({outDir, content, plugins}) {
       for (const page of content) {
         const outputFile = path.join(outDir, page.outputPath);
         fs.mkdirSync(path.dirname(outputFile), {recursive: true});
         fs.writeFileSync(outputFile, `${page.content}\n`, 'utf8');
       }
       const {title, tagline, url} = context.siteConfig;
+      for (const {htmlPath, href} of markdownAlternates(content, builtDocRoutes(plugins), url)) {
+        const htmlFile = path.join(outDir, htmlPath);
+        if (!fs.existsSync(htmlFile)) continue;
+        fs.writeFileSync(htmlFile, addMarkdownAlternate(fs.readFileSync(htmlFile, 'utf8'), href), 'utf8');
+      }
       const site = {title, description: tagline, url};
       fs.writeFileSync(
         path.join(outDir, 'llms.txt'),
@@ -237,3 +288,5 @@ module.exports.buildLlmsTxt = buildLlmsTxt;
 module.exports.buildLlmsFullTxt = buildLlmsFullTxt;
 module.exports.PRODUCT_PAGES = PRODUCT_PAGES;
 module.exports.indexedSkillLinks = indexedSkillLinks;
+module.exports.markdownAlternates = markdownAlternates;
+module.exports.addMarkdownAlternate = addMarkdownAlternate;
