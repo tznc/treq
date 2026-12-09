@@ -4,12 +4,10 @@ import type {Props} from '@theme/DocItem/Layout';
 import Head from '@docusaurus/Head';
 import {useDoc} from '@docusaurus/plugin-content-docs/client';
 import {usePluginData} from '@docusaurus/useGlobalData';
-import DownloadCTA from '@site/src/components/DownloadCTA';
 import {buildDocSchema} from '@site/src/lib/docSchema';
-import {showDocDownloadCTA} from '@site/src/lib/docCta';
 
 export default function DocItemLayoutWrapper(props: Props): React.ReactElement {
-  const {metadata, frontMatter} = useDoc();
+  const {metadata} = useDoc();
   const createdAt = (usePluginData('doc-dates-plugin') as Record<string, number> | undefined)?.[
     metadata.source.replace('@site/', '')
   ];
@@ -20,12 +18,7 @@ export default function DocItemLayoutWrapper(props: Props): React.ReactElement {
           {JSON.stringify(buildDocSchema({...metadata, createdAt}))}
         </script>
       </Head>
-      <DocItemLayout {...props}>
-        {props.children}
-        {showDocDownloadCTA(metadata.permalink, frontMatter) ? (
-          <DownloadCTA location="doc_cta" pagePath={metadata.permalink} />
-        ) : null}
-      </DocItemLayout>
+      <DocItemLayout {...props}>{props.children}</DocItemLayout>
     </>
   );
 }
