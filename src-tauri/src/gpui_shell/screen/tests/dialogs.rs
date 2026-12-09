@@ -476,6 +476,130 @@ fn agent_prompt_suggests_files_for_mentions(cx: &mut TestAppContext) {
   );
 }
 
+fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>) {
+  let mut modal = agent_modal();
+  modal["initialPrompt"] = serde_json::Value::Null;
+  let (mut h, host) = modal_harness(cx, FakeHost::default(), modal);
+  // GPUI times animations by the wall clock; with reduced motion they draw at their end.
+  h.cx.update(|_, cx| cx.set_reduce_motion(true));
+  h.click("agent-task-input");
+  (h, host)
+}
+
+fn paste_image(h: &mut Harness) {
+  h.cx
+    .write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+      gpui::ImageFormat::Png,
+      b"\x89PNG\r\n\x1a\n\0\0\0\0".to_vec(),
+    )));
+  h.cx.simulate_keystrokes("secondary-v");
+  settle_transition(h);
+}
+
+/// Lets a removed thumbnail's fade finish.
+fn settle_transition(h: &mut Harness) {
+  h.cx.run_until_parked();
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(500));
+  h.cx.run_until_parked();
+}
+
+/// A pasted image shows as a thumbnail; its temporary path stays out of the text.
+#[gpui::test]
+fn agent_prompt_shows_a_pasted_image_as_a_thumbnail(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
+  paste_image(&mut h);
+  assert!(
+    host
+      .calls()
+      .contains(&"save pasted image (12 bytes)".to_string()),
+    "{:?}",
+    host.calls()
+  );
+  assert_eq!(agent_view(&h, |v| v.task_text.clone()), "");
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Image 1"))).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_enabled();
+}
+
+/// The agent gets the image by its path, after the prompt's text.
+#[gpui::test]
+fn agent_prompt_sends_a_pasted_image_by_its_path(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
+  h.cx.simulate_input("match this");
+  paste_image(&mut h);
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Send")));
+  assert_eq!(
+    tasks(&mut h, &host)[0].text,
+    "match this\n\n'/tmp/treq-pasted-images/paste-1.png'"
+  );
+}
+
+#[gpui::test]
+fn agent_prompt_removes_a_pasted_image(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = empty_agent_prompt(cx);
+  paste_image(&mut h);
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Remove image 1")));
+  h.cx.run_until_parked();
+  // It stops counting at once, and leaves once it has faded out.
+  expect(
+    h.rendered()
+      .get_by_role(by::role(gpui::Role::Button).name("Send")),
+  )
+  .to_be_disabled();
+  assert_eq!(agent_view(&h, |v| v.image_count()), 1);
+  settle_transition(&mut h);
+  assert!(h
+    .rendered()
+    .query_by_role(by::role(gpui::Role::Image).name("Image 1"))
+    .is_none());
+  assert_eq!(agent_view(&h, |v| v.image_count()), 0);
+}
+
+/// Dropped images show as thumbnails, as pasted ones do; other files go in as paths.
+#[gpui::test]
+fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = empty_agent_prompt(cx);
+  let at = h
+    .rendered()
+    .get_by_role(by::role(gpui::Role::MultilineTextInput).name("Describe a task…"))
+    .bounds()
+    .center();
+  let paths = gpui::ExternalPaths(
+    ["/tmp/a b.PNG".into(), "/tmp/c.txt".into()]
+      .into_iter()
+      .collect(),
+  );
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: at,
+    paths,
+  });
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: at });
+  settle_transition(&mut h);
+  assert_eq!(agent_view(&h, |v| v.task_text.clone()), "'/tmp/c.txt' ");
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Image).name("Image 1"))).to_be_visible();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Send")));
+  assert_eq!(
+    tasks(&mut h, &host)[0].text,
+    "'/tmp/c.txt'\n\n'/tmp/a b.PNG'"
+  );
+}
+
 #[gpui::test]
 fn agent_prompt_waits_while_react_starts_the_session(cx: &mut TestAppContext) {
   let mut modal = agent_modal();
