@@ -11,6 +11,10 @@ const CONSENT_REGIONS = [
 
 const CONSENT_STORAGE_KEY = 'treq-analytics-consent';
 
+// GA4 counts a page only after a real interaction (pointer, key, scroll or
+// touch): crawlers that run JavaScript in a normal-looking browser never
+// interact, so they no longer show up as direct single-page sessions.
+//
 // Headless and automated browsers run gtag.js like a visitor; GA4's built-in
 // bot filter misses them, so they show up as direct single-page sessions.
 // AI assistants fetching a page for a user (ChatGPT-User, Claude-User, ...),
@@ -48,7 +52,17 @@ try {
   if (c === 'granted' || c === 'denied') gtag('consent', 'update', {analytics_storage: c});
 } catch (e) {}
 gtag('js', new Date());
-gtag('config', '${trackingID}');
+gtag('config', '${trackingID}', {send_page_view: false});
+(function () {
+  var types = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+  function engage() {
+    types.forEach(function (t) { window.removeEventListener(t, engage, true); });
+    if (window.treqEngaged) return;
+    window.treqEngaged = true;
+    gtag('event', 'page_view', {page_location: window.location.href, page_title: window.document.title});
+  }
+  types.forEach(function (t) { window.addEventListener(t, engage, {capture: true, passive: true}); });
+})();
 `,
     },
     {
@@ -62,9 +76,9 @@ gtag('config', '${trackingID}');
 function googleTagPlugin(_context, options) {
   return {
     name: 'google-tag-plugin',
-    // Docusaurus's own client module: sends page_view on client-side navigation.
+    // Sends page_view on client-side navigation, once the visitor has interacted.
     getClientModules() {
-      return [require.resolve('@docusaurus/plugin-google-gtag/lib/gtag')];
+      return [require.resolve('./gtagRouteModule')];
     },
     injectHtmlTags() {
       return {headTags: buildGoogleTagHeadTags(options.trackingID)};

@@ -13,8 +13,20 @@ function runHeadScript(
   screen = {outerWidth: 1440, outerHeight: 900},
 ) {
   const script = buildGoogleTagHeadTags('G-TEST').find((t) => t.innerHTML)?.innerHTML ?? '';
+  /** @type {Record<string, Function[]>} */
+  const listeners = {};
   /** @type {any} */
-  const page = {localStorage: {getItem: () => null}, navigator, ...screen};
+  const page = {
+    localStorage: {getItem: () => null},
+    navigator,
+    ...screen,
+    location: {href: 'https://treq.dev/learn/'},
+    document: {title: 'Learn | Treq'},
+    listeners,
+    addEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => (listeners[type] ||= []).push(fn),
+    removeEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) =>
+      (listeners[type] = (listeners[type] || []).filter((f) => f !== fn)),
+  };
   page.window = page;
   vm.runInNewContext(script, page);
   return page;
@@ -82,4 +94,28 @@ test.each([
 test('disables analytics for windows with no size, as headless browsers report', () => {
   const navigator = {userAgent: 'Mozilla/5.0 Chrome/131.0', webdriver: false, languages: ['en-US']};
   expect(runHeadScript(navigator, {outerWidth: 0, outerHeight: 0})['ga-disable-G-TEST']).toBe(true);
+});
+
+/** @param {any} page */
+const pageViews = (page) =>
+  page.dataLayer.map((/** @type {IArguments} */ a) => Array.from(a))
+    .filter((/** @type {any[]} */ [c, e]) => c === 'event' && e === 'page_view');
+
+test('config does not send a page_view on load', () => {
+  const config = gtagCalls().find(([command]) => command === 'config');
+  expect(config?.[2]).toMatchObject({send_page_view: false});
+});
+
+test('sends no page_view until the visitor interacts', () => {
+  expect(pageViews(runHeadScript())).toHaveLength(0);
+});
+
+test.each(['pointerdown', 'keydown', 'scroll', 'touchstart'])('sends one page_view on the first %s', (type) => {
+  const page = runHeadScript();
+  for (const fn of page.listeners[type]) fn();
+  for (const fn of page.listeners.scroll ?? []) fn();
+  expect(pageViews(page)).toEqual([
+    ['event', 'page_view', {page_location: 'https://treq.dev/learn/', page_title: 'Learn | Treq'}],
+  ]);
+  expect(page.treqEngaged).toBe(true);
 });
