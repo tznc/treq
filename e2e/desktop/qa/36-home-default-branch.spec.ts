@@ -103,7 +103,7 @@ test("home-default-branch: home on a feature branch targets master", async ({ pa
   const box = await rebase.boundingBox();
   if (!box) throw new Error("no Rebase button");
   focusMain();
-  await xPointer(page, box.x + box.width / 2, box.y + box.height / 2);
+  xPointer(box.x + box.width / 2, box.y + box.height / 2);
   await settle(page, 1200);
   await capture(page, {
     name: "36-home-default-branch-rebase-tooltip",

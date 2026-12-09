@@ -33,7 +33,7 @@ test("bulk-archive: right-click opens the multi-select menu", async ({ page }) =
   const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Open in…" (the fifth row) opens a submenu on hover.
-  await xPointer(page, menu.x + 100, menu.y + 150);
+  xPointer(menu.x + 100, menu.y + 150);
   await settle(page, 900);
   await capture(page, {
     name: "15-bulk-archive-open-in",
@@ -59,7 +59,7 @@ test("bulk-archive: copies the PR links of the selected workspaces", async ({ pa
   const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Copy links to GitHub PRs" is the second row.
-  await xPointer(page, menu.x + 100, menu.y + 60, 1);
+  xPointer(menu.x + 100, menu.y + 60, 1);
   await settle(page, 600);
   const copied = execFileSync("xclip", ["-o", "-selection", "clipboard"], { encoding: "utf8" });
   expect(copied.trim().split("\n").sort()).toEqual([

@@ -61,7 +61,7 @@ test("changes bulk viewed: the row menu marks the selection viewed", async ({ pa
       "Below a separator, a check-icon item reads 'Mark 3 files as viewed'",
     ],
   });
-  await xPointer(page, point.x + MARK.dx, point.y + MARK.dy, 1);
+  xPointer(point.x + MARK.dx, point.y + MARK.dy, 1);
   await page.mouse.move(900, 700);
   await settle(page, 1200);
   await capture(page, {
