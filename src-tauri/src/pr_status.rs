@@ -830,6 +830,7 @@ mod tests {
       merge_state_status: Some("CLEAN".into()),
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     }
   }
 

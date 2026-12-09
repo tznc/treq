@@ -2259,6 +2259,7 @@ fn open_pr() -> workspace_data::PrCache {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     })),
     ci: Some(crate::github::PrCiStatus {
       state: "success".into(),

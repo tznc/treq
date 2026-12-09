@@ -1264,6 +1264,7 @@ fn new_pr_fake() -> Fake {
     merge_state_status: None,
     is_draft: false,
     body: String::new(),
+    review_decision: None,
   };
   Fake {
     workspaces: vec![
