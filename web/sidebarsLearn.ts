@@ -77,7 +77,6 @@ const sidebars: SidebarsConfig = {
             'concepts/git/cherry-pick-vs-rebase',
             'concepts/git/force-with-lease',
             'concepts/git/stacked-prs',
-            'concepts/git/graphite-alternative',
           ],
         },
       ],

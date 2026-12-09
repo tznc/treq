@@ -14,7 +14,7 @@ These guides define the category:
 - [Human in the Loop AI Code Review](/learn/ai-code-review)
 - [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
 - [Stacked PRs](/learn/concepts/git/stacked-prs)
-- [Graphite Alternative](/learn/graphite-alternative)
+- [Best Graphite Alternatives](/compare/best-graphite-alternatives)
 
 These guides answer specific workflow questions:
 
