@@ -125,9 +125,13 @@ function skillMarkdown({skill, title, metaDescription, author, authorRoute, inst
   if (!skill.proprietary && install) {
     parts.push(
       `## Install ${name}`,
-      '### Treq',
-      `Open **Settings** and select the **Skills** tab. The tab appears when **Skills installation** is on under Settings → Feature Preview. Search for ${name} and choose **Install…**.`,
-      `**Install for repository** writes the skill under \`.treq/skills/\` in the current repository. **Install for application** makes it available to every repository on this machine. Each new workspace gets a copy in \`.claude/skills/\` and \`.agents/skills/\`, so Claude Code and Codex both find it. See [Installing Skills from the Library](${SITE_URL}/docs/how-to/installing-skills/).`,
+      '### In Treq',
+      [
+        `1. [Download Treq](${SITE_URL}/download/) and open it.`,
+        `2. Choose **Open in Treq** on [the skill's page](${SITE_URL}${skill.route}/). Treq opens Settings and asks whether to install ${name} for all agents. Confirm, and every repository on this machine can use it.`,
+        `3. To install it for one repository instead, open **Settings** and select the **Skills** tab. The tab appears when **Skills installation** is on under Settings → Feature Preview. Search for ${name}, choose **Install…**, then **Install for repository**. Treq writes it under \`.treq/skills/\`.`,
+      ].join('\n'),
+      `When the catalog lists a checksum, Treq refuses a download that does not match it. Each new workspace gets a copy in \`.claude/skills/\` and \`.agents/skills/\`, so Claude Code and Codex both find it. See [Installing Skills from the Library](${SITE_URL}/docs/how-to/installing-skills/).`,
       ...(install.skillsCli
         ? ['### With the skills CLI', 'Run it in your project, or add `-g` to install for every project.', bash(install.skillsCli)]
         : []),

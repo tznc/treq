@@ -149,7 +149,9 @@ describe('skill markdown twins', () => {
       'By [Matt Pocock](https://treq.dev/skills/mattpocock/). Source: [mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/engineering/wizard). License: MIT.',
     );
     expect(md).toContain('## Install wizard');
-    expect(md).toContain('### Treq\n\nOpen **Settings** and select the **Skills** tab.');
+    expect(md).toContain('### In Treq\n\n1. [Download Treq](https://treq.dev/download/) and open it.\n');
+    expect(md).toContain(`2. Choose **Open in Treq** on [the skill's page](https://treq.dev${mit.route}/).`);
+    expect(md).toContain('3. To install it for one repository instead, open **Settings** and select the **Skills** tab.');
     expect(md).toContain('### Claude Code\n\nCopy the `wizard` folder into `.claude/skills/`');
     expect(md).toContain(fence(skillPageProps(mit, twinCatalog, {}).install?.claudeCode ?? 'missing'));
     expect(md).toContain('### Codex\n');
