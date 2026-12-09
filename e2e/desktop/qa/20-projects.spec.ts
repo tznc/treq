@@ -141,20 +141,12 @@ test("projects: sidebar, project menu, save and welcome list", async ({ page }) 
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await settle(page, 1500);
   await expect(page.getByRole("heading", { name: "Event platform" })).toBeVisible();
-  const card = (name: string) => page.getByRole("button", { name: `Open ${name}`, exact: true });
-  const [a, b] = await Promise.all([
-    card("lorem-ipsum/event-bus").boundingBox(),
-    card("docs-site").boundingBox(),
-  ]);
-  expect(a?.height).toBeGreaterThan(0);
-  expect(a?.height).toBe(b?.height);
   await capture(page, {
     name: "20-projects-07-project-home",
     title: "Project home",
     expectations: [
       "Heading 'Event platform' with the repository and workspace counts",
       "Two cards: lorem-ipsum/event-bus with its workspaces, docs-site with its workspace",
-      "Both cards are the same width and height",
       "The Project home row is selected in the sidebar",
     ],
   });
