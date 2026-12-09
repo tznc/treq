@@ -414,9 +414,7 @@ pub async fn run_cloud_action(
     .try_state::<CloudState>()
     .ok_or("The account is not available in this window.")?;
   if action.uses_sandbox() {
-    let app_state = app
-      .try_state::<AppState>()
-      .ok_or("The app is not ready.")?;
+    let app_state = app.try_state::<AppState>().ok_or("The app is not ready.")?;
     let db = app_state.db.lock_or_recover();
     crate::core::feature_preview::require(&db, PreviewFeature::CloudSandboxes)?;
   }
