@@ -38,7 +38,7 @@ export interface SkillPageProps {
   licenseUrl: string | null;
   manualOnly: boolean;
   trigger: string | null;
-  install: { folder: string; claudeCode: string; codex: string } | null;
+  install: { folder: string; claudeCode: string; codex: string; skillsCli: string } | null;
   related: RelatedSkill[];
   noindex: boolean;
 }

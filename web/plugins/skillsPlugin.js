@@ -2,14 +2,14 @@
 const fs = require('fs');
 const path = require('path');
 const matter = require('gray-matter');
-const {canRedistribute, truncateDescription, relatedSkills, installCommands, triggerClause} = require('./skillPageContent');
+const {canRedistribute, truncateDescription, relatedSkills, installCommands, skillsAddCommand, triggerClause} = require('./skillPageContent');
 
 // Registers one static route per catalogued skill (e.g. /skills/anthropic/pdf),
 // rendering a shared SkillDetailPage component with that skill's data as props.
 // This is the standard Docusaurus pattern for turning a data file into many
 // pages without hand-writing one file per route.
 /** @typedef {{id: string, name: string, url: string, stars?: number | null}} Source */
-/** @typedef {{id: string, name: string, description: string | null, source: string, category: string | null, route: string, path?: string, license?: string | null, files?: unknown[]}} Skill */
+/** @typedef {{id: string, name: string, description: string | null, source: string, category: string | null, route: string, url?: string, path?: string, license?: string | null, files?: unknown[]}} Skill */
 /** @typedef {{sources: Source[], skills: Skill[]}} Catalog */
 /** @typedef {Record<string, {body: string | null, licenseUrl: string | null, manualOnly: boolean}>} SkillPages */
 /** @typedef {Record<string, {description: string, body: string}>} AuthorWriteups */
@@ -86,7 +86,10 @@ function skillPageProps(skill, catalog, pages, indexed = new Set()) {
     licenseUrl: page?.licenseUrl ?? null,
     manualOnly: page?.manualOnly ?? false,
     trigger: triggerClause(skill.description),
-    install: source && skill.path ? installCommands({path: skill.path}, source) : null,
+    install:
+      source && skill.path
+        ? {...installCommands({path: skill.path}, source), skillsCli: skillsAddCommand(skill, source, catalog.skills)}
+        : null,
     related: relatedSkills(skill, catalog.skills, catalog.sources),
     noindex: !indexed.has(skill.route),
   };

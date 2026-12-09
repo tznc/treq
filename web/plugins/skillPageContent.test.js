@@ -4,6 +4,7 @@ const {
   truncateDescription,
   relatedSkills,
   installCommands,
+  skillsAddCommand,
   triggerClause,
 } = require('./skillPageContent');
 
@@ -121,6 +122,47 @@ describe('installCommands', () => {
     expect(installCommands({path: 'prisma-cli'}, {...source, url: 'https://github.com/prisma/skills'}).folder).toBe(
       'prisma-cli',
     );
+  });
+});
+
+describe('skillsAddCommand', () => {
+  const source = {id: 'mattpocock', name: 'Matt Pocock', url: 'https://github.com/mattpocock/skills'};
+  const chief = {
+    id: 'mattpocock/chief-of-staff',
+    name: 'chief-of-staff',
+    source: 'mattpocock',
+    path: 'skills/in-progress/chief-of-staff',
+    url: 'https://github.com/mattpocock/skills/tree/main/skills/in-progress/chief-of-staff',
+  };
+  const wizard = {...chief, id: 'mattpocock/wizard', name: 'wizard', path: 'skills/wizard'};
+
+  test('names the repo alone when it holds one skill', () => {
+    expect(skillsAddCommand(chief, source, [chief])).toBe('npx skills add mattpocock/skills');
+  });
+
+  test('picks the skill with --skill when the repo holds several', () => {
+    expect(skillsAddCommand(chief, source, [chief, wizard])).toBe(
+      'npx skills add mattpocock/skills --skill chief-of-staff',
+    );
+  });
+
+  test('quotes a skill name the shell would split or expand', () => {
+    const stitch = {...chief, id: 'stitch/react', name: 'stitch::react components'};
+    expect(skillsAddCommand(stitch, source, [stitch, wizard])).toBe(
+      "npx skills add mattpocock/skills --skill 'stitch::react components'",
+    );
+  });
+
+  test('uses the folder URL when another skill in the repo has the same name', () => {
+    const twin = {...chief, id: 'mattpocock/other-chief', path: 'skills/old/chief-of-staff'};
+    expect(skillsAddCommand(chief, source, [chief, twin])).toBe(
+      'npx skills add https://github.com/mattpocock/skills/tree/main/skills/in-progress/chief-of-staff',
+    );
+  });
+
+  test('counts only skills from the same source', () => {
+    const other = {...wizard, source: 'someone-else'};
+    expect(skillsAddCommand(chief, source, [chief, other])).toBe('npx skills add mattpocock/skills');
   });
 });
 
