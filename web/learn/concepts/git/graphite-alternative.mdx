@@ -12,17 +12,15 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Treq is an open source (Apache 2.0) desktop app that stacks local agent workspaces and auto-rebases them. Graphite is a commercial platform for stacked pull requests on GitHub. Pick Treq when local agents are the bottleneck, Graphite when remote review is._
 
-## Why look for a Graphite alternative?
+## Introduction
 
-Teams look for one when local coding agents, not remote review, are what slows them down. Graphite made stacked pull requests a daily habit for many teams. You open small dependent PRs. You restack them quickly. Reviewers see one layer at a time. Teams looking for a **Graphite alternative** often want that review model, plus better support for local agents.
+Graphite made stacked pull requests a daily habit for many teams. You open small dependent PRs. You restack them quickly. Reviewers see one layer at a time. Teams looking for a **Graphite alternative** often want that review model, plus better support for local agents.
 
 Treq starts in a different place. Graphite organises remotes and pull requests. Treq organises local workspaces where coding agents run. It keeps those workspaces stacked and rebased while you review. Both care about incremental review. They fix different parts of the loop.
 
 This page compares the two workflow philosophies so you can choose based on where your pain is.
 
-## How do Graphite and Treq differ?
-
-Graphite stacks pull requests on GitHub. Treq stacks local workspaces where coding agents run. The table compares the two models.
+## Understanding the Concept
 
 A stack-oriented workflow splits large changes into ordered increments. Reviewers see one contract at a time. Later work waits on a stable base.
 
@@ -46,7 +44,7 @@ Treq treats the local workspace as the unit of agent work. You create isolated w
 
 Neither model removes human review. Stacking only makes the review surface smaller.
 
-## Should you use Graphite or Treq?
+## Applying It in Practice
 
 Choose Graphite-style PR stacking when remote collaboration is the bottleneck. That often means many GitHub reviewers, long-lived stacks across teammates, and [merge queues](/learn/how-to/github-merge-queue) that already assume stacked PRs.
 
@@ -62,7 +60,7 @@ If you already run Graphite, use Treq locally for agent isolation. Bring finishe
 
 For stack mechanics, read [What are Stacked PRs?](./stacked-prs.mdx). For Treq workspace behavior, read [Workspaces](/docs/concepts/workspaces).
 
-## What trade-offs matter when choosing a stack tool?
+## Engineering Considerations
 
 Feature checkboxes hide the real tradeoff. Decide which state you need to manage: the remote PR graph, or the local agent working copy.
 
@@ -70,7 +68,7 @@ Remote-first stacking is weak when agents need separate filesystems and long-run
 
 Also compare rewrite policy. Any stack tool that rebases will force-push. Branch protection, review rules, and CI must allow leased force pushes on stack branches. Both models share that requirement.
 
-## How do the needs change as teams and agents grow?
+## Scaling and Operational Considerations
 
 As agent volume grows, local isolation comes first. Conflicts and stale bases show up in the working copy. Tools that only organise PRs leave that pain in your terminal tabs.
 
