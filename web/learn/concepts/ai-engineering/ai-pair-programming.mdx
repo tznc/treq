@@ -7,9 +7,7 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 # What is AI Pair Programming?
 
-## Introduction
-
-**AI pair programming** is writing code together with an AI assistant in short turns. You decide what to build and check each step. The assistant proposes or writes the code, and you accept, edit, or reject it before moving on.
+**AI pair programming** is writing code together with an AI assistant in short turns while you steer. The assistant proposes or writes each small change, and you accept, edit, or reject it before moving on.
 
 <DefinitionCard
   term="AI Pair Programming"
@@ -18,13 +16,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 The name comes from human pair programming, where two developers share one task. Martin Fowler's [guide to pair programming](https://martinfowler.com/articles/on-pair-programming.html) describes the **driver** as "the person at the wheel, i.e. the keyboard," and the **navigator** as the person who reviews the code as it is written and keeps the bigger picture in view. In AI pair programming the assistant usually drives and you navigate.
 
-This article explains how the loop works, where it sits next to [coding agents](./coding-agents.mdx), and what it does not replace from a human pair.
+## How Does AI Pair Programming Work?
 
-## Understanding the Concept
+AI pair programming works in small steps that you review one at a time. You state the goal, the assistant writes one function, test, or edit, and you check it before the next step starts. A wrong assumption costs one exchange, not an afternoon. That step size is what separates it from delegating a whole task.
 
-The defining property is the size of each step. You see every change before the next one starts, so a wrong assumption costs one exchange, not an afternoon. That is the difference from delegating a task to an agent and reviewing the result at the end.
-
-AI pair programming tools come in three shapes:
+All AI pair programming tools share one rule: the developer stays in the session. They come in three shapes:
 
 | Shape | How you work | Example |
 | --- | --- | --- |
@@ -32,7 +28,9 @@ AI pair programming tools come in three shapes:
 | Editor chat | You describe a change, the assistant edits the open files | A chat panel beside the code |
 | Terminal pair | You talk to the assistant in a terminal, it edits files and commits | Aider, which calls itself "AI pair programming in your terminal" |
 
-All three share one rule: the developer stays in the session. The same model can power a coding agent. What changes is how much work it does before it hands control back.
+## AI Pair Programming vs Coding Agents
+
+The difference is how much work happens before you look. In AI pair programming you review each change as it lands. With a [coding agent](./coding-agents.mdx), you hand over a whole task and review the finished diff once. The same model can do both. Pairing suits unclear or design-heavy work, and delegating suits well-specified, repeatable work.
 
 | | AI pair programming | Delegating to a coding agent |
 | --- | --- | --- |
@@ -41,29 +39,29 @@ All three share one rule: the developer stays in the session. The same model can
 | Your attention | Continuous | At the start and the end |
 | Best for | Unclear or design-heavy work | Well-specified, repeatable work |
 
-## Applying It in Practice
+Agents that take a whole ticket and return a pull request are sold as an [AI software engineer](./ai-software-engineer.mdx). That is the far end of the same scale.
 
-Start the session with the goal and the constraints, then work in small slices. A good slice is one function, one test, or one refactor step. Ask for a short plan first on anything that touches more than two files, and correct the plan before any code is written.
+## How to Pair Program With an AI Assistant
 
-Commit after each accepted slice. [Aider](https://aider.chat/) does this for you: it "automatically commits changes with sensible commit messages." Small commits let you undo one bad step with Git instead of untangling it by hand.
+Start the session with the goal and the constraints, then work in small slices and commit after each one you accept. A good slice is one function, one test, or one refactor step. On anything that touches more than two files, ask for a short plan first and correct it before any code is written.
+
+Small commits let you undo one bad step with Git instead of untangling it by hand. [Aider](https://aider.chat/) does this for you: it "automatically commits changes with sensible commit messages."
 
 Read every change before you accept it. Check that it reuses existing helpers, follows the project's patterns, and does not touch files outside the slice. Run the tests yourself after each step. The assistant's summary is not a test result.
 
 Switch roles when it helps. Write the tricky part yourself and let the assistant write the tests, or the reverse. The assistant does not tire of typing, so give it the mechanical half.
 
-## Engineering Considerations
+## What an AI Pair Does Not Replace
 
-A human navigator pushes back. An AI assistant tends to accept your direction, even when the direction is wrong. Ask it directly for problems with your approach, and treat agreement as no evidence either way.
+An AI pair does not push back the way a human navigator does, and it does not spread knowledge across a team. The assistant tends to accept your direction, even when the direction is wrong. Ask it directly for problems with your approach, and treat its agreement as no evidence either way.
 
-Human pairing also spreads knowledge across a team. Two people leave the session understanding the code. With an AI pair, only you do. Keep human review on changes that other people will have to maintain.
+Human pairing leaves two people who understand the code. With an AI pair, only you do. Keep human review on changes that other people will have to maintain.
 
-The tight loop is slower per task than delegating. That cost is worth paying when the requirements are unclear, when the design is new, or when the code is security-sensitive. For routine work with a clear outcome, hand the task to an agent and review the diff at the end.
+## When to Pair and When to Delegate
 
-## Scaling and Operations
+Pair with the assistant when requirements are unclear, the design is new, or the code is security-sensitive. Delegate to an agent when the task has a clear outcome and tests that prove it. The tight loop is slower per task, and it scales with your attention, which covers one session at a time.
 
-AI pair programming scales with your attention, which is one session at a time. Teams usually pair on the hard work and delegate the routine work to agents that run on their own.
-
-Once you delegate, each agent needs its own working copy and its output needs review. Treq gives each agent its own workspace and shows each change as a pull-request-style diff. You can send [inline review comments](/docs/tutorials/code-review-workflow) back to the agent, which keeps the review step close to the pairing loop. [Human-in-the-loop development](./human-in-the-loop-development.mdx) covers where those review points belong.
+Teams usually pair on the hard work and delegate the routine work to agents that run on their own. Once you delegate, each agent needs its own working copy and its output needs review. Treq gives each agent its own workspace and shows each change as a pull-request-style diff. You can send [inline review comments](/docs/tutorials/code-review-workflow) back to the agent, which keeps the review step close to the pairing loop. [Human-in-the-loop development](./human-in-the-loop-development.mdx) covers where those review points belong.
 
 ## Next Steps
 

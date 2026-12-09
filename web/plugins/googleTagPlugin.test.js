@@ -4,12 +4,17 @@ const {buildGoogleTagHeadTags, CONSENT_REGIONS} = require('./googleTagPlugin');
 
 /**
  * Runs the inline head script the way a browser would and returns its window.
+ * @param {{userAgent: string, webdriver: boolean, languages?: string[]}} [navigator]
+ * @param {{outerWidth: number, outerHeight: number}} [screen]
  * @returns {any}
  */
-function runHeadScript(navigator = {userAgent: 'Mozilla/5.0 Chrome/131.0', webdriver: false}) {
+function runHeadScript(
+  navigator = {userAgent: 'Mozilla/5.0 Chrome/131.0', webdriver: false, languages: ['en-US']},
+  screen = {outerWidth: 1440, outerHeight: 900},
+) {
   const script = buildGoogleTagHeadTags('G-TEST').find((t) => t.innerHTML)?.innerHTML ?? '';
   /** @type {any} */
-  const page = {localStorage: {getItem: () => null}, navigator};
+  const page = {localStorage: {getItem: () => null}, navigator, ...screen};
   page.window = page;
   vm.runInNewContext(script, page);
   return page;
@@ -59,6 +64,22 @@ test.each([
   ['headless Chrome', {userAgent: 'Mozilla/5.0 HeadlessChrome/131.0', webdriver: false}],
   ['crawlers', {userAgent: 'Mozilla/5.0 (compatible; AhrefsBot/7.0)', webdriver: false}],
   ['Lighthouse', {userAgent: 'Mozilla/5.0 Chrome-Lighthouse', webdriver: false}],
+  ['ChatGPT fetches', {userAgent: 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', webdriver: false}],
+  ['Claude fetches', {userAgent: 'Mozilla/5.0 (compatible; Claude-User/1.0)', webdriver: false}],
+  ['Perplexity fetches', {userAgent: 'Mozilla/5.0 (compatible; Perplexity-User/1.0)', webdriver: false}],
+  ['Google inspection', {userAgent: 'Mozilla/5.0 (compatible; Google-InspectionTool/1.0)', webdriver: false}],
+  ['link previews', {userAgent: 'facebookexternalhit/1.1', webdriver: false}],
+  ['Puppeteer', {userAgent: 'Mozilla/5.0 Puppeteer', webdriver: false}],
+  ['Playwright', {userAgent: 'Mozilla/5.0 Playwright/1.50', webdriver: false}],
+  ['PhantomJS', {userAgent: 'Mozilla/5.0 PhantomJS/2.1', webdriver: false}],
+  ['scripts', {userAgent: 'python-requests/2.32', webdriver: false}],
+  ['curl', {userAgent: 'curl/8.5.0', webdriver: false}],
+  ['browsers with no languages', {userAgent: 'Mozilla/5.0 Chrome/131.0', webdriver: false, languages: []}],
 ])('disables analytics for %s', (_name, navigator) => {
   expect(runHeadScript(navigator)['ga-disable-G-TEST']).toBe(true);
+});
+
+test('disables analytics for windows with no size, as headless browsers report', () => {
+  const navigator = {userAgent: 'Mozilla/5.0 Chrome/131.0', webdriver: false, languages: ['en-US']};
+  expect(runHeadScript(navigator, {outerWidth: 0, outerHeight: 0})['ga-disable-G-TEST']).toBe(true);
 });

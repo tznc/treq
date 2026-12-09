@@ -13,7 +13,15 @@ const CONSENT_STORAGE_KEY = 'treq-analytics-consent';
 
 // Headless and automated browsers run gtag.js like a visitor; GA4's built-in
 // bot filter misses them, so they show up as direct single-page sessions.
-const BOT_USER_AGENT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed/i;
+// AI assistants fetching a page for a user (ChatGPT-User, Claude-User, ...),
+// link previews, browser automation and HTTP libraries count too.
+const BOT_USER_AGENT =
+  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|-user\/|inspectiontool|externalhit|puppeteer|playwright|phantomjs|python|curl|wget|axios|node-fetch/i;
+
+// Headless Chrome with a normal user agent still gives itself away: it reports
+// no preferred languages, or a window with no size.
+const HEADLESS_CHECK =
+  '(navigator.languages && navigator.languages.length === 0) || (window.outerWidth === 0 && window.outerHeight === 0)';
 
 const ADS_DENIED = {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied'};
 
@@ -30,7 +38,7 @@ function buildGoogleTagHeadTags(trackingID) {
     {
       tagName: 'script',
       innerHTML: `
-if (navigator.webdriver || ${BOT_USER_AGENT}.test(navigator.userAgent)) window['ga-disable-${trackingID}'] = true;
+if (navigator.webdriver || ${BOT_USER_AGENT}.test(navigator.userAgent) || ${HEADLESS_CHECK}) window['ga-disable-${trackingID}'] = true;
 window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('consent', 'default', ${JSON.stringify(regionDefault)});

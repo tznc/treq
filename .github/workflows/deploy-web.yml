@@ -149,6 +149,11 @@ jobs:
           # A release event checks out the tag; deploy main instead so an older
           # tag never rolls the site back.
           ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
+          # Learn and Compare pages show and publish each file's git dates; a
+          # shallow clone would date every page to the latest commit. Blobless
+          # keeps the full history small.
+          fetch-depth: 0
+          filter: blob:none
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -186,6 +191,13 @@ jobs:
         run: |
           uvx --from ast-grep-cli==0.38.7 ast-grep test --skip-snapshot-tests
           uvx --from ast-grep-cli==0.38.7 ast-grep scan web/e2e web/docs web/learn web/compare
+      - name: Lint prose hard bans (ast-grep, Markdown grammar)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          sh scripts/build-ast-grep-markdown.sh
+          uvx --from ast-grep-cli==0.38.7 ast-grep test -c test/ast-grep/prose/sgconfig.yml --skip-snapshot-tests
+          uvx --from ast-grep-cli==0.38.7 ast-grep scan -c test/ast-grep/prose/sgconfig.yml web/docs web/learn web/compare
       - name: Lint (Biome)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         working-directory: ${{ github.workspace }}

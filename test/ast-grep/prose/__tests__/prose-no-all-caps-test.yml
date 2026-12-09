@@ -1,0 +1,30 @@
+id: prose-no-all-caps
+valid:
+  - "Treq talks to GitHub over the REST API and the gh CLI."
+  - "Open a PR, then check the PRs list and the APIs page."
+  - "See section A, step 3, and line L10 on a T3 machine."
+  - "Set `TREQ_HOME` before you start."
+  - |
+    ```sh
+    export DO_NOT_TRACK=1
+    ```
+  - "Read [the agent guide](https://example.com/AGENTS.md)."
+  - "Write I/O-bound code."
+  - "{/* TODO: document this later; maybe — after the release. */}"
+  - "_VS Code has built-in worktree support._"
+  - "A repository over 1GB needs 4 GB of RAM."
+  - "Models such as Qwen3-30B-A3B and GPT-5 run on WSL2."
+invalid:
+  - "Do NOT delete the workspace."
+  - "This is VERY important."
+  - "Set TREQ_HOME before you start."
+  - "# IMPORTANT notes"
+  - "DON'T skip review."
+  - |
+    | Key | Notes |
+    | --- | --- |
+    | Push | NEVER force |
+  - "The REST API is FAST."
+  - "Call the APIX endpoint."
+  - "Use API_TOKEN here."
+  - "The MVP ships soon."

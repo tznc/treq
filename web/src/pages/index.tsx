@@ -127,6 +127,72 @@ function SectionHead({id, title, children}: {id: string; title: string; children
   );
 }
 
+// Plain answers for people and answer engines that read the page as text.
+// Prices live on the pricing page only. Comparisons summarize the /compare pages.
+const GLANCE: {question: string; answer: ReactNode}[] = [
+  {
+    question: 'What is Treq?',
+    answer:
+      'Treq is a free, open source desktop app for running coding agents in parallel. Each agent gets its own workspace, an isolated checkout of your Git repository, and Treq rebases dependent workspaces when their target branch moves.',
+  },
+  {
+    question: 'Who is it for?',
+    answer:
+      'Developers who run several coding agents on one repository at the same time and want to ship the results as small, stacked pull requests. It works with Claude Code, Codex, Cursor, Copilot, Devin and Gemini.',
+  },
+  {
+    question: 'What does it cost?',
+    answer: (
+      <>
+        The desktop app is free. For paid features, see <Link to="/pricing">pricing</Link>.
+      </>
+    ),
+  },
+  {
+    question: 'Which platforms does it run on?',
+    answer: 'macOS, Windows and Linux. Desktop builds ship on GitHub Releases.',
+  },
+  {
+    question: 'How is it different from Conductor, Superset and Orca?',
+    answer: (
+      <>
+        All four run agents in isolated workspaces. Treq is built around stacks: a workspace can target another
+        workspace, and when a lower layer changes, Treq rebases every layer above it with Jujutsu. Conductor is a
+        Mac-first app. Superset, now called Paradev, uses Git worktrees and does not document rebasing dependent
+        worktrees while a lower layer changes. Orca is a broader environment with a file editor, a browser and a
+        mobile companion. Read <Link to="/compare/treq-vs-conductor">Treq vs Conductor</Link>,{' '}
+        <Link to="/compare/treq-vs-superset">Treq vs Paradev (Superset)</Link> and{' '}
+        <Link to="/compare/treq-vs-orca">Treq vs Orca</Link>.
+      </>
+    ),
+  },
+  {
+    question: 'Is this the Python library treq?',
+    answer:
+      'No. treq is also the name of a Python HTTP client built on Twisted. Treq the desktop app is a separate project with no connection to it.',
+  },
+];
+
+function GlanceSection(): ReactNode {
+  return (
+    <section className={styles.screen} aria-labelledby="at-a-glance">
+      <div className={styles.wrap}>
+        <div className={styles.grid}>
+          <SectionHead id="at-a-glance" title="Treq at a glance" />
+          <div className={styles.facts}>
+            {GLANCE.map((item) => (
+              <div key={item.question} className={clsx(styles.fact, styles.glance)}>
+                <h3>{item.question}</h3>
+                <p>{item.answer}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function ReviewSection(): ReactNode {
   return (
     <section className={styles.screen} aria-labelledby="review">
@@ -462,6 +528,7 @@ export default function Home(): ReactNode {
       </Head>
       <Hero />
       <main>
+        <GlanceSection />
         <ReviewSection />
         <RebaseSection />
         <DelegateSection />

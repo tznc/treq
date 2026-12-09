@@ -686,7 +686,23 @@
   color: var(--treq-mute);
 }
 
+/* At a glance: the question takes the value's column, at a smaller size. */
+.glance h3 {
+  grid-column: 1 / span 4;
+  margin: 0;
+  font: 400 clamp(1.25rem, 1.7vw, 1.5rem) / 1.25 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+
+.glance p a {
+  color: var(--treq-link);
+  text-decoration: underline;
+  text-decoration-color: var(--treq-link-line);
+  text-underline-offset: 3px;
+}
+
 @media (max-width: 760px) {
+  .glance h3,
   .fact b,
   .fact p {
     grid-column: 1 / -1;

@@ -78,3 +78,6 @@ scripts/screenshot/.generated/
 
 # Written by npm run check:functions / test:functions
 /deno.lock
+
+# Built by scripts/build-ast-grep-markdown.sh
+/test/ast-grep/prose/lib/
