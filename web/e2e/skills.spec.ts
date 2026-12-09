@@ -40,7 +40,10 @@ test.describe("Skills Library (/skills)", () => {
 
   test("the provider dropdown multi-selects and filters", async ({ page }) => {
     await page.getByRole("button", { name: /All providers/ }).click();
-    await page.getByRole("checkbox", { name: /Matt Pocock/ }).check();
+    await page
+      .getByRole("listbox", { name: "Providers" })
+      .getByRole("checkbox", { name: /Matt Pocock/ })
+      .check();
     // Close the dropdown so it doesn't overlay the results.
     await page
       .getByRole("heading", { name: "Skills Library", level: 1 })
@@ -83,18 +86,20 @@ test.describe("Source repos aside", () => {
     await expect(aside.getByText("Source repos")).toBeVisible();
     const topRepo = aside.getByRole("listitem").first();
     await expect(
-      topRepo.getByRole("button", { name: /Superpowers/ }),
+      topRepo.getByRole("checkbox", { name: /Superpowers/ }),
     ).toBeVisible();
     await expect(topRepo).toContainText(/★ \d/);
   });
 
-  test("clicking a repo in the aside filters the catalog by that provider", async ({
+  test("checking a repo in the aside filters the catalog by that provider", async ({
     page,
   }) => {
     const aside = page.getByRole("complementary", {
       name: /Source repositories by stars/,
     });
-    await aside.getByRole("button", { name: /Microsoft/ }).click();
+    const box = aside.getByRole("checkbox", { name: /Microsoft/ });
+    await box.check();
+    await expect(box).toBeChecked();
     await expect(
       page.getByRole("button", { name: "1 provider" }),
     ).toBeVisible();
@@ -102,6 +107,19 @@ test.describe("Source repos aside", () => {
       page.getByRole("link", { name: /^azure-ai Microsoft/ }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: /^pdf/ })).toHaveCount(0);
+  });
+
+  test("each repo links to its author page and GitHub", async ({ page }) => {
+    const topRepo = page
+      .getByRole("complementary", { name: /Source repositories by stars/ })
+      .getByRole("listitem")
+      .first();
+    await expect(
+      topRepo.getByRole("link", { name: "Superpowers author page" }),
+    ).toHaveAttribute("href", /^\/skills\/[^/]+\/?$/);
+    await expect(
+      topRepo.getByRole("link", { name: "Superpowers on GitHub" }),
+    ).toHaveAttribute("href", /^https:\/\/github\.com\//);
   });
 });
 
