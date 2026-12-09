@@ -337,6 +337,13 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
     );
   }
   assert!(header.bottom() <= text.top(), "{header:?} {text:?}");
+  // The Local draft / GitHub tabs share the header row.
+  let tabs = h.cx.debug_bounds("workspace-about-tabs").unwrap();
+  assert!(
+    tabs.top() >= header.top() && tabs.bottom() <= header.bottom(),
+    "{tabs:?} {header:?}"
+  );
+  assert!(tabs.right() <= more.left(), "{tabs:?} {more:?}");
   assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
   h.click("workspace-description-more");
   h.cx.run_until_parked();

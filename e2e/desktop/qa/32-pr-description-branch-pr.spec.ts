@@ -59,8 +59,8 @@ test("pr-description-branch-pr: out of sync, then synced", async ({ page }) => {
     name: "32-pr-description-branch-pr-out-of-sync",
     title: "Text differs from the PR: status in the header",
     expectations: [
-      "The About card opens with a header row: 'Local draft, sent to PR #401 on your next push' on the left, a ⋮ button then the edit pencil on the right, a divider under it",
-      "Under it, 'Local draft' and 'GitHub' tabs, then the long description wrapping across the full card width with no button over its text",
+      "One header row: 'Local draft' and 'GitHub' tabs, then 'Local draft, sent to PR #401 on your next push', with a ⋮ button then the edit pencil at the right; a divider under it",
+      "Under it, the long description wraps across the full card width with no button over its text",
     ],
   });
 

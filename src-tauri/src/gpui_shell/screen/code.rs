@@ -945,11 +945,12 @@ impl CodeView {
     Some(pr_sync::state(workspace, self.pr_sync.1.as_ref()?))
   }
 
-  /// The card's header on a workspace with a pull request: whether title
-  /// and description match the PR, with the description's menu and edit
-  /// button at its right.
+  /// The card's header on a workspace with a pull request: the Local draft
+  /// / GitHub tabs while the text differs and whether it matches the PR,
+  /// with the description's menu and edit button at its right.
   fn pr_header(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
+    let differs = !(sync.title && sync.description);
     let note = |id: &'static str, text: String| {
       ui::text(div(), TextSize::Sm)
         .selector(id)
@@ -959,7 +960,7 @@ impl CodeView {
         .text_color(p.muted_foreground)
         .child(text)
     };
-    let status = if sync.title && sync.description {
+    let status = if !differs {
       div()
         .flex()
         .items_center()
@@ -996,7 +997,17 @@ impl CodeView {
         .pb_3()
         .border_b_1()
         .border_color(p.border)
-        .child(div().min_w_0().child(status))
+        .child(
+          div()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_4()
+            .gap_y_1()
+            .when(differs, |left| left.child(self.about_tabs(p, cx)))
+            .child(status),
+        )
         .child(
           div()
             .flex()
@@ -1813,8 +1824,7 @@ impl CodeView {
       .flex()
       .flex_col()
       .gap_3()
-      .children(header)
-      .when(draft, |card| card.child(self.about_tabs(p, cx)));
+      .children(header);
     Some(card.children(body).test_support())
   }
 
