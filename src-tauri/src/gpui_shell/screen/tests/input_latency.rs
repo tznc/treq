@@ -195,6 +195,7 @@ fn input_latency_file_picker(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: None,
     workspace_path: "/repo".into(),
+    linked: Vec::new(),
     query: String::new(),
   };
   h.screen

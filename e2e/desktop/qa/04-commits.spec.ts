@@ -25,6 +25,11 @@ test("commits: conflicted stack, resolve dialog, unfolded diff", async ({ page }
       "'On feat/event-ingest (read-only)' divider groups the base's commits",
     ],
   });
+  await capture(page, {
+    name: "04-commits-author",
+    title: "Commits tab: author on each row",
+    expectations: ["Each commit row shows its author's name, muted, before the relative time"],
+  });
 
   await page.getByRole("button", { name: "Resolve conflicts…" }).click();
   const instructions = page.getByRole("textbox", {

@@ -50,7 +50,7 @@ const config: Config = {
               splitChunks: {
                 chunks: 'all' as const,
                 cacheGroups: {
-                  // three.js — only loaded on rubber-duck, vibe-idea-generator, and roadmap pages
+                  // three.js — only loaded on the roadmap page
                   three: {
                     test: /[\\/]node_modules[\\/]three[\\/]/,
                     name: 'chunk-three',
@@ -92,7 +92,9 @@ const config: Config = {
   ],
 
   title: 'Treq',
-  tagline: 'Isolates each agent and rebases stacked PRs when the base moves',
+  // The llms.txt summary and the homepage meta description.
+  tagline:
+    'Treq is a free, open-source desktop app for macOS, Windows and Linux. It runs coding agents in isolated workspaces and rebases stacked PRs when the base moves.',
   favicon: 'img/favicon.svg',
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
@@ -175,6 +177,10 @@ const config: Config = {
               label: 'Learn',
             },
             {
+              to: '/skills',
+              label: 'Skills',
+            },
+            {
               to: '/tools',
               label: 'Tools',
             },
@@ -205,11 +211,6 @@ const config: Config = {
               label: 'Compare',
             },
           ],
-        },
-        {
-          to: '/skills',
-          label: 'Skills',
-          position: 'left',
         },
         {
           to: '/pricing',

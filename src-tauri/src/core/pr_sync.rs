@@ -56,7 +56,16 @@ fn baseline(
       title: (workspace.title == pr.title).then(|| pr.title.clone()),
       description: Some(legacy_placeholder(pr.number)),
     }),
-    None => None,
+    // A workspace created on the PR's branch follows each field it left unset.
+    None => {
+      let title = (workspace.title == workspace.branch_name).then(|| workspace.title.clone());
+      let description = current_description(workspace).is_empty().then(String::new);
+      (title.is_some() || description.is_some()).then_some(PrSyncRecord {
+        pr_number: pr.number,
+        title,
+        description,
+      })
+    }
   }
 }
 
@@ -304,6 +313,7 @@ mod tests {
       merge_state_status: None,
       is_draft: false,
       body: body.into(),
+      review_decision: None,
     }
   }
 
@@ -416,6 +426,30 @@ mod tests {
   }
 
   #[test]
+  fn plan_adopts_untouched_workspace_on_pr_branch() {
+    let ws = workspace("feat/x", None);
+    let plan = plan(&ws, None, &pr(7, "T", "body")).unwrap();
+    assert_eq!(plan.title.as_deref(), Some("T"));
+    assert_eq!(plan.description.as_deref(), Some("body"));
+    assert_eq!(plan.record, record(7, Some("T"), Some("body")));
+  }
+
+  #[test]
+  fn plan_adoption_keeps_a_typed_title() {
+    let ws = workspace("Mine", Some(""));
+    let plan = plan(&ws, None, &pr(7, "T", "body")).unwrap();
+    assert_eq!(plan.title, None);
+    assert_eq!(plan.description.as_deref(), Some("body"));
+    assert_eq!(plan.record, record(7, None, Some("body")));
+  }
+
+  #[test]
+  fn plan_ignores_edited_workspace_without_record() {
+    let ws = workspace("Mine", Some("mine"));
+    assert_eq!(plan(&ws, None, &pr(7, "T", "body")), None);
+  }
+
+  #[test]
   fn state_reports_fields_that_match_record() {
     let ws = workspace("T", Some("edited"));
     let st = state(&ws, &record(7, Some("T"), Some("body")));
@@ -464,6 +498,31 @@ mod tests {
     let prs = HashMap::from([("feat/x".to_string(), Some(pr(7, "T", "second")))]);
     assert_eq!(sync_repo(&repo, &prs).unwrap(), Vec::<i64>::new());
     assert_eq!(load(&repo, id).description.as_deref(), Some("mine"));
+  }
+
+  #[test]
+  fn sync_repo_adopts_workspace_created_on_existing_pr_branch() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_str().unwrap().to_string();
+    local_db::init_local_db(&repo).unwrap();
+    let id = local_db::add_workspace(
+      &repo,
+      "feat-x".into(),
+      "feat-x".into(),
+      "feat/x".into(),
+      None,
+      None,
+      None,
+    )
+    .unwrap();
+    let prs = HashMap::from([("feat/x".to_string(), Some(pr(7, "T", "body")))]);
+    assert_eq!(sync_repo(&repo, &prs).unwrap(), vec![id]);
+    let ws = load(&repo, id);
+    assert_eq!(
+      (ws.title.as_str(), ws.description.as_deref()),
+      ("T", Some("body"))
+    );
+    assert_eq!(super::record(&repo, id).map(|r| r.pr_number), Some(7));
   }
 
   #[test]

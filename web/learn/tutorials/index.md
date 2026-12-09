@@ -9,6 +9,8 @@ import DocCardList from "@theme/DocCardList"
 
 Follow a complete task from tool setup through review. Each tutorial leaves you with a working change and a process you can reuse.
 
+Tutorials are for developers trying a coding agent on a real repository for the first time. [Setting Up Claude Code](./setting-up-claude-code.md) installs Claude Code in VS Code, gives it project context, and uses it to plan, build and test a TypeScript utility. Once one session works, [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions) shows how to run several without them editing the same files.
+
 <DocCardList
   items={[
     {

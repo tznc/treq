@@ -3,10 +3,14 @@
 // maximize/restore, collapse/expand and the header tooltips.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/empty-event-message";
+// A cell near the top and one near the bottom of a maximized terminal.
+const QA_X = 320;
+const QA_TOP = 180;
+const QA_BOTTOM = 860;
 
 test.describe.configure({ mode: "serial" });
 
@@ -22,12 +26,12 @@ test("terminal: shell and agent sessions", async ({ page }) => {
   // An agent of another workspace, which shares the row with BRANCH's.
   await openWorkspace(page, OTHER);
   await row(page, OTHER).hover();
-  await row(page, OTHER).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, OTHER), "Start agent");
   await settle(page, 3000);
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780); // focus the new shell (rightmost column)
   await page.keyboard.type("PS1='event-bus $ '; clear\n");
@@ -54,7 +58,7 @@ test("terminal: shell and agent sessions", async ({ page }) => {
   });
 
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-agent",
@@ -141,7 +145,7 @@ test("terminal: a narrower column redraws in place", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("clear; claude\n");
@@ -152,7 +156,7 @@ test("terminal: a narrower column redraws in place", async ({ page }) => {
     expectations: ["The dimmed ==== rule is one line ending at the right edge"],
   });
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-redraw-narrow",
@@ -169,7 +173,7 @@ test("terminal: agent in a supporting repository", async ({ page }) => {
   await openWorkspace(page, docs);
   await openTab(page, "Commits");
   await row(page, docs).hover();
-  await row(page, docs).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, docs), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "07-terminal-supporting-agent",
@@ -187,11 +191,11 @@ test("terminal: sessions survive a trip to Settings", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   for (let i = 0; i < 2; i++) {
     await row(page, BRANCH).hover();
-    await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+    await pickFromMenu(page, row(page, BRANCH), "Start agent");
     await settle(page, 3000);
   }
   await capture(page, {
@@ -222,7 +226,7 @@ test("terminal: Shift+Enter continues the line", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type("PS1='$ '; PS2='> '; clear\n");
@@ -259,7 +263,7 @@ test("terminal: Shift+Enter in Claude Code", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
   await page.mouse.click(1000, 780);
   await page.keyboard.type(`clear; ${claude}\n`);
@@ -275,5 +279,58 @@ test("terminal: Shift+Enter in Claude Code", async ({ page }) => {
       "Claude Code's prompt box holds `first` and `second` on two lines",
       "No backslash follows `first`",
     ],
+  });
+});
+
+// Click a line, scroll, then shift+click another: the selection spans the
+// scroll, as in VS Code, and copies every line between.
+test("terminal: shift+click extends a selection across a scroll", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Commits");
+  await row(page, BRANCH).hover();
+  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await settle(page, 2500);
+  await page.getByRole("button", { name: "Maximize" }).click();
+  await settle(page, 1200);
+  await page.mouse.click(700, 600);
+  await page.keyboard.type("PS1='$ '; clear; seq -f 'line-%03g' 1 120\n");
+  await settle(page, 1200);
+  // Up into the scrollback; start the selection at the top line shown.
+  await page.mouse.move(QA_X, 500);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -600);
+  await settle(page, 600);
+  await page.mouse.click(QA_X, QA_TOP);
+  await settle(page, 400);
+  await capture(page, {
+    name: "07-terminal-shift-select-01-start",
+    title: "Terminal: a click in the scrollback",
+    expectations: ["The shell is scrolled up into the seq output; a click marks the start"],
+  });
+  // Back down; shift+click near the bottom. The capture moved the pointer away.
+  await page.mouse.move(QA_X, 500);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+  await settle(page, 600);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(QA_X + 40, QA_BOTTOM);
+  await page.keyboard.up("Shift");
+  await settle(page, 400);
+  await capture(page, {
+    name: "07-terminal-shift-select-02-extended",
+    title: "Terminal: shift+click after scrolling down",
+    expectations: [
+      "Every visible line from the top of the view down to the shift+click is highlighted",
+      "The selection was not replaced by a fresh one at the shift+click",
+    ],
+  });
+  // Copy, then count the copied lines in the shell itself.
+  await page.keyboard.press("Control+Shift+C");
+  await page.keyboard.type("clear; wc -l <<'X'\n");
+  await page.keyboard.press("Control+Shift+V");
+  await page.keyboard.type("\nX\n");
+  await settle(page, 1000);
+  await capture(page, {
+    name: "07-terminal-shift-select-03-copied",
+    title: "Terminal: the copied selection, counted",
+    expectations: ["wc -l prints a count above one screen's 45 rows, so the copy spans the scroll"],
   });
 });

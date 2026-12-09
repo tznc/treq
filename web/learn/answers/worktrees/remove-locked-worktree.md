@@ -30,7 +30,7 @@ git worktree prune
 
 ## Why It Happens
 
-A locked worktree is protected from `remove` and `prune`. People and tools lock a worktree when it lives on a removable drive or a process is using it. Git refuses with `fatal: cannot remove a locked working tree, lock reason: ...` and suggests `remove -f -f`. Check the lock reason before you force it, because the tool that locked it might still be running.
+A worktree locked with [`git worktree lock`](/learn/concepts/git/git-worktrees) is protected from `remove` and `prune`. People and tools lock a worktree when it lives on a removable drive or a process is using it. Git refuses with `fatal: cannot remove a locked working tree, lock reason: ...` and suggests `remove -f -f`. Check the lock reason before you force it, because the tool that locked it might still be running.
 
 ## How Treq Handles It
 
@@ -39,4 +39,5 @@ When you delete a workspace, Treq removes the workspace, its directory and its l
 ## Related
 
 - [Fix "branch is already used by worktree"](./branch-already-used-by-worktree.md)
-- [Git Worktrees](/learn/concepts/git/git-worktrees)
+- [Should Git worktrees go inside the repo or next to it?](./nested-or-sibling-worktrees.md)
+- [What are Git Worktrees?](/learn/concepts/git/git-worktrees)

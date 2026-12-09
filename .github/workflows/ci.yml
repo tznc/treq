@@ -74,6 +74,7 @@ jobs:
               - "supabase/functions/**"
               - "package.json"
               - "package-lock.json"
+              - "tsconfig.json"
               - "biome.json"
               - "sgconfig.yml"
               - ".tool-versions"
@@ -115,6 +116,11 @@ jobs:
       - name: check:format
         if: ${{ !cancelled() && env.JS == 'true' }}
         run: npm run check:format
+
+      # vitest and jest strip types without checking them.
+      - name: typecheck
+        if: ${{ !cancelled() && env.JS == 'true' }}
+        run: npm run typecheck
 
       # lint runs ast-grep rules over src-tauri, so it also runs on Rust changes.
       - name: lint
@@ -205,7 +211,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
           packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
-          version: webkit-4.1-gpui-e2e-4
+          version: webkit-4.1-gpui-e2e-5
           execute_install_scripts: true
 
       # Reads test-rust's cache (warm-caches.yml saves it on main); the

@@ -70,7 +70,7 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let Some(branch_name) = get_arg_value(matches, "branch_name") else {
     super::log_cli_error("Error: branch name is required");
     eprintln!(
-                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch] [-p sparse_path]... [-k symlink_path]..."
+                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch] [-p sparse_path]... [-k symlink_path]... [--exact-branch]"
             );
     return false;
   };
@@ -82,6 +82,7 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let sparse_patterns = (!sparse_patterns.is_empty()).then_some(sparse_patterns);
   let symlinked_dirs = get_arg_values(matches, "symlink");
   let symlinked_dirs = (!symlinked_dirs.is_empty()).then_some(symlinked_dirs);
+  let exact_branch = get_arg_flag(matches, "exact-branch");
 
   let repo_path = match super::resolve_command_repo(matches) {
     Ok(p) => p,
@@ -110,6 +111,7 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
     description,
     sparse_patterns,
     symlinked_dirs: symlinked_dirs.clone(),
+    exact_branch,
     ..Default::default()
   };
 
@@ -531,7 +533,7 @@ pub(super) fn handle_workspace_agent(matches: &Matches) -> bool {
     Some(sub) if sub.name == "start" => handle_agent_start(&sub.matches),
     _ => {
       super::log_cli_error("Error: an agent subcommand is required");
-      eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>]");
+      eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>] [-p <profile[/mode]>]");
       false
     }
   }
@@ -557,13 +559,13 @@ pub(super) fn start_profile(matches: &Matches) -> Option<String> {
 fn handle_agent_start(matches: &Matches) -> bool {
   let Some(branch) = get_arg_value(matches, "branch") else {
     super::log_cli_error("Error: branch is required");
-    eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>]");
+    eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>] [-p <profile[/mode]>]");
     return false;
   };
 
   let Some(prompt) = get_arg_value(matches, "prompt") else {
     super::log_cli_error("Error: prompt is required");
-    eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>]");
+    eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>] [-p <profile[/mode]>]");
     return false;
   };
 

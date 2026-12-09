@@ -1200,7 +1200,7 @@ impl LogsView {
           .flex_1()
           .min_h_0()
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .selector(spec.output)
               .role(gpui::Role::List)
               .aria_label(spec.name)
@@ -1343,7 +1343,7 @@ impl LogsView {
           .mt_2()
           .max_h(zpx(128.))
           .overflow_y_scroll()
-          .font_family(theme::MONO_FONT)
+          .map(ui::mono)
           .whitespace_normal()
           .child(record.body.clone()),
       )
@@ -1626,7 +1626,7 @@ impl LogsView {
         ),
       )
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .flex()
           .gap_1()
           .text_color(p.muted_foreground)
@@ -1639,7 +1639,7 @@ impl LogsView {
       .border_b_1()
       .border_color(p.border)
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("sql-editor")
           .font_family(theme::MONO_FONT)
           .children(self.explorer.input.as_ref().map(|input| {
@@ -1694,7 +1694,7 @@ impl LogsView {
       .overflow_scroll();
     if let Some(error) = &self.explorer.error {
       results = results.child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("sql-error")
           .role(gpui::Role::Alert)
           .aria_label(error.clone())
@@ -1780,7 +1780,7 @@ impl LogsView {
         longest as f32 * 6.6 + 24.
       })
       .collect();
-    ui::text(div(), TextSize::Sm)
+    ui::text(div(), TextSize::Code)
       .selector("sql-results")
       .role(gpui::Role::Table)
       .aria_label(format!("{} rows", result.row_count))

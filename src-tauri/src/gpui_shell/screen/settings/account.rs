@@ -688,7 +688,7 @@ const DEV_CALLBACK: bool = cfg!(all(debug_assertions, not(feature = "e2e")));
 fn callback_token(pasted: &str) -> Result<String, String> {
   let pasted = pasted.trim();
   let token = if pasted.contains("token=") {
-    let url = url::Url::parse(pasted).map_err(|_| "Invalid URL".to_string())?;
+    let url = url::Url::parse(pasted).map_err(|e| format!("Invalid URL: {e}"))?;
     url
       .query_pairs()
       .find(|(key, _)| key == "token")
@@ -1139,8 +1139,11 @@ impl SettingsView {
     };
     let subscription = account.subscription.as_ref();
     let pro = is_pro(subscription);
+    // Cloud sandboxes, and the billing and keys that serve them, sit behind
+    // the `cloudSandboxes` preview.
+    let sandboxes = self.preview_on(crate::core::feature_preview::PreviewFeature::CloudSandboxes);
     // Bring your own sandbox shows only for Pro.
-    let byos = pro;
+    let byos = pro && sandboxes;
     let mut cloud_route = account.cloud.clone();
     if !byos {
       if let Some(cloud) = cloud_route.as_mut() {
@@ -1187,7 +1190,11 @@ impl SettingsView {
         error: cloud.provider_key_error.clone(),
       }
     });
-    let (cloud_profile, org_cloud) = team_sections(cloud_route.as_ref(), state, pro);
+    let (cloud_profile, org_cloud) = if sandboxes {
+      team_sections(cloud_route.as_ref(), state, pro)
+    } else {
+      (None, Vec::new())
+    };
     AccountTab::SignedIn(Box::new(SignedIn {
       provider_keys,
       cloud_profile,
@@ -3622,7 +3629,7 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .py_1p5()
-                    .child(div().font_family(theme::MONO_FONT).child(name.clone()))
+                    .child(div().map(ui::mono).child(name.clone()))
                     .child(div().text_color(p.muted_foreground).child(if *private {
                       "Private"
                     } else {
@@ -3795,7 +3802,7 @@ mod tests {
     assert_eq!(callback_token("  plain  "), Ok("plain".into()));
     assert_eq!(
       callback_token("not a url token=1"),
-      Err("Invalid URL".into())
+      Err("Invalid URL: relative URL without a base".into())
     );
     assert_eq!(
       callback_token("treq://auth/callback?token="),

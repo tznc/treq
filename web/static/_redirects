@@ -2,6 +2,8 @@
 # Static rules go first: Cloudflare caps dynamic ones at 100.
 /learn/how-to/git-worktrees-vs-clones-for-agents/ /learn/concepts/git/git-worktrees-vs-clones/ 301
 /learn/how-to/git-worktrees-vs-clones-for-agents /learn/concepts/git/git-worktrees-vs-clones/ 301
+/learn/stacked-prs/ /learn/concepts/git/stacked-prs/ 301
+/learn/stacked-prs /learn/concepts/git/stacked-prs/ 301
 # Docs and Learn pages that moved or were removed. Each has a slashless twin.
 /docs/cli/ /docs/reference/cli/ 301
 /docs/cli /docs/reference/cli/ 301
@@ -92,6 +94,10 @@
 # Tools that were removed: the tools index.
 /tools/dag-visualizer/ /tools/ 301
 /tools/dag-visualizer /tools/ 301
+/tools/rubber-duck/ /tools/ 301
+/tools/rubber-duck /tools/ 301
+/tools/vibe-idea-generator/ /tools/ 301
+/tools/vibe-idea-generator /tools/ 301
 # Skills an upstream repo renamed or removed: the new name, else the author page.
 /skills/mattpocock/engineering/resolving-merge-conflicts/ /skills/mattpocock/ 301
 /skills/mattpocock/engineering/resolving-merge-conflicts /skills/mattpocock/ 301

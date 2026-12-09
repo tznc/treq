@@ -18,7 +18,7 @@ import { appBinary, port } from "../env.ts";
 import { errorMessage } from "../error-message.ts";
 import { appEnv, makeFixture } from "../harness.ts";
 import { capture, theme } from "./capture.ts";
-import { noteMiss, popupBox, xPointer } from "./helpers.ts";
+import { menuBox, noteMiss, pickFromMenu, xPointer } from "./helpers.ts";
 
 const env = {
   host: process.env.QA_SSH_HOST ?? "",
@@ -358,7 +358,7 @@ test("ssh chaos: changes behind the app (tmux, deleted dir, new commit)", async 
   const row = workspaceRow("Chaos one");
   await row.click();
   await row.hover();
-  await row.getByRole("button", { name: "Open shell" }).click().catch((e) => note(`open shell: ${errorMessage(e)}`));
+  await pickFromMenu(page, row, "Open shell").catch((e) => note(`open shell: ${errorMessage(e)}`));
   await page.waitForTimeout(4000);
   note("kill remote tmux and treq daemon");
   onServer("tmux kill-server 2>/dev/null; pkill -f '[t]req pty' 2>/dev/null; true");
@@ -450,7 +450,7 @@ test("ssh chaos: switch local and remote, save project", async () => {
   await button.click();
   await page.waitForTimeout(1000);
   // The menu is a popup: "Save Project…" is its first row, clicked through X.
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no project menu");
   await xPointer(page, menu.x + 60, menu.y + 18, 1);
   await page.waitForTimeout(1200);

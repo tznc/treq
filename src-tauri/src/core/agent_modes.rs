@@ -50,7 +50,10 @@ pub fn parse(json: Option<&str>) -> Modes {
 }
 
 pub fn to_json(modes: &Modes) -> String {
-  serde_json::to_string(modes).unwrap_or_else(|_| "[]".into())
+  serde_json::to_string(modes).unwrap_or_else(|e| {
+    log::error!("Could not serialize agent modes: {e}");
+    "[]".into()
+  })
 }
 
 /// `agent`'s `profile`'s modes, in the order they were added.
@@ -98,11 +101,18 @@ fn set(value: Option<String>) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
+/// The name a mode saved with a blank name gets.
+pub const DEFAULT_MODE: &str = "default";
+
 /// `all` with `mode` saved for the profile: added, or replacing the mode
 /// of the same name. Names follow profile names; empty fields are unset.
+/// A blank name saves [`DEFAULT_MODE`], which becomes the profile's default
+/// when it has none.
 pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes, String> {
+  let blank = mode.name.trim().is_empty();
+  let name = if blank { DEFAULT_MODE } else { &mode.name };
   let mode = Mode {
-    name: validate_name(&mode.name)?,
+    name: validate_name(name)?,
     model: set(mode.model),
     effort: set(mode.effort),
     permission_mode: set(mode.permission_mode),
@@ -114,6 +124,9 @@ pub fn save(all: &Modes, agent: &str, profile: &str, mode: Mode) -> Result<Modes
     }
   }
   with_profile(all, agent, profile, |p| {
+    if blank && p.default.is_none() {
+      p.default = Some(mode.name.clone());
+    }
     match p.modes.iter_mut().find(|m| m.name == mode.name) {
       Some(existing) => *existing = mode,
       None => p.modes.push(mode),
@@ -131,7 +144,10 @@ pub fn remove(all: &Modes, agent: &str, profile: &str, name: &str) -> Modes {
     }
     Ok(())
   })
-  .unwrap_or_else(|_| all.clone())
+  .unwrap_or_else(|e| {
+    log::warn!("Could not remove mode {name} from {agent}/{profile}: {e}");
+    all.clone()
+  })
 }
 
 /// `all` with the profile's default mode set, or cleared with `None`.
@@ -180,6 +196,46 @@ pub fn split_target(target: &str) -> (&str, Option<&str>) {
   match target.split_once('/') {
     Some((profile, mode)) => (profile, Some(mode).filter(|m| !m.is_empty())),
     None => (target, None),
+  }
+}
+
+/// Typed launch arguments that start `agent` in `mode` (remote hosts); empty without modes.
+pub fn cli_args(agent: &str, mode: &Mode) -> Vec<String> {
+  let set = |flag: &str, value: &Option<String>| {
+    value
+      .iter()
+      .flat_map(|v| [flag.to_string(), v.clone()])
+      .collect::<Vec<_>>()
+  };
+  let config = |key: &str, value: &Option<String>| {
+    value
+      .iter()
+      .flat_map(|v| ["-c".to_string(), format!("{key}={v}")])
+      .collect::<Vec<_>>()
+  };
+  match agent {
+    "claude" => [
+      set("--model", &mode.model),
+      set("--effort", &mode.effort),
+      set("--permission-mode", &mode.permission_mode),
+      set("--append-system-prompt", &mode.instructions),
+    ]
+    .concat(),
+    "codex" => [
+      set("-m", &mode.model),
+      config("model_reasoning_effort", &mode.effort),
+      config("developer_instructions", &mode.instructions),
+    ]
+    .concat(),
+    // Gemini takes no effort or instructions at launch.
+    "gemini" => {
+      let approval = mode.permission_mode.as_ref().map(|p| match p.as_str() {
+        "plan" => "plan".to_string(),
+        _ => "auto_edit".to_string(),
+      });
+      [set("-m", &mode.model), set("--approval-mode", &approval)].concat()
+    }
+    _ => Vec::new(),
   }
 }
 
@@ -235,6 +291,18 @@ mod tests {
   }
 
   #[test]
+  fn a_blank_name_saves_the_default_mode() {
+    let all = save(&Vec::new(), "claude", "work", mode("  ")).unwrap();
+    assert_eq!(modes_for(&all, "claude", "work"), [mode("default")]);
+    assert_eq!(resolve(&all, "claude", "work", None), Some(mode("default")));
+    // An existing default is kept.
+    let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
+    let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
+    let all = save(&all, "claude", "work", mode("")).unwrap();
+    assert_eq!(resolve(&all, "claude", "work", None), Some(deep()));
+  }
+
+  #[test]
   fn saving_a_mode_of_the_same_name_replaces_it() {
     let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
     let edited = Mode {
@@ -255,12 +323,12 @@ mod tests {
     };
     let all = save(&Vec::new(), "claude", "work", blank).unwrap();
     assert_eq!(modes_for(&all, "claude", "work"), [mode("fast")]);
-    assert!(save(&all, "claude", "work", mode("Deep Work")).is_err());
+    save(&all, "claude", "work", mode("Deep Work")).unwrap_err();
     let bad_permission = Mode {
       permission_mode: Some("yolo".into()),
       ..mode("x")
     };
-    assert!(save(&all, "claude", "work", bad_permission).is_err());
+    save(&all, "claude", "work", bad_permission).unwrap_err();
   }
 
   #[test]
@@ -276,7 +344,7 @@ mod tests {
   #[test]
   fn the_default_must_be_one_of_the_profiles_modes() {
     let all = save(&Vec::new(), "claude", "work", deep()).unwrap();
-    assert!(set_default(&all, "claude", "work", Some("fast")).is_err());
+    set_default(&all, "claude", "work", Some("fast")).unwrap_err();
     let all = set_default(&all, "claude", "work", Some("deep")).unwrap();
     let cleared = set_default(&all, "claude", "work", None).unwrap();
     assert_eq!(resolve(&cleared, "claude", "work", None), None);
@@ -311,5 +379,45 @@ mod tests {
     assert_eq!(split_target("work"), ("work", None));
     assert_eq!(split_target("work/deep"), ("work", Some("deep")));
     assert_eq!(split_target("work/"), ("work", None));
+  }
+
+  #[test]
+  fn turns_a_mode_into_agent_arguments() {
+    assert_eq!(
+      cli_args("claude", &deep()),
+      [
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--permission-mode",
+        "plan",
+        "--append-system-prompt",
+        "Think it through.",
+      ]
+    );
+    assert_eq!(
+      cli_args("codex", &deep()),
+      [
+        "-m",
+        "opus",
+        "-c",
+        "model_reasoning_effort=high",
+        "-c",
+        "developer_instructions=Think it through.",
+      ]
+    );
+    // Gemini: the model and approval mode; no effort or instructions flag.
+    assert_eq!(
+      cli_args("gemini", &deep()),
+      ["-m", "opus", "--approval-mode", "plan"]
+    );
+    let edits = Mode {
+      permission_mode: Some("acceptEdits".into()),
+      ..mode("edits")
+    };
+    assert_eq!(cli_args("gemini", &edits), ["--approval-mode", "auto_edit"]);
+    assert!(cli_args("claude", &mode("plain")).is_empty());
+    assert!(cli_args("cursor", &deep()).is_empty());
   }
 }

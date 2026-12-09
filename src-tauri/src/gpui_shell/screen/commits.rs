@@ -1908,7 +1908,7 @@ impl CommitsView {
           div()
             .ml_2()
             .truncate()
-            .font_family(theme::MONO_FONT)
+            .map(ui::mono)
             .text_color(p.muted_foreground)
             .child(format!("- {label}")),
         );
@@ -2001,6 +2001,18 @@ impl CommitsView {
                   .flex_none()
                   .selector(format!("commit-conflict-badge-{}", commit.change_id))
                   .child(ui::Badge::new("Conflict", p).tone(ui::Tone::Danger)),
+              )
+            })
+            .when(!commit.author_name.is_empty(), |this| {
+              this.child(
+                div()
+                  .selector(format!("commit-author-{}", commit.commit_id))
+                  .role(gpui::Role::Label)
+                  .aria_label(SharedString::from(commit.author_name.clone()))
+                  .min_w_0()
+                  .truncate()
+                  .text_color(p.muted_foreground)
+                  .child(commit.author_name.clone()),
               )
             })
             .child(time)
@@ -2482,7 +2494,7 @@ impl CommitsView {
         .flex_1()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO_FONT)
+        .map(ui::mono)
         .child(file.path.clone()),
     )
     .trailing(

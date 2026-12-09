@@ -25,24 +25,30 @@ use std::{
 };
 use treq_ui::SelectorExt as _;
 
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::{
+  input::{InputEvent, Textarea, TextareaState},
+  text::{RangeHighlight, RenderedText, TextViewState},
+};
 use serde::Deserialize;
 use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, list, point, prelude::*, px, uniform_list, App, Bounds,
-  ClipboardItem, Context, Div, Entity, FontWeight, Hsla, KeyDownEvent, ListAlignment, ListOffset,
-  ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription, Task,
-  UniformListScrollHandle, Window,
+  ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyDownEvent, ListAlignment,
+  ListOffset, ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription,
+  Task, UniformListScrollHandle, Window,
 };
 
+use gpui_kit::base::TextSelection;
+
+use super::selectable_code::{Picked, SelectableCode};
 use super::{
   changes_data::{ChangedFile, EditorApps},
   changes_review::{count_label, review_markdown, LineComment},
   code::Parent,
   file_browser_data::{
     comment_counts, comment_target, dir_status, file_name, flatten, inherit_ignored, is_binary,
-    is_ignored, is_markdown, line_marks, line_number_width, parse_review, readme, relative,
-    review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
+    is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text, readme,
+    relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
     COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
@@ -64,6 +70,20 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// `TextSize::Code`'s size and line height.
 const CODE_FONT: f32 = 12.;
 const LINE_HEIGHT: f32 = 18.;
+const TREE_WIDTH: f32 = 288.;
+const MIN_TREE_WIDTH: f32 = 160.;
+const MAX_TREE_WIDTH: f32 = 600.;
+
+/// The tree's edge being dragged.
+#[derive(Clone, Copy)]
+struct TreeResize;
+
+impl Render for TreeResize {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    gpui::Empty
+  }
+}
+
 /// JetBrains Mono's advance, for `ch` widths.
 const CH: f32 = CODE_FONT * 0.6;
 
@@ -85,6 +105,18 @@ pub struct Route {
 pub struct Opening {
   pub route: Route,
   pub revision: u64,
+}
+
+/// The Markdown preview's text, kept so find can mark matches in it.
+struct PreviewDoc {
+  state: Entity<TextViewState>,
+  /// The text given to `state`, as `prepared_markdown` gives it.
+  text: SharedString,
+  /// The rendered text last searched; a newer parse is searched again.
+  searched: Option<RenderedText>,
+  /// Every find match, as byte ranges of `searched`.
+  matches: Vec<Range<usize>>,
+  _parsed: Subscription,
 }
 
 /// The open file's text, split as React splits it. Both halves are shared,
@@ -151,6 +183,9 @@ pub struct FileBrowserView {
   tree_rows: Option<Rc<Vec<TreeRow>>>,
   pub(super) changed: Vec<ChangedFile>,
   tree_scroll: UniformListScrollHandle,
+  /// The tree's width, and whether its edge is being dragged.
+  tree_width: f32,
+  tree_resizing: bool,
   pub(super) selected: Option<String>,
   modified_at: Option<String>,
   loading_file: bool,
@@ -161,8 +196,9 @@ pub struct FileBrowserView {
   marks_read: u64,
   /// Bumped per file read, so a slower earlier read is dropped.
   reads: u64,
-  /// The Markdown file whose preview shows.
-  preview: Option<String>,
+  /// The Markdown file switched to its code; the others open in their preview.
+  code_view: Option<String>,
+  preview_doc: Option<PreviewDoc>,
   list: ListState,
   /// What the rows' heights depend on, to measure them again on change.
   rows_key: Vec<(u32, String, usize)>,
@@ -186,7 +222,7 @@ pub struct FileBrowserView {
   pub(super) finish_open: bool,
   use_idle: bool,
   pub(super) discard_dialog: bool,
-  hydrated: Option<(String, i64)>,
+  hydrated: Option<(String, Option<i64>)>,
   pub(super) search: Find,
   /// Every find match: its line (0-based) and byte range.
   pub(super) matches: Vec<(usize, Range<usize>)>,
@@ -199,6 +235,10 @@ pub struct FileBrowserView {
   /// by path, until the workspace's files change.
   hovered: prefetch::Intent<String>,
   prefetched: prefetch::Lru<String, Read>,
+  /// Taken by a press on code text, so Cmd+C copies what it selected.
+  focus: FocusHandle,
+  /// The open file's text selection, by line.
+  picked: Picked,
 }
 
 impl HasTooltips for FileBrowserView {
@@ -234,6 +274,8 @@ impl FileBrowserView {
       expanded: HashSet::new(),
       changed: Vec::new(),
       tree_scroll: UniformListScrollHandle::new(),
+      tree_width: TREE_WIDTH,
+      tree_resizing: false,
       selected: None,
       modified_at: None,
       loading_file: false,
@@ -242,7 +284,8 @@ impl FileBrowserView {
       marks: LineMarks::default(),
       marks_read: 0,
       reads: 0,
-      preview: None,
+      code_view: None,
+      preview_doc: None,
       list: ListState::new(0, ListAlignment::Top, px(400.)),
       rows_key: Vec::new(),
       selection: None,
@@ -270,6 +313,8 @@ impl FileBrowserView {
       hidden_at: None,
       hovered: prefetch::Intent::default(),
       prefetched: prefetch::Lru::new(8),
+      focus: cx.focus_handle(),
+      picked: Picked::default(),
     };
     this.start(route, cx);
     this
@@ -559,6 +604,7 @@ impl FileBrowserView {
     let refreshing = self.selected.as_deref() == Some(path);
     if !refreshing {
       find::close(self, cx);
+      self.picked.borrow_mut().clear();
       self.selection = None;
       self.anchor = None;
       self.draft = None;
@@ -734,7 +780,7 @@ impl FileBrowserView {
       self.list.reset(count);
     }
     self.rows_key.clear();
-    self.index_matches();
+    self.index_matches(cx);
     cx.notify();
   }
 
@@ -810,8 +856,7 @@ impl FileBrowserView {
     let (Some(draft), Some(path)) = (self.draft.take(), self.selected.clone()) else {
       return;
     };
-    // The review is kept per workspace; the home repository has none.
-    if !text.is_empty() && self.parent.workspace_id().is_some() {
+    if !text.is_empty() {
       self.comments.push(LineComment {
         id: uuid::Uuid::new_v4().to_string(),
         file_path: self.rel(&path),
@@ -886,9 +931,7 @@ impl FileBrowserView {
   // The kept review.
 
   fn hydrate_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let key = (self.parent.repo_path.clone(), id);
     if self.hydrated.as_ref() == Some(&key) {
       return;
@@ -912,9 +955,7 @@ impl FileBrowserView {
 
   /// Writes the review after edits settle, or forgets it once empty.
   fn save_review(&mut self, cx: &mut Context<Self>) {
-    let Some(id) = self.parent.workspace_id() else {
-      return;
-    };
+    let id = self.parent.workspace_id();
     let repo = self.parent.repo_path.clone();
     if self.comments.is_empty() && self.summary.trim().is_empty() {
       self._save = None;
@@ -1093,9 +1134,98 @@ impl FileBrowserView {
 
   // Search.
 
-  /// Every match of the find query in the open file, in line order.
-  fn index_matches(&mut self) {
+  /// Whether the open file shows as its Markdown preview.
+  fn previewing(&self) -> bool {
+    self
+      .selected
+      .as_deref()
+      .is_some_and(|path| is_markdown(path) && self.code_view.as_deref() != Some(path))
+  }
+
+  /// Gives the preview the open file's text, made on first use.
+  fn sync_preview(&mut self, cx: &mut Context<Self>) {
+    let Some(opened) = self.opened.as_ref().filter(|_| self.previewing()) else {
+      return;
+    };
+    let text = super::code::prepared_markdown(&opened.content);
+    match &mut self.preview_doc {
+      Some(doc) if doc.text == text => {}
+      Some(doc) => {
+        doc.text = text.clone();
+        doc.state.update(cx, |state, cx| state.set_text(&text, cx));
+      }
+      None => {
+        let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+        // A parse that lands changes the text the matches index.
+        let parsed = cx.observe(&state, |view: &mut Self, state, cx| {
+          let text = state.read(cx).rendered_text();
+          let stale = view
+            .preview_doc
+            .as_ref()
+            .is_some_and(|doc| doc.searched.as_ref() != Some(&text));
+          if stale && view.previewing() {
+            view.index_matches(cx);
+          }
+        });
+        self.preview_doc = Some(PreviewDoc {
+          state,
+          text,
+          searched: None,
+          matches: Vec::new(),
+          _parsed: parsed,
+        });
+      }
+    }
+  }
+
+  /// Marks the preview's matches, the current one stronger.
+  fn paint_preview(&self, cx: &mut Context<Self>) {
+    let Some(doc) = self.preview_doc.as_ref() else {
+      return;
+    };
+    let primary = theme::palette(self.dark).primary;
+    let current = self.search.current;
+    let marks: Vec<_> = doc
+      .matches
+      .iter()
+      .enumerate()
+      .map(|(i, r)| {
+        RangeHighlight::new(
+          r.clone(),
+          primary.opacity(if i == current { 0.6 } else { 0.3 }),
+        )
+      })
+      .collect();
+    doc
+      .state
+      .update(cx, |state, cx| state.set_range_highlights(marks, cx))
+      .warn_on_err("mark preview matches");
+  }
+
+  /// Every match of the find query in what shows: the preview's text, or
+  /// the open file's lines in line order.
+  fn index_matches(&mut self, cx: &mut Context<Self>) {
     let query = self.search.applied.clone();
+    if self.previewing() {
+      self.sync_preview(cx);
+      self.matches.clear();
+      let total = match self.preview_doc.as_mut() {
+        Some(doc) => {
+          let text = doc.state.read(cx).rendered_text();
+          doc.matches = if query.is_empty() {
+            Vec::new()
+          } else {
+            match_ranges(text.as_str(), &query)
+          };
+          doc.searched = Some(text);
+          doc.matches.len()
+        }
+        None => 0,
+      };
+      self.search.set_total(total);
+      self.paint_preview(cx);
+      return;
+    }
     self.matches = match self.opened.as_ref() {
       Some(opened) if !query.is_empty() => opened
         .lines
@@ -1214,12 +1344,25 @@ impl Findable for FileBrowserView {
     self.selected.as_deref().is_some_and(|p| !is_binary(p))
   }
 
-  fn query_applied(&mut self, _cx: &mut Context<Self>) {
-    self.index_matches();
+  fn query_applied(&mut self, cx: &mut Context<Self>) {
+    self.index_matches(cx);
   }
 
-  /// Scrolls the current match's line to the middle.
-  fn reveal_current(&mut self, _cx: &mut Context<Self>) {
+  /// Scrolls the current match's line to the middle, or in the preview
+  /// into view.
+  fn reveal_current(&mut self, cx: &mut Context<Self>) {
+    if self.previewing() {
+      self.paint_preview(cx);
+      if let Some(doc) = self.preview_doc.as_ref() {
+        if let Some(range) = doc.matches.get(self.search.current).cloned() {
+          doc
+            .state
+            .update(cx, |state, cx| state.reveal_range(range, cx))
+            .warn_on_err("reveal preview match");
+        }
+      }
+      return;
+    }
     let Some(&(line, _)) = self.matches.get(self.search.current) else {
       return;
     };
@@ -1255,6 +1398,21 @@ impl Render for FileBrowserView {
       .overflow_hidden()
       .bg(p.background)
       .text_color(p.foreground)
+      .track_focus(&self.focus)
+      .on_key_down(cx.listener(|view, e: &KeyDownEvent, window, cx| {
+        let held = crate::gpui_shell::keys::held(e.keystroke.modifiers);
+        if e.keystroke.key == "c" && (held.platform || held.control) && !held.shift {
+          let code = view
+            .opened
+            .as_ref()
+            .and_then(|o| picked_text(&o.lines, &view.picked.borrow()));
+          let text = code.unwrap_or_else(|| TextSelection::selected_text(window, cx));
+          if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.stop_propagation();
+          }
+        }
+      }))
       .on_mouse_up(
         MouseButton::Left,
         cx.listener(|view, _, _, cx| view.end_drag(cx)),
@@ -1373,46 +1531,93 @@ impl FileBrowserView {
   }
 
   fn tree(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    let resizing = self.tree_resizing;
+    let primary = p.primary;
+    let palette = *p;
+    let handle = div()
+      .selector("file-tree-resize-handle")
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .right_0()
+      .w(zpx(4.))
+      .cursor_ew_resize()
+      .when(resizing, |this| this.bg(primary))
+      .hover(move |style| style.bg(palette.handle_hover()))
+      .on_drag(TreeResize, |drag, _, _, cx| cx.new(|_| *drag))
+      .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+        cx.stop_propagation();
+        if event.click_count() >= 2 {
+          this.tree_width = TREE_WIDTH;
+          cx.notify();
+        }
+      }));
     let panel = div()
-      .w_72()
+      .selector("file-tree-panel")
+      .relative()
+      .w(zpx(self.tree_width))
       .flex_none()
       .h_full()
       .border_r_1()
       .border_color(p.border)
       .bg(p.sidebar)
-      .overflow_hidden();
+      .overflow_hidden()
+      .on_drag_move(
+        cx.listener(|this, event: &gpui::DragMoveEvent<TreeResize>, _, cx| {
+          let width = f32::from(event.event.position.x - event.bounds.left())
+            .round()
+            .clamp(MIN_TREE_WIDTH, MAX_TREE_WIDTH);
+          if this.tree_width != width || !this.tree_resizing {
+            this.tree_width = width;
+            this.tree_resizing = true;
+            cx.notify();
+          }
+        }),
+      )
+      .on_mouse_up(MouseButton::Left, cx.listener(Self::end_tree_resize))
+      .on_mouse_up_out(MouseButton::Left, cx.listener(Self::end_tree_resize));
     let Some(root) = self.root.as_ref() else {
-      return panel.child(ui::delayed(
-        "file-tree-loading",
-        div()
-          .selector("file-tree-loading")
-          .flex()
-          .items_center()
-          .justify_center()
-          .p_4()
-          .child(ui::spinner("file-tree-spin", 24., p.muted_foreground)),
-      ));
+      return panel
+        .child(ui::delayed(
+          "file-tree-loading",
+          div()
+            .selector("file-tree-loading")
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .child(ui::spinner("file-tree-spin", 24., p.muted_foreground)),
+        ))
+        .child(handle);
     };
     let rows = self
       .tree_rows
       .get_or_insert_with(|| Rc::new(flatten(root, &self.expanded, &self.cache)))
       .clone();
     let count = rows.len();
-    panel.child(
-      uniform_list(
-        "file-tree",
-        count,
-        cx.processor(move |view, range: Range<usize>, _, cx| {
-          let p = theme::palette(view.dark);
-          range
-            .filter_map(|i| rows.get(i))
-            .map(|row| view.tree_row(&row.entry, row.depth, &p, cx))
-            .collect::<Vec<_>>()
-        }),
+    panel
+      .child(
+        uniform_list(
+          "file-tree",
+          count,
+          cx.processor(move |view, range: Range<usize>, _, cx| {
+            let p = theme::palette(view.dark);
+            range
+              .filter_map(|i| rows.get(i))
+              .map(|row| view.tree_row(&row.entry, row.depth, &p, cx))
+              .collect::<Vec<_>>()
+          }),
+        )
+        .track_scroll(&self.tree_scroll)
+        .size_full(),
       )
-      .track_scroll(&self.tree_scroll)
-      .size_full(),
-    )
+      .child(handle)
+  }
+
+  fn end_tree_resize(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    if std::mem::take(&mut self.tree_resizing) {
+      cx.notify();
+    }
   }
 
   fn tree_row(
@@ -1424,7 +1629,7 @@ impl FileBrowserView {
   ) -> gpui::AnyElement {
     let id = SharedString::from(format!("file-tree-{}", self.rel(&entry.path)));
     let mono = |text: &str, color: Hsla| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .min_w_0()
         .truncate()
@@ -1585,7 +1790,7 @@ impl FileBrowserView {
       )
       .into_any_element();
     }
-    let Some(opened) = self.opened.clone().filter(|o| !o.content.is_empty()) else {
+    if self.opened.as_ref().is_none_or(|o| o.content.is_empty()) {
       let retry = path.clone();
       return Self::centered(p)
         .debug_selector(|| "file-browser-failed".into())
@@ -1606,30 +1811,33 @@ impl FileBrowserView {
           )),
         )
         .into_any_element();
-    };
+    }
     let markdown = is_markdown(&path);
-    let previewing = markdown && self.preview.as_deref() == Some(path.as_str());
-    let body = if previewing {
+    let previewing = self.previewing();
+    self.sync_preview(cx);
+    let preview = self.preview_doc.as_ref().map(|doc| doc.state.clone());
+    let body = if let Some(state) = preview.filter(|_| previewing) {
       // The preview scrolls itself, so a long README draws only the blocks on screen.
       div()
-        .selector("file-markdown-preview")
         .size_full()
-        .bg(p.background)
-        .px_8()
-        .py_6()
-        .child(super::code::scrolling_markdown(
-          "file-markdown",
-          &opened.content,
-          14.,
-          self.dark,
-        ))
+        .relative()
+        .child(
+          div()
+            .selector("file-markdown-preview")
+            .size_full()
+            .bg(p.background)
+            .px_8()
+            .py_6()
+            .child(super::code::markdown_from_state(&state, self.dark)),
+        )
+        .children(self.search_bar(p, cx))
         .into_any_element()
     } else {
       div()
         .size_full()
         .relative()
         .child(
-          ui::text(div(), TextSize::Sm)
+          ui::text(div(), TextSize::Code)
             .size_full()
             .font_family(theme::MONO_FONT)
             .child(
@@ -1670,7 +1878,7 @@ impl FileBrowserView {
       .gap_3()
       .min_w_0()
       .child(
-        ui::text(div(), TextSize::Sm)
+        ui::text(div(), TextSize::Code)
           .selector("file-content-path")
           .role(gpui::Role::Heading)
           .aria_label(rel.clone())
@@ -1720,13 +1928,16 @@ impl FileBrowserView {
           .tab(ui::Tab::new("markdown-preview-tab", "Preview"))
           .selected(usize::from(previewing))
           .on_select(move |ix, _, cx| {
-            let preview = (ix == 1).then(|| file.clone());
-            view
-              .update(cx, |view, cx| {
-                view.preview = preview;
-                cx.notify();
-              })
-              .ok();
+            let code_view = (ix == 0).then(|| file.clone());
+            if let Err(e) = view.update(cx, |view, cx| {
+              view.code_view = code_view;
+              // Find searches what shows, the code or its preview, from its first match.
+              view.search.current = 0;
+              view.index_matches(cx);
+              cx.notify();
+            }) {
+              log::debug!("Ignored a code/preview toggle: the file browser closed: {e}");
+            }
           }),
       );
     }
@@ -1785,10 +1996,10 @@ impl FileBrowserView {
       .relative()
       .flex()
       .items_start()
-      .overflow_hidden()
+      // Not clipped: a row's clip is what the text selection auto-scrolls
+      // against, and that must be the code view, not one line.
       .min_h(zpx(18.))
       .when_some(bg, |this, bg| this.bg(bg))
-      .when(bg.is_none(), |this| this.hover(move |s| s.bg(p.hover())))
       .on_mouse_move(cx.listener(move |view, _, _, cx| view.drag_line(n, cx)))
       .when(added, |this| {
         this.child(
@@ -1822,8 +2033,7 @@ impl FileBrowserView {
           .flex()
           .flex_none()
           .items_start()
-          // Room for the add-comment button's overhang past the number.
-          .pr_1()
+          .pr_2()
           .cursor_pointer()
           .on_mouse_down(
             MouseButton::Left,
@@ -1839,50 +2049,62 @@ impl FileBrowserView {
               .text_color(p.muted_foreground.opacity(0.5))
               .child(n.to_string()),
           )
-          .child(
-            div()
-              // Over the number's padding: a negative margin collapses the gutter.
-              .absolute()
-              .top_0()
-              .right_0()
-              .size_5()
-              .flex()
-              .items_center()
-              .justify_center()
-              .when(!selecting, |this| {
-                this.child(
-                  self.tip(
-                    format!("add-comment-tip-{n}"),
-                    "Add comment",
-                    Side::Top,
-                    div()
-                      .selector(SharedString::from(format!("add-comment-{n}")))
-                      .role(gpui::Role::Button)
-                      .aria_label("Add comment")
-                      .size_5()
-                      .flex()
-                      .items_center()
-                      .justify_center()
-                      .rounded(radius::SM)
-                      .bg(accent)
-                      .cursor_pointer()
-                      .opacity(0.)
-                      .group_hover("code-line", |s| s.opacity(1.))
-                      .hover(move |s| s.bg(p.primary_hover()))
-                      .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
-                      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                      .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.add_comment(Some(n), cx);
-                      })),
-                    cx,
-                  ),
-                )
-              }),
-          )
           .test_support(),
       )
-      .child(div().flex_1().min_w_0().child(self.marked_line(ix, text)));
+      .child(
+        // Zero wide, beside the gutter: the + centers on the gutter's edge,
+        // as on GitHub, and pressing the number still starts a drag.
+        div()
+          .w_0()
+          .flex_none()
+          .flex()
+          .justify_center()
+          .when(!selecting, |this| {
+            this.child(
+              self.tip(
+                format!("add-comment-tip-{n}"),
+                "Add comment",
+                Side::Top,
+                div()
+                  .selector(SharedString::from(format!("add-comment-{n}")))
+                  .role(gpui::Role::Button)
+                  .aria_label("Add comment")
+                  .flex_none()
+                  .size_5()
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(radius::SM)
+                  .bg(accent)
+                  .cursor_pointer()
+                  .opacity(0.)
+                  .group_hover("code-line", |s| s.opacity(1.))
+                  .hover(move |s| s.bg(p.primary_hover()))
+                  .child(ui::icon(theme::ICON_PLUS, 16., p.primary_foreground))
+                  .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                  .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.add_comment(Some(n), cx);
+                  })),
+                cx,
+              ),
+            )
+          }),
+      )
+      // Keeps the code clear of the +'s right half.
+      .child(div().flex_none().w_4())
+      .child(
+        div()
+          .selector(SharedString::from(format!("code-body-{n}")))
+          .flex_1()
+          .min_w_0()
+          .cursor_text()
+          .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
+          )
+          .child(self.marked_line(ix, text)),
+      );
     let under: Vec<&LineComment> = comments.iter().filter(|c| c.end_line == n).collect();
     let input_here = self.draft_open && self.draft.as_ref().is_some_and(|d| d.end == n);
     if under.is_empty() && !input_here {
@@ -1895,17 +2117,22 @@ impl FileBrowserView {
   }
 
   /// A line's text, highlighted, with its search matches marked.
+  /// Selectable, so its text copies like any other.
   fn marked_line(&self, ix: usize, text: &str) -> gpui::AnyElement {
     // The matches run in line order: this line's are one run of them.
     let matches = &self.matches;
     let first = matches.partition_point(|(l, _)| *l < ix);
     let count = matches[first..].partition_point(|(l, _)| *l == ix);
-    if self.search.applied.is_empty() || count == 0 {
-      return highlight::styled(text, self.language, self.dark).into_any_element();
-    }
-    let primary = theme::palette(self.dark).primary;
-    let marks = self.search.marks(text, first, primary);
-    highlight::styled_marked(text, self.language, self.dark, &marks).into_any_element()
+    let styled = if self.search.applied.is_empty() || count == 0 {
+      highlight::styled(text, self.language, self.dark)
+    } else {
+      let primary = theme::palette(self.dark).primary;
+      let marks = self.search.marks(text, first, primary);
+      highlight::styled_marked(text, self.language, self.dark, &marks)
+    };
+    let id = SharedString::from(format!("code-text-{ix}"));
+    let picked = self.picked.clone();
+    SelectableCode::new(id, text.to_string().into(), styled, ix as u64, picked).into_any_element()
   }
 }
 
@@ -1959,9 +2186,10 @@ fn line_fill(selected: bool, commented: bool, added: bool, p: &Palette) -> Optio
   }
 }
 
-/// Behind a line's comments: the amber of the lines they are on.
+/// Behind a line's comments: the plain background, so the line's highlight
+/// stops at the line and does not wash over the comments.
 pub(super) fn comment_section_fill(p: &Palette) -> Hsla {
-  p.commented()
+  p.background
 }
 
 #[cfg(test)]
@@ -1978,5 +2206,13 @@ mod line_fill_tests {
       Some(ui::Tone::DiffAdded.tint(&p))
     );
     assert_eq!(line_fill(false, false, false, &p), None);
+  }
+
+  #[test]
+  fn comment_section_is_not_highlighted() {
+    for dark in [true, false] {
+      let p = theme::palette(dark);
+      assert_eq!(comment_section_fill(&p), p.background);
+    }
   }
 }
