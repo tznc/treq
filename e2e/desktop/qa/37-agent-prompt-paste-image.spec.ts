@@ -51,9 +51,23 @@ test("agent prompt: a pasted image shows as a thumbnail", async ({ page }) => {
     screen: true,
     rest: false,
     expectations: [
-      "A thumbnail of the pasted image, with a remove button in its corner, sits above the prompt text",
+      "A small thumbnail of the pasted image, with a remove button in its corner, sits below the prompt text and above the Add/agent toolbar",
       "The prompt text reads only 'Match this screenshot: ' with no file path",
       "No error toast shows; the Send button is enabled",
+    ],
+  });
+
+  await page.getByRole("button", { name: "Remove image 1" }).click();
+  await settle(page, 600);
+  await expect(page.getByRole("img", { name: "Image 1" })).toHaveCount(0);
+  await capture(page, {
+    name: "37-agent-prompt-remove-image",
+    title: "Agent prompt: the thumbnail removed",
+    screen: true,
+    rest: false,
+    expectations: [
+      "No thumbnail remains; the prompt box is back to its height without images",
+      "The prompt text still reads 'Match this screenshot: '",
     ],
   });
 });

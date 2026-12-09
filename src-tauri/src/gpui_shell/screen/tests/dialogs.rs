@@ -480,6 +480,8 @@ fn empty_agent_prompt(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeH
   let mut modal = agent_modal();
   modal["initialPrompt"] = serde_json::Value::Null;
   let (mut h, host) = modal_harness(cx, FakeHost::default(), modal);
+  // GPUI times animations by the wall clock; with reduced motion they draw at their end.
+  h.cx.update(|_, cx| cx.set_reduce_motion(true));
   h.click("agent-task-input");
   (h, host)
 }
@@ -491,6 +493,15 @@ fn paste_image(h: &mut Harness) {
       b"\x89PNG\r\n\x1a\n\0\0\0\0".to_vec(),
     )));
   h.cx.simulate_keystrokes("secondary-v");
+  settle_transition(h);
+}
+
+/// Lets a removed thumbnail's fade finish.
+fn settle_transition(h: &mut Harness) {
+  h.cx.run_until_parked();
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(500));
   h.cx.run_until_parked();
 }
 
@@ -540,11 +551,19 @@ fn agent_prompt_removes_a_pasted_image(cx: &mut TestAppContext) {
     .user()
     .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Remove image 1")));
   h.cx.run_until_parked();
-  let screen = h.rendered();
-  assert!(screen
+  // It stops counting at once, and leaves once it has faded out.
+  expect(
+    h.rendered()
+      .get_by_role(by::role(gpui::Role::Button).name("Send")),
+  )
+  .to_be_disabled();
+  assert_eq!(agent_view(&h, |v| v.image_count()), 1);
+  settle_transition(&mut h);
+  assert!(h
+    .rendered()
     .query_by_role(by::role(gpui::Role::Image).name("Image 1"))
     .is_none());
-  expect(screen.get_by_role(by::role(gpui::Role::Button).name("Send"))).to_be_disabled();
+  assert_eq!(agent_view(&h, |v| v.image_count()), 0);
 }
 
 /// Dropped images show as thumbnails, as pasted ones do; other files go in as paths.
@@ -568,7 +587,7 @@ fn agent_prompt_attaches_dropped_files_by_their_paths(cx: &mut TestAppContext) {
   });
   h.cx
     .simulate_event(gpui::FileDropEvent::Submit { position: at });
-  h.cx.run_until_parked();
+  settle_transition(&mut h);
   assert_eq!(agent_view(&h, |v| v.task_text.clone()), "'/tmp/c.txt' ");
   let screen = h.rendered();
   expect(screen.get_by_role(by::role(gpui::Role::Image).name("Image 1"))).to_be_visible();
