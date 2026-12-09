@@ -7,8 +7,6 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 # What is AI Code Review?
 
-## Introduction
-
 **AI code review** puts a language model over a code change to look for likely bugs, security problems, missing tests, and breaks from project convention. It can run before a human opens the diff, or beside them while they read.
 
 <DefinitionCard
@@ -18,34 +16,33 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 Code review runs on limited human attention. A reviewer can burn so much of it on missing null checks and forgotten error handling that little is left for the design or the product. AI can take a fast first pass over every change, but it cannot stand in for someone who knows why the change exists. Splitting the work that way is the basis of a [human-in-the-loop review system](/learn/ai-code-review).
 
-This article explains what AI review can find, what it tends to miss, and how to introduce it without filling pull requests with unhelpful comments.
+## How Does AI Code Review Work?
 
-## Understanding the Concept
+An AI reviewer gets a diff, some instructions, and sometimes the files around the change. It matches the change against patterns learned from code and past reviews, then comments on suspect lines. That works well on familiar mistakes. It works badly when the answer turns on a business rule, an unwritten decision, or code it was never shown.
 
-An AI reviewer gets a diff, some instructions, and sometimes the files around the change. It matches what it sees against patterns learned from code and past reviews. That works well on familiar mistakes. It works badly when the answer turns on a business rule, a decision nobody wrote down, or code it was never shown.
+{/* TODO: Add diagram showing code moving from author or coding agent, through AI review, then to human review and merge. */}
 
-AI review is good at finding:
+Think of it as a row of filters. Tests catch known behaviour, AI review catches mistakes it recognises, and a human checks intent, design, and the risks that need wider context. Getting through one filter does not excuse you from the rest.
 
-- unchecked null or error values
-- common boundary and control-flow mistakes
-- familiar security flaws such as injection and unsafe input handling
-- changed behaviour without matching tests
-- duplicated code and departures from visible project patterns
+## What Can AI Code Review Catch?
 
-It is far weaker at judging whether the feature solves the right problem, whether the design will still hold up in a year, or whether a trade-off suits the product. Those calls stay with people who know the system.
+AI code review catches familiar, local mistakes: unchecked null or error values, boundary and control-flow bugs, common security flaws such as injection, changed behavior without tests, and duplicated code. It misses whether the feature solves the right problem, whether the design will hold up, and whether a trade-off suits the product.
+
+| | AI code review | Human review |
+| --- | --- | --- |
+| Strong at | Unchecked nulls and errors, boundary mistakes, injection and unsafe input, missing tests, duplication | Intent, design fit, product trade-offs, business rules |
+| Weak at | Anything that depends on context it was not given | Repetitive line-by-line checks on large diffs |
+| Speed | Seconds on every change | Limited by reviewer attention |
+| Owns the merge decision | No | Yes |
 
 <DefinitionCard
   term="False Positive"
   definition="A review finding that reports a problem where no meaningful problem exists."
 />
 
-{/* TODO: Add diagram showing code moving from author or coding agent, through AI review, then to human review and merge. */}
+## How to Add AI Code Review to Pull Requests
 
-Think of it as a row of filters. Tests catch known behaviour, AI review catches mistakes it recognises, and a human checks intent, design, and the risks that need wider context. Getting through one filter does not excuse you from the rest.
-
-## Applying It in Practice
-
-Start with a narrow goal. Ask an AI reviewer for every possible improvement and you get vague, low-value comments. Ask it to check the changed input-handling code for security holes and missing error paths and it has a real job.
+Give the AI reviewer a narrow job, run it after tests and static checks, and make authors fix or dismiss each finding before a human reviews. Ask for every possible improvement and you get vague, low-value comments. Ask it to check changed input-handling code for security holes and missing error paths and it has a real job.
 
 Useful findings point to a specific line, explain the failure, and describe when it occurs. "`user.id` is read before `user` is checked for null" can be verified and fixed. "Consider better error handling" leaves the author to rediscover the issue.
 
@@ -59,13 +56,11 @@ A common pull request flow is:
 
 When AI reviews AI-written code, write different instructions for each. A reviewer hunting for security and correctness bugs comes at the change from somewhere else than an agent trying to ship a feature. The two can still hold the same wrong assumption, so you still need a human.
 
-For a first rollout, pick one category worth having, such as unsafe input handling or missing error paths. Run it on real pull requests for a few weeks, cut the rules that only make noise, then add more.
+For a first rollout, pick one category worth having, such as unsafe input handling or missing error paths. Run it on real pull requests for a few weeks, cut the rules that only make noise, then add more. The [AI Code Review Workflow](/learn/workflows/ai/ai-code-review) walks through the setup.
 
-## Engineering Considerations
+## Is AI Code Review Worth It?
 
-The gain is earlier feedback on routine problems. Authors clear the simple issues before a human spends time on the change, and the human gets to think about behaviour and design instead.
-
-The main cost is noise. Post enough irrelevant comments and authors learn to wave through all of them. A few findings that are usually right beat a long list that tries to cover everything.
+AI code review is worth it when it returns a few findings that are usually right, because authors then clear routine problems before a human spends time on the change. Noise is the main cost. Post enough irrelevant comments and authors learn to wave through all of them, so prefer a short accurate list over broad coverage.
 
 <DefinitionCard
   term="Review Fatigue"
@@ -76,11 +71,11 @@ No findings does not mean the code is right. It means the reviewer saw nothing i
 
 A small team may not need to automate this at all. Anyone can ask for a second pass on a risky diff without a pull request bot or a CI integration to maintain. Automate once you are doing it often enough to be worth the setup and tuning.
 
-## Scaling and Operations
+## How to Run AI Code Review Across a Team
 
-Track which findings get fixed, dismissed, or ignored. A high dismissal rate usually means the instructions are too broad, the reviewer is short on project context, or a rule does not suit this codebase.
+Track which findings get fixed, dismissed, or ignored, decide what AI comments do to a merge, and check the data policy of any outside service. A high dismissal rate usually means the instructions are too broad, the reviewer is short on project context, or a rule does not suit this codebase.
 
-Decide what AI comments do to a merge. Making authors resolve or explicitly dismiss each one keeps things honest. Pushing findings to a separate dashboard mostly makes them easy to ignore.
+Making authors resolve or explicitly dismiss each comment keeps things honest. Pushing findings to a separate dashboard mostly makes them easy to ignore.
 
 Read the data policy of any outside service before you send it private code. A diff can carry proprietary logic, internal architecture, personal data, or a credential someone committed by mistake. Check how the provider stores prompts, how long it keeps code, and what it does with what you send.
 
@@ -90,5 +85,5 @@ Keep human ownership explicit. The person approving the change remains responsib
 
 - [What are Coding Agents?](./coding-agents.mdx): understand the agents that often produce the code being reviewed
 - [What is Human-in-the-Loop Development?](./human-in-the-loop-development.mdx): learn how automated checks and human approval work together
-- [AI Code Review Workflow](/learn/workflows/ai/ai-code-review): set up AI review in a pull request process
+- [Quality Gates for Agent Output](./quality-gates-for-agent-output.mdx): pass or fail checks that run before AI or human review
 - [Human-in-the-Loop Review Workflow](/learn/workflows/git/human-in-the-loop-review): structure the human review that follows automated checks

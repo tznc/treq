@@ -8,39 +8,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 # Human in the Loop AI Code Review
 
-_Keep a person responsible for merge while AI drafts code and helps find defects._
+_Human-in-the-loop AI code review uses automated checks and optional AI review to find defects in agent-written code, then leaves the merge decision to a person._
 
-## Introduction
+Coding agents write patches quickly. Shipping those patches safely still depends on a review system with a human decision at the end. **[Human-in-the-loop](/learn/concepts/ai-engineering/human-in-the-loop-development) AI code review** narrows the search for defects with tools, then a person accepts, rejects, or sends the change back. The common failure mode is skipping the human step because the diff looks plausible and the tests pass.
 
-Coding agents write patches quickly. Shipping those patches safely still depends on a review system with a human decision at the end. **[Human-in-the-loop](/learn/concepts/ai-engineering/human-in-the-loop-development) AI code review** uses automated checks and optional AI review to narrow the search for defects, then a person accepts, rejects, or sends the change back.
+## How Does Human-in-the-Loop AI Code Review Work?
 
-The common failure mode is skipping the human step because the diff looks plausible and the tests pass.
-
-## Understanding the Concept
-
-[Human-in-the-loop development](/learn/concepts/ai-engineering/human-in-the-loop-development) keeps a person responsible for decisions that tools cannot own. Applied to agent output, that means **code review of agent changes** with a required human checkpoint before merge. Tools can advise. They cannot replace ownership of the change.
-
-Human-in-the-loop sets where judgment stays with a person. Code review is how that judgment is applied to a diff. Together they form a gate for agent-generated patches. Prepare the change with checks and optional AI findings, then have a reviewer decide whether it may land.
-
-Treat each change as belonging to a risk class. The class sets how much attention the human pass needs.
-
-| Risk class | Examples | Review expectation |
-| --- | --- | --- |
-| Low | Docs, comments, narrow test additions | Skim scope, confirm no unexpected files |
-| Medium | Feature work behind clear contracts | Full diff, behavior and tests |
-| High | Auth, payments, migrations, shared libraries | Specialist review, explicit acceptance criteria |
-| Critical | Production data paths, security controls | Slow review, threat model, no rubber-stamping |
-
-AI review and human review solve different problems. AI review is strong at spotting familiar local mistakes: unchecked nulls, missing error paths, obvious injection patterns, and tests that do not cover a changed branch. Human review of agent output is similar to ordinary human code review. The threshold for "good enough" is substantially different, especially for high and critical risk classes. Plausible agent code can still miss intent, architecture fit, and operational risk outside the diff.
-
-**Acceptance criteria** set the merge bar for each change.
-
-<DefinitionCard
-  term="Acceptance Criteria"
-  definition="The explicit conditions a change must satisfy before merge, written so a reviewer can verify them against the diff and tests."
-/>
-
-A useful loop looks like this:
+The agent implements a task in an isolated workspace, deterministic checks run, an optional AI review pass flags candidate defects, and a person reviews intent, design, and remaining risk. That person approves the change, requests changes, or rejects it and restarts the task. Tools can advise, but only the human can approve the merge.
 
 ```text
 task + acceptance criteria
@@ -58,15 +32,39 @@ approve, request changes, or reject and restart
 
 {/* TODO: Convert the review loop above into a diagram. */}
 
-Deterministic checks matter more than they look. Build, lint, and tests remove whole classes of defects before a person opens the diff. That lowers cognitive load in human review and shrinks the residual risk the reviewer must catch by hand.
+Deterministic checks matter more than they look. Build, lint, and tests remove whole classes of defects before a person opens the diff. That lowers cognitive load in human review and shrinks the residual risk the reviewer must catch by hand. [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output) covers how to set them up.
 
 AI review is optional. When you run it, configure a different model from the one that wrote the code. Different models have different blind spots, so a second model is more likely to notice mistakes the authoring model missed.
 
 Passing one stage does not certify the next. Tests prove the cases they cover. AI review proves nothing beyond the findings it can support. Human approval is the merge gate.
 
-## Applying It in Practice
+## How Much Review Does an Agent's Change Need?
 
-Write acceptance criteria before the agent starts. Include the behavior that must change, the files or modules in scope, and the checks that must pass. Vague prompts produce vague diffs, and vague diffs produce exhausted reviewers.
+Match review depth to the change's risk class. Docs and narrow test additions need a skim of scope. Feature work needs a full read of the diff and tests. Auth, payments, migrations, and production data paths need a specialist, explicit acceptance criteria, and a slow review that never turns into a rubber stamp.
+
+| Risk class | Examples | Review expectation |
+| --- | --- | --- |
+| Low | Docs, comments, narrow test additions | Skim scope, confirm no unexpected files |
+| Medium | Feature work behind clear contracts | Full diff, behavior and tests |
+| High | Auth, payments, migrations, shared libraries | Specialist review, explicit acceptance criteria |
+| Critical | Production data paths, security controls | Slow review, threat model, no rubber-stamping |
+
+**Acceptance criteria** set the merge bar for each change.
+
+<DefinitionCard
+  term="Acceptance Criteria"
+  definition="The explicit conditions a change must satisfy before merge, written so a reviewer can verify them against the diff and tests."
+/>
+
+## AI Review vs Human Review of Agent Code
+
+AI review and human review solve different problems. AI review spots familiar local mistakes: unchecked nulls, missing error paths, obvious injection patterns, and tests that skip a changed branch. Human review judges intent, architecture fit, and operational risk outside the diff. Plausible agent code passes the first and still fails the second.
+
+Human review of agent output is similar to ordinary code review, but the bar for "good enough" is higher, especially for high and critical risk classes. [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review) compares the two in a table.
+
+## How to Review an Agent's Pull Request
+
+Write acceptance criteria before the agent starts, run deterministic tools and any AI pass before you read, then check the diff against the criteria. Include the behavior that must change, the files or modules in scope, and the checks that must pass. Vague prompts produce vague diffs, and vague diffs produce exhausted reviewers.
 
 When the agent finishes, compare three records:
 
@@ -76,7 +74,7 @@ When the agent finishes, compare three records:
 
 Disagreement between those records is a scope bug. Stop and correct the task instead of reviewing a solution to the wrong problem.
 
-Run deterministic tools first. Then, if you use AI review, run a focused pass with a narrow job such as authorization mistakes or missing error handling. Triage every finding as confirmed, rejected, or unresolved. Fix confirmed issues before the human pass.
+If you use AI review, run a focused pass with a narrow job such as authorization mistakes or missing error handling. Triage every finding as confirmed, rejected, or unresolved. Fix confirmed issues before the human pass.
 
 Human reviewers should:
 
@@ -87,21 +85,19 @@ Human reviewers should:
 
 In [Treq](/docs/concepts/changes-and-reviews), comments attach to changed lines and become a prompt you can send back to the agent in plan or edit mode. The reviewer stays in the loop. The agent does the mechanical revision.
 
-## Engineering Considerations
+## Common Mistakes in AI Code Review
 
-AI review reduces time spent on routine defects. It also creates noise when instructions are broad. A short list of usually-correct findings beats a long list that authors learn to dismiss.
+The common mistakes are broad AI review instructions that create noise, treating zero AI findings as a pass, silently rewriting agent output by hand, and letting the authoring agent merge or deploy. Each one hides a process failure. A short list of usually-correct findings beats a long list that authors learn to dismiss.
 
-Do not present AI review as a pass certificate. No findings means the model did not recognise a problem in the context it received. It does not mean the change is correct.
+No findings means the model did not recognise a problem in the context it received. It does not mean the change is correct.
 
-Silent human rewrites hide process failures. If you frequently rewrite agent output by hand, the task, repository guidance, or [model choice](/compare/best-llms-for-coding-agents) is wrong. Prefer precise feedback and a controlled revision round. Restart when the approach itself is wrong.
+If you frequently rewrite agent output by hand, the task, repository guidance, or [model choice](/compare/best-llms-for-coding-agents) is wrong. Prefer precise feedback and a controlled revision round. Restart when the approach itself is wrong.
 
 Keep merge and deploy permissions away from the agent that wrote the code. Generation and release are different roles.
 
-## Scaling and Operational Considerations
+## How to Measure an AI Code Review Process
 
-Review capacity caps how many agents you should run. Reviewers skim when diffs get too long, and defects get shipped. Prefer small PRs that are easy to digest. Do not compensate with so many tiny PRs that the queue becomes overwhelming.
-
-Useful metrics:
+Review capacity caps how many agents you should run, so measure whether agent output is outrunning reviewers and whether the gate catches risk. Reviewers skim when diffs get too long, and defects get shipped. Prefer small PRs that are easy to digest, without so many tiny PRs that the queue becomes overwhelming.
 
 | Metric | What it tells you |
 | --- | --- |
@@ -120,6 +116,4 @@ For [AI-generated pull requests](/learn/how-to/review-ai-generated-prs) on a hos
 - [What is Human-in-the-Loop Development?](/learn/concepts/ai-engineering/human-in-the-loop-development): where human judgment stays in the loop
 - [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review): how AI review finds candidate defects
 - [Human-in-the-Loop Review Workflow](/learn/workflows/git/human-in-the-loop-review): step-by-step review practice
-- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): checklist for agent pull requests
 - [Parallel Coding Agents Without Branch Chaos](/learn/parallel-coding-agents): keep concurrent agent work reviewable
-- [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): run pass or fail checks before review
