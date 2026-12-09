@@ -83,3 +83,4 @@ Checked December 5, 2026:
 - [Remote SSH Workspaces](/docs/how-to/remote-ssh-workspaces): Treq's remote mode in full
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code): first-time install and configuration
 - [Claude Code Best Practices](./claude-code-best-practices.md): how to scope tasks once the session runs
+- [How to run Claude Code in a devcontainer](./claude-code-devcontainer.md): run Claude Code in a local container instead of a remote host
