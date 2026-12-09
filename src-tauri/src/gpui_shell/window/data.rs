@@ -94,6 +94,8 @@ pub struct Flags {
   pub linear: bool,
   pub logs: bool,
   pub remote_ssh: bool,
+  /// The `cloudSandboxes` preview: the Treq-managed cloud workspace.
+  pub cloud_sandboxes: bool,
 }
 
 /// What the window has read.

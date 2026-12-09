@@ -27,7 +27,7 @@ impl PreviewFeature {
 
   /// Whether the feature needs a Pro plan, shown as a badge on its switch.
   pub fn pro_only(self) -> bool {
-    matches!(self, Self::CloudSandboxes)
+    matches!(self, Self::CloudSandboxes | Self::LinearIntegration)
   }
 
   pub fn setting_key(self) -> String {
@@ -126,8 +126,9 @@ mod tests {
   }
 
   #[test]
-  fn only_cloud_sandboxes_is_pro_only() {
+  fn cloud_sandboxes_and_linear_are_pro_only() {
     assert!(PreviewFeature::CloudSandboxes.pro_only());
+    assert!(PreviewFeature::LinearIntegration.pro_only());
     assert!(!PreviewFeature::RemoteSsh.pro_only());
     assert!(!PreviewFeature::Devcontainers.pro_only());
   }

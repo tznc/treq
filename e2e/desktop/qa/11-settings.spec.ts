@@ -210,7 +210,7 @@ test("settings: account, integrations, skills, feature preview", async ({ page }
     expectations: [
       "Feature names in plain text, not link-coloured",
       "Each row has a Docs button and a switch on the right",
-      "Only the Cloud sandboxes row has a PRO badge, right after its title",
+      "Only the Linear integration and Cloud sandboxes rows have a PRO badge, right after the title",
     ],
   });
   await page.getByRole("button", { name: "Back", exact: true }).click();

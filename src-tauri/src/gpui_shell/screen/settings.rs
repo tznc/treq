@@ -1900,13 +1900,11 @@ impl SettingsView {
   /// What to draw, from the state above.
   pub(super) fn screen(&self) -> Settings {
     let tab = self.route.tab;
-    let mut tabs = vec![
-      Tab::Repository,
-      Tab::Application,
-      Tab::Account,
-      Tab::Machines,
-      Tab::Integrations,
-    ];
+    let mut tabs = vec![Tab::Repository, Tab::Application, Tab::Account];
+    if self.preview_on(PreviewFeature::CloudSandboxes) {
+      tabs.push(Tab::Machines);
+    }
+    tabs.push(Tab::Integrations);
     if self.preview_on(PreviewFeature::SkillsInstallation) {
       tabs.push(Tab::Skills);
     }

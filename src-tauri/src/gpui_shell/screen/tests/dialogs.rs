@@ -786,6 +786,20 @@ fn setup_dialog_opens_on_the_cloud_workspace_without_the_preview(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn setup_dialog_opens_on_own_vm_without_cloud_sandboxes(cx: &mut TestAppContext) {
+  let (mut h, _) = remote_harness(
+    cx,
+    own_vm_host(),
+    serde_json::json!({ "setup": { "allowUserManaged": true, "hideManaged": true } }),
+  );
+  assert!(h.shows(gpui::Role::TextInput, "Hostname or IP address"));
+  assert!(!h.shows(gpui::Role::RadioButton, "Treq-managed cloud workspace"));
+  assert!(!h.shows(gpui::Role::Button, "Create cloud workspace"));
+  // The choice would offer the cloud workspace: nothing to go back to.
+  assert!(!h.shows(gpui::Role::Button, "Back"));
+}
+
+#[gpui::test]
 fn setup_dialog_runs_the_cloud_workspace_flows_in_rust(cx: &mut TestAppContext) {
   let (mut h, host) = remote_harness(
     cx,
