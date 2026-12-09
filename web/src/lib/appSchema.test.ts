@@ -2,7 +2,7 @@ import {SOFTWARE_APP_SCHEMA} from './appSchema';
 
 const jsonLdPlugin = require('../../plugins/jsonLdPlugin');
 
-const organization = jsonLdPlugin()
+const organization = jsonLdPlugin({siteConfig: {tagline: 'Treq'}})
   .injectHtmlTags()
   .headTags.map((t: {innerHTML: string}) => JSON.parse(t.innerHTML))
   .find((s: {'@type': string}) => s['@type'] === 'Organization');
