@@ -645,9 +645,12 @@ impl ChangesView {
             Some(id) => host
               .workspace_diff(&parent.repo_path, id)
               .map(|diff| Snapshot::from_workspace_diff(diff, show)),
-            None => host
-              .changed_files(&parent.repo_path, None)
-              .map(|files| Snapshot::from_home(&files)),
+            None => match host.home_diff(&parent.repo_path) {
+              Some(diff) => diff.map(|diff| Snapshot::from_workspace_diff(diff, show)),
+              None => host
+                .changed_files(&parent.repo_path, None)
+                .map(|files| Snapshot::from_home(&files)),
+            },
           };
           let rules = super::joined(rules);
           snapshot.map(|s| s.with_generated(&rules).sharing_hunks(shown.as_ref()))
