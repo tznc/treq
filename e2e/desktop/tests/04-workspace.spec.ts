@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import { fixture, goHome } from "../fixture.ts";
 
 const heading = { name: "New workspace" };
+const FIRST = /^e2e\/first-[0-9a-z]{6}$/;
 
 test("creates a workspace from the New workspace dialog", async ({ page }) => {
   await goHome(page);
@@ -25,7 +26,8 @@ test("creates a workspace from the New workspace dialog", async ({ page }) => {
   await create.click();
 
   await expect(page.getByRole("heading", heading)).toHaveCount(0, { timeout: 30_000 });
-  const row = page.getByRole("button", { name: "e2e/first", exact: true });
+  // A new branch gets a random suffix: `e2e/first-<6 chars>`.
+  const row = page.getByRole("button", { name: FIRST });
   await expect(row).toBeVisible();
 
   const workspaces = join(fixture().repo, ".treq", "workspaces");
@@ -36,11 +38,7 @@ test("creates a workspace from the New workspace dialog", async ({ page }) => {
   // The new workspace opens on its own view.
   await row.click();
   await expect(
-    page.getByRole("button", {
-      name: "e2e/first",
-      exact: true,
-      selected: true,
-    }),
+    page.getByRole("button", { name: FIRST, selected: true }),
   ).toBeVisible();
 });
 

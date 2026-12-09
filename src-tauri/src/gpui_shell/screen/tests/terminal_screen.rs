@@ -27,6 +27,7 @@ fn terminal_pane_opens_the_active_agent_session(cx: &mut TestAppContext) {
       agent: Some("codex".into()),
       workspace_path: None,
       profile: None,
+      review: false,
     },
   );
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -143,6 +144,25 @@ fn terminal_pane_starts_the_agent_in_its_profiles_default_mode(cx: &mut TestAppC
   let calls = start_in_mode(cx, None);
   assert!(
     calls.contains(&"prepare mode fast None".to_string()),
+    "{calls:?}"
+  );
+}
+
+#[gpui::test]
+fn terminal_pane_starts_a_review_session_as_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      pending_prompt: Some("Review it".into()),
+      review: true,
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"prepare claude Some(\"Review it\") review".to_string()),
     "{calls:?}"
   );
 }
@@ -419,6 +439,31 @@ fn terminal_pty_resizes_once_the_grid_settles(cx: &mut TestAppContext) {
   );
 }
 
+/// A width change reflows the scrollback once the grid settles, along
+/// with the PTY's resize, not per drag step: a reflow rewraps every line.
+#[gpui::test]
+fn terminal_grid_reflows_once_its_width_settles(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  let pty = agent_pty();
+  let wait = |h: &mut Harness, ms: u64| {
+    h.cx
+      .executor()
+      .advance_clock(std::time::Duration::from_millis(ms));
+    h.cx.run_until_parked();
+  };
+  wait(&mut h, 1000);
+  let cols = grid(&host, &pty).cols;
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(1100.), gpui::px(900.)));
+  assert_eq!(grid(&host, &pty).cols, cols);
+  wait(&mut h, 100);
+  let settled = grid(&host, &pty);
+  assert!(settled.cols < cols);
+  let last = host.resizes.lock().unwrap().last().cloned();
+  assert_eq!(last, Some((pty, settled.cols as u16, settled.rows as u16)));
+}
+
 #[gpui::test]
 fn terminal_search_keeps_what_is_typed_out_of_the_pty(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
@@ -581,6 +626,48 @@ fn terminal_pane_asks_react_for_a_new_agent(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  assert!(
+    h.sent().contains(&field(
+      "terminal.newAgent",
+      serde_json::json!({ "dir": "/repo/.treq/workspaces/login", "agent": "claude" })
+    )),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
+fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  h.cx.run_until_parked();
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let shells = host
+    .calls()
+    .into_iter()
+    .filter(|c| {
+      c.starts_with("spawn shell--repo--treq-workspaces-login-")
+        && c.contains("Some(\"/repo/.treq/workspaces/login\")")
+    })
+    .count();
+  assert_eq!(shells, 2, "{:?}", host.calls());
+  assert!(
+    !pty_writes(&host).iter().any(|w| w.ends_with("\"\\r\"")),
+    "the shortcut never reaches the shell: {:?}",
+    pty_writes(&host)
+  );
+}
+
+#[gpui::test]
 fn terminal_pane_runs_dashboard_commands(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -672,6 +759,8 @@ fn terminal_pane_activates_the_selected_workspaces_terminal(cx: &mut TestAppCont
 #[gpui::test]
 fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // The agent mounts and takes focus first, so the shells opened after it keep focus.
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   set_terminal(
     &mut h,
     serde_json::json!({
@@ -690,7 +779,10 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
     .map(str::to_string)
     .collect();
   assert_eq!(shells.len(), 2, "{:?}", host.calls());
-  // The newest shell is active, as a click on it would leave it.
+  // The newest shell is active, as a click on it would leave it. Shells
+  // spawn in any order; their ids end in the millisecond they opened.
+  let opened = |id: &String| id.rsplit('-').next().and_then(|ms| ms.parse::<u128>().ok());
+  let newest = shells.iter().max_by_key(|id| opened(id)).expect("a shell");
   h.update(|s| {
     if let View::Workspace(route) = &mut s.view {
       route.workspace_id = None;
@@ -699,7 +791,7 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
   h.cx.run_until_parked();
   h.cx.simulate_keystrokes("cmd-w");
   h.cx.run_until_parked();
-  let closed = format!("close {}", shells[1]);
+  let closed = format!("close {newest}");
   assert!(host.calls().contains(&closed), "{:?}", host.calls());
 }
 
@@ -1221,6 +1313,54 @@ fn files_dragged_over_a_terminal_highlight_it_as_the_drop_target(cx: &mut TestAp
   assert!(!drop_target(&mut h, "shell-"));
 }
 
+/// An OS file drag sends no mouse events, so typing just before it must not
+/// leave the highlight stuck or the drop ignored.
+#[gpui::test]
+fn files_dragged_after_typing_highlight_the_terminal_under_them(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(
+    &mut h,
+    serde_json::json!({
+      "activeSessionId": 3,
+      "commands": [{ "nonce": 1, "kind": "newShell", "dir": "/repo" }],
+    }),
+  );
+  h.cx.simulate_input("ls");
+  h.cx.run_until_parked();
+  let writes_before = pty_writes(&host).len();
+
+  let agent = by_id_prefix(&mut h, "terminal-column-agent-")
+    .bounds()
+    .center();
+  let shell = by_id_prefix(&mut h, "terminal-column-shell-")
+    .bounds()
+    .center();
+  let paths = gpui::ExternalPaths(["/tmp/shot.png".into()].into_iter().collect());
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: agent,
+    paths,
+  });
+  h.cx.run_until_parked();
+  assert!(drop_target(&mut h, "agent-"));
+  assert!(!drop_target(&mut h, "shell-"));
+
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Pending { position: shell });
+  h.cx.run_until_parked();
+  assert!(!drop_target(&mut h, "agent-"));
+  assert!(drop_target(&mut h, "shell-"));
+
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: shell });
+  h.cx.run_until_parked();
+  assert_eq!(
+    pty_writes(&host).len(),
+    writes_before + 1,
+    "{:?}",
+    host.calls()
+  );
+}
+
 /// Dragging a `treq send` attachment lights up the terminal it would land in.
 #[gpui::test]
 fn an_attachment_dragged_over_a_terminal_highlights_it_as_the_drop_target(cx: &mut TestAppContext) {
@@ -1629,6 +1769,46 @@ fn lightbox_asks_before_dropping_unsent_comments(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Dialog, "Preview"));
 }
 
+#[gpui::test]
+fn lightbox_copy_button_copies_a_text_attachments_text(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Copy text")));
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("first\nsecond\nthird")
+  );
+}
+
+#[gpui::test]
+fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = send_harness(cx);
+  let screen = a11y_screen(&mut h);
+  let user = screen.user();
+  user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
+  let title = screen.get_by_role(by::role(gpui::Role::Button).name("Copy path"));
+  user.hover(&title);
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(300));
+  h.cx.run_until_parked();
+  let shown = h.popups.borrow().iter().any(|p| {
+    matches!(p, PopupRequest::ShowTooltip { content: TooltipContent::Text(text), .. }
+      if text.as_ref() == "Click to copy path")
+  });
+  assert!(shown, "{:?}", h.popups.borrow());
+  user.click(&title);
+  assert_eq!(
+    h.cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+    Some("'/tmp/notes.txt'")
+  );
+}
+
 /// The e2e suite finds a `treq send` thumbnail and its lightbox by role.
 #[gpui::test]
 fn send_thumbnail_and_lightbox_are_accessible(cx: &mut TestAppContext) {
@@ -1653,6 +1833,28 @@ fn lightbox_moves_between_attachments(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Button, "Zoom in"));
   h.cx.simulate_keystrokes("left");
   assert!(h.shows(gpui::Role::Group, "Text preview"));
+}
+
+/// On a narrow window the previous/next buttons shrink into the actions row
+/// instead of floating over the slide.
+#[gpui::test]
+fn lightbox_nav_sits_in_the_actions_row_when_narrow(cx: &mut TestAppContext) {
+  let (mut h, _) = send_harness(cx);
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(1000.), gpui::px(800.)));
+  h.click("terminal-send-preview-t1");
+  h.cx.run_until_parked();
+  let close = h.cx.debug_bounds("treq-send-close").expect("close");
+  for id in ["treq-send-previous", "treq-send-next"] {
+    let nav = h.cx.debug_bounds(id).expect(id);
+    assert!(nav.size.width <= gpui::px(32.), "{id} too big: {nav:?}");
+    assert!(
+      nav.top() < close.bottom() && close.top() < nav.bottom(),
+      "{id} not in the actions row: {nav:?} vs {close:?}"
+    );
+  }
+  h.click("treq-send-next");
+  assert!(h.shows(gpui::Role::Image, "Drag to highlight a region"));
 }
 
 #[gpui::test]
@@ -1706,8 +1908,8 @@ fn lightbox_shows_comments_in_a_margin_beside_what_they_annotate(cx: &mut TestAp
   // No comments, no margin.
   assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.click("treq-send-block-0");
-  // The Preview's comment box is written in the margin.
-  assert!(h.shows(gpui::Role::Group, "Comments"));
+  // The Preview's comment box is written under the block, not in a margin.
+  assert!(!h.shows(gpui::Role::Group, "Comments"));
   h.cx.simulate_input("reword");
   h.click("treq-send-line-comment-save");
   h.cx.run_until_parked();
@@ -1762,7 +1964,7 @@ fn lightbox_comments_can_suggest_a_change_without_applying_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &mut TestAppContext) {
+fn lightbox_preview_writes_comments_under_the_block_as_code_review_does(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   *host.send.lock().unwrap() = serde_json::from_value(serde_json::json!([
     { "id": "m1", "repo": "/repo", "ptySessionId": agent_pty(), "mediaType": "text",
@@ -1778,26 +1980,14 @@ fn lightbox_preview_writes_comments_in_the_margin_without_moving_the_text(cx: &m
     .cx
     .debug_bounds("treq-send-line-comment-composer")
     .expect("composer");
-  // The box is in the comments column, beside the block, not under it.
+  // The box sits under the block, across the text's width.
   assert!(
-    input.left() >= block.right(),
-    "{input:?} not right of {block:?}"
+    input.top() >= block.bottom() - gpui::px(1.),
+    "{input:?} not under {block:?}"
   );
   assert!(
-    input.top() >= block.top() && input.top() < block.bottom(),
-    "{input:?} not beside {block:?}"
-  );
-  // Saving it leaves the block where and as tall as it was.
-  h.cx.simulate_input("reword");
-  h.click("treq-send-line-comment-save");
-  h.cx.run_until_parked();
-  assert_eq!(
-    h.cx
-      .debug_bounds("treq-send-block-0")
-      .expect("block")
-      .size
-      .height,
-    block.size.height
+    input.left() <= block.left() && input.right() >= block.right(),
+    "{input:?} not across {block:?}"
   );
 }
 
@@ -2091,6 +2281,7 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
       agent: None,
       workspace_path: Some("/repo/.treq/workspaces/b".into()),
       profile: None,
+      review: false,
     },
   );
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
@@ -2221,11 +2412,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   let ptys = host.ptys.lock().unwrap().clone();
   assert_eq!(ptys.len(), 2);
-  let left = h
-    .cx
-    .debug_bounds(super::changes_large::leak(format!("terminal-{}", ptys[0])))
-    .expect("left terminal");
-  let cols = grid(&host, &ptys[0]).cols;
+  let selector = super::changes_large::leak(format!("terminal-{}", ptys[0]));
+  let left = h.cx.debug_bounds(selector).expect("left terminal");
   let mut at = gpui::point(left.right() + gpui::px(2.), left.center().y);
   h.cx
     .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
@@ -2236,7 +2424,8 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
     h.cx
       .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
   }
-  assert!(grid(&host, &ptys[0]).cols < cols);
+  let narrowed = h.cx.debug_bounds(selector).expect("left terminal");
+  assert_eq!(narrowed.size.width, left.size.width - gpui::px(60.));
   assert_eq!(frames.get() - drawn, 20);
 }
 
@@ -2261,4 +2450,47 @@ fn terminal_height_drag_fits_the_grid_in_one_frame(cx: &mut TestAppContext) {
   }
   assert!(grid(&host, &agent_pty()).rows > rows);
   assert_eq!(frames.get() - drawn, 20);
+}
+
+/// A shell opened in a workspace joins that workspace's terminals rather
+/// than the end of the row, so a sidebar shell sits beside its agent.
+#[gpui::test]
+fn a_new_shell_sits_after_its_workspaces_terminals(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, within, TextMatch};
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // The agent opens first, so the shells come after it.
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  set_terminal(
+    &mut h,
+    serde_json::json!({
+      "activeSessionId": 3,
+      "commands": [
+        { "nonce": 1, "kind": "newShell", "dir": "/repo" },
+        { "nonce": 2, "kind": "newShell", "dir": "/repo/.treq/workspaces/login" },
+      ],
+    }),
+  );
+  // Each column, in reading order, with the workspace its chip names.
+  let columns: Vec<(String, String)> = h
+    .rendered()
+    .get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))
+    .iter()
+    .map(|column| {
+      let chip =
+        within(column).get_by_role(by::role(gpui::Role::Button).name(TextMatch::regex("^Go to ")));
+      (
+        column.name().unwrap_or_default(),
+        chip.name().unwrap_or_default(),
+      )
+    })
+    .collect();
+  let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+  assert_eq!(
+    columns,
+    vec![
+      pair("Claude 1 terminal", "Go to Add login"),
+      pair("Shell terminal", "Go to Add login"),
+      pair("Shell terminal", "Go to main"),
+    ]
+  );
 }

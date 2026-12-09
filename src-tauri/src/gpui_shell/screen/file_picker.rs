@@ -1,5 +1,5 @@
-//! `FilePicker`: the "Jump to File" dialog, a search over the workspace's
-//! file index. It covers the whole window, sidebar included, as React's
+//! `FilePicker`: the "Jump to File" dialog, a search over the file indexes
+//! of the workspace and the project's other repositories. It covers the whole window, sidebar included, as React's
 //! `Command.Dialog` does.
 
 use crate::gpui_shell::ui::radius;
@@ -27,15 +27,51 @@ pub struct Scope {
   pub workspace_id: Option<i64>,
   /// The checkout to index (workspace or repository root).
   pub workspace_path: String,
+  /// The project's other repositories, each searched at its root.
+  pub linked: Vec<String>,
   /// What it opens searching for.
   pub query: String,
 }
 
+/// A search result: a file and the repository it is in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hit {
+  pub repo_path: String,
+  /// Relative to the checkout searched.
+  pub path: String,
+}
+
+impl Hit {
+  /// The repository's folder name, shown under the path.
+  fn repo_name(&self) -> &str {
+    let trimmed = self.repo_path.trim_end_matches(['/', '\\']);
+    trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed)
+  }
+}
+
+/// Takes each repository's results in turn, so every repository's best
+/// matches come first, until `limit`.
+fn interleave(lists: Vec<Vec<Hit>>, limit: usize) -> Vec<Hit> {
+  let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+  let mut hits = Vec::new();
+  while hits.len() < limit {
+    let before = hits.len();
+    hits.extend(lists.iter_mut().filter_map(Iterator::next));
+    if hits.len() == before {
+      break;
+    }
+  }
+  hits.truncate(limit);
+  hits
+}
+
 pub enum FilePickerEvent {
-  /// A file's path relative to the checkout.
-  Selected(String),
+  Selected(Hit),
   Dismissed,
 }
+
+/// The most results a search shows.
+const LIMIT: usize = 50;
 
 pub struct FilePicker {
   host: Arc<dyn CodeHost>,
@@ -43,7 +79,7 @@ pub struct FilePicker {
   dark: bool,
   input: Option<Entity<InputState>>,
   pub(super) query: String,
-  pub(super) results: Vec<String>,
+  pub(super) results: Vec<Hit>,
   pub(super) selected: usize,
   _search: Option<Task<()>>,
   _subscription: Option<Subscription>,
@@ -74,28 +110,50 @@ impl FilePicker {
   /// The shown results stay until the new ones arrive.
   pub(super) fn search(&mut self, query: String, cx: &mut Context<Self>) {
     self.query = query.clone();
-    let (host, scope) = (self.host.clone(), self.scope.clone());
+    let host = self.host.clone();
+    let scope = &self.scope;
+    // The repository on screen searches its checkout; the others, their root.
+    let roots: Vec<(String, Option<i64>, String)> = std::iter::once((
+      scope.repo_path.clone(),
+      scope.workspace_id,
+      scope.workspace_path.clone(),
+    ))
+    .chain(
+      scope
+        .linked
+        .iter()
+        .map(|repo| (repo.clone(), None, repo.clone())),
+    )
+    .collect();
     let delay = if query.trim().is_empty() {
       Duration::ZERO
     } else {
-      host.file_search_delay(&scope.repo_path)
+      roots
+        .iter()
+        .map(|(repo, ..)| host.file_search_delay(repo))
+        .max()
+        .unwrap_or_default()
     };
     self._search = Some(cx.spawn(async move |this, cx| {
       if !delay.is_zero() {
         cx.background_executor().timer(delay).await;
       }
-      let results = cx
-        .background_spawn(async move {
-          host.search_files(
-            &scope.repo_path,
-            scope.workspace_id,
-            &scope.workspace_path,
-            &query,
-            50,
-          )
+      let searches = roots.into_iter().map(|(repo, workspace_id, checkout)| {
+        let (host, query) = (host.clone(), query.clone());
+        cx.background_spawn(async move {
+          let paths = host
+            .search_files(&repo, workspace_id, &checkout, &query, LIMIT)
+            .unwrap_or_default();
+          paths
+            .into_iter()
+            .map(|path| Hit {
+              repo_path: repo.clone(),
+              path,
+            })
+            .collect::<Vec<_>>()
         })
-        .await
-        .unwrap_or_default();
+      });
+      let results = interleave(futures::future::join_all(searches).await, LIMIT);
       this
         .update(cx, |picker, cx| {
           picker.results = results;
@@ -107,8 +165,8 @@ impl FilePicker {
   }
 
   pub(super) fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
-    if let Some(path) = self.results.get(index) {
-      cx.emit(FilePickerEvent::Selected(path.clone()));
+    if let Some(hit) = self.results.get(index) {
+      cx.emit(FilePickerEvent::Selected(hit.clone()));
     }
   }
 
@@ -172,11 +230,11 @@ impl Render for FilePicker {
       }
     } else {
       div()
-        .children(self.results.iter().enumerate().map(|(i, path)| {
+        .children(self.results.iter().enumerate().map(|(i, hit)| {
           let id = SharedString::from(format!("file-picker-item-{i}"));
           ui::Row::new(id, &p)
             .role(gpui::Role::ListBoxOption)
-            .label(path.clone())
+            .label(format!("{}, {}", hit.path, hit.repo_name()))
             .selected(i == selected)
             .density(ui::RowDensity::Default)
             .px_3()
@@ -185,11 +243,18 @@ impl Render for FilePicker {
             .gap_3()
             .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
             .child(
-              ui::text(div(), TextSize::Sm)
+              ui::text(div(), TextSize::Code)
                 .font_family(theme::MONO_FONT)
                 .min_w_0()
                 .truncate()
-                .child(path.clone()),
+                .child(hit.path.clone()),
+            )
+            .trailing(
+              ui::text(div(), TextSize::Code)
+                .font_family(theme::MONO_FONT)
+                .flex_shrink_0()
+                .text_color(p.muted_foreground)
+                .child(hit.repo_name().to_string()),
             )
             .on_click(cx.listener(move |picker, _, _, cx| picker.choose(i, cx)))
         }))
@@ -285,5 +350,36 @@ impl Render for FilePicker {
       ),
     )
     .with_priority(2)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn hit(repo: &str, path: &str) -> Hit {
+    Hit {
+      repo_path: repo.into(),
+      path: path.into(),
+    }
+  }
+
+  #[test]
+  fn takes_each_repos_results_in_turn() {
+    let lists = vec![
+      vec![hit("/a", "1"), hit("/a", "2"), hit("/a", "3")],
+      vec![hit("/b", "1")],
+    ];
+    let paths: Vec<_> = interleave(lists, 3)
+      .into_iter()
+      .map(|h| format!("{}{}", h.repo_path, h.path))
+      .collect();
+    assert_eq!(paths, ["/a1", "/b1", "/a2"]);
+  }
+
+  #[test]
+  fn names_the_repo_by_its_folder() {
+    assert_eq!(hit("/code/treq/", "x").repo_name(), "treq");
+    assert_eq!(hit("C:\\code\\svc", "x").repo_name(), "svc");
   }
 }

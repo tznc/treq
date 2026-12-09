@@ -28,13 +28,14 @@ use crate::{
   local_db,
 };
 
-/// `ShowWorkspace`'s `defaultBranch`: the literal it compares branches with.
-pub const DEFAULT_BRANCH: &str = "main";
+/// The default branch assumed until the repository's own is read.
+const FALLBACK_DEFAULT_BRANCH: &str = "main";
 
 /// Whether `workspace` has commits of its own to show: its branch is not
-/// the branch it targets. Not the home checkout's branch, which can be any.
-pub fn has_committed_changes(workspace: &local_db::Workspace) -> bool {
-  workspace.branch_name != workspace.target_branch.as_deref().unwrap_or(DEFAULT_BRANCH)
+/// the branch it targets, `default_branch` when it has none. Not the home
+/// checkout's branch, which can be any.
+pub fn has_committed_changes(workspace: &local_db::Workspace, default_branch: &str) -> bool {
+  workspace.branch_name != workspace.target_branch.as_deref().unwrap_or(default_branch)
 }
 
 /// What the window model presents: which workspace shows, and the state of
@@ -47,6 +48,10 @@ pub struct Route {
   pub workspace_id: Option<i64>,
   /// The home repository's checked-out branch (`mainRepoBranch`).
   pub home_branch: String,
+  /// The repository's default branch, which the home branch and
+  /// untargeted workspaces compare with. `None` until read.
+  #[serde(default)]
+  pub default_branch: Option<String>,
   /// The home row's label in the sidebar: its branch, or the commit a
   /// detached HEAD is on. `None` until read.
   #[serde(default)]
@@ -111,10 +116,19 @@ impl Route {
     )
   }
 
+  /// The repository's default branch, `main` until read.
+  pub fn default_branch(&self) -> &str {
+    self
+      .default_branch
+      .as_deref()
+      .filter(|b| !b.is_empty())
+      .unwrap_or(FALLBACK_DEFAULT_BRANCH)
+  }
+
   /// `defaultTargetBranch`.
   pub(super) fn default_target(&self) -> &str {
     if self.home_branch.is_empty() {
-      DEFAULT_BRANCH
+      self.default_branch()
     } else {
       &self.home_branch
     }
@@ -139,6 +153,9 @@ pub struct Loaded {
   pub checks: Option<ChecksData>,
   pub linear_enabled: bool,
   pub logs_enabled: bool,
+  /// A sync of the repository with its remote runs: set when drawn, from
+  /// the `RemoteSyncing` global, never read.
+  pub syncing: bool,
 }
 
 /// The branch's pull request and its checks, from the PR poller's cache.
@@ -165,9 +182,11 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn pr_cache(&self, repo_path: &str, branch: &str) -> PrCache;
   fn push(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome;
   fn sync(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome;
-  fn rebase_home(&self, repo_path: &str, branch: &str) -> Outcome;
+  fn rebase_home(&self, repo_path: &str, branch: &str, onto: &str) -> Outcome;
   /// Fetches, then resets the workspace's branch to `origin`.
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
+  /// Closes PR `number` of the repository's GitHub remote, unmerged.
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome;
   fn notify(&self, event: NativeEvent);
 }
 
@@ -183,7 +202,8 @@ fn changed_counts(
   workspace: Option<&local_db::Workspace>,
 ) -> (usize, usize) {
   let warn = |what: &str, err: String| log::warn!("workspace header: {what}: {err}");
-  let include_committed = workspace.is_some_and(has_committed_changes);
+  let include_committed =
+    workspace.is_some_and(|w| has_committed_changes(w, route.default_branch()));
   match route.workspace_id {
     Some(id) if include_committed => core::workspace_diff(repo, id)
       .map(|diff| {
@@ -213,7 +233,7 @@ fn changed_counts(
 /// onto it, on a home feature branch.
 fn home_rebase(repo: &str, route: &Route) -> (usize, Option<HomeRebaseDryRunResult>) {
   let home_branch = route.home_branch.as_str();
-  let on_home_feature = route.workspace_id.is_none() && home_branch != DEFAULT_BRANCH;
+  let on_home_feature = route.workspace_id.is_none() && home_branch != route.default_branch();
   let home_ahead = if on_home_feature {
     core::list_commits(repo, None, true, None, Some(14))
       .map(|log| log.commits.iter().filter(|c| c.on_target_only).count())
@@ -222,7 +242,7 @@ fn home_rebase(repo: &str, route: &Route) -> (usize, Option<HomeRebaseDryRunResu
     0
   };
   let home_dry_run = (on_home_feature && home_ahead > 0 && !home_branch.is_empty())
-    .then(|| core::repo::dry_run_home_rebase(repo, home_branch, DEFAULT_BRANCH))
+    .then(|| core::repo::dry_run_home_rebase(repo, home_branch, route.default_branch()))
     .flatten();
   (home_ahead, home_dry_run)
 }
@@ -280,6 +300,7 @@ impl WorkspaceHost for Backend {
         checks: super::joined(checks),
         linear_enabled,
         logs_enabled,
+        syncing: false,
       }
     })
   }
@@ -337,14 +358,14 @@ impl WorkspaceHost for Backend {
     }
   }
 
-  fn rebase_home(&self, repo_path: &str, branch: &str) -> Outcome {
+  fn rebase_home(&self, repo_path: &str, branch: &str, onto: &str) -> Outcome {
     if self.remote_containing(repo_path).is_some() {
       return Outcome::failed(
         "Rebase failed",
         unsupported("Rebasing the repository branch"),
       );
     }
-    match core::repo::rebase_home_branch(repo_path, branch, DEFAULT_BRANCH) {
+    match core::repo::rebase_home_branch(repo_path, branch, onto) {
       Ok(result) if result.success => Outcome::ok(
         "Rebased",
         if result.message.is_empty() {
@@ -371,6 +392,20 @@ impl WorkspaceHost for Backend {
     }
   }
 
+  fn close_pr(&self, repo_path: &str, number: u64) -> Outcome {
+    let gh = crate::core::github_cli::remote(repo_path)
+      .and_then(|r| r.ok_or_else(|| "No GitHub remote".to_string()))
+      .and_then(|r| crate::core::github_cli::close_pr(&r.full_name, number));
+    match gh {
+      Ok(()) => {
+        // The header reads the PR from the poller's cache: read it again now.
+        crate::pr_status::global().refresh_repo_now(repo_path);
+        Outcome::ok("Pull request closed", format!("#{number}"))
+      }
+      Err(err) => Outcome::failed("Close failed", err),
+    }
+  }
+
   fn notify(&self, event: NativeEvent) {
     Backend::notify(self, event);
   }
@@ -394,7 +429,7 @@ struct RemoteHeader {
 /// off the default branch.
 fn read_remote_header(remote: &Remote, route: &Route) -> RemoteHeader {
   let warn = |what: &str, err: String| log::warn!("remote workspace header: {what}: {err}");
-  let on_home_feature = route.workspace_id.is_none() && route.home_branch != DEFAULT_BRANCH;
+  let on_home_feature = route.workspace_id.is_none() && route.home_branch != route.default_branch();
   let (workspace, status, origin, commits, diff, home_files, home_ahead) =
     std::thread::scope(|scope| {
       let workspace = scope.spawn(|| {
@@ -455,7 +490,9 @@ fn read_remote_header(remote: &Remote, route: &Route) -> RemoteHeader {
         super::joined(home_ahead),
       )
     });
-  let include_committed = workspace.as_ref().is_some_and(has_committed_changes);
+  let include_committed = workspace
+    .as_ref()
+    .is_some_and(|w| has_committed_changes(w, route.default_branch()));
   let changed = |files: Result<Vec<JjFileChange>, String>| {
     files
       .map(|files| {
@@ -514,6 +551,8 @@ fn load_remote(backend: &Backend, remote: &Remote, route: &Route) -> Loaded {
     checks: None,
     linear_enabled,
     logs_enabled,
+    // A remote repository syncs on its host: this process never sees it.
+    syncing: false,
   }
 }
 
@@ -546,6 +585,7 @@ pub enum Pending {
   Sync,
   HomeRebase,
   Reset,
+  ClosePr,
 }
 
 /// The workspace row's `metadata` JSON.
@@ -591,7 +631,8 @@ pub fn workspace_view(
     .map(|w| w.branch_name.clone())
     .filter(|b| !b.is_empty())
     .unwrap_or_else(|| route.default_target().to_string());
-  let on_feature = workspace.is_some_and(|w| w.branch_name != DEFAULT_BRANCH);
+  let default_branch = route.default_branch();
+  let on_feature = workspace.is_some_and(|w| w.branch_name != default_branch);
   let not_on_remote = workspace.is_some_and(|w| w.not_on_remote);
 
   let conflicts: HashSet<&str> = status
@@ -632,14 +673,14 @@ pub fn workspace_view(
       .any(|c| !c.on_target_only && !c.is_working_copy)
   });
 
-  let home_target = (workspace.is_none() && branch != DEFAULT_BRANCH).then(|| HomeTarget {
-    branch: DEFAULT_BRANCH.into(),
+  let home_target = (workspace.is_none() && branch != default_branch).then(|| HomeTarget {
+    branch: default_branch.into(),
     rebase: (loaded.home_ahead > 0).then(|| Rebase {
       tooltip: if pending == Pending::HomeRebase {
         "Rebasing…".into()
       } else {
         format!(
-          "Rebase {branch} onto {DEFAULT_BRANCH} ({})",
+          "Rebase {branch} onto {default_branch} ({})",
           plural(loaded.home_ahead, "new commit")
         )
       },
@@ -774,7 +815,7 @@ pub fn workspace_view(
       },
     }),
     push: workspace
-      .filter(|w| w.not_on_remote && (!has_remote || w.branch_name == DEFAULT_BRANCH))
+      .filter(|w| w.not_on_remote && (!has_remote || w.branch_name == default_branch))
       .map(|_| Disabled { disabled: busy }),
     view_pr: (on_feature && has_remote)
       .then_some(pr_info.as_ref())
@@ -802,8 +843,8 @@ pub fn workspace_view(
             .unwrap_or_else(|| route.default_target().to_string()),
           at,
         }),
-      disabled: busy,
-      spinning: matches!(pending, Pending::Sync | Pending::Reset),
+      disabled: busy || loaded.syncing,
+      spinning: loaded.syncing || matches!(pending, Pending::Push | Pending::Sync | Pending::Reset),
     }),
     checks,
     // A remote workspace can't merge; its capability notice says why.
@@ -891,7 +932,7 @@ fn checks_label(status: Option<&str>, passed: usize, total: usize) -> String {
 
 #[cfg(test)]
 mod remote_header_tests {
-  use std::{sync::Arc, time::Duration};
+  use std::sync::Arc;
 
   use super::*;
   use crate::gpui_shell::remote_repo::tests::{repository, workspace_json, FakeTransport};
@@ -910,9 +951,8 @@ mod remote_header_tests {
     .unwrap()
   }
 
-  fn answered(latency: Duration) -> (Remote, Arc<FakeTransport>) {
+  fn answered() -> (Remote, Arc<FakeTransport>) {
     let transport = Arc::new(FakeTransport::default());
-    *transport.latency.lock().unwrap() = latency;
     transport.answer(
       "ListWorkspaces",
       serde_json::json!([workspace_json(3, "feat", "feat/x")]),
@@ -946,8 +986,15 @@ mod remote_header_tests {
 
   #[test]
   fn a_workspace_header_reads_everything_side_by_side() {
-    let (remote, transport) = answered(Duration::from_millis(40));
-    let header = read_remote_header(&remote, &route(Some(3)));
+    let (remote, transport) = answered();
+    // Reads stay in flight until released, so two are in flight at once only if they run side by side.
+    transport.hold(true);
+    let header = std::thread::scope(|scope| {
+      let header = scope.spawn(|| read_remote_header(&remote, &route(Some(3))));
+      transport.wait_for_reads(2);
+      transport.hold(false);
+      header.join().unwrap()
+    });
     assert_eq!(header.workspace.map(|w| w.id), Some(3));
     assert_eq!(
       kinds(&transport),
@@ -968,7 +1015,7 @@ mod remote_header_tests {
 
   #[test]
   fn a_workspace_on_the_default_branch_counts_changed_files_instead() {
-    let (remote, transport) = answered(Duration::ZERO);
+    let (remote, transport) = answered();
     transport.answer(
       "ListWorkspaces",
       serde_json::json!([workspace_json(3, "main", "main")]),
@@ -980,7 +1027,7 @@ mod remote_header_tests {
 
   #[test]
   fn the_home_header_reads_the_changed_files_with_the_rest() {
-    let (remote, transport) = answered(Duration::ZERO);
+    let (remote, transport) = answered();
     transport.answer("ListChanges", serde_json::json!([]));
     read_remote_header(&remote, &route(None));
     assert_eq!(

@@ -233,7 +233,7 @@ impl Popover {
               .selected(selected)
               .px_3()
               .rounded_none()
-              .font_family(theme::MONO_FONT)
+              .map(ui::mono)
               .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if let super::Content::Target(state) = &mut this.content {
                   if state.selected != Some(index) {

@@ -20,8 +20,8 @@ use gpui_kit::component::{
 };
 use serde::Deserialize;
 use tauri_plugin_gpui::gpui::{
-  self, deferred, div, prelude::*, Context, Entity, FontWeight, SharedString, Stateful,
-  Subscription, Task, Window,
+  self, deferred, div, prelude::*, Animation, AnimationExt as _, Context, Entity, ExternalPaths,
+  FontWeight, SharedString, Stateful, Subscription, Task, Window,
 };
 
 use super::{fuzzy_matches, Env};
@@ -42,6 +42,19 @@ use crate::gpui_shell::{
   tooltips::{HasTooltips, Tooltips},
   ui::{self, Button, Size, TextSize, Variant},
 };
+
+/// An attached image's thumbnail.
+struct Thumb {
+  id: usize,
+  path: String,
+  /// Removed: fading out, and no longer sent.
+  exiting: bool,
+}
+
+/// The thumbnails' side, and their row's height with its top padding.
+const THUMB: f32 = 36.;
+const THUMB_ROW: f32 = THUMB + 12.;
+const THUMB_TRANSITION: std::time::Duration = std::time::Duration::from_millis(160);
 
 /// A workspace the prompt can run in.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -161,6 +174,11 @@ pub struct AgentPromptView {
   pub(in crate::gpui_shell::screen) issue: Option<Issue>,
   task: Option<Entity<TextareaState>>,
   pub(in crate::gpui_shell::screen) task_text: String,
+  /// Pasted (saved to temporary files) and dropped images: thumbnails here, paths to the agent.
+  images: Vec<Thumb>,
+  next_image: usize,
+  /// Counts the times the thumbnail row opened, so each opening animates.
+  image_rows: usize,
   focused: bool,
   pub(in crate::gpui_shell::screen) settings: Option<TaskSettings>,
   pub(in crate::gpui_shell::screen) agent_override: Option<Agent>,
@@ -226,6 +244,9 @@ impl AgentPromptView {
         .filter(|id| route.workspaces.iter().any(|w| w.id == *id)),
       issue: route.issue.clone(),
       task_text: route.initial_prompt.clone().unwrap_or_default(),
+      images: Vec::new(),
+      next_image: 0,
+      image_rows: 0,
       route,
       dark,
       picker: None,
@@ -636,6 +657,7 @@ impl AgentPromptView {
       repo_path: self.route.repo_path.clone(),
       workspace_id: self.selected,
       workspace_path: self.working_directory(),
+      linked: Vec::new(),
       query: String::new(),
     };
     let host: std::sync::Arc<dyn code_data::CodeHost> = self.env.host.clone();
@@ -643,8 +665,8 @@ impl AgentPromptView {
     let picker = cx.new(|cx| FilePicker::new(host, scope, dark, cx));
     self._subscriptions.push(
       cx.subscribe(&picker, |view, _, event: &FilePickerEvent, cx| {
-        if let FilePickerEvent::Selected(path) = event {
-          view.insert = Some(format!("@{path} "));
+        if let FilePickerEvent::Selected(hit) = event {
+          view.insert = Some(format!("@{} ", hit.path));
         }
         view.file_picker = None;
         cx.notify();
@@ -663,18 +685,40 @@ impl AgentPromptView {
       let Some(files) = files.filter(|f| !f.is_empty()) else {
         return;
       };
-      let insertion = format!(
-        "{} ",
-        files
-          .iter()
-          .map(|p| format!("'{p}'"))
-          .collect::<Vec<_>>()
-          .join(" ")
-      );
       this
-        .update(cx, |view, cx| {
-          view.insert = Some(insertion);
-          cx.notify();
+        .update(cx, |view, cx| view.attach_paths(&files, cx))
+        .ignore_closed();
+    })
+    .detach();
+  }
+
+  /// Puts `paths` in the prompt quoted, as the agent reads attachments.
+  fn attach_paths(&mut self, paths: &[String], cx: &mut Context<Self>) {
+    if paths.is_empty() {
+      return;
+    }
+    let quoted: Vec<String> = paths.iter().map(|p| format!("'{p}'")).collect();
+    self.insert = Some(format!("{} ", quoted.join(" ")));
+    cx.notify();
+  }
+
+  /// A pasted image is saved to a file and shown as a thumbnail.
+  fn attach_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    let (host, repo) = (self.env.host.clone(), self.route.repo_path.clone());
+    cx.spawn(async move |this, cx| {
+      let saved = cx
+        .background_spawn(async move { host.write_pasted_image(&repo, &bytes) })
+        .await;
+      this
+        .update(cx, |view, cx| match saved {
+          Ok(path) => {
+            view.add_images(vec![path], cx);
+          }
+          Err(err) => view.env.notify(
+            Toast::error("Failed to paste the image")
+              .description(err)
+              .into(),
+          ),
         })
         .ignore_closed();
     })
@@ -773,8 +817,75 @@ impl AgentPromptView {
 
   /// `submitTask`: the backend starts the session, and the dialog closes
   /// once it has.
+  /// Thumbnails drawn, those fading out included.
+  #[cfg(test)]
+  pub(in crate::gpui_shell::screen) fn image_count(&self) -> usize {
+    self.images.len()
+  }
+
+  /// The images to send: those not fading out.
+  fn live_images(&self) -> impl Iterator<Item = &Thumb> {
+    self.images.iter().filter(|t| !t.exiting)
+  }
+
+  fn add_images(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+    if paths.is_empty() {
+      return;
+    }
+    if self.live_images().next().is_none() {
+      self.image_rows += 1;
+    }
+    for path in paths {
+      self.images.push(Thumb {
+        id: self.next_image,
+        path,
+        exiting: false,
+      });
+      self.next_image += 1;
+    }
+    cx.notify();
+  }
+
+  /// Stops sending the image at once; its thumbnail fades out, then leaves.
+  fn remove_image(&mut self, id: usize, cx: &mut Context<Self>) {
+    let Some(thumb) = self.images.iter_mut().find(|t| t.id == id && !t.exiting) else {
+      return;
+    };
+    thumb.exiting = true;
+    cx.notify();
+    cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(THUMB_TRANSITION).await;
+      this
+        .update(cx, |view, cx| {
+          view.images.retain(|t| t.id != id);
+          cx.notify();
+        })
+        .ignore_closed();
+    })
+    .detach();
+  }
+
+  /// Nothing to send: no text, image or issue.
+  fn empty(&self) -> bool {
+    self.task_text.trim().is_empty() && self.live_images().next().is_none() && self.issue.is_none()
+  }
+
+  /// The text the agent gets: the prompt, then the images' paths.
+  fn prompt_text(&self) -> String {
+    let paths: Vec<String> = self
+      .live_images()
+      .map(|t| format!("'{}'", t.path))
+      .collect();
+    if paths.is_empty() {
+      return self.task_text.clone();
+    }
+    let text = self.task_text.trim_end();
+    let sep = if text.is_empty() { "" } else { "\n\n" };
+    format!("{text}{sep}{}", paths.join(" "))
+  }
+
   pub(in crate::gpui_shell::screen) fn submit(&mut self, cx: &mut Context<Self>) {
-    if self.submitting() || (self.task_text.trim().is_empty() && self.issue.is_none()) {
+    if self.submitting() || self.empty() {
       return;
     }
     self.submitted = true;
@@ -784,7 +895,7 @@ impl AgentPromptView {
     let task = TaskRequest {
       repo_path: self.route.repo_path.clone(),
       workspace_id: self.selected,
-      text: self.task_text.clone(),
+      text: self.prompt_text(),
       issue: self.issue.as_ref().map(Issue::attachment),
       agent: agent.id().into(),
       mode: "acceptEdits".into(),
@@ -1027,8 +1138,10 @@ impl AgentPromptView {
   ) -> impl IntoElement {
     let task = self.task_input(window, cx);
     let border = if self.focused { p.primary } else { p.border };
+    let p_primary = p.primary;
     let mention = self.mention.clone().filter(|m| !m.results.is_empty());
     let issue = self.issue.clone();
+    let view = cx.weak_entity();
     div().selector("agent-task-input").w_full().child(
       div()
         .id("task-card")
@@ -1041,6 +1154,16 @@ impl AgentPromptView {
         .relative()
         .flex()
         .flex_col()
+        .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(p_primary))
+        .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
+          let (images, files): (Vec<String>, Vec<String>) =
+            paths_of(paths).into_iter().partition(|p| {
+              crate::send_dispatch::detect_media_type_from_path(std::path::Path::new(p))
+                == crate::send_dispatch::MEDIA_IMAGE
+            });
+          view.add_images(images, cx);
+          view.attach_paths(&files, cx);
+        }))
         .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
           if view.mention_open() {
             view.step_mention(1, cx);
@@ -1080,6 +1203,7 @@ impl AgentPromptView {
           }
         }))
         .children(issue.map(|issue| self.issue_chip(&issue, p, cx)))
+        .children(self.image_thumbnails(p, cx))
         .child(
           ui::text(div(), TextSize::Sm)
             .selector("task-input")
@@ -1093,13 +1217,118 @@ impl AgentPromptView {
               Textarea::new(&task)
                 .appearance(false)
                 .bordered(false)
-                .xsmall(),
+                .xsmall()
+                .on_paste(move |item, _, cx| {
+                  // Text pastes as text; an image or copied files attach by path.
+                  if item.text().is_some_and(|t| !t.is_empty()) {
+                    return false;
+                  }
+                  let pasted = item.entries().iter().find_map(|entry| match entry {
+                    gpui::ClipboardEntry::Image(image) => Some(Err(image.bytes.clone())),
+                    gpui::ClipboardEntry::ExternalPaths(paths) => Some(Ok(paths_of(paths))),
+                    gpui::ClipboardEntry::String(_) => None,
+                  });
+                  let Some(pasted) = pasted else {
+                    return false;
+                  };
+                  view
+                    .update(cx, |view, cx| match pasted {
+                      Ok(paths) => view.attach_paths(&paths, cx),
+                      Err(bytes) => view.attach_image(bytes, cx),
+                    })
+                    .ignore_closed();
+                  true
+                }),
               TextSize::Sm,
             )),
         )
         .children(mention.map(|m| self.mention_dropdown(&m, p, cx)))
         .child(div().mt_auto().child(self.toolbar(p, cx))),
     )
+  }
+
+  /// The attached images, each a thumbnail with a remove button. Thumbnails
+  /// grow in and shrink out, and the row opens and closes with them, so the
+  /// prompt's height changes smoothly.
+  fn image_thumbnails(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    if self.images.is_empty() {
+      return None;
+    }
+    let anim = || Animation::new(THUMB_TRANSITION).with_easing(gpui::ease_in_out);
+    let thumbs = self.images.iter().enumerate().map(|(i, thumb)| {
+      let (n, id, exiting) = (i + 1, thumb.id, thumb.exiting);
+      let el = div()
+        .id(("task-image", id))
+        .relative()
+        .size(zpx(THUMB))
+        .flex_none()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(p.border)
+        .bg(p.muted)
+        .overflow_hidden()
+        .child(
+          div()
+            .selector(SharedString::from(format!("task-image-{n}")))
+            .role(gpui::Role::Image)
+            .aria_label(format!("Image {n}"))
+            .size_full()
+            .child(
+              gpui::img(std::path::PathBuf::from(&thumb.path))
+                .object_fit(gpui::ObjectFit::Cover)
+                .size_full(),
+            )
+            .test_support(),
+        )
+        .child(
+          div()
+            .selector(SharedString::from(format!("task-image-remove-{n}")))
+            .role(gpui::Role::Button)
+            .aria_label(format!("Remove image {n}"))
+            .absolute()
+            .top(zpx(1.))
+            .right(zpx(1.))
+            .rounded(radius::SM)
+            .bg(p.background.opacity(0.85))
+            .cursor_pointer()
+            .child(ui::icon(theme::ICON_X, 10., p.foreground))
+            .on_click(cx.listener(move |view, _, _, cx| view.remove_image(id, cx)))
+            .test_support(),
+        );
+      if exiting {
+        el.with_animation(("task-image-out", id), anim(), |el, d| {
+          el.w(zpx(THUMB * (1. - d))).opacity(1. - d)
+        })
+        .into_any_element()
+      } else {
+        el.with_animation(("task-image-in", id), anim(), |el, d| {
+          el.w(zpx(THUMB * d)).opacity(d)
+        })
+        .into_any_element()
+      }
+    });
+    let row = div()
+      .id("task-images")
+      .flex()
+      .gap_1p5()
+      .px_3()
+      .pt_3()
+      .overflow_hidden()
+      .children(thumbs);
+    let epoch = self.image_rows;
+    Some(if self.live_images().next().is_some() {
+      row
+        .with_animation(("task-images-in", epoch), anim(), |row, d| {
+          row.h(zpx(THUMB_ROW * d))
+        })
+        .into_any_element()
+    } else {
+      row
+        .with_animation(("task-images-out", epoch), anim(), |row, d| {
+          row.h(zpx(THUMB_ROW * (1. - d)))
+        })
+        .into_any_element()
+    })
   }
 
   fn mention_dropdown(
@@ -1140,7 +1369,7 @@ impl AgentPromptView {
           .rounded_none()
           .leading(ui::icon(theme::ICON_FILE_TEXT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .min_w_0()
               .truncate()
@@ -1159,7 +1388,7 @@ impl AgentPromptView {
 
   fn toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let (configured, agent) = self.agents();
-    let empty = self.task_text.trim().is_empty() && self.issue.is_none();
+    let empty = self.empty();
     let small = |b: Button| b.size(Size::Sm).h(zpx(28.));
     let submitting = self.submitting();
 
@@ -1430,4 +1659,12 @@ impl Render for AgentPromptView {
       .child(card)
       .children(self.file_picker.clone())
   }
+}
+
+fn paths_of(paths: &ExternalPaths) -> Vec<String> {
+  paths
+    .paths()
+    .iter()
+    .map(|p| p.to_string_lossy().to_string())
+    .collect()
 }

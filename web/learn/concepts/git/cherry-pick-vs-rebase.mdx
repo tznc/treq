@@ -11,7 +11,7 @@ _Cherry-pick copies selected changes. Rebase moves a line of development to a ne
 
 ## Introduction
 
-`git cherry-pick` and `git rebase` both create new commits from existing changes. The difference is scope. Cherry-pick applies commits you name, while rebase replays a range of commits onto another base.
+[`git cherry-pick`](./git-cherry-pick.mdx) and `git rebase` both create new commits from existing changes. The difference is scope. Cherry-pick applies commits you name, while rebase replays a range of commits onto another base.
 
 Use cherry-pick for an isolated change such as a backport, or to [move a commit into the workspace it belongs in](/docs/how-to/moving-files-between-workspaces). Use rebase when a branch should continue from a different point in history.
 
@@ -110,6 +110,7 @@ git range-diff origin/main...feature/my-work@{1} origin/main...feature/my-work
 
 ## Next Steps
 
+- [What is Git Cherry-pick?](./git-cherry-pick.mdx): syntax, ranges, options and conflict handling for cherry-pick
 - [Merge vs Rebase](./merge-vs-rebase.mdx): compare two ways to integrate diverged branches
 - [Force-with-lease](./force-with-lease.mdx): update a rewritten remote branch without clobbering concurrent pushes
 - [What are Stacked PRs?](./stacked-prs.mdx): see how dependent branches create rebase cascades

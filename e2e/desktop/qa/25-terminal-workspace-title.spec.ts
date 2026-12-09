@@ -3,7 +3,7 @@
 // too long for the chip ends in an ellipsis; hovering shows it whole.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { mod, openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 const TITLE = "Handle empty event messages without dropping the whole batch";
@@ -15,7 +15,7 @@ test("terminal workspace title: the agent chip names the workspace's title", asy
 }) => {
   await openWorkspace(page, BRANCH);
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await capture(page, {
     name: "25-terminal-workspace-title-branch",
@@ -70,7 +70,7 @@ test("terminal workspace title: a narrow header truncates the chip before its bu
 }) => {
   // A second agent splits the pane, so each header gets half the width.
   await row(page, TITLE).hover();
-  await row(page, TITLE).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, TITLE), "Start agent");
   await settle(page, 3000);
   await page.mouse.move(5, 5);
   await settle(page, 500);

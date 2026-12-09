@@ -72,6 +72,7 @@ When a lower workspace changes, Treq rebases the ones above it onto the new targ
 |---|---|
 | Already current | Treq skips a rebase when the workspace already descends from the target |
 | Pending changes affect synchronization | Treq can skip working-copy synchronization after a rebase when the working copy contains changes |
+| Pushed or merged history is kept | Updating a workspace onto its own target merges the target in, instead of rebasing, when origin already has some of its commits or it merged the target before |
 | Stack order matters | Updating a lower branch affects every workspace above it. Resolve lower conflicts before reviewing higher workspaces. |
 
 Treq remembers the target commit behind each rebase. That is how it spots a target that has moved and a workspace that needs updating again.

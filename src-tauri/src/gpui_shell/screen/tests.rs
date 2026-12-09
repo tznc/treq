@@ -40,6 +40,8 @@ struct FakeHost {
   gone: Vec<&'static str>,
   /// Saving repository settings fails, as a full disk would.
   fail_repo_settings: bool,
+  /// Applying a review suggestion fails, as a moved line would.
+  fail_apply: bool,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
   /// What the folder picker returns, and why starting a dev container fails.
@@ -71,6 +73,14 @@ struct FakeHost {
   pr: workspace_data::PrCache,
   /// Syncing with the remote succeeds.
   synced: bool,
+  /// Pull requests by branch, over `pr` (the stack card's rows).
+  branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
+  /// The native GitHub stack the pull request is in.
+  gh_stack: Option<crate::github_stack::GhStack>,
+  /// The `gh stack` extension is not installed.
+  stack_cli_missing: bool,
+  /// Why changing a GitHub stack fails, when it does.
+  stack_change_error: Option<String>,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -238,9 +248,9 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn load_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
   ) -> Result<Option<crate::local_db::FileBrowserPendingReview>, String> {
-    self.record(format!("read browser review {workspace_id}"));
+    self.record(format!("read browser review {workspace_id:?}"));
     Ok(self.browser_review.lock().unwrap().clone().map(|comments| {
       crate::local_db::FileBrowserPendingReview {
         id: 1,
@@ -256,17 +266,17 @@ impl file_browser_data::FileBrowserHost for FakeHost {
   fn save_browser_review(
     &self,
     _: &str,
-    workspace_id: i64,
+    workspace_id: Option<i64>,
     comments: &str,
     summary: Option<&str>,
   ) -> Result<(), String> {
-    self.record(format!("save browser review {workspace_id} {summary:?}"));
+    self.record(format!("save browser review {workspace_id:?} {summary:?}"));
     *self.browser_review.lock().unwrap() = Some(comments.to_string());
     Ok(())
   }
 
-  fn clear_browser_review(&self, _: &str, workspace_id: i64) -> Result<(), String> {
-    self.record(format!("clear browser review {workspace_id}"));
+  fn clear_browser_review(&self, _: &str, workspace_id: Option<i64>) -> Result<(), String> {
+    self.record(format!("clear browser review {workspace_id:?}"));
     *self.browser_review.lock().unwrap() = None;
     Ok(())
   }
@@ -608,7 +618,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
 
   fn pr_cache(&self, _: &str, branch: &str) -> workspace_data::PrCache {
     self.record(format!("read pr {branch}"));
-    self.pr.clone()
+    match self.branch_prs.get(branch) {
+      Some(pr) => workspace_data::PrCache {
+        pr: Some(pr.clone()),
+        ci: None,
+      },
+      None => self.pr.clone(),
+    }
   }
 
   fn push(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
@@ -629,8 +645,13 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Reset to remote", "Dropped 2 local commits".into())
   }
 
-  fn rebase_home(&self, _: &str, branch: &str) -> workspace_data::Outcome {
-    self.record(format!("rebase {branch}"));
+  fn close_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("close pr {number}"));
+    workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
+  }
+
+  fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {
+    self.record(format!("rebase {branch} onto {onto}"));
     workspace_data::Outcome::ok("Rebased", "Branch rebased onto target".into())
   }
 
@@ -822,6 +843,20 @@ impl code_data::CodeHost for FakeHost {
     Ok(self.workspaces.clone())
   }
 
+  fn github_stack(&self, _: &str, pr_number: u64) -> Option<crate::github_stack::GhStack> {
+    self.record(format!("read github stack {pr_number}"));
+    self.gh_stack.clone()
+  }
+
+  fn stack_cli_installed(&self) -> bool {
+    !self.stack_cli_missing
+  }
+
+  fn change_github_stack(&self, _: &str, change: code_data::StackChange) -> Result<(), String> {
+    self.record(format!("change github stack {change:?}"));
+    self.stack_change_error.clone().map_or(Ok(()), Err)
+  }
+
   fn set_submodule_synced(&self, _: &str, path: &str, enabled: bool) -> Result<(), String> {
     self.record(format!("sync submodule {path} {enabled}"));
     Ok(())
@@ -983,6 +1018,11 @@ impl changes_data::ChangesHost for FakeHost {
     self.working().ok_or_else(|| "no changes".into())
   }
 
+  fn home_diff(&self, _: &str) -> Option<Result<crate::jj::JjRevisionDiff, String>> {
+    self.record("read home diff".to_string());
+    Some(self.working().ok_or_else(|| "no changes".into()))
+  }
+
   fn file_hunks(
     &self,
     _: &str,
@@ -1055,11 +1095,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
-  }
-
   fn stash_all(
     &self,
     _: &str,
@@ -1096,7 +1131,7 @@ impl changes_data::ChangesHost for FakeHost {
   }
 
   fn github_remote(&self, _: &str) -> bool {
-    false
+    self.loaded.remote.is_some()
   }
 
   fn editor_apps(&self) -> changes_data::EditorApps {
@@ -1165,6 +1200,11 @@ impl changes_data::ChangesHost for FakeHost {
     Ok(())
   }
 
+  fn resolve_thread(&self, thread_id: &str) -> Result<(), String> {
+    self.record(format!("resolve thread {thread_id}"));
+    Ok(())
+  }
+
   fn agent_comments(
     &self,
     _: &str,
@@ -1213,6 +1253,9 @@ impl changes_data::ChangesHost for FakeHost {
     original: &[String],
     suggested: &str,
   ) -> Result<(), String> {
+    if self.fail_apply {
+      return Err("lines moved".into());
+    }
     self.record(format!(
       "apply suggestion {workspace_path} {path} {start}..{end} {original:?} -> {suggested:?}"
     ));
@@ -1384,8 +1427,10 @@ impl terminal_data::TerminalHost for FakeHost {
     start: &terminal_data::AgentStart,
   ) -> Result<terminal_data::Prepared, String> {
     self.record(format!(
-      "prepare {} {:?}",
-      start.agent, start.pending_prompt
+      "prepare {} {:?}{}",
+      start.agent,
+      start.pending_prompt,
+      if start.review { " review" } else { "" }
     ));
     if let Some(p) = &start.profile {
       self.record(format!("prepare profile {} {}", p.agent, p.name));
@@ -1778,6 +1823,10 @@ impl modal::ModalsHost for FakeHost {
   fn stash_patch(&self, _: &str, id: i64) -> Result<String, String> {
     self.record(format!("export stash {id}"));
     Ok(format!("patch of stash {id}"))
+  }
+
+  fn write_pasted_image(&self, _: &str, bytes: &[u8]) -> Result<String, String> {
+    terminal_data::TerminalHost::write_pasted_image(self, bytes)
   }
 }
 
@@ -2231,6 +2280,7 @@ fn open_pr() -> workspace_data::PrCache {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     })),
     ci: Some(crate::github::PrCiStatus {
       state: "success".into(),
@@ -2591,6 +2641,8 @@ fn gh_thread(id: &str, line: i64, resolved: bool) -> crate::github::GhReviewThre
     path: "a.rs".into(),
     line: Some(line),
     start_line: None,
+    original_line: None,
+    original_start_line: None,
     diff_side: "RIGHT".into(),
     comments: vec![crate::github::GhReviewComment {
       author_id: None,
@@ -3166,6 +3218,7 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 
 mod account_screen;
 mod allocs;
+mod bulk_copy;
 mod changes_large;
 mod changes_screen;
 mod code_files_large;

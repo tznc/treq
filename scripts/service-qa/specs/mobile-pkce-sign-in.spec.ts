@@ -9,7 +9,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { it, expect, afterEach } from "@jest/globals";
 import { getAnonKey, getServiceClient, resolveLocalKeys } from "../clients";
-import { createTestUser, deleteTestUser } from "../seed";
+import { createTestUser, cleanUpTestUser } from "../seed";
 import { recordOutcome } from "../record";
 
 const REDIRECT = "treq://auth/callback";
@@ -19,7 +19,7 @@ const usersToDelete: string[] = [];
 afterEach(async () => {
   const admin = getServiceClient();
   while (usersToDelete.length > 0) {
-    await deleteTestUser(admin, usersToDelete.pop()!).catch(() => {});
+    await cleanUpTestUser(admin, usersToDelete.pop()!);
   }
 });
 
@@ -50,8 +50,8 @@ async function magicLinkFor(email: string): Promise<string> {
     const id = list.messages?.[0]?.ID;
     if (id) {
       const msg = await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json();
-      const match = /href="([^"]*\/auth\/v1\/verify[^"]*)"/.exec(msg.HTML ?? "");
-      if (match) return match[1].replaceAll("&amp;", "&");
+      const href = /href="([^"]*\/auth\/v1\/verify[^"]*)"/.exec(msg.HTML ?? "")?.[1];
+      if (href) return href.replaceAll("&amp;", "&");
     }
     await new Promise((r) => setTimeout(r, 250));
   }

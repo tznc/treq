@@ -19,6 +19,7 @@ use crate::{
     feature_preview::{self, PreviewFeature},
     MaybeEmptyParam, WorkspaceEntry,
   },
+  github_stack::{GhStack, StackCache},
   gpui_shell::{
     native::Backend,
     remote_repo::{unsupported, UNSUPPORTED},
@@ -27,6 +28,19 @@ use crate::{
   jj::{JjLogCommit, JjLogResult},
   local_db::Workspace,
 };
+
+/// What the stack card changes on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackChange {
+  /// Installs the `gh stack` extension.
+  Install,
+  /// Puts these pull requests, bottom first, in one stack.
+  Link(Vec<u64>),
+  /// Takes stack `n`'s open pull requests out of it.
+  Unstack(u64),
+  /// Merges all of stack `n` with the repository's default merge method.
+  Merge(u64),
+}
 
 /// The agents treq launches (`lib/agents.ts`'s `AGENTS`), in picker order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -204,6 +218,12 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   ) -> Result<JjLogResult, String>;
   /// Every workspace's current record, for the stack panel.
   fn workspaces(&self, repo_path: &str) -> Result<Vec<Workspace>, String>;
+  /// The native GitHub stack pull request `pr_number` is in, if any.
+  fn github_stack(&self, repo_path: &str, pr_number: u64) -> Option<GhStack>;
+  /// Whether the `gh stack` extension, which changes GitHub stacks, is installed.
+  fn stack_cli_installed(&self) -> bool;
+  /// Changes the repository's stacks on GitHub through `gh stack`.
+  fn change_github_stack(&self, repo_path: &str, change: StackChange) -> Result<(), String>;
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String>;
   fn set_description(
     &self,
@@ -271,6 +291,10 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   ) -> Result<Vec<crate::core::checks::JobResult>, String>;
 }
 
+/// Each pull request's GitHub stack, for a minute.
+static STACKS: std::sync::LazyLock<StackCache> =
+  std::sync::LazyLock::new(|| StackCache::new(std::time::Duration::from_secs(60)));
+
 impl CodeHost for Backend {
   fn overview(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<Overview, String> {
     if self.remote_containing(repo_path).is_some() {
@@ -304,6 +328,38 @@ impl CodeHost for Backend {
     }
     // Stored records suffice for branches and targets. Statuses would wait on the commit lock.
     core::list_all_workspaces(repo_path)
+  }
+
+  fn github_stack(&self, repo_path: &str, pr_number: u64) -> Option<GhStack> {
+    if self.remote_containing(repo_path).is_some() {
+      return None;
+    }
+    STACKS.get_or(repo_path, pr_number, std::time::Instant::now(), || {
+      core::github_cli::pr_stack(repo_path, pr_number)
+        .inspect_err(|err| log::warn!("stack card: GitHub stack of #{pr_number}: {err}"))
+        .ok()
+        .flatten()
+    })
+  }
+
+  fn stack_cli_installed(&self) -> bool {
+    core::github_cli::stack_installed()
+      .inspect_err(|err| log::warn!("stack card: gh extension list: {err}"))
+      .unwrap_or(false)
+  }
+
+  fn change_github_stack(&self, repo_path: &str, change: StackChange) -> Result<(), String> {
+    if self.remote_containing(repo_path).is_some() {
+      return Err(unsupported("Changing a GitHub stack"));
+    }
+    let changed = match change {
+      StackChange::Install => core::github_cli::install_stack(),
+      StackChange::Link(prs) => core::github_cli::link_stack(repo_path, &prs),
+      StackChange::Unstack(n) => core::github_cli::unstack(repo_path, n),
+      StackChange::Merge(n) => core::github_cli::merge_stack(repo_path, n),
+    };
+    STACKS.clear();
+    changed
   }
 
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String> {
@@ -535,9 +591,7 @@ pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
       .unwrap_or_default(),
     from_repo: repo_agent.is_some(),
     new_workspace: get(&repo, NEW_WORKSPACE_SETTING).as_deref() != Some("false"),
-    font_size: get(&app, "terminal_font_size")
-      .and_then(|v| v.parse().ok())
-      .unwrap_or(14.),
+    font_size: super::settings_data::terminal_font_size(get(&app, "terminal_font_size").as_deref()),
     environment,
     targets: agent_targets(
       get(&app, crate::core::agent_profiles::PROFILES_SETTING).as_deref(),

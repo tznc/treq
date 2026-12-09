@@ -43,7 +43,7 @@ test("committed hunks: labelled, and shut while Committed is hidden", async ({ p
   writeFileSync(join(f.repo, FILE), MAIN);
   git("add", FILE);
   git("commit", "-m", "feat: list routes");
-  treq("add", BRANCH);
+  treq("add", BRANCH, "--exact-branch");
   writeInWorkspace(f.repo, BRANCH, FILE, COMMITTED);
   writeInWorkspace(f.repo, BRANCH, NOTES, "Routes move to v2.\n");
   treq("commit", BRANCH, "-m", "feat: route 10 on v2");

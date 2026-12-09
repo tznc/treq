@@ -410,7 +410,7 @@ fn download_cli(version: &str, arch: &str) -> Result<PathBuf, String> {
   let checksum_url = format!("{url}.sha256");
   let (bytes, expected) = fetch_all(&[&url, &checksum_url]).and_then(|mut bodies| {
     let expected = String::from_utf8(bodies.pop().unwrap_or_default())
-      .map_err(|_| format!("{checksum_url} is not text"))?;
+      .map_err(|e| format!("{checksum_url} is not text: {e}"))?;
     Ok((bodies.pop().unwrap_or_default(), expected))
   })?;
   verify_sha256(&bytes, &expected).map_err(|e| format!("download {url}: {e}"))?;
@@ -493,7 +493,12 @@ fn fetch_all(urls: &[&str]) -> Result<Vec<Vec<u8>>, String> {
         })
       })
       .join()
-      .map_err(|_| "download thread panicked".to_string())?
+      .map_err(|payload| {
+        format!(
+          "download thread panicked: {}",
+          crate::telemetry::panic_message(payload.as_ref())
+        )
+      })?
   })
 }
 
@@ -764,10 +769,10 @@ mod tests {
   fn verifies_sha256sum_lines() {
     // sha256("abc")
     let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    assert!(verify_sha256(b"abc", &format!("{digest}  treq-cli.tar.gz\n")).is_ok());
-    assert!(verify_sha256(b"abc", &digest.to_uppercase()).is_ok());
-    assert!(verify_sha256(b"abd", digest).is_err());
-    assert!(verify_sha256(b"abc", "").is_err());
+    verify_sha256(b"abc", &format!("{digest}  treq-cli.tar.gz\n")).unwrap();
+    verify_sha256(b"abc", &digest.to_uppercase()).unwrap();
+    verify_sha256(b"abd", digest).unwrap_err();
+    verify_sha256(b"abc", "").unwrap_err();
   }
 
   #[test]
