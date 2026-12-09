@@ -120,3 +120,4 @@ Treq applies the last few tips by default. Each task runs in its own workspace, 
 - [How to Review Code with Claude Code](/learn/how-to/claude-code-review): first-pass review of the agent's diff
 - [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): design the checks Claude runs
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code): install Claude Code and write project instructions
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

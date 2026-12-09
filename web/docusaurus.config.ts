@@ -181,6 +181,10 @@ const config: Config = {
               label: 'Learn',
             },
             {
+              to: '/learn/claude-code',
+              label: 'Claude Code',
+            },
+            {
               to: '/skills',
               label: 'Skills',
             },

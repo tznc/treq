@@ -227,3 +227,4 @@ Native installs update in the background. Run `claude update` to apply an update
 - [How to Fix Merge Conflicts Created by Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents): prevent and resolve conflicts between agent branches
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): scope a bounded feature task for an agent
 - [Claude Code vs Codex](/compare/claude-code-vs-codex-cli): compare Claude Code with OpenAI's terminal agent
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page
