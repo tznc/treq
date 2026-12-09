@@ -1,5 +1,5 @@
 // Edge function: managed compute instance lifecycle for Remote Development
-// (prds/remote-development.md; docs/design/sandbox-provider-adapter.md).
+// (docs/design/sandbox-provider-adapter.md).
 //
 // POST body: { action, idempotency_key?, region?, size_preset?, tier_id?,
 //              acknowledged_data_loss? }

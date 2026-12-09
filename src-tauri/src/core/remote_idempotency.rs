@@ -1,5 +1,4 @@
-//! Idempotency keys for user-initiated remote changes (`remote-idempotency.ts`;
-//! prds/remote-development.md, "Retrying after network loss").
+//! Idempotency keys for user-initiated remote changes (`remote-idempotency.ts`).
 //!
 //! The host uses the key to recognise a repeat of a command it already ran.
 //! The key belongs to the user's action, not to a click: the same inputs,
