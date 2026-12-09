@@ -8,32 +8,37 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 # Parallel Coding Agents Without Branch Chaos
 
-_Run several coding agents at once without shared checkouts, stale branches, or unreviewable diffs._
-
-## Introduction
+_To run coding agents in parallel, give each agent one task, its own branch, and its own working directory, then review and merge each diff on its own._
 
 Parallel coding agents let you assign independent tasks to separate agent processes at the same time. Each agent edits files, runs commands, and produces a diff. The cost shows up in Git state. Checkouts collide, files overlap, and branches drift while you review something else.
 
-Most developers start with several terminal tabs in one working directory. That works until two agents touch the same file, or until one agent leaves the tree half-finished while another starts a second task. Isolation fixes the shared-checkout collision. Review capacity is still the limit on how much parallel work you should start.
+## Why Do Parallel Coding Agents Collide?
 
-[Git worktrees](/learn/concepts/git/git-worktrees) remove the shared-checkout collision. They also create a second bottleneck. Each worktree still needs manual rebasing when `main` moves, and conflict resolution when parallel work touches related code. Handing that rebase work to an AI agent is tempting and often wrong. Agents resolve conflict markers by guessing, and a plausible merge can still drop behavior or keep both sides of an incompatible change.
+Agents write to the filesystem, so two agents in one checkout race for the same paths. Even when they edit different files, they share `HEAD`, the index, and local build artifacts. A rebase, stash, or checkout in that directory affects every agent still running there, and one agent can leave the tree half-finished while another starts.
 
-## Understanding the Concept
+Most developers start with several terminal tabs in one working directory. That works until two agents touch the same file. Isolation fixes the shared-checkout collision. Review capacity is still the limit on how much parallel work you should start.
 
-A **parallel coding agent** is one agent process assigned to one task, one branch, and one working directory. Concurrency comes from running several of those assignments together.
+[Git worktrees](/learn/concepts/git/git-worktrees) remove the shared-checkout collision. They also create a second bottleneck. Each worktree still needs manual rebasing when `main` moves, and conflict resolution when parallel work touches related code.
+
+## What is a Parallel Coding Agent?
+
+A **parallel coding agent** is one agent process assigned to one task, one branch, and one working directory. Concurrency comes from running several of those assignments together. Locally, that usually means one Git worktree per agent session. Cloud agents get the same isolation from a fresh clone on a remote machine for each run.
 
 <DefinitionCard
   term="Parallel Coding Agent"
   definition="A coding agent process that owns one task inside an isolated working directory and branch, so concurrent agents cannot overwrite each other's files."
 />
 
-Locally, that usually means one Git worktree per agent session. Claude Code in the desktop app or terminal, [Cursor Agent in the IDE](/learn/answers/worktrees/cursor-worktrees) (Cursor is now Grok Build), and [Codex in its desktop app](/learn/answers/worktrees/codex-worktrees) each need a directory to edit. Point each session at its own worktree and branch so their file writes do not collide. You can keep several of those sessions open at once and switch between them while reviews catch up.
+Claude Code in the desktop app or terminal, [Cursor Agent in the IDE](/learn/answers/worktrees/cursor-worktrees) (Cursor is now Grok Build), and [Codex in its desktop app](/learn/answers/worktrees/codex-worktrees) each need a directory to edit. Point each session at its own worktree and branch so their file writes do not collide. You can keep several of those sessions open at once and switch between them while reviews catch up.
 
-Cloud-based web agents do the same isolation off your laptop. The product checks out the repository into a container or remote VM for each run. Each agent gets a fresh working copy, runs there, and opens a pull request when it finishes. You do not manage local worktrees for those jobs, but you still manage branch bases, review queue, and merge order.
+| | Local agents in worktrees | Cloud agents |
+| --- | --- | --- |
+| Isolation | One Git worktree and branch per agent | A fresh container or VM checkout per run |
+| Who manages it | You create and remove worktrees | The product sets up the checkout |
+| Output | A branch you open a pull request from | A pull request the agent opens |
+| Still on you | Branch bases, review queue, merge order | Branch bases, review queue, merge order |
 
-The shared-checkout model fails for a mechanical reason. Agents write to the filesystem. Two writers on one checkout race for the same paths. Even when they edit different files, they share `HEAD`, the index, and any local build artifacts. A rebase, stash, or checkout in that directory affects every agent still running there.
-
-The git worktree model separates those writers:
+The git worktree model separates the writers:
 
 ```text
 repository (shared objects and refs)
@@ -44,43 +49,41 @@ repository (shared objects and refs)
 
 Each agent sees only its working files. Commits remain visible through shared history. Integration still happens through review and merge, not through hoping concurrent edits reconcile themselves.
 
-## Dependencies, Stacks, and Worktrees
+## Stacks vs Worktrees for Dependent Agent Tasks
 
-Independent tasks can merge in any order. Dependent tasks need a [stack](/learn/concepts/git/stacked-prs). If task B requires the schema from task A, give B a base that includes A, or wait until A lands. Parallelism without dependency planning produces conflicts that look like tooling failures and are usually design failures.
+Worktrees answer where an agent edits, and stacks answer what its branch builds on. Independent tasks can merge in any order. Dependent tasks need a [stack](/learn/concepts/git/stacked-prs): if task B requires the schema from task A, give B a base that includes A, or wait until A lands. You can combine both, with each stacked branch in its own worktree.
+
+Parallelism without dependency planning produces conflicts that look like tooling failures and are usually design failures.
 
 On GitHub, a stacked pull request targets the branch below it instead of always targeting `main`. Reviewers see one layer at a time. See [GitHub Stacked PRs](https://github.github.com/gh-stack/introduction/overview/) for how the stack navigator and merge flow work in the GitHub UI.
 
 {/* TODO: Add a screenshot of the GitHub stacked PR UI showing the stack navigator and dependent PR bases. */}
 
-Graphite popularised the same branch chain for day-to-day review. Each branch builds on the previous one. Tooling restacks dependents after a lower layer changes. That stack is a branch relationship. It is separate from the worktree model. Worktrees give each agent a working directory. Stacks give dependent branches an ordered base. You can run stacked branches each in their own worktree, or open stacked PRs from ordinary checkouts. The worktree answers "where does the agent edit." The stack answers "what does this PR build on."
+Graphite popularised the same branch chain for day-to-day review. Each branch builds on the previous one, and tooling restacks dependents after a lower layer changes. That stack is a branch relationship, separate from the worktree model. You can also open stacked PRs from ordinary checkouts.
 
 Review is the real bottleneck. Agents can produce diffs faster than people can read them. A review-first workflow sets the acceptance rule before the agent starts. State what must be true for the change to merge, who reviews it, and what happens when the diff is wrong. Without that rule, parallel agents increase unfinished work instead of shipping rate.
 
-## Worktree Drift and Rebase Pain
+## Why Do Worktrees Drift From main?
 
-Worktrees isolate writers. They do not keep branches current. Edits in the home checkout do not appear in linked worktrees. Commits that land on the default branch, such as `main`, do not automatically merge or rebase into those worktrees either. You have to update each branch yourself.
+Worktrees isolate writers, but they do not keep branches current. Commits that land on `main` do not rebase into linked worktrees, and edits in the home checkout do not appear in them. You update each branch yourself. With many agents, every merge to `main` creates one rebase job per open worktree, and conflicts need a person who understands both sides.
 
 ```bash
 git -C ../repo-search-index fetch origin
 git -C ../repo-search-index rebase origin/main
 ```
 
-That loop is fine for one or two worktrees. It becomes the bottleneck once you run many agents. Every merge to `main` creates N rebase jobs. Conflicts need a person who understands both sides of the change.
+Delegating those rebases to an AI agent looks efficient and fails in quiet ways. Agents resolve conflict markers by guessing. The agent may accept both sides of a conflict, drop an intentional deletion, or rewrite a shared interface to satisfy the patch. Treat agent-assisted conflict resolution as a draft. Re-read every conflicted file and run the tests yourself before you force-push.
 
-Delegating those rebases to an AI agent looks efficient and fails in quiet ways. The agent may accept both sides of a conflict, drop an intentional deletion, or rewrite a shared interface to satisfy the patch. Treat agent-assisted conflict resolution as a draft. Re-read every conflicted file and run the tests yourself before you force-push.
+## How to Run Coding Agents in Parallel With Git Worktrees
 
-## Applying It in Practice
-
-Start from one repository and create one worktree per task:
+Create one worktree and branch per task from the current `main`, launch each agent inside its own worktree, and keep your home checkout free for review and merges. Give each prompt one outcome, the files it may touch, and the checks it must run. Open a pull request from each finished branch and review it before starting more work.
 
 ```bash
 git worktree add -b task/auth-timeout ../repo-auth-timeout origin/main
 git worktree add -b task/search-index ../repo-search-index origin/main
 ```
 
-Launch each agent inside its worktree directory. Point the prompt at one outcome, the files it may touch, and the checks it must run. Keep the home checkout free for review, merges, and short human edits.
-
-When an agent finishes, open a pull request from its branch. Review that diff before starting another large task for the same reviewer. Update remaining branches after each merge:
+Review each diff before starting another large task for the same reviewer. Update remaining branches after each merge:
 
 ```bash
 git -C ../repo-search-index fetch origin
@@ -94,21 +97,21 @@ If you currently use ad hoc terminal tabs in one directory, migrate in this orde
 3. Keep one directory as the review surface.
 4. Merge or discard finished worktrees deliberately with `git worktree remove`.
 
-## Engineering Considerations
+## When Do Parallel Coding Agents Help?
 
-Parallel agents help when tasks have clear file or module boundaries and enough review ownership to keep pace. They hurt when several agents invent the same interface in incompatible ways, or when one reviewer faces a queue of large diffs with no priority order.
+Parallel agents help when tasks have clear file or module boundaries and enough review ownership to keep pace. They hurt when several agents invent the same interface in incompatible ways, or when one reviewer faces a queue of large diffs with no priority order. Smaller tasks with a defined interface boundary work best.
 
-Prefer smaller tasks. An agent that changes authentication, migrations, and UI in one run produces a diff that is hard to review and hard to rebase. Split that into a stack, or into independent workstreams that share a clear interface boundary you define first.
+An agent that changes authentication, migrations, and UI in one run produces a diff that is hard to review and hard to rebase. Split that into a stack, or into independent workstreams that share a clear interface boundary you define first.
 
 Do not treat passing tests as merge approval, especially AI-generated tests. Agents can encode the same false assumption in code and tests. Tests still need human review. They define correctness and catch regressions, so wrong tests are worse than missing ones. Prefer [test-driven development](/learn/workflows/ai/ai-feature-development): write or approve the failing cases before the agent implements the change, then review both the implementation and the coverage.
 
-Shared repository state still needs coordination. Branch names, fetches, and maintenance commands affect every linked worktree. Prefer a unique branch per agent. That is the safer default. Two agents can share a branch only when they edit different files and the changes belong together as one reviewable unit. If the work is unrelated, put it on separate branches so you can merge or reject each piece on its own.
+Shared repository state still needs coordination. Branch names, fetches, and maintenance commands affect every linked worktree. Prefer a unique branch per agent. Two agents can share a branch only when they edit different files and the changes belong together as one reviewable unit. If the work is unrelated, put it on separate branches so you can merge or reject each piece on its own.
 
 Avoid repository-wide cleanup while agents are writing.
 
-## Scaling and Operational Considerations
+## How Many Coding Agents Should You Run at Once?
 
-Cap concurrency by review capacity, not by how many agents your machine can start. Two reviewed merges beat five stale branches. Finishing and landing work raises merge velocity. It also reduces later conflicts, because fewer long-lived branches drift away from `main`. Maintainers carry less unfinished context, which keeps review quality from collapsing under queue pressure.
+Run as many agents as your team can review, not as many as your machine can start. Two reviewed merges beat five stale branches. Landing work also reduces later conflicts, because fewer long-lived branches drift away from `main`, and maintainers carry less unfinished context into each review.
 
 Track each workstream with a task, branch, owner, and risk level. Restart an agent when its approach violates a core constraint or when revision rounds recreate the same defect. Keeping a bad patch alive is often more expensive than regenerating a correct one on current `main`. Mass-generating many prompt variants has the same trap. Token spend rises while review capacity stays fixed. Watch agent token consumption when you retry or fan out versions of the same task, and stop runs that are not earning a review slot.
 
@@ -116,9 +119,11 @@ As stacks appear, keep dependent branches current with deliberate rebases, or wi
 
 Measure revision rounds, time-to-first-review, and defects found after merge. Use those numbers to tighten task scope and repository instructions. Also use them for staffing and planning. They show whether you need more review ownership, fewer in-flight agent tasks, or a slower start on new work until the queue clears. High agent volume is not a success metric. Unreviewed diffs, repeated restarts, and rising post-merge defects mean the system is producing waste, not throughput.
 
-## How Treq Fits
+## How Treq Runs Parallel Coding Agents
 
-Treq applies the same isolation model with managed workspaces under `.treq/workspaces/`. Each workspace gets its own working copy, bookmark, and agent session. The dashboard shows divergence and conflicts, so you can see which parallel tasks are still current before you review them. When workspaces form a stack, Treq can rebase dependents when a lower target moves. Full workspace behavior is covered in [Workspaces](/docs/concepts/workspaces). For the whole loop from splitting a feature to merging the stack, follow [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents).
+Treq gives each agent a managed workspace under `.treq/workspaces/` with its own working copy, bookmark, and agent session. The dashboard shows divergence and conflicts, so you can see which parallel tasks are still current before you review them. When workspaces form a stack, Treq can rebase dependents when a lower target moves.
+
+Full workspace behavior is covered in [Workspaces](/docs/concepts/workspaces). For the whole loop from splitting a feature to merging the stack, follow [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents).
 
 ## Next Steps
 
