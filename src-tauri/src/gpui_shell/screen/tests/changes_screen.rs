@@ -222,6 +222,19 @@ fn changes_tab_hides_the_committed_group_when_filtered_out(cx: &mut TestAppConte
   assert!(!h.shows(gpui::Role::Group, "c.rs"));
 }
 
+#[gpui::test]
+fn changes_tab_lists_the_home_branch_commits(cx: &mut TestAppContext) {
+  let mut route = route_json(None, "main");
+  route["code"] = true.into();
+  route["tab"] = "changes".into();
+  route["showCommitted"] = true.into();
+  let route = serde_json::from_value(route).expect("home changes route");
+  let (mut h, host) = workspace_harness(cx, changes_host_with_committed(), route);
+  assert!(h.shows(gpui::Role::Button, "a.rs"));
+  assert!(h.shows(gpui::Role::Group, "c.rs"));
+  assert!(host.calls().contains(&"read home diff".to_string()));
+}
+
 /// `a.rs` is committed and dirty: its branch diff's first hunk is
 /// committed, its second the working copy's.
 fn changes_host_partly_committed() -> FakeHost {

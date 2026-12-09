@@ -5240,16 +5240,58 @@ fn workspace_diff_with_conflict_style(
   workspace_id: i64,
   conflict_marker_style: &str,
 ) -> Result<jj::JjRevisionDiff, String> {
-  let Some(WorkspaceDiffRange {
+  match load_workspace_diff_range(repo_path, workspace_id)? {
+    Some(range) => diff_range(range, conflict_marker_style),
+    None => Ok(jj::empty_revision_diff()),
+  }
+}
+
+/// The home checkout's Changes: its working copy and, on a branch other
+/// than the default, that branch's commits since it forked from the default.
+pub fn home_diff(
+  repo_path: &str,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
+  let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(repo_path)
+    .map_err(|e| format!("Failed to load repo: {}", e))?;
+  let branch = jj::resolve_home_repo_branch(repo_path).unwrap_or_default();
+  let default_branch = default_branch_or_main(repo_path);
+  // `@..@` is empty: the default branch, a detached head or a deleted branch shows only the working copy.
+  let (base_revision, tip_revision) =
+    if branch.is_empty() || branch == default_branch || !branch_exists(&repo, &branch) {
+      ("@".to_string(), "@".to_string())
+    } else {
+      let target = diff_target_revision(
+        &default_branch,
+        |name| repo.is_bookmark_conflicted(name),
+        |name| repo.bookmark_presence(name, "origin").1,
+      );
+      let tip =
+        resolve_workspace_diff_workspace_revision(&branch, repo.is_bookmark_conflicted(&branch));
+      (jj::fork_point_revset(&target, &tip), tip)
+    };
+  diff_range(
+    WorkspaceDiffRange {
+      repo,
+      working_copy,
+      base_revision,
+      tip_revision,
+    },
+    conflict_marker_style,
+  )
+}
+
+/// Committed files from `base_revision` to `tip_revision`, with the working
+/// copy's uncommitted files and conflicts beside them.
+fn diff_range(
+  WorkspaceDiffRange {
     repo,
     working_copy,
     base_revision,
     tip_revision,
-  }) = load_workspace_diff_range(repo_path, workspace_id)?
-  else {
-    return Ok(jj::empty_revision_diff());
-  };
-
+  }: WorkspaceDiffRange,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
   let mut diff = repo
     .merge_diff_between_revisions(&base_revision, &tip_revision, conflict_marker_style)
     .map_err(|e| format!("Failed to get workspace diff: {}", e))?;
