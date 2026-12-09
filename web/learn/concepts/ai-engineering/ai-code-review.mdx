@@ -1,6 +1,6 @@
 ---
 sidebar_position: 4
-description: AI code review uses a model to report possible defects, security risks, and missing tests in a diff. What it catches and what it misses.
+description: AI code review uses a model to report possible defects, security risks, and missing tests in a diff. What it catches, what it misses, and how to run it.
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -14,13 +14,25 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
   definition="The use of an AI model to examine code changes and report possible defects, security risks, missing tests, and departures from agreed coding practices."
 />
 
-Code review runs on limited human attention. A reviewer can burn so much of it on missing null checks and forgotten error handling that little is left for the design or the product. AI can take a fast first pass over every change, but it cannot stand in for someone who knows why the change exists. Splitting the work that way is the basis of a [human-in-the-loop review system](/learn/ai-code-review).
+Code review runs on limited human attention. A reviewer can burn so much of it on missing null checks and forgotten error handling that little is left for the design or the product. AI can take a fast first pass over every change, but it cannot stand in for someone who knows why the change exists. That split is the basis of [human-in-the-loop development](./human-in-the-loop-development.mdx): tools narrow the search for defects, and a person makes the merge decision.
 
 ## How Does AI Code Review Work?
 
 An AI reviewer gets a diff, some instructions, and sometimes the files around the change. It matches the change against patterns learned from code and past reviews, then comments on suspect lines. That works well on familiar mistakes. It works badly when the answer turns on a business rule, an unwritten decision, or code it was never shown.
 
-{/* TODO: Add diagram showing code moving from author or coding agent, through AI review, then to human review and merge. */}
+```text
+task + acceptance criteria
+        ↓
+author or coding agent writes the change
+        ↓
+deterministic checks (build, lint, tests)
+        ↓
+AI review pass on configured concerns
+        ↓
+human review of intent, design, and residual risk
+        ↓
+approve, request changes, or reject and restart
+```
 
 Think of it as a row of filters. Tests catch known behaviour, AI review catches mistakes it recognises, and a human checks intent, design, and the risks that need wider context. Getting through one filter does not excuse you from the rest.
 
@@ -35,6 +47,8 @@ AI code review catches familiar, local mistakes: unchecked null or error values,
 | Speed | Seconds on every change | Limited by reviewer attention |
 | Owns the merge decision | No | Yes |
 
+Runtime behavior is the biggest blind spot. A model reads code without running it, so a precise, detailed finding is still a claim, not evidence. For high-risk changes, AI review does not replace threat modeling, dependency scanning, or a reviewer who knows the security boundary.
+
 <DefinitionCard
   term="False Positive"
   definition="A review finding that reports a problem where no meaningful problem exists."
@@ -42,21 +56,49 @@ AI code review catches familiar, local mistakes: unchecked null or error values,
 
 ## How to Add AI Code Review to Pull Requests
 
-Give the AI reviewer a narrow job, run it after tests and static checks, and make authors fix or dismiss each finding before a human reviews. Ask for every possible improvement and you get vague, low-value comments. Ask it to check changed input-handling code for security holes and missing error paths and it has a real job.
+Give the AI reviewer a narrow job, run it after tests and static checks, and make authors fix or dismiss each finding before a human reviews. A compiler, linter, or static analyzer beats a model on any rule it can state, so run those first. Ask for every possible improvement and you get vague, low-value comments. Ask it to check changed input-handling code for security holes and missing error paths and it has a real job.
 
-Useful findings point to a specific line, explain the failure, and describe when it occurs. "`user.id` is read before `user` is checked for null" can be verified and fixed. "Consider better error handling" leaves the author to rediscover the issue.
+The reviewer needs the reason for the change, the diff, and enough surrounding code to follow what the change touches. A bare diff hides the rules set by callers, schemas, config, and tests. Run several focused passes instead of one broad request:
 
-A common pull request flow is:
+- correctness and error paths
+- authorization, input handling, and data exposure
+- concurrency and resource lifetime
+- migration and compatibility risks
+- test quality and missing cases
 
-1. The author or coding agent opens a pull request.
-2. Tests and static checks run.
-3. AI review comments on a small set of configured concerns.
-4. The author fixes or explicitly dismisses each finding.
-5. A human reviews the complete change and decides whether to approve it.
+A useful **review finding** points to a specific line, explains the failure, and describes when it occurs. "`user.id` is read before `user` is checked for null" can be verified and fixed. "Consider better error handling" leaves the author to rediscover the issue.
 
-When AI reviews AI-written code, write different instructions for each. A reviewer hunting for security and correctness bugs comes at the change from somewhere else than an agent trying to ship a feature. The two can still hold the same wrong assumption, so you still need a human.
+<DefinitionCard
+  term="Review Finding"
+  definition="A specific claim that changed code causes a defect or risk under stated conditions, supported by a code location and technical reasoning."
+/>
 
-For a first rollout, pick one category worth having, such as unsafe input handling or missing error paths. Run it on real pull requests for a few weeks, cut the rules that only make noise, then add more. The [AI Code Review Workflow](/learn/workflows/ai/ai-code-review) walks through the setup.
+Read the code each finding cites and sort it into one of three states before a human reviews:
+
+| State | Meaning | Action |
+| --- | --- | --- |
+| Confirmed | Code and evidence support the finding | Fix it and add coverage where useful |
+| Rejected | The claim is false or outside the change's contract | Record a short reason |
+| Unresolved | Available context cannot prove or dismiss it | Investigate or ask the owner |
+
+When AI reviews AI-written code, use a different model or at least different instructions from the agent that wrote it. Different models have different blind spots, and a reviewer hunting for security bugs comes at the change from somewhere else than an agent trying to ship a feature. The two can still hold the same wrong assumption, so you still need a human.
+
+For a first rollout, pick one category worth having, such as unsafe input handling or missing error paths. Run it on real pull requests for a few weeks, cut the rules that only make noise, then add more. [Best AI Code Review Tools](/compare/best-ai-code-review-tools) compares the hosted reviewers, and [How to Review Code with Claude Code](/learn/how-to/claude-code-review) runs a review from your terminal.
+
+## How Much Review Does an Agent's Change Need?
+
+Match review depth to the change's risk class. Plausible agent code can pass tests and an AI pass and still solve the wrong problem, so the human bar rises with the risk.
+
+| Risk class | Examples | Review expectation |
+| --- | --- | --- |
+| Low | Docs, comments, narrow test additions | Skim scope, confirm no unexpected files |
+| Medium | Feature work behind clear contracts | Full diff, behavior and tests |
+| High | Auth, payments, migrations, shared libraries | Specialist review, explicit acceptance criteria |
+| Critical | Production data paths, security controls | Slow review, threat model, no rubber-stamping |
+
+When a [coding agent](./coding-agents.mdx) finishes, compare the original task, the agent's summary of what changed, and the actual diff. Disagreement between those three is a scope bug. Stop and correct the task instead of reviewing a solution to the wrong problem. Check tests for false confidence, especially tests written by the same agent.
+
+In [Treq](/docs/concepts/changes-and-reviews), review comments attach to changed lines and become a prompt you send back to the agent in plan or edit mode. The reviewer stays in the loop, and the agent does the mechanical revision. If you often rewrite agent output by hand instead, the task, the repository guidance, or the model is wrong.
 
 ## Is AI Code Review Worth It?
 
@@ -75,16 +117,22 @@ A small team may not need to automate this at all. Anyone can ask for a second p
 
 Track which findings get fixed, dismissed, or ignored, decide what AI comments do to a merge, and check the data policy of any outside service. A high dismissal rate usually means the instructions are too broad, the reviewer is short on project context, or a rule does not suit this codebase.
 
-Making authors resolve or explicitly dismiss each comment keeps things honest. Pushing findings to a separate dashboard mostly makes them easy to ignore.
+| Metric | What it tells you |
+| --- | --- |
+| Time to first human review | Whether agent output is outrunning reviewers |
+| Revision rounds per change | Whether tasks and feedback are clear |
+| AI finding confirmation rate | Whether AI review instructions are tuned |
+| Post-merge defects | Whether the gate is actually catching risk |
+
+Making authors resolve or explicitly dismiss each comment keeps things honest. Pushing findings to a separate dashboard mostly makes them easy to ignore. Keep review prompts and model settings in version control, and mark AI-generated comments as automated.
 
 Read the data policy of any outside service before you send it private code. A diff can carry proprietary logic, internal architecture, personal data, or a credential someone committed by mistake. Check how the provider stores prompts, how long it keeps code, and what it does with what you send.
 
-Keep human ownership explicit. The person approving the change remains responsible for understanding it, regardless of how many automated checks ran first. This matters most when a [coding agent](./coding-agents.mdx) wrote the change under review.
+Keep human ownership explicit. The person approving the change remains responsible for understanding it, regardless of how many automated checks ran first. Keep merge and deploy permissions away from the agent that wrote the code, because generation and release are different roles.
 
 ## Next Steps
 
 - [What are Coding Agents?](./coding-agents.mdx): understand the agents that often produce the code being reviewed
-- [What is Human-in-the-Loop Development?](./human-in-the-loop-development.mdx): learn how automated checks and human approval work together
 - [Quality Gates for Agent Output](./quality-gates-for-agent-output.mdx): pass or fail checks that run before AI or human review
 - [Human-in-the-Loop Review Workflow](/learn/workflows/git/human-in-the-loop-review): structure the human review that follows automated checks
-- [Best AI Code Review Tools](/compare/best-ai-code-review-tools): compare CodeRabbit, Claude Code Review, Copilot and other reviewers
+- [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): a checklist for pull requests a coding agent opened

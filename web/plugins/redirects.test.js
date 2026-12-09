@@ -63,6 +63,12 @@ test('merged deleted-branch guide redirects to the restore answer', () => {
   }
 });
 
+test('merged AI code review pages redirect to the concept page', () => {
+  for (const from of ['/learn/ai-code-review/', '/learn/ai-code-review', '/learn/workflows/ai/ai-code-review/', '/learn/workflows/ai/ai-code-review']) {
+    expect(rules).toContainEqual([from, '/learn/concepts/ai-engineering/ai-code-review/', '301']);
+  }
+});
+
 test.each(moved)('%s -> %s (%s) targets a live page and shadows none', (from, to) => {
   expect(routes.has(to)).toBe(true);
   expect(routes.has(from.endsWith('/') ? from : `${from}/`)).toBe(false);

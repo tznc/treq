@@ -64,7 +64,7 @@ Keep the reproduction test as a regression test. It is part of the fix, not scaf
 
 The common mistakes are naming a fix in the first prompt, trusting a test that shares the patch's mistake, and shipping a guess for a flaky failure. A suggested fix anchors the investigation, and the agent bends the evidence to fit your guess. Do not name a solution unless you have already proved it.
 
-Tests are evidence, not a finished diagnosis. A test can carry the same mistake as the patch, which is why the [human-in-the-loop review](/learn/ai-code-review) still has to read the reasoning. Check that the setup matches the real failure, and that the assertions tell correct behavior apart from a convenient workaround.
+Tests are evidence, not a finished diagnosis. A test can carry the same mistake as the patch, which is why the [human-in-the-loop review](/learn/concepts/ai-engineering/ai-code-review) still has to read the reasoning. Check that the setup matches the real failure, and that the assertions tell correct behavior apart from a convenient workaround.
 
 Flaky and environment-specific failures need runtime evidence first. Use the agent to work out which logs, traces, assertions, or metrics would tell the competing explanations apart. Do not ship a guess just because it looks related.
 

@@ -6,6 +6,10 @@
 /learn/stacked-prs /learn/concepts/git/stacked-prs/ 301
 /learn/graphite-alternative/ /compare/best-graphite-alternatives/ 301
 /learn/graphite-alternative /compare/best-graphite-alternatives/ 301
+/learn/ai-code-review/ /learn/concepts/ai-engineering/ai-code-review/ 301
+/learn/ai-code-review /learn/concepts/ai-engineering/ai-code-review/ 301
+/learn/workflows/ai/ai-code-review/ /learn/concepts/ai-engineering/ai-code-review/ 301
+/learn/workflows/ai/ai-code-review /learn/concepts/ai-engineering/ai-code-review/ 301
 # Docs and Learn pages that moved or were removed. Each has a slashless twin.
 /docs/cli/ /docs/reference/cli/ 301
 /docs/cli /docs/reference/cli/ 301

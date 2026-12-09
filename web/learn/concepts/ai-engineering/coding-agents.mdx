@@ -72,7 +72,7 @@ Watch for a wrong assumption early in the run. If the agent is reading unrelated
 
 Read the complete diff, not the agent's summary or the test result. Tests can pass because the agent made the same wrong assumption in both the code and the tests. Look for unrequested changes, new dependencies, missed edge cases, security-sensitive behavior, and code that departs from established project patterns.
 
-That review is the heart of a working [human-in-the-loop review system](/learn/ai-code-review). Agents can also invent methods, options, or library behavior that look valid but do not exist in the installed version. Tests, type checks, and builds catch many of these errors. Checking unfamiliar API calls against the actual dependency catches the rest.
+That review is the heart of a working [human-in-the-loop review system](./ai-code-review.mdx). Agents can also invent methods, options, or library behavior that look valid but do not exist in the installed version. Tests, type checks, and builds catch many of these errors. Checking unfamiliar API calls against the actual dependency catches the rest.
 
 A mistaken assumption can spread through every later step. An agent may misunderstand a schema, change several callers to match, and write tests that confirm its own reading. Clear scope and early observation cost less than untangling a broad change at the end.
 

@@ -55,7 +55,7 @@ The model sees the diff and the repository. It does not know why the change exis
 - Does a migration, API change, or permission change carry risk the tests do not cover?
 - Would you accept this design if a teammate proposed it?
 
-A diff written by an agent and reviewed by an agent can share one wrong assumption. The [checklist for AI-generated PRs](/learn/how-to/review-ai-generated-prs) covers that case in detail. The [AI code review workflow](/learn/workflows/ai/ai-code-review) shows how to split the work between you and the model.
+A diff written by an agent and reviewed by an agent can share one wrong assumption. The [checklist for AI-generated PRs](/learn/how-to/review-ai-generated-prs) covers that case in detail. [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review) shows how to split the work between you and the model.
 
 ## How Treq fits
 
@@ -68,4 +68,3 @@ Treq gives each branch its own workspace, so the review never runs in your worki
 - [Fix merge conflicts from coding agents](/learn/how-to/merge-conflicts-with-coding-agents): resolve conflicts after review feedback lands
 - [Changes and reviews](/docs/concepts/changes-and-reviews): how Treq models the diff you review
 - [Best AI code review tools](/compare/best-ai-code-review-tools): compare Claude Code Review with CodeRabbit, Copilot and others
-- [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and misses
