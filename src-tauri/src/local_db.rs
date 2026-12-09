@@ -3692,7 +3692,7 @@ mod tests {
       .expect("row");
     assert_eq!(last_rebased_commit_of(&workspace).as_deref(), Some("abc"));
     let at = rebased_at(&workspace).expect("rebase time");
-    assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok(), "{at}");
+    chrono::DateTime::parse_from_rfc3339(&at).unwrap_or_else(|e| panic!("{at}: {e}"));
   }
 
   /// A commit records the branch's new tip without rebasing it.
