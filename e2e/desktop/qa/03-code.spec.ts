@@ -191,12 +191,39 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(find).toHaveCount(0);
 
+  // A click on a block comments on its source lines.
+  await page.getByRole("button", { name: "Block 2", exact: true }).click();
+  await page.getByRole("textbox", { name: "Add a comment…" }).click();
+  await page.keyboard.type("Name the alerting service");
+  await settle(page, 300);
+  await capture(page, {
+    name: "03-code-file-view-preview-draft",
+    title: "Preview: writing a comment on a block",
+    expectations: [
+      "The paragraph under the title is tinted as selected",
+      "The comment box sits under that paragraph, the blocks below it pushed down",
+    ],
+  });
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await settle(page, 600);
+  await expect(page.getByRole("status", { name: "1 comment pending" })).toBeVisible();
+  await capture(page, {
+    name: "03-code-file-view-preview-comment",
+    title: "Preview: a comment on a block",
+    expectations: [
+      "The paragraph is tinted as commented, its comment card under it",
+      "The header shows '1 comment pending'",
+    ],
+  });
   await page.getByTestId("markdown-code").click();
   await settle(page, 1000);
   await capture(page, {
     name: "03-code-file-view-markdown",
     title: "File view: README.md as code",
-    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
+    expectations: [
+      "Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle",
+      "The preview's comment shows under the paragraph's last line, those lines tinted",
+    ],
   });
 
   await page.keyboard.press(`${mod}+p`);
@@ -270,7 +297,7 @@ test("code: commit history hover", async ({ page }) => {
     ]],
   ] as const) {
     await page.mouse.move(1288, y);
-    await xPointer(page, 1288, y);
+    xPointer(1288, y);
     await settle(page, 500);
     await capture(page, { name, title: "Code tab commit history: hovered row", rest: false, expectations: [...expectations] });
   }

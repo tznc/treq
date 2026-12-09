@@ -308,6 +308,19 @@ mod tests {
   use serde_json::Value;
 
   #[test]
+  fn skill_sends_address_comments_to_treq_before_github() {
+    let (frontmatter, body) = TREQ_SKILL_MD
+      .split_once("\n---\n")
+      .expect("skill frontmatter");
+    assert!(
+      frontmatter.contains("review comments"),
+      "description must trigger on comments"
+    );
+    assert!(body.contains("treq agent-review list"));
+    assert!(body.contains("treq agent-review resolve"));
+  }
+
+  #[test]
   fn writes_prompt_settings_and_skill_pack() {
     let files = write_agent_cli_files(
       "you are in a workspace",
@@ -472,7 +485,7 @@ mod tests {
       .to_string_lossy()
       .into_owned();
     let result = cleanup_agent_cli_files(&[outside_path]);
-    assert!(result.is_err());
+    result.unwrap_err();
   }
 
   #[test]

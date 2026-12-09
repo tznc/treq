@@ -1212,17 +1212,16 @@ pub(super) fn agent_icon(agent: Agent) -> &'static str {
 /// `Code`, so it reads like the UI around it and follows its zoom.
 pub(super) fn markdown(id: impl Into<SharedString>, text: &str, dark: bool) -> Div {
   let id: SharedString = id.into();
-  styled_markdown(TextView::markdown(id, prepared_markdown(text)), dark, false)
+  styled_markdown(TextView::markdown(id, prepared_markdown(text)), dark)
 }
 
-/// [`markdown`] that fills its parent and scrolls itself, drawing only the
-/// blocks on screen: for a whole document. Drawn from `state`, which holds
-/// the text as [`prepared_markdown`] gives it, so ranges of it can be marked.
+/// [`markdown`] drawn from `state`, which holds the text as
+/// [`prepared_markdown`] gives it, so ranges of it can be marked.
 pub(super) fn markdown_from_state(state: &Entity<TextViewState>, dark: bool) -> Div {
-  styled_markdown(TextView::new(state), dark, true).size_full()
+  styled_markdown(TextView::new(state), dark)
 }
 
-fn styled_markdown(view: TextView, dark: bool, scrollable: bool) -> Div {
+fn styled_markdown(view: TextView, dark: bool) -> Div {
   let body = TextSize::Sm.metrics().0;
   // Mono parent. ast-grep-ignore: gpui-sans-text-min-size
   let code = TextSize::Code.metrics().0;
@@ -1238,7 +1237,7 @@ fn styled_markdown(view: TextView, dark: bool, scrollable: bool) -> Div {
       .code_scale(code / body)
       .table_scale(1.)
       .selectable(true)
-      .scrollable(scrollable)
+      .scrollable(false)
       .on_link_click(|url, event, _, cx| {
         let opens = match event {
           gpui::ClickEvent::Mouse(click) => matches!(

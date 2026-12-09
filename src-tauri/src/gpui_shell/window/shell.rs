@@ -294,8 +294,28 @@ pub fn window_focused(app: &AppHandle, label: &str, focused: bool) {
   }
 }
 
+/// The app, for [`repo_sync_changed`], which `core::remote_sync` calls bare.
+static SYNC_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// A repository started or stopped syncing with its remote: the headers
+/// showing it spin or stop, from what they already read. Any thread.
+fn repo_sync_changed(_repo_path: &str) {
+  let Some(app) = SYNC_APP.get() else {
+    return;
+  };
+  defer_main(app, |_| {
+    tauri_plugin_gpui::with_app(|cx| {
+      let repos = crate::core::remote_sync::repos();
+      cx.set_global(screen::RemoteSyncing(repos));
+    })
+    .ignore_closed();
+  });
+}
+
 /// Follows the app-wide events the window's data depends on. Once.
 pub fn listen(app: &AppHandle) {
+  SYNC_APP.get_or_init(|| app.clone());
+  crate::core::remote_sync::on_change(repo_sync_changed);
   let handle = app.clone();
   app.listen_any("pr-statuses-updated", move |event| {
     let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();

@@ -40,6 +40,8 @@ struct FakeHost {
   gone: Vec<&'static str>,
   /// Saving repository settings fails, as a full disk would.
   fail_repo_settings: bool,
+  /// Applying a review suggestion fails, as a moved line would.
+  fail_apply: bool,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
   /// What the folder picker returns, and why starting a dev container fails.
@@ -1012,6 +1014,11 @@ impl changes_data::ChangesHost for FakeHost {
     self.working().ok_or_else(|| "no changes".into())
   }
 
+  fn home_diff(&self, _: &str) -> Option<Result<crate::jj::JjRevisionDiff, String>> {
+    self.record("read home diff".to_string());
+    Some(self.working().ok_or_else(|| "no changes".into()))
+  }
+
   fn file_hunks(
     &self,
     _: &str,
@@ -1082,11 +1089,6 @@ impl changes_data::ChangesHost for FakeHost {
   fn split(&self, _: &str, message: &str, paths: Vec<String>) -> Result<String, String> {
     self.record(format!("split {message:?} {paths:?}"));
     Ok("c2".into())
-  }
-
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
   }
 
   fn stash_all(
@@ -1247,6 +1249,9 @@ impl changes_data::ChangesHost for FakeHost {
     original: &[String],
     suggested: &str,
   ) -> Result<(), String> {
+    if self.fail_apply {
+      return Err("lines moved".into());
+    }
     self.record(format!(
       "apply suggestion {workspace_path} {path} {start}..{end} {original:?} -> {suggested:?}"
     ));
@@ -1815,6 +1820,10 @@ impl modal::ModalsHost for FakeHost {
     self.record(format!("export stash {id}"));
     Ok(format!("patch of stash {id}"))
   }
+
+  fn write_pasted_image(&self, _: &str, bytes: &[u8]) -> Result<String, String> {
+    terminal_data::TerminalHost::write_pasted_image(self, bytes)
+  }
 }
 
 impl checklist::ToolsHost for FakeHost {
@@ -2267,6 +2276,7 @@ fn open_pr() -> workspace_data::PrCache {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     })),
     ci: Some(crate::github::PrCiStatus {
       state: "success".into(),
@@ -2627,6 +2637,8 @@ fn gh_thread(id: &str, line: i64, resolved: bool) -> crate::github::GhReviewThre
     path: "a.rs".into(),
     line: Some(line),
     start_line: None,
+    original_line: None,
+    original_start_line: None,
     diff_side: "RIGHT".into(),
     comments: vec![crate::github::GhReviewComment {
       author_id: None,
@@ -3202,6 +3214,7 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 
 mod account_screen;
 mod allocs;
+mod bulk_copy;
 mod changes_large;
 mod changes_screen;
 mod code_files_large;

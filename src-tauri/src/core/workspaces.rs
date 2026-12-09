@@ -2254,7 +2254,7 @@ mod tests {
     assert!(super::list_workspaces(&repo_path)
       .expect("list workspaces")
       .is_empty());
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").is_err());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").unwrap_err();
     assert!(gix::open(&repo_path)
       .expect("open git")
       .try_find_reference("refs/heads/fix/rollback")
@@ -2364,10 +2364,7 @@ mod tests {
       "@",
       "a@{b",
     ] {
-      assert!(
-        super::validate_branch_name(bad).is_err(),
-        "{bad:?} should be rejected"
-      );
+      super::validate_branch_name(bad).expect_err(&format!("{bad:?} should be rejected"));
     }
     for good in [
       "feat/x",
@@ -2377,10 +2374,8 @@ mod tests {
       "café",
       "a@b",
     ] {
-      assert!(
-        super::validate_branch_name(good).is_ok(),
-        "{good:?} should be accepted"
-      );
+      super::validate_branch_name(good)
+        .unwrap_or_else(|e| panic!("{good:?} should be accepted: {e}"));
     }
   }
 
@@ -2418,7 +2413,7 @@ mod tests {
         result.message
       );
     }
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "feat/old").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap();
   }
 
   #[test]
@@ -2447,7 +2442,7 @@ mod tests {
       crate::jj::jj_get_commit_id(&repo_path, "feat/new").expect("new target"),
       before
     );
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "feat/old").is_err());
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap_err();
     let child = crate::local_db::get_workspace_by_id(&repo_path, child.id)
       .expect("lookup")
       .expect("child");
@@ -2735,7 +2730,7 @@ mod tests {
     let repo_path = init_workspace_creation_repo(&temp);
     let first = super::create_workspace(&repo_path, "fix/keep", None, None, None, None, None)
       .expect("create workspace");
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/keep").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").unwrap();
 
     super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
 
@@ -2980,7 +2975,7 @@ mod tests {
       .expect("retry recovers the interrupted create");
 
     assert_eq!(created.workspace_path, format!("{}-fix-killed", created.id));
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/killed").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/killed").unwrap();
   }
 
   #[test]
@@ -3134,7 +3129,7 @@ mod tests {
   #[test]
   fn plan_merge_landing_errors_for_unknown_workspace() {
     let a = test_workspace(1, "feat/a", Some("main"));
-    assert!(plan_merge_landing(&[a], 99, "main", false).is_err());
+    plan_merge_landing(&[a], 99, "main", false).unwrap_err();
   }
 
   #[test]
@@ -3427,10 +3422,10 @@ mod tests {
 
   #[test]
   fn parse_hunk_spec_rejects_malformed_values() {
-    assert!(parse_hunk_spec("src/main.rs").is_err());
-    assert!(parse_hunk_spec("src/main.rs:10").is_err());
-    assert!(parse_hunk_spec("src/main.rs:abc-10").is_err());
-    assert!(parse_hunk_spec("src/main.rs:20-10").is_err());
+    parse_hunk_spec("src/main.rs").unwrap_err();
+    parse_hunk_spec("src/main.rs:10").unwrap_err();
+    parse_hunk_spec("src/main.rs:abc-10").unwrap_err();
+    parse_hunk_spec("src/main.rs:20-10").unwrap_err();
   }
 
   #[test]
@@ -3469,7 +3464,6 @@ mod tests {
       "https://linear.app/issue/ENG-123",
       "Test Issue",
     );
-    assert!(result.is_ok());
     let json = result.unwrap();
     let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed.linear_issue_key, Some("ENG-123".to_string()));
@@ -3489,7 +3483,6 @@ mod tests {
       "https://linear.app/issue/ENG-456",
       "Another Issue",
     );
-    assert!(result.is_ok());
     let json = result.unwrap();
     let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed.title, Some("My Workspace".to_string()));
@@ -5240,16 +5233,58 @@ fn workspace_diff_with_conflict_style(
   workspace_id: i64,
   conflict_marker_style: &str,
 ) -> Result<jj::JjRevisionDiff, String> {
-  let Some(WorkspaceDiffRange {
+  match load_workspace_diff_range(repo_path, workspace_id)? {
+    Some(range) => diff_range(range, conflict_marker_style),
+    None => Ok(jj::empty_revision_diff()),
+  }
+}
+
+/// The home checkout's Changes: its working copy and, on a branch other
+/// than the default, that branch's commits since it forked from the default.
+pub fn home_diff(
+  repo_path: &str,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
+  let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(repo_path)
+    .map_err(|e| format!("Failed to load repo: {}", e))?;
+  let branch = jj::resolve_home_repo_branch(repo_path).unwrap_or_default();
+  let default_branch = default_branch_or_main(repo_path);
+  // `@..@` is empty: the default branch, a detached head or a deleted branch shows only the working copy.
+  let (base_revision, tip_revision) =
+    if branch.is_empty() || branch == default_branch || !branch_exists(&repo, &branch) {
+      ("@".to_string(), "@".to_string())
+    } else {
+      let target = diff_target_revision(
+        &default_branch,
+        |name| repo.is_bookmark_conflicted(name),
+        |name| repo.bookmark_presence(name, "origin").1,
+      );
+      let tip =
+        resolve_workspace_diff_workspace_revision(&branch, repo.is_bookmark_conflicted(&branch));
+      (jj::fork_point_revset(&target, &tip), tip)
+    };
+  diff_range(
+    WorkspaceDiffRange {
+      repo,
+      working_copy,
+      base_revision,
+      tip_revision,
+    },
+    conflict_marker_style,
+  )
+}
+
+/// Committed files from `base_revision` to `tip_revision`, with the working
+/// copy's uncommitted files and conflicts beside them.
+fn diff_range(
+  WorkspaceDiffRange {
     repo,
     working_copy,
     base_revision,
     tip_revision,
-  }) = load_workspace_diff_range(repo_path, workspace_id)?
-  else {
-    return Ok(jj::empty_revision_diff());
-  };
-
+  }: WorkspaceDiffRange,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
   let mut diff = repo
     .merge_diff_between_revisions(&base_revision, &tip_revision, conflict_marker_style)
     .map_err(|e| format!("Failed to get workspace diff: {}", e))?;

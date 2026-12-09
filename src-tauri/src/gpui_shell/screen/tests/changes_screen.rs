@@ -222,6 +222,19 @@ fn changes_tab_hides_the_committed_group_when_filtered_out(cx: &mut TestAppConte
   assert!(!h.shows(gpui::Role::Group, "c.rs"));
 }
 
+#[gpui::test]
+fn changes_tab_lists_the_home_branch_commits(cx: &mut TestAppContext) {
+  let mut route = route_json(None, "main");
+  route["code"] = true.into();
+  route["tab"] = "changes".into();
+  route["showCommitted"] = true.into();
+  let route = serde_json::from_value(route).expect("home changes route");
+  let (mut h, host) = workspace_harness(cx, changes_host_with_committed(), route);
+  assert!(h.shows(gpui::Role::Button, "a.rs"));
+  assert!(h.shows(gpui::Role::Group, "c.rs"));
+  assert!(host.calls().contains(&"read home diff".to_string()));
+}
+
 /// `a.rs` is committed and dirty: its branch diff's first hunk is
 /// committed, its second the working copy's.
 fn changes_host_partly_committed() -> FakeHost {
@@ -461,6 +474,20 @@ fn changes_tab_commits_the_working_copy(cx: &mut TestAppContext) {
     "{:?}",
     host.writes()
   );
+}
+
+/// "Commit and push" hands the push to the header, so its Sync spins.
+#[gpui::test]
+fn changes_tab_commit_and_push_pushes_from_the_header(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, changes_host(), changes_route());
+  h.click("commit-message");
+  h.cx.simulate_input("Fix");
+  h.click("commit-options");
+  h.pick("Commit and push");
+  let writes = host.writes();
+  let commit = writes.iter().position(|w| w == "commit Some(7) \"Fix\"");
+  let push = writes.iter().position(|w| w == "push Some(7)");
+  assert!(commit.is_some() && commit < push, "{writes:?}");
 }
 
 /// A long name and path truncate before the row's action buttons.
@@ -1743,6 +1770,46 @@ fn changes_tab_shows_review_threads_on_their_line(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Paragraph, "Folded away"));
 }
 
+/// A thread above the file names the line it was left on.
+#[gpui::test]
+fn threads_above_the_file_name_their_line(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  let mut outdated = gh_thread("t2", 0, false);
+  outdated.line = None;
+  outdated.is_outdated = true;
+  outdated.original_line = Some(7);
+  host.threads = vec![gh_thread("t1", 40, false), outdated];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = a11y_screen(&mut h);
+  let above = screen.get_by_role(by::role(gpui::Role::Group).name("Outdated threads on a.rs"));
+  for label in ["Line 40", "Outdated · line 7"] {
+    expect(within(&above).get_by_role(by::role(gpui::Role::Label).name(label))).to_be_visible();
+  }
+}
+
+/// Threads above the file on the same line sit together under one label.
+#[gpui::test]
+fn threads_above_the_file_on_one_line_sit_together(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  let mut other = gh_thread("t2", 40, false);
+  other.comments[0].author.login = "hubot".into();
+  host.threads = vec![
+    gh_thread("t1", 40, false),
+    gh_thread("t3", 50, false),
+    other,
+  ];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = a11y_screen(&mut h);
+  let labels = screen.query_all_by_role(by::role(gpui::Role::Label).name("Line 40"));
+  assert_eq!(labels.len(), 1);
+  let line = screen.get_by_role(by::role(gpui::Role::Group).name("Threads on line 40"));
+  for author in ["Comment by octo", "Comment by hubot"] {
+    expect(within(&line).get_by_role(by::role(gpui::Role::Group).name(author))).to_be_visible();
+  }
+}
+
 #[gpui::test]
 fn a_review_thread_draws_its_replies_as_one_card(cx: &mut TestAppContext) {
   let mut host = changes_host();
@@ -2680,6 +2747,82 @@ fn changes_tab_offers_no_resolve_on_a_resolved_thread(cx: &mut TestAppContext) {
   assert!(screen
     .query_by_role(by::role(Role::Button).name("Resolve"))
     .is_none());
+}
+
+fn suggestion_thread(path: &str, line: i64) -> crate::github::GhReviewThread {
+  let mut t = gh_thread("t1", line, false);
+  t.path = path.into();
+  t.comments[0].author_id = Some(42);
+  t.comments[0].body = "Rename:\n```suggestion\nB\n```".into();
+  t.comments[0].diff_hunk = "@@ -1 +1 @@\n-x\n+old".into();
+  t
+}
+
+#[gpui::test]
+fn changes_tab_applies_a_github_suggestion_and_resolves_it(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![suggestion_thread("a.rs", 2)];
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  h.click("gh-apply-t1-c");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  assert!(
+    writes.iter().any(|w| w.starts_with("apply suggestion")
+      && w.contains("a.rs 2..2")
+      && w.ends_with("[\"old\"] -> \"B\"")),
+    "{writes:?}"
+  );
+  assert!(
+    writes.contains(&"resolve thread t1".to_string()),
+    "{writes:?}"
+  );
+  assert!(!writes.iter().any(|w| w.starts_with("split")), "{writes:?}");
+}
+
+#[gpui::test]
+fn changes_tab_commits_a_github_suggestion_with_its_author(cx: &mut TestAppContext) {
+  let mut host = changes_host_with_committed();
+  host.threads = vec![suggestion_thread("c.rs", 1)];
+  let (mut h, host) = workspace_harness(cx, host, committed_route(true));
+  h.click("gh-commit-t1-c");
+  h.cx.run_until_parked();
+  let writes = host.writes();
+  let apply = writes
+    .iter()
+    .position(|w| w.starts_with("apply suggestion"))
+    .expect("applied");
+  let split = writes
+    .iter()
+    .position(|w| {
+      w == "split \"Apply suggestion from @octo\\n\\nCo-authored-by: octo <42+octo@users.noreply.github.com>\" [\"c.rs\"]"
+    })
+    .unwrap_or_else(|| panic!("{writes:?}"));
+  let resolve = writes
+    .iter()
+    .position(|w| w == "resolve thread t1")
+    .expect("resolved");
+  assert!(apply < split && split < resolve, "{writes:?}");
+}
+
+#[gpui::test]
+fn changes_tab_will_not_commit_a_suggestion_into_a_file_with_other_edits(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![suggestion_thread("a.rs", 2)];
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  h.click("gh-commit-t1-c");
+  h.cx.run_until_parked();
+  assert!(host.writes().is_empty(), "{:?}", host.writes());
+}
+
+#[gpui::test]
+fn changes_tab_keeps_the_thread_open_when_a_suggestion_fails(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![suggestion_thread("a.rs", 2)];
+  host.fail_apply = true;
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  h.click("gh-apply-t1-c");
+  h.cx.run_until_parked();
+  assert!(!host.writes().contains(&"resolve thread t1".to_string()));
 }
 
 /// A file moved without edits reads `old -> new` with a Moved label; an

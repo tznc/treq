@@ -233,6 +233,24 @@ pub fn click_extends(click_count: usize, shift: bool, has_selection: bool) -> bo
   click_count == 1 && shift && has_selection
 }
 
+/// The index of the column most shown in the row `row`, counted only when
+/// at least half of it (or of the row, for a column wider than it) shows.
+pub fn most_visible(
+  row: (f32, f32),
+  columns: impl IntoIterator<Item = (f32, f32)>,
+) -> Option<usize> {
+  let width = row.1 - row.0;
+  columns
+    .into_iter()
+    .enumerate()
+    .filter_map(|(i, c)| {
+      let shown = (c.1.min(row.1) - c.0.max(row.0)).max(0.);
+      (shown > 0. && shown * 2. >= (c.1 - c.0).min(width)).then_some((i, shown))
+    })
+    .max_by(|a, b| a.1.total_cmp(&b.1))
+    .map(|(i, _)| i)
+}
+
 /// How far shift+wheel scrolls the row right: down is right, whether the
 /// platform reports it vertically or already turned it horizontal.
 pub fn shift_scroll_right(dx: f32, dy: f32) -> f32 {
@@ -2646,14 +2664,22 @@ impl TerminalPane {
       .iter()
       .any(|c| self.active.as_deref() == Some(c.id.as_str()) && self.column_key(c) == *dir);
     if moved && !self.collapsed && !active_here {
-      let id = self
+      let here: Vec<&Column> = self
         .columns
         .iter()
-        .find(|c| self.column_key(c) == *dir)
-        .map(|c| c.id.clone());
-      if id.is_some() {
-        self.reveal = id.clone();
-        self.active = id;
+        .filter(|c| self.column_key(c) == *dir)
+        .collect();
+      // A terminal of the workspace already in view goes active where it is, without a scroll.
+      let span = |b: Bounds<Pixels>| (f32::from(b.left()), f32::from(b.right()));
+      let shown = self.row.get().and_then(|row| {
+        let spans = here.iter().map(|c| c.bounds.get().map_or((0., 0.), span));
+        most_visible(span(row), spans)
+      });
+      if let Some(i) = shown {
+        self.active = Some(here[i].id.clone());
+      } else if let Some(first) = here.first() {
+        self.reveal = Some(first.id.clone());
+        self.active = Some(first.id.clone());
       }
     }
     cx.notify();
@@ -3122,8 +3148,13 @@ impl TerminalPane {
     }
     let id = terminal_data::shell_pty_id(&dir, millis);
     let start = Start::Shell { dir: dir.clone() };
+    // It joins its workspace's terminals, else the end of the row.
+    let after = self.columns.iter().rposition(|c| self.column_key(c) == dir);
     let kind = Kind::Shell { dir, title: None };
     self.push_column(id.clone(), id.clone(), kind, start, cx);
+    if let Some(index) = after {
+      self.columns[index + 1..].rotate_right(1);
+    }
     self.publish(cx);
     // The new shell takes focus at the end of the row, scrolled into view.
     self.focus_column(&id, window, cx);
@@ -5041,6 +5072,19 @@ mod tests {
     assert_eq!(scroll_delta(row, (-150., 250.)), -150.);
     // Wider than the row: left edges line up.
     assert_eq!(scroll_delta(row, (300., 1500.)), 300.);
+  }
+
+  #[test]
+  fn picks_the_most_visible_column_at_least_half_shown() {
+    let row = (0., 1000.);
+    // Second column is fully shown; the first only a sliver.
+    assert_eq!(most_visible(row, [(-380., 20.), (24., 424.)]), Some(1));
+    // Only a sliver shows: none counts as in view.
+    assert_eq!(most_visible(row, [(-380., 20.), (1900., 2300.)]), None);
+    // Half or more of a column counts.
+    assert_eq!(most_visible(row, [(800., 1200.)]), Some(0));
+    // Wider than the row and filling it.
+    assert_eq!(most_visible(row, [(-100., 1500.)]), Some(0));
   }
 
   #[test]

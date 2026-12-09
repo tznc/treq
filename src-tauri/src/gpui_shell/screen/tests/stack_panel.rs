@@ -164,6 +164,7 @@ fn pr(number: u64, branch: &str, state: &str) -> Option<crate::github::PrInfo> {
     merge_state_status: None,
     is_draft: false,
     body: String::new(),
+    review_decision: None,
   })
 }
 
