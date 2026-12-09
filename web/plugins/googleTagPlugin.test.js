@@ -23,9 +23,12 @@ function runHeadScript(
     location: {href: 'https://treq.dev/learn/'},
     document: {title: 'Learn | Treq'},
     listeners,
-    addEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => (listeners[type] ||= []).push(fn),
-    removeEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) =>
-      (listeners[type] = (listeners[type] || []).filter((f) => f !== fn)),
+    addEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => {
+      listeners[type] = [...(listeners[type] || []), fn];
+    },
+    removeEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => {
+      listeners[type] = (listeners[type] || []).filter((f) => f !== fn);
+    },
   };
   page.window = page;
   vm.runInNewContext(script, page);
