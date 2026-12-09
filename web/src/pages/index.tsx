@@ -128,7 +128,7 @@ function SectionHead({id, title, children}: {id: string; title: string; children
 }
 
 // Plain answers for people and answer engines that read the page as text.
-// Prices come from the pricing page. Comparisons summarize the /compare pages.
+// Prices live on the pricing page only. Comparisons summarize the /compare pages.
 const GLANCE: {question: string; answer: ReactNode}[] = [
   {
     question: 'What is Treq?',
@@ -144,9 +144,7 @@ const GLANCE: {question: string; answer: ReactNode}[] = [
     question: 'What does it cost?',
     answer: (
       <>
-        The desktop app is free. Pro is US$15 per user per month and adds the Treq GitHub App, the Linear
-        integration and pay-as-you-go cloud workspaces from US$0.20 per hour. Team is US$199 per month for 5
-        members, plus US$8 for each extra member. See <Link to="/pricing">pricing</Link>.
+        The desktop app is free. For paid features, see <Link to="/pricing">pricing</Link>.
       </>
     ),
   },
