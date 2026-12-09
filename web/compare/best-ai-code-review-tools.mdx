@@ -1,0 +1,74 @@
+---
+sidebar_position: 35
+title: Best AI Code Review Tools (2026)
+description: "The best AI code review tools compared: CodeRabbit, Claude Code Review, GitHub Copilot, Greptile, Graphite, Qodo and Bugbot, with pricing and how to choose."
+---
+
+# Best AI Code Review Tools (2026)
+
+_AI code review tools read each pull request and post likely bugs as inline comments. They differ in where they run, which Git hosts they support and how they charge._
+
+The best AI code review tool for most teams is CodeRabbit. It reviews pull requests on GitHub, GitLab, Bitbucket and Azure DevOps, and also runs in the IDE and CLI. Pick Claude Code Review if you are on a Claude Team or Enterprise plan and want a verification step before findings reach the PR. Pick GitHub Copilot code review if your team already pays for Copilot. None of them approves a merge on its own judgment by default, so a person still owns the decision, as [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review) explains.
+
+Prices and features below were checked on each vendor's own site as of December 2026. Several vendors moved from per-seat to usage-based billing this year, so check the pricing page before you budget.
+
+## The Tools Compared
+
+| Rank | Tool | How it reviews | Where it runs | Pricing (as of December 2026) | Best for |
+| --- | --- | --- | --- | --- | --- |
+| 1 | CodeRabbit | Agentic PR review, learns from feedback, pre-merge checks | GitHub, GitLab, Bitbucket, Azure DevOps, IDE, CLI | Pay per review: $1 per Carrot, 1 Carrot per Essentials review. 14-day trial. Free for public repos | Teams on any major Git host |
+| 2 | Claude Code Review | Several agents search in parallel, a verification step drops false positives, findings ranked by severity | GitHub, on Anthropic infrastructure | Token usage billed through usage credits. Team and Enterprise plans only | Claude Team and Enterprise customers |
+| 3 | GitHub Copilot code review | Reviews PRs and IDE code, can run automatically on PRs | GitHub, IDEs, Azure DevOps | Included in Pro at $10, Pro+ at $39 and Max at $100 per user/month, consumes AI credits | Teams already paying for Copilot |
+| 4 | Greptile | Builds a graph of the repo, then parallel agents review beyond the diff | GitHub, GitLab. Enterprise adds self-hosting | Free for 1 developer with 50 credits/month. Pro is $1 per credit, 1 credit per base review | Large codebases where context matters |
+| 5 | Graphite AI Reviews | Diamond flags logic, security and performance issues, custom rules in plain language | GitHub | Hobby free with limited reviews. Team $40 per user/month billed annually for unlimited reviews | Teams already on Graphite stacks |
+| 6 | Qodo | Agentic PR review, pre-PR review skills, rules system | GitHub, GitLab, Bitbucket, Azure DevOps. Enterprise adds Gerrit | Pro Team $30/month for 2,000 pooled credits. 14-day trial | Teams that need on-prem or Gerrit |
+| 7 | Bugbot | Reviews GitHub PRs from the Cursor (now Grok Build) account | GitHub | Usage-based. Average review $1.00 to $1.50 | Existing Cursor users |
+
+## 1. CodeRabbit
+
+CodeRabbit reviews pull requests after you connect your Git platform, and the same review runs in VS Code, Cursor, Windsurf and JetBrains IDEs and from a CLI. All paid plans include learnings from feedback, pre-merge checks and one-click fixes. The Advanced plan adds a security review that can block a merge. New customers pay per review in Carrots at $1 each: an Essentials review costs 1 Carrot for up to 25 files, and an Advanced review costs 3 Carrots for up to 50 files. Existing seat-based subscriptions keep their old per-developer prices.
+
+## 2. Claude Code Review
+
+Claude Code Review is Anthropic's managed reviewer for GitHub repositories, installed through the Claude GitHub App. Several agents read the diff and the surrounding code in parallel. A verification step checks each candidate finding against the code before the review posts inline comments, a summary and a check run. You tune what it flags with `REVIEW.md` and `CLAUDE.md` files, and choose a Quick, Standard or Deep review level. It has no flat price: reviews are billed on token usage through usage credits, with a monthly spend limit. Anyone on any Claude plan can run the local `/code-review` command instead, which [How to Review Code with Claude Code](/learn/how-to/claude-code-review) walks through.
+
+## 3. GitHub Copilot Code Review
+
+Copilot code review reviews pull requests on GitHub.com and code in VS Code, Visual Studio, Xcode and JetBrains IDEs. It is part of Copilot Pro, Pro+ and Max and of Business and Enterprise licenses, but not Copilot Free. Each review consumes AI credits, and GitHub estimates an average of $1.50 per review at the default Balanced level. By default its reviews do not count toward required approvals. Repository rules go in `.github/copilot-instructions.md`.
+
+## 4. Greptile
+
+Greptile indexes your repository as a graph of files, functions and dependencies, then reviews each change for its effect on code outside the diff. It learns team standards from past PR comments and from rules you write in plain English. Pricing is per credit with no seat fees: a base review is 1 credit, a deeper Plus review 3 and an Apex review 10. Self-hosting and GitHub Enterprise Server, GitLab Self-Managed and Bitbucket Data Center support are Enterprise features.
+
+## 5. Graphite AI Reviews
+
+Graphite's AI review, which its site attributes to Diamond, comments on pull requests only when it finds an issue and lets you commit a suggested fix from the PR. Custom rules can come from templates such as OWASP or a public style guide. It works only with GitHub. Unlimited AI reviews start on the Team plan. Teams that want Graphite's stacking without the bill have [other options](./best-graphite-alternatives.mdx).
+
+## 6. Qodo
+
+Qodo offers agentic PR review on GitHub, GitLab, Bitbucket and Azure DevOps, plus review skills that run before a PR exists. The Pro Team plan pools 2,000 credits across the team, which Qodo says is about 19 PR reviews. Enterprise adds on-prem and air-gapped deployment, Gerrit support and bring-your-own LLM keys. Qualified open source projects can apply for free access.
+
+## 7. Bugbot
+
+Bugbot reviews GitHub pull requests for teams that use Cursor, which now operates as Grok Build. It has no separate subscription. Reviews draw on a plan's included usage and then on-demand usage, and the average review costs $1.00 to $1.50 depending on PR size.
+
+## How to Choose an AI Code Review Tool
+
+- **You host code outside GitHub:** CodeRabbit or Qodo, which cover GitLab, Bitbucket and Azure DevOps.
+- **You already pay for an AI coding plan:** use the reviewer it includes. That is Copilot code review for Copilot, Claude Code Review for Claude Team or Enterprise, and Bugbot for Cursor.
+- **Review quality depends on code outside the diff:** Greptile, which indexes the whole repository first.
+- **Code cannot leave your network:** Qodo or Greptile Enterprise, which both self-host.
+- **Budget is per review, not per seat:** CodeRabbit, Greptile, Claude Code Review and Bugbot all bill by usage. Estimate from a pilot on a few repositories before you turn on reviews for every push.
+
+Whichever tool you pick, run tests and static checks before the AI pass, and give it a narrow job. A reviewer that posts many low-value comments trains authors to dismiss all of them. Treat a review with no findings as no evidence either way, which Anthropic's own docs also state.
+
+## Where Treq Fits
+
+Treq is not an AI review bot. It is a desktop app where coding agents work in isolated [workspaces](/docs/concepts/workspaces), and where you review their changes before a pull request exists. You comment on changed lines in the workspace diff. Treq records the file path, line context and comment body, then sends the review to the agent as structured feedback for planning or editing. When the branch has an open GitHub PR, the Review tab also shows its review threads on matching hunks. You can quote a finding from CodeRabbit or Copilot into a local comment for the agent to act on. [Changes and Reviews](/docs/concepts/changes-and-reviews) covers how that works. Local review comments stay on your machine.
+
+## Next Steps
+
+- [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and what it misses
+- [How to Review Code with Claude Code](/learn/how-to/claude-code-review): run `/code-review` on a PR in a separate worktree
+- [How to Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): a checklist for changes a coding agent wrote
+- [Code Review Workflow](/docs/tutorials/code-review-workflow): review a Treq workspace and send comments to an agent

@@ -67,3 +67,5 @@ Treq gives each branch its own workspace, so the review never runs in your worki
 - [How to use Claude Code subagents](/learn/how-to/claude-code-subagents): define a read-only reviewer that cannot edit files
 - [Fix merge conflicts from coding agents](/learn/how-to/merge-conflicts-with-coding-agents): resolve conflicts after review feedback lands
 - [Changes and reviews](/docs/concepts/changes-and-reviews): how Treq models the diff you review
+- [Best AI code review tools](/compare/best-ai-code-review-tools): compare Claude Code Review with CodeRabbit, Copilot and others
+- [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and misses

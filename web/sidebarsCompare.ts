@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
         'best-parallel-agent-tools',
         'best-graphite-alternatives',
         'best-git-worktree-managers',
+        'best-ai-code-review-tools',
         'sandbox-providers-for-coding-agents',
         'cloud-development-environments',
       ],
