@@ -3148,8 +3148,13 @@ impl TerminalPane {
     }
     let id = terminal_data::shell_pty_id(&dir, millis);
     let start = Start::Shell { dir: dir.clone() };
+    // It joins its workspace's terminals, else the end of the row.
+    let after = self.columns.iter().rposition(|c| self.column_key(c) == dir);
     let kind = Kind::Shell { dir, title: None };
     self.push_column(id.clone(), id.clone(), kind, start, cx);
+    if let Some(index) = after {
+      self.columns[index + 1..].rotate_right(1);
+    }
     self.publish(cx);
     // The new shell takes focus at the end of the row, scrolled into view.
     self.focus_column(&id, window, cx);
