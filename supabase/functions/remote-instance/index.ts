@@ -17,7 +17,7 @@
 //                    (docs/design/sandbox-provider-adapter.md §6)
 //
 // `ensure`, `wake` and `reprovision` require Pro and answer 402
-// `pro_required` otherwise (prds/billing-and-teams.md, "Enforcement").
+// `pro_required` otherwise.
 //
 // Auth: user JWT in Authorization header. Every mutating action verifies the
 // Supabase principal and that the instance (if referenced) belongs to them —

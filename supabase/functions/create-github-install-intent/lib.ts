@@ -2,8 +2,7 @@
 // runs under service-qa. index.ts verifies the user's JWT and supplies the
 // service-role store.
 //
-// Installing the GitHub App is a Pro feature (prds/billing-and-teams.md,
-// "Enforcement"), so a Free user gets 402 before any intent is written.
+// Installing the GitHub App is a Pro feature, so a Free user gets 402 before any intent is written.
 
 import {
   PRO_REQUIRED_MESSAGES,
