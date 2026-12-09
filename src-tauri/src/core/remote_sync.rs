@@ -101,10 +101,10 @@ mod tests {
     assert!(!syncing("/tmp/remote-sync-test-other"));
     drop(first);
     assert!(syncing(repo), "another sync still runs");
-    assert!(repos().contains(&repo.to_string()));
+    assert!(repos().contains(repo));
     drop(second);
     assert!(!syncing(repo));
-    assert!(!repos().contains(&repo.to_string()));
+    assert!(!repos().contains(repo));
   }
 
   #[test]
