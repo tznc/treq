@@ -1,139 +1,113 @@
 ---
 sidebar_position: 5
-description: Run Treq workspaces on a machine you manage over SSH. The UI stays local. Files, terminals, and agents run on the remote node. Feature Preview.
+description: Run Treq workspaces on a machine you manage over SSH. The window stays local. Files, terminals, and agents run on the host.
 ---
 
 # Remote SSH Workspaces
 
+_Connect Treq to a machine you run yourself and work on its repositories over SSH._
+
 :::note[Work in progress]
 
-Remote SSH is a Feature Preview. Turn **Remote SSH** on in Settings → Feature Preview. Dev builds start with the flag on. Release builds follow the shipped default until you change the switch.
+Remote SSH is a feature preview and is off in release builds. Turn **Remote SSH** on in Settings → Feature preview. Dev builds start with it on.
 
 :::
 
 Remote SSH covers machines you run yourself. For a machine that Treq creates and maintains for Pro and Team accounts, see [Cloud Workspaces](/docs/how-to/cloud-workspaces), which does not need this preview.
 
-Treq can connect to a remote development node through your existing SSH configuration so you can prepare a repository directory, clone a repository when needed, validate the remote Treq installation, inspect repository identity through the remote CLI, and run remote terminal or agent sessions from the client UI.
-
-Remote SSH mode follows a **remote-control** model: the desktop UI stays on your local machine, while the remote node remains the source of truth for repository files, `.treq` metadata, Jujutsu and Git state, workspaces, commits, conflicts, terminals, and coding-agent processes.
+The Treq window stays on your computer. The host holds the repository files, `.treq` metadata, Jujutsu and Git state, workspaces, terminals, and agent processes. Treq connects with its own SSH client and runs the `treq` CLI on the host for every read and change.
 
 ## Prerequisites
 
-Treq does **not** install software on remote nodes. Before opening a remote workspace, install and configure these tools yourself on the remote host:
+Treq installs nothing on the host. Install these yourself and put them on the login shell's `PATH`:
 
-- Treq CLI or remote helper available on `PATH`
-- `jj` for workspace and commit operations
-- `git` for cloning repositories and interacting with Git remotes
-- Any coding agents you want to run remotely, such as Claude Code, Codex, Cursor Agent from Cursor (now Grok Build), GitHub Copilot CLI, Devin, or Gemini CLI
+| Tool | Status |
+|---|---|
+| `treq` CLI | Required. Treq runs every remote command through it. |
+| Git, Jujutsu (`jj`) | Required |
+| Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin, or Gemini CLI | At least one |
+| tmux | Optional. Only for hosts set to keep terminals in tmux. |
+| GitHub CLI (`gh`) | Optional. Needed for pull requests and issues. |
 
-On the client, configure SSH in `~/.ssh/config`. Host aliases, identity files, and `ProxyJump` entries should live there. If `ssh my-host` works in a terminal, Treq can use the same host alias.
+On your computer, you need an SSH key pair in `~/.ssh`. Treq lists the `*.pub` files there and signs in with the matching private key. It does not create or upload keys, so add the public key to the host's `~/.ssh/authorized_keys` first.
 
-## Open a remote repository
+## Add an SSH host
 
-1. Choose **File → Open via SSH...** or select **Open via SSH** from the onboarding screen.
-2. Enter an SSH host alias from your SSH config.
-3. Enter the remote repository directory.
-4. If the directory does not contain a repository, enter a Git URL so Treq can clone it into that directory.
-5. Treq checks the remote environment, records the host in your recent-host list, and asks the remote Treq CLI to inspect the repository with JSON output.
+1. Choose **File → Open via SSH...** and select **Your own VM**. On the start screen you can also select the **+** next to **SSH Hosts** (**Add SSH host**).
+2. Fill in **Display name**, **Hostname or IP address**, **SSH port**, and **Username**, and pick the **SSH key**.
+3. Select **Continue**. Treq asks the host for its key and shows a SHA256 fingerprint under **Confirm host trust**.
+4. Compare the fingerprint with the output of `ssh-keygen -lf` on the host, then select **Trust and connect**.
 
-Treq combines recent hosts with aliases discovered from SSH configuration and offers them as suggestions. After a successful inspection, it stores the remote repository descriptor locally and restores the remote repository screen when the app is reopened without a local repository URL.
+Treq pins the host key. If the host later presents a different key, Treq refuses to connect.
 
-## How the client and remote node interact
+The host appears under **SSH Hosts** on the start screen. To forget it, select **Remove host…**. Nothing on the host is deleted.
 
-Remote SSH uses a layered model:
+### Fill the form from an SSH alias
 
-```text
-Local Treq UI
-  ↓ Tauri API
-SSH transport
-  ↓
-treq <command> --format=json
-  ↓
-Remote Treq core
-  ↓
-Remote JJ, Git, files and workspaces
-```
+Select **Use an explicit SSH alias for this endpoint (optional)**, enter the **Alias**, and select **Autofill from alias**. Treq reads the hostname, port, and username for that alias from `~/.ssh/config`. The alias never grants trust. You still confirm the host key.
 
-The SSH layer is intentionally generic. It establishes the connection, runs typed Treq CLI commands in non-interactive mode, separates stdout from stderr, and parses JSON. Repository behavior stays in the remote Treq CLI and core Rust functions.
+Treq rejects aliases that use `ProxyJump` or `ProxyCommand`, and it does not forward ports. The host must accept a direct SSH connection from your computer.
 
-## Current remote capabilities
+## Open a repository on the host
 
-### Host and repository setup
+1. On the start screen, select the host under **SSH Hosts**.
+2. Browse to the repository folder. The browser starts in your home directory. **Show hidden** reveals dot folders.
+3. If the folder is a repository, select **Open**.
+4. If it is not, select **Use this folder**, then do one of these:
+   - Enter a **Git URL to clone** and select **Clone repository**.
+   - Select **Initialize an empty repository in this folder**, then **Initialize repository**.
 
-The current implementation can list SSH host aliases, show remote prerequisite results, probe a remote directory for repository markers, clone a repository on the remote host, and inspect the remote repository through `treq repo inspect --format=json`. The connection screen supports explicit refresh and close actions.
+Treq saves the repository under its host on the start screen and reopens the last remote repository when you restart the app.
 
-### Repository inspection
+## Check the host's tools
 
-`treq repo inspect --repo <path> --format=json` validates the remote path, resolves repository type, and returns repository identity and initial branch/commit information. This replaces identity-only remote opening: the client should treat the CLI inspection result as the source of truth for the opened remote repository.
+Each host row has a tools button. It shows **Tools installed** or **Tools missing** and opens a checklist grouped as **Required**, **Agent CLI (install at least one)**, and **Optional**. Install anything missing on the host, then check again.
 
-### Terminal and agent sessions
+## Work in a remote repository
 
-When you start a shell or coding-agent session from the connected remote repository screen, Treq opens a local PTY whose command is an SSH invocation. The remote shell changes into the selected repository or workspace directory before launching the shell or agent. Any files created or edited by the terminal or agent are written directly on the remote filesystem.
+A remote repository opens in the normal workspace view. You can create, retarget, archive, and delete workspaces, read changes and diffs, commit, describe, split, undo, abandon, and revert commits, restore files, and push and pull.
 
-### Persistent terminals on the host
+A banner above the view shows the connection state, such as **Reconnecting…** or **Offline**, with **Reconnect** and **Refresh** links. If the connection drops during a change and Treq cannot confirm the result, it shows **Remote change could not be verified**. Select **Refresh** to read the current state.
 
-Remote terminals and agents keep running when the connection drops. When you reconnect, Treq reattaches and shows the current screen plus the last 250 lines of output.
+:::note[Work in progress]
 
-By default the Treq terminal daemon holds these sessions. The `treq` CLI starts it on the host the first time it is needed, and it stops itself a minute after the last session ends. The daemon listens on a socket in `~/.treq/pty/` that only your user can open, and opens no network port. It runs on Linux and macOS hosts.
+Some operations are not available for remote repositories yet, and Treq names them when you try. They include merging a workspace, renaming a workspace, moving changes between workspaces, stashes, conflict resolution sessions, checks and logs, review history, and repository settings. To land a remote workspace, push its branch and merge it on your hosting provider.
 
-The host's tools popover on the start screen shows what holds its terminals right now, for example **Treq daemon running (pid 4242, treq 0.3.0): 2 terminals**. To ask the host yourself, run `treq pty-remote status` there:
+:::
+
+## Terminals and agents on the host
+
+Remote terminals and agents run on the host and start in the selected repository or workspace folder. Select **Terminal** above the workspace view to start a session or reattach to a running one.
+
+Sessions keep running when the connection drops. When you reconnect, Treq reattaches and shows the current screen plus the last 250 lines of output.
+
+By default the Treq daemon holds these sessions. The `treq` CLI starts it the first time a terminal opens, and it exits a minute after the last session ends. The daemon listens on a socket in `~/.treq/pty/` that only your user can open, and opens no network port. It runs on Linux and macOS hosts.
+
+The host's tools popover shows what holds its terminals, for example **Treq daemon running (pid 4242, treq 0.5.2): 2 terminals.** To ask the host directly, run `treq pty-remote status` there:
 
 ```text
 $ treq pty-remote status
-Treq daemon: running (pid 4242, treq 0.3.0), 2 sessions
+Treq daemon: running (pid 4242, treq 0.5.2), 2 sessions
 tmux: installed, 0 Treq sessions
 ```
 
 Add `--format json` for the same report as JSON.
 
-To keep sessions in tmux instead, open the host's tools popover on the start screen and click **Use tmux…**. The host then needs tmux installed. Switching closes the terminals and agents that are running on the host.
-
-To close every Treq terminal and agent on a host, click **Reset terminals…** in the same popover. With the daemon, this also stops the daemon.
-
-## Read-only review CLI
-
-The remote CLI exposes typed JSON commands that return the same core DTOs used locally:
-
-- `treq workspace list --repo <path> --format=json`
-- `treq workspace inspect --repo <path> --workspace <id> --format=json`
-- `treq changes list --repo <path> --workspace <id> --format=json`
-- `treq changes diff --repo <path> --workspace <id> --path <file> --format=json`
-- `treq file read --repo <path> --workspace <id> --path <file> --revision working-copy --format=json`
-- `treq commits list --repo <path> --workspace <id> --format=json`
-- `treq conflicts list --repo <path> --workspace <id> --format=json`
-
-Connecting these responses to the full workspace, diff, file, commit, and conflict component tree remains follow-up UI work. Remote terminal and agent sessions operate on the remote filesystem today. The connected screen intentionally presents inspection details and an SSH-backed terminal rather than passing the remote path into local repository APIs.
-
-## Future mutation flow
-
-Workspace creation, renaming, deletion, rebasing, patch application, commits, conflict resolution, pushes, and bookmark operations should use the same CLI JSON mechanism. The local app should not duplicate Jujutsu or Git logic for remote repositories and should not pass remote paths into local filesystem APIs.
-
-## Proxy jumps and tunnels
-
-Use normal SSH config for proxy jumps and tunnels. For example:
-
-```ssh-config
-Host devbox
-  HostName devbox.internal
-  User you
-  ProxyJump bastion
-  LocalForward 8080 127.0.0.1:8080
-```
-
-Treq invokes SSH through the configured host alias and does not need to know the proxy details. If the remote workflow needs forwarded ports for a dev server, database, or agent service, define those forwards in SSH config before opening the remote repository.
-
-## Operational notes
-
-- Use stable SSH host aliases instead of raw hostnames so proxy jumps and forwarded ports stay centralized in SSH config.
-- Prefer absolute remote paths for team documentation and scripts. `~` may depend on the remote login shell.
-- Keep remote Treq, `jj`, `git`, and coding-agent versions aligned with the client workflow to avoid command output mismatches.
-- Treat remote repositories as independent from local checkouts. A local repo and `devbox:/same/path/name` have separate state and processes.
+To keep sessions in tmux instead, select **Use tmux…** in the same popover. The host then needs tmux. Switching closes the terminals and agents running on the host. **Reset terminals…** closes every Treq terminal and agent on the host and stops the daemon.
 
 ## Troubleshooting
 
-- **Connection fails**: verify `ssh <host-alias>` works outside Treq.
-- **Missing tool**: install the missing tool on the remote node and ensure it is on `PATH` for login shells.
-- **Clone fails**: confirm the remote node has network access and credentials for the Git URL.
-- **Repository inspect fails**: run `ssh <host-alias> treq repo inspect --repo <path> --format=json` and confirm stdout is valid JSON.
-- **Terminal starts in the wrong directory**: use an absolute remote path and verify that the remote shell can `cd` into it.
-- **Review data is unavailable**: ensure the relevant read-only review CLI command has been implemented before expecting the local UI to render that remote data.
+| Message | Fix |
+|---|---|
+| **Couldn't reach the host** | Check the hostname and port, and that the host accepts a direct SSH connection. Treq does not use `ProxyJump`. |
+| **Authentication failed for** user@host | Check the username, and that the host's `authorized_keys` holds the public key you picked. |
+| **host key mismatch** | The host presented a different key from the one you trusted. If you expected the change, remove the host and add it again. |
+| **Tools missing** | Install the missing tools on the host, on the login shell's `PATH`. |
+| **… is not available for remote repositories yet** | The operation runs only on local repositories for now. |
+
+## Next Steps
+
+- [Cloud Workspaces](/docs/how-to/cloud-workspaces)
+- [Workspaces](/docs/concepts/workspaces)
+- [Terminal Sessions](/docs/concepts/terminal-sessions)
+- [Customizing Settings](/docs/how-to/customizing-settings)
