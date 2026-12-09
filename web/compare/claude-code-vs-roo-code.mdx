@@ -1,20 +1,16 @@
 ---
 sidebar_position: 53
 title: Claude Code vs Roo Code (2026)
-description: Claude Code vs Roo Code in 2026. Roo Code shut down on May 15, 2026. What Claude Code offers and where Roo Code users can go.
+description: "Claude Code vs Roo Code: a paid Claude-only agent from the model vendor against a shut-down, any-model VS Code extension. Where Roo users should go."
 ---
 
 # Claude Code vs Roo Code
 
 _Roo Code shut down on May 15, 2026, so the comparison is now Claude Code against Roo Code's successors. Claude Code is a paid agent for Claude models. Cline and Zoo Code are free editor agents for any model._
 
-Claude Code and Roo Code were both [coding agents](/learn/concepts/ai-engineering/coding-agents) that edit files and run commands. Claude Code is Anthropic's agent and runs in the terminal, VS Code, JetBrains, a desktop app and the web. Roo Code was an Apache 2.0 editor extension, forked from Cline, with Code, Architect, Ask, Debug and custom modes. Facts on this page were checked against each project's docs, pricing page and repository as of December 4, 2026.
+Claude Code and Roo Code were both [coding agents](/learn/concepts/ai-engineering/coding-agents), built on opposite bets. Claude Code comes from the model vendor: it runs only Claude models and bills through a Claude plan or the Anthropic API. Roo Code was a free extension that sent requests to whatever provider you configured, Anthropic included. Facts on this page were checked against each project's docs, pricing page and repository as of December 4, 2026.
 
-## What Happened to Roo Code
-
-The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." The last release is v3.54.0. The notice points users to Zoo Code, a community fork, and to Cline. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that answers chat requests with pull requests.
-
-An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+Roo Code shut down on May 15, 2026, and its repository is archived. It will not pick up new Claude models or Anthropic API changes. [What happened to Roo Code](./cline-vs-roo-code.mdx#what-happened-to-roo-code) covers the shutdown and the projects that replace it.
 
 ## Decision Table
 
@@ -49,16 +45,15 @@ Roo Code's Architect mode maps to Claude Code's `plan` mode, which reads the cod
 
 Claude Code starts in `auto` mode on version 2.1.283 and later, where a classifier reviews actions instead of you. Its optional sandbox limits what shell commands can write and routes network traffic through a proxy that checks each host against an allowlist.
 
-## Moving From Roo Code to Cline or Zoo Code
+## If You Want to Keep Your Own Keys
 
-If you want to keep a free agent with your own model keys, pick Cline or Zoo Code. Zoo Code keeps Roo Code's approach and publishes a Roo to Zoo migration guide. Its team includes former Roo Code contributors. Cline is the upstream project, with Plan and Act modes, checkpoints after each tool use, and a CLI. [Cline vs Roo Code](./cline-vs-roo-code.mdx) compares the two replacements in detail.
+Claude Code does not accept other vendors' models. If you used Roo Code to switch between Claude, GPT and local models, or to pay per token with no subscription, Claude Code changes that. Cline and Zoo Code keep Roo Code's any-provider model and stay free. [Cline vs Roo Code](./cline-vs-roo-code.mdx) compares the two.
 
 ## When to Pick Which
 
 - **Pick Claude Code** if you use Claude models, want an agent that runs in the terminal and your editor, or want an optional OS sandbox.
 - **Pick Cline** if you want a free, maintained agent for any model with approvals before each step.
 - **Pick Zoo Code** if your team depends on Roo Code's custom modes.
-- **Do not stay on Roo Code.** It receives no updates.
 
 ## Alternatives
 
