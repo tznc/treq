@@ -69,3 +69,4 @@ Treq gives each branch its own workspace, so the review never runs in your worki
 - [Changes and reviews](/docs/concepts/changes-and-reviews): how Treq models the diff you review
 - [Best AI code review tools](/compare/best-ai-code-review-tools): compare Claude Code Review with CodeRabbit, Copilot and others
 - [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and misses
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page
