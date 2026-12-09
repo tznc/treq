@@ -1386,6 +1386,12 @@ function TeamTab({
     if (m.user_id === userId && m.organizations) orgs.set(m.org_id, m.organizations);
   }
 
+  // Without a team or an invite, an account an admin has not flagged sees
+  // only the contact card, not the Teams section.
+  if (data !== null && !data.canOwnTeam && orgs.size === 0 && !inviteToken) {
+    return <ContactTeamCard />;
+  }
+
   return (
     <section aria-labelledby="team-heading">
       <div style={styles.sectionHeader}>

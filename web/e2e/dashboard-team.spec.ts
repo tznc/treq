@@ -639,19 +639,20 @@ test.describe('Dashboard team tab', () => {
     await close();
   });
 
-  test('an account that cannot own a team is asked to contact us instead of buying Team', async ({
+  test('an account without a team that cannot own one sees only the contact card', async ({
     browser,
   }) => {
     const team = emptyTeam();
     team.profiles[0]!.can_own_team = false;
     const { page, close } = await openTeamTab(browser, team);
-    const card = teamSection(page).getByRole('region', { name: 'Need team features?' });
+    const card = page.getByRole('region', { name: 'Need team features?' });
     await expect(card.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
       'href',
       'mailto:support@treq.dev',
     );
-    await expect(teamSection(page).getByRole('region', { name: 'Get Team' })).toHaveCount(0);
-    await expect(teamSection(page).getByRole('button', { name: 'Create organization' })).toHaveCount(0);
+    await expect(teamSection(page)).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Team plan' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Get Team' })).toHaveCount(0);
     await close();
   });
 
