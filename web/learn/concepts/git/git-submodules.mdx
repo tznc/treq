@@ -90,7 +90,7 @@ Treat the gitlink as the contract between repositories. The superproject history
 
 Detached `HEAD` is intentional for that pin. If you need to change the submodule, check out a branch inside it before you commit. Commits made on a detached `HEAD` are easy to lose on the next `git submodule update` unless a branch or remote ref still points at them.
 
-Submodules and [worktrees](./git-worktrees.mdx) solve different isolation problems. A worktree adds another checkout of the same repository. A submodule nests a different repository and versions it by commit. A new worktree of a superproject starts with empty submodule directories and clones its own copy of each submodule. [Git worktrees and submodules](./git-worktrees.mdx#git-worktrees-and-submodules) shows the setup commands. Use [clones](./git-worktrees-vs-clones.mdx) when you need fully separate remotes and config without nesting. Use submodules when one project must pin another project's history in-tree.
+Submodules and [worktrees](./git-worktrees.mdx) solve different isolation problems. A worktree adds another checkout of the same repository. A submodule nests a different repository and versions it by commit. A new worktree of a superproject starts with empty submodule directories and clones its own copy of each submodule. [Git worktrees and submodules](./git-worktrees.mdx#do-git-worktrees-work-with-submodules) shows the setup commands. Use [clones](./git-worktrees-vs-clones.mdx) when you need fully separate remotes and config without nesting. Use submodules when one project must pin another project's history in-tree.
 
 Keep `.gitmodules` and the staged gitlink hashes in sync during review. A parent commit that updates only one of those two records is hard to reason about later.
 
