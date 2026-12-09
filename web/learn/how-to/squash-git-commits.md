@@ -163,4 +163,4 @@ When you merge a [Treq workspace](/docs/concepts/workspaces#merging-workspaces),
 
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): when squash, merge and rebase each fit
 - [What are Stacked PRs?](/learn/concepts/git/stacked-prs): keep changes small enough that each PR squashes to one clear commit
-- [Recover a Deleted Git Branch](./recover-deleted-git-branch.md): find commits again after a reset or delete
+- [Restore a Deleted Branch](/learn/answers/git/github-restore-deleted-branch): find commits again after a reset or delete

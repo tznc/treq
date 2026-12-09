@@ -78,7 +78,7 @@ git reflog
 git branch feature/login abc1234
 ```
 
-Deletion removes the name under `.git/refs/heads/`. It does not remove the commits. The `HEAD` reflog keeps tip hashes from earlier checkouts, so you can [recreate the branch](/learn/how-to/recover-deleted-git-branch) while those entries and objects remain.
+Deletion removes the name under `.git/refs/heads/`. It does not remove the commits. The `HEAD` reflog keeps tip hashes from earlier checkouts, so you can [recreate the branch](/learn/answers/git/github-restore-deleted-branch) while those entries and objects remain.
 
 Use `ORIG_HEAD` when you know the last rewrite was the mistake:
 
@@ -125,7 +125,7 @@ Do that only after you have rotated credentials and confirmed no remaining local
 ## Next Steps
 
 - [Discarding Changes](/docs/how-to/discarding-changes): Treq toast undo for discarded working-copy edits
-- [Recover a Deleted Git Branch](/learn/how-to/recover-deleted-git-branch): recreate a deleted branch from a `HEAD` reflog tip
+- [Restore a Deleted Branch](/learn/answers/git/github-restore-deleted-branch): recreate a deleted branch from a `HEAD` reflog tip
 - [What is Version Control?](./version-control.mdx): review commits, branches, and recovery basics
 - [Merge vs Rebase](./merge-vs-rebase.mdx): understand rewrite operations that move refs
 - [Cherry-pick vs Rebase](./cherry-pick-vs-rebase.mdx): compare selective replay with branch rewriting

@@ -51,6 +51,12 @@ test('retired AI-assisted stacked PRs page redirects to the concept page', () =>
   }
 });
 
+test('merged deleted-branch guide redirects to the restore answer', () => {
+  for (const from of ['/learn/how-to/recover-deleted-git-branch/', '/learn/how-to/recover-deleted-git-branch']) {
+    expect(rules).toContainEqual([from, '/learn/answers/git/github-restore-deleted-branch/', '301']);
+  }
+});
+
 test.each(moved)('%s -> %s (%s) targets a live page and shadows none', (from, to) => {
   expect(routes.has(to)).toBe(true);
   expect(routes.has(from.endsWith('/') ? from : `${from}/`)).toBe(false);
