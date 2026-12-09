@@ -13,7 +13,7 @@ _`git cherry-pick` copies the change from a commit you name onto the branch you 
 
 You use it when one commit belongs on a second branch but the rest of its source branch does not. The classic case is a bug fix on `main` that a release branch also needs. Every example on this page was run against Git 2.43.
 
-## Introduction
+## How does git cherry-pick work?
 
 A Git commit stores a snapshot and a pointer to its parent. Cherry-pick takes the difference between a commit and its parent, applies that difference to `HEAD`, and records the result as a new commit. The source commit and its branch stay exactly as they were.
 
@@ -24,7 +24,7 @@ A Git commit stores a snapshot and a pointer to its parent. Cherry-pick takes th
 
 The new commit has a different object ID because its parent is different. Git keeps the original author and message, and records you as the committer. Read [What is Version Control?](./version-control.mdx) if commit IDs and parents are new to you.
 
-## Syntax
+## How do you cherry-pick a commit or a range?
 
 Switch to the branch that should receive the change, then name the commit:
 
@@ -48,7 +48,7 @@ A range uses the same `A..B` notation as `git log`. It applies every commit reac
 
 Check the range with `git log --oneline A^..B` before you apply it, so you know which commits you are about to copy.
 
-## Useful Options
+## Which git cherry-pick options should you know?
 
 | Option | Effect |
 | --- | --- |
@@ -63,7 +63,7 @@ Use `-n` to fold several commits into one. `git cherry-pick -n a3f9c12 7be41d0` 
 
 Git refuses a merge commit without `-m` and reports `commit <id> is a merge but no -m option was given`. `-m 1` applies the changes the merge brought in relative to its first parent, which is usually the branch that was merged into.
 
-## Resolving Conflicts
+## How do you resolve a cherry-pick conflict?
 
 A conflict means the change does not apply cleanly to the destination branch, usually because the surrounding lines differ there. Git stops and prints:
 
@@ -88,7 +88,7 @@ git cherry-pick --abort
 
 `--skip` also handles a commit whose change is already on the branch. Git reports that the cherry-pick is now empty, and `--skip` moves past it. If the same conflict keeps coming back across release branches, turn on [Git rerere](./git-rerere.mdx) so Git reuses your earlier resolution. The [zdiff3 conflict style](./zdiff3.mdx) shows the original lines inside each conflict, which makes the resolution easier to read.
 
-## When to Use Cherry-pick
+## When should you use git cherry-pick?
 
 Cherry-pick fits a change that stands on its own:
 
