@@ -2,7 +2,10 @@
 //! system prompt, filesystem settings and skills, wrapped so its temp files
 //! are removed and Treq hears when it exits.
 
-use super::agent_cli::{write_agent_cli_files, write_agent_task_file, AgentCliFiles};
+use super::agent_cli::{
+  review_skill_md, write_agent_cli_files, write_agent_start_script, write_agent_task_file,
+  AgentCliFiles,
+};
 use super::remote::shell_quote;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -28,6 +31,15 @@ pub struct AgentPaths<'a> {
   pub repo_instructions: Option<&'a str>,
   /// Instructions from the session's profile mode.
   pub mode_instructions: Option<&'a str>,
+  /// Set for an AI review session, which loads the treq-review skill.
+  pub review: Option<Review<'a>>,
+}
+
+/// What an AI review session adds to the treq-review skill.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Review<'a> {
+  /// The repository's review instructions (its `review_prompt` setting).
+  pub instructions: Option<&'a str>,
 }
 
 /// What a project adds to its agents (`core::projects`).
@@ -72,6 +84,8 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
       format!("Your current working directory and direct filesystem scope is {workspace}."),
       format!("The Treq home repository is {}.", paths.repo_path),
       "The home repository and sibling workspaces are outside your direct filesystem scope.".into(),
+      "This workspace has no `.git` folder, so `git` here reads and writes the home repository: never run `git`.".into(),
+      "Use `treq st` for status, `treq diff` for the diff (`treq diff --stat` for a summary), and `jj log`, `jj show` and `jj file annotate` for history.".into(),
     ],
     None => vec![
       "You are operating in the Treq home repository.".into(),
@@ -85,8 +99,8 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
     [
       "You may freely read and write files within this directory and its descendants.",
       "Do not directly read, write, edit, or delete files outside this directory.",
-      "A Treq skill named treq is loaded automatically for this session.",
-      "Follow it for the treq CLI, workspaces, sending files to the user, and commits.",
+      "A Treq skill named treq is available in this session.",
+      "Invoke it before you use the treq CLI, check status or diffs, create workspaces, send files to the user, or commit.",
       "You may run treq CLI commands even when they create or manage workspaces outside the current working directory.",
     ]
     .map(String::from),
@@ -99,7 +113,7 @@ pub fn system_prompt(paths: &AgentPaths<'_>) -> String {
     parts.extend(
       [
         "You may read files in supporting repositories but must not write to them directly.",
-        "To change a supporting repository, create a workspace in it with `treq add -r <repo> <branch>` and start a scoped agent there with `treq agent start -r <repo> <branch> \"<prompt>\"`.",
+        "To change a supporting repository, create a workspace in it with `treq add -r <repo> <branch>`, which prints the branch it created (with a random suffix), and start a scoped agent there with `treq agent start -r <repo> <created-branch> \"<prompt>\"`.",
         "Check its progress with `treq st -r <repo> <branch>`.",
       ]
       .map(String::from),
@@ -173,6 +187,30 @@ fn add_allow_rules(settings: &mut Map<String, Value>, rules: &[&str]) {
           allow.push(json!(rule));
         }
       }
+    }
+  }
+}
+
+const GIT_IN_WORKSPACE_NOTE: &str = "This Treq workspace has no `.git` folder, so `git` here reads and changes the home repository, not this workspace. Use `treq st` instead of `git status`, and `treq diff` (`--stat` for a summary) instead of `git diff`.";
+
+/// Adds a Claude hook that, when a Bash call runs `git`, tells the agent what
+/// to run instead. It adds context only: the call still runs.
+fn add_git_hook(settings: &mut Map<String, Value>) {
+  let output = json!({ "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "additionalContext": GIT_IN_WORKSPACE_NOTE,
+  }});
+  let hook = json!({
+    "matcher": "Bash",
+    "hooks": [{
+      "type": "command",
+      "if": "Bash(git *)",
+      "command": format!("echo {}", shell_quote(&output.to_string())),
+    }],
+  });
+  if let Value::Object(hooks) = settings.entry("hooks").or_insert_with(|| json!({})) {
+    if let Value::Array(pre_tool_use) = hooks.entry("PreToolUse").or_insert_with(|| json!([])) {
+      pre_tool_use.push(hook);
     }
   }
 }
@@ -323,8 +361,14 @@ pub fn build_auto_command(
       } else {
         "auto_edit"
       };
+      // Gemini takes no effort at launch: only a mode's model applies.
+      let model = options
+        .model
+        .filter(|m| !m.is_empty())
+        .map(|m| format!(" -m {}", shell_quote(m)))
+        .unwrap_or_default();
       format!(
-        "gemini --approval-mode {mode} --allowed-tools 'run_shell_command(gh pr diff)' -i \"{}\"",
+        "gemini{model} --approval-mode {mode} --allowed-tools 'run_shell_command(gh pr diff)' -i \"{}\"",
         shell_cat(&files.prompt_path)
       )
     }
@@ -354,6 +398,10 @@ pub fn build_auto_command(
         .as_deref()
         .ok_or("Claude auto-command requires a settings file path")?;
       command.push_str(&format!(" --settings {}", shell_quote(settings)));
+      if files.claude_skill_path.is_none() {
+        // No workspace copy: let Claude load and read the bundled one.
+        command.push_str(&format!(" --add-dir {}", shell_quote(&files.skill_dir)));
+      }
       command.push_str(&format!(
         " --append-system-prompt-file {}",
         shell_quote(&files.prompt_path)
@@ -366,7 +414,8 @@ pub fn build_auto_command(
   let exports: String = options
     .env
     .iter()
-    .map(|(key, value)| format!("export {key}={}; ", shell_quote(value)))
+    // Each value is a profile's config dir; Codex won't start without it.
+    .map(|(key, value)| format!("export {key}={}; mkdir -p \"${key}\"; ", shell_quote(value)))
     .collect();
   command = format!(
     "( trap \"rm -rf {}\" EXIT; {exports}{}{command} ); {NOTIFY_ON_AGENT_EXIT}",
@@ -418,19 +467,24 @@ pub fn prepare_auto_command(
           Value::Object(map) => Some(map),
           _ => None,
         });
-      let merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      let mut merged = merge_claude_local_settings(existing, claude_filesystem_settings(paths));
+      if let (Some(_), Value::Object(settings)) = (paths.workspace_path, &mut merged) {
+        add_git_hook(settings);
+      }
       let json = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
       (system, Some(json))
     }
     _ => (system, None),
   };
 
+  let review_skill = paths.review.map(|r| review_skill_md(r.instructions));
+  let review_skill = review_skill.as_deref();
   let mut skipped_project_skills = false;
-  let files = match write_agent_cli_files(&prompt, settings.as_deref(), Some(cwd)) {
+  let files = match write_agent_cli_files(&prompt, settings.as_deref(), Some(cwd), review_skill) {
     Ok(files) => files,
     Err(_) => {
       skipped_project_skills = true;
-      write_agent_cli_files(&prompt, settings.as_deref(), None)?
+      write_agent_cli_files(&prompt, settings.as_deref(), None, review_skill)?
     }
   };
   let pending_prompt = if matches!(options.agent, "cursor" | "devin" | "gemini") {
@@ -459,6 +513,11 @@ pub fn prepare_auto_command(
     },
     &files,
   )?;
+  // Sourced, so it runs in the user's shell as if typed; the trap removes it.
+  let command = format!(
+    ". {}",
+    shell_quote(&write_agent_start_script(&files.dir, &command)?)
+  );
   Ok(Prepared {
     command,
     file_paths,
@@ -501,6 +560,16 @@ mod tests {
         Err(_) => vec![p.clone()],
       })
       .collect()
+  }
+
+  /// The full command the typed line sources from the launch's temp dir.
+  fn script(prepared: &Prepared) -> String {
+    let path = Path::new(&prepared.file_paths[0]).join("start.sh");
+    assert_eq!(
+      prepared.command,
+      format!(". {}", shell_quote(path.to_str().unwrap()))
+    );
+    std::fs::read_to_string(path).unwrap()
   }
 
   fn opts(agent: &str) -> AutoCommand<'_> {
@@ -571,6 +640,27 @@ mod tests {
   }
 
   #[test]
+  fn a_mode_sets_geminis_model() {
+    let command = build_auto_command(
+      &AutoCommand {
+        model: Some("gemini-3-pro-preview"),
+        // Gemini takes no effort at launch.
+        effort: Some("high"),
+        ..opts("gemini")
+      },
+      &files(),
+    )
+    .unwrap();
+    assert!(
+      command.contains("gemini -m 'gemini-3-pro-preview' --approval-mode auto_edit "),
+      "{command}"
+    );
+    assert!(!command.contains("high"));
+    let plain = build_auto_command(&opts("gemini"), &files()).unwrap();
+    assert!(plain.contains("gemini --approval-mode"), "{plain}");
+  }
+
+  #[test]
   fn exports_profile_env_inside_the_agent_subshell() {
     let env = [("CLAUDE_CONFIG_DIR".to_string(), "/data/it's".to_string())];
     let command = build_auto_command(
@@ -581,7 +671,8 @@ mod tests {
       &files(),
     )
     .unwrap();
-    let export = "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; claude ";
+    let export =
+      "export CLAUDE_CONFIG_DIR='/data/it'\\''s'; mkdir -p \"$CLAUDE_CONFIG_DIR\"; claude ";
     assert!(command.contains(export), "{command}");
     // Inside the subshell, so the terminal's own shell keeps its config.
     assert!(command.find(" EXIT; ").unwrap() < command.find(export).unwrap());
@@ -612,15 +703,34 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("You are operating inside a Treq workspace."));
     assert!(prompt.contains(
       "Your current working directory and direct filesystem scope is /repos/treq/.treq/workspaces/fix-parser."
     ));
     assert!(prompt.contains("The Treq home repository is /repos/treq."));
-    assert!(prompt.contains("A Treq skill named treq is loaded automatically for this session."));
+    assert!(prompt.contains("Invoke it before you use the treq CLI, check status or diffs"));
     assert!(!prompt.contains('\n'));
     assert!(!prompt.contains("Supporting repositories"));
+  }
+
+  /// A jj workspace has no `.git`, so `git` there reads the home repo.
+  #[test]
+  fn workspace_prompt_forbids_git_and_names_the_treq_commands() {
+    let prompt = system_prompt(&AgentPaths {
+      workspace_path: Some("/repos/treq/.treq/workspaces/fix-parser"),
+      repo_path: "/repos/treq",
+      supporting_repo_paths: NONE,
+      project: None,
+      app_instructions: None,
+      repo_instructions: None,
+      mode_instructions: None,
+      review: None,
+    });
+    assert!(prompt.contains("never run `git`"), "{prompt}");
+    assert!(prompt.contains("`treq st`"), "{prompt}");
+    assert!(prompt.contains("`treq diff`"), "{prompt}");
   }
 
   #[test]
@@ -634,11 +744,14 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("You are operating in the Treq home repository."));
     assert!(!prompt.contains("sibling workspaces"));
+    // The home repository is a real Git checkout.
+    assert!(!prompt.contains("never run `git`"));
     assert!(prompt.contains("Supporting repositories: /repos/api, /repos/web."));
-    assert!(prompt.contains("treq agent start -r <repo> <branch> \"<prompt>\""));
+    assert!(prompt.contains("treq agent start -r <repo> <created-branch> \"<prompt>\""));
   }
 
   #[test]
@@ -653,6 +766,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       }),
       json!({
         "denyRead": ["/repos/app"],
@@ -669,6 +783,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       }),
       json!({ "allowRead": ["/repos/app"], "allowWrite": ["/repos/app"] })
     );
@@ -693,6 +808,7 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("Treq project \"Checkout\""));
     assert!(prompt.contains("treq project status"));
@@ -712,6 +828,7 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(!prompt.contains("Treq project"));
     assert!(!prompt.contains("treq project status"));
@@ -729,6 +846,7 @@ mod tests {
       app_instructions: Some("Be terse.\nPrefer TDD."),
       repo_instructions: Some("Use cargo nextest."),
       mode_instructions: Some("Think it\nthrough."),
+      review: None,
     });
     let app = prompt
       .find("Application instructions: Be terse. Prefer TDD.")
@@ -752,6 +870,7 @@ mod tests {
       app_instructions: Some(" \n "),
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(!prompt.contains("Application instructions"));
     assert!(!prompt.contains("Repository instructions"));
@@ -772,6 +891,7 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     });
     assert!(prompt.contains("Treq project \"Checkout\""));
     assert!(!prompt.contains("Project instructions"));
@@ -815,6 +935,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       },
       &opts("claude"),
     )
@@ -856,6 +977,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       }),
       json!({ "allowRead": ["/repos/app", "/docs/style.md"], "allowWrite": ["/repos/app"] })
     );
@@ -905,6 +1027,21 @@ mod tests {
   }
 
   #[test]
+  fn adds_bundled_skill_dir_for_claude_only_without_project_skill() {
+    let fallback = build_auto_command(&opts("claude"), &files()).unwrap();
+    assert!(fallback.contains(" --add-dir '/tmp/treq-agent-1/skills'"));
+    let installed = build_auto_command(
+      &opts("claude"),
+      &AgentCliFiles {
+        claude_skill_path: Some("/ws/.claude/skills/treq".into()),
+        ..files()
+      },
+    )
+    .unwrap();
+    assert!(!installed.contains("--add-dir"));
+  }
+
+  #[test]
   fn points_claude_at_its_settings_and_prompt_files() {
     let files = AgentCliFiles {
       claude_skill_path: Some("/ws/.claude/skills/treq".into()),
@@ -933,14 +1070,14 @@ mod tests {
     )
     .unwrap();
     assert!(plan.contains("--permission-mode plan --model='opus'"));
-    assert!(build_auto_command(
+    build_auto_command(
       &opts("claude"),
       &AgentCliFiles {
         settings_path: None,
         ..files
-      }
+      },
     )
-    .is_err());
+    .unwrap_err();
   }
 
   #[test]
@@ -1031,6 +1168,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some("hi"),
@@ -1038,13 +1176,65 @@ mod tests {
       },
     )
     .unwrap();
-    assert!(prepared.command.contains(TASK_ARG));
-    assert!(!prepared.command.contains("hi'"));
+    let command = script(&prepared);
+    assert!(command.contains(TASK_ARG));
+    assert!(!command.contains("hi'"));
     let files = launch_files(&prepared);
     let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
     let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
     assert_eq!(written["extra"], 1);
     assert!(written.get("sandbox").is_none());
+    // The home repository is a Git checkout, so it gets no git hook.
+    assert!(written.get("hooks").is_none());
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+  }
+
+  /// A workspace has no `.git`, so `git` there reads the home repository.
+  #[test]
+  fn workspace_claude_settings_add_a_git_hook_after_local_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+    std::fs::write(
+      dir.path().join(".claude/settings.local.json"),
+      r#"{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}]}}"#,
+    )
+    .unwrap();
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: Some(cwd),
+        repo_path: "/repos/app",
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &opts("claude"),
+    )
+    .unwrap();
+    let files = launch_files(&prepared);
+    let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    let pre_tool_use = &written["hooks"]["PreToolUse"];
+    assert_eq!(pre_tool_use[0], json!({ "matcher": "Edit", "hooks": [] }));
+    assert_eq!(pre_tool_use[1]["matcher"], "Bash");
+    let hook = &pre_tool_use[1]["hooks"][0];
+    assert_eq!(hook["if"], "Bash(git *)");
+    let run = std::process::Command::new("sh")
+      .args(["-c", hook["command"].as_str().unwrap()])
+      .output()
+      .unwrap();
+    let output: Value = serde_json::from_slice(&run.stdout).unwrap();
+    let output = &output["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    let note = output["additionalContext"].as_str().unwrap();
+    assert!(note.contains("`treq diff`"), "{note}");
+    // jj may not be installed, so the note names only treq.
+    assert!(!note.contains("jj"), "{note}");
+    // Context only: the git call still goes through the normal permission flow.
+    assert!(output.get("permissionDecision").is_none());
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
   }
 
@@ -1064,6 +1254,7 @@ mod tests {
       app_instructions: None,
       repo_instructions: None,
       mode_instructions: None,
+      review: None,
     };
     for _ in 0..2 {
       let prepared = prepare_auto_command(&paths, &opts("codex")).unwrap();
@@ -1093,6 +1284,7 @@ mod tests {
           app_instructions: None,
           repo_instructions: None,
           mode_instructions: None,
+          review: None,
         },
         &AutoCommand {
           pending_prompt: Some(&task),
@@ -1105,24 +1297,22 @@ mod tests {
         "{agent}: {}",
         prepared.command
       );
+      let command = script(&prepared);
       let files = launch_files(&prepared);
       let task_file = files
         .iter()
         .find(|p| std::fs::read_to_string(p).ok().as_deref() == Some(task.as_str()))
         .unwrap_or_else(|| panic!("{agent}: no file holds the task"));
       assert!(
-        prepared.command.contains(&format!(
+        command.contains(&format!(
           "treq_task=$(cat -- {}; printf .); ",
           shell_quote(task_file)
         )),
-        "{agent}: {}",
-        prepared.command
+        "{agent}: {command}"
       );
-      assert!(prepared.command.contains(TASK_ARG), "{agent}");
-      assert!(prepared
-        .command
-        .contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
-      assert!(prepared.command.contains(&shell_quote(task_file)));
+      assert!(command.contains(TASK_ARG), "{agent}");
+      assert!(command.contains(&format!("rm -rf {}", shell_quote(&prepared.file_paths[0]))));
+      assert!(command.contains(&shell_quote(task_file)));
       #[cfg(unix)]
       for (path, expected) in [(task_file, 0o600), (&prepared.file_paths[0], 0o700)] {
         use std::os::unix::fs::PermissionsExt;
@@ -1131,6 +1321,45 @@ mod tests {
       }
       super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
     }
+  }
+
+  /// Long workspace paths, a profile's config dir and the treq bin dir all
+  /// ride in the command; none of them may push the typed line past 1024.
+  #[test]
+  fn keeps_the_typed_command_short_with_long_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("w".repeat(200)).join("x".repeat(200));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let env = [("CLAUDE_CONFIG_DIR".to_string(), "c".repeat(300))];
+    let bin = "b".repeat(300);
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: workspace.to_str(),
+        repo_path: dir.path().to_str().unwrap(),
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &AutoCommand {
+        pending_prompt: Some("fix the bug"),
+        treq_bin_dir: Some(&bin),
+        env: &env,
+        model: Some("opus"),
+        effort: Some("medium"),
+        ..opts("claude")
+      },
+    )
+    .unwrap();
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+    assert!(
+      prepared.command.len() < 256,
+      "{}: {}",
+      prepared.command.len(),
+      prepared.command
+    );
   }
 
   /// The typed `trap` names each temp path, and macOS's `$TMPDIR` is long, so
@@ -1147,6 +1376,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some("fix the bug"),
@@ -1154,7 +1384,8 @@ mod tests {
       },
     )
     .unwrap();
-    let temp = std::env::temp_dir();
+    // Launch paths resolve symlinks: macOS's `/var` is `/private/var`.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
     let in_temp = prepared
       .file_paths
       .iter()
@@ -1162,6 +1393,47 @@ mod tests {
       .count();
     super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
     assert_eq!(in_temp, 1, "{:?}", prepared.file_paths);
+  }
+
+  #[test]
+  fn points_a_review_session_at_the_review_skill_with_repository_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = |review: Option<Review<'_>>| {
+      let prepared = prepare_auto_command(
+        &AgentPaths {
+          workspace_path: None,
+          repo_path: dir.path().to_str().unwrap(),
+          supporting_repo_paths: NONE,
+          project: None,
+          app_instructions: None,
+          repo_instructions: None,
+          mode_instructions: None,
+          review,
+        },
+        &opts("claude"),
+      )
+      .unwrap();
+      let temp = Path::new(&prepared.file_paths[0]);
+      let read = |p: &str| std::fs::read_to_string(temp.join(p)).ok();
+      let texts = (
+        read("prompt.txt").unwrap(),
+        read("skills/skills/treq-review/SKILL.md"),
+      );
+      super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+      texts
+    };
+
+    let (prompt, skill) = launch(Some(Review {
+      instructions: Some("Flag N+1 queries."),
+    }));
+    assert!(prompt.contains("load the treq-review skill"), "{prompt}");
+    let skill = skill.expect("a review session gets the review skill");
+    assert!(skill.contains("name: treq-review"));
+    assert!(skill.ends_with("Flag N+1 queries.\n"), "{skill}");
+
+    let (prompt, skill) = launch(None);
+    assert!(!prompt.contains("treq-review"), "{prompt}");
+    assert!(skill.is_none());
   }
 
   #[test]
@@ -1177,6 +1449,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       },
       &opts("claude"),
     )
@@ -1202,6 +1475,7 @@ mod tests {
         app_instructions: None,
         repo_instructions: None,
         mode_instructions: None,
+        review: None,
       },
       &AutoCommand {
         pending_prompt: Some(prompt),
@@ -1296,7 +1570,7 @@ mod tests {
       .unwrap();
 
     crate::test_repo::wait_until(Duration::from_secs(10), || out.exists());
-    child.kill().ok();
+    child.kill().expect("kill the shell");
     std::fs::read(&out)
       .ok()
       .map(|b| String::from_utf8(b).unwrap())

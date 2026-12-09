@@ -146,6 +146,9 @@ pub struct WorkspaceStatus {
   pub dag_nodes: Vec<WorkspaceNode>,
   pub conflicted_workspace_ids: Vec<i64>,
   pub commits_ahead_of_target: Vec<WorkspaceCommit>,
+  /// How the stack would merge with the target's current tip; `None` when unknown.
+  #[serde(default)]
+  pub target_merge: Option<jj::JjTargetMergeStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -186,6 +189,9 @@ pub struct WorkspaceMetadata {
   pub tracker_item_url: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub tracker_item_title: Option<String>,
+  /// Create a new branch under exactly this name, without the random suffix.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub exact_branch: bool,
 }
 
 /// Parse the creation metadata JSON callers send.
@@ -454,12 +460,15 @@ pub fn parse_hunk_spec(raw: &str) -> Result<HunkSpec, String> {
   let (start, end) = range
     .split_once('-')
     .ok_or_else(|| format!("Invalid hunk spec '{}': expected start-end", raw))?;
-  let start_line = start
-    .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': start line is not a number", raw))?;
+  let start_line = start.parse::<usize>().map_err(|e| {
+    format!(
+      "Invalid hunk spec '{}': start line is not a number: {e}",
+      raw
+    )
+  })?;
   let end_line = end
     .parse::<usize>()
-    .map_err(|_| format!("Invalid hunk spec '{}': end line is not a number", raw))?;
+    .map_err(|e| format!("Invalid hunk spec '{}': end line is not a number: {e}", raw))?;
   if start_line == 0 || end_line == 0 {
     return Err(format!(
       "Invalid hunk spec '{}': line numbers must be >= 1",
@@ -522,6 +531,21 @@ pub fn parse_included_copy_files(raw: Option<&str>) -> Option<Vec<String>> {
   })
 }
 
+/// The branch a workspace for `requested` gets: an existing branch keeps its
+/// name; a new one gets a random suffix (see [`super::branch_names`]).
+pub fn resolve_new_branch_name(repo_path: &str, requested: &str) -> Result<String, String> {
+  let repo =
+    jj::WorkspaceRepo::load(repo_path).map_err(|e| format!("Failed to get branches: {e}"))?;
+  if repo.is_branch_anywhere(requested) {
+    return Ok(requested.to_string());
+  }
+  Ok(super::branch_names::unique_branch_name(
+    requested,
+    |name| repo.is_branch_anywhere(name),
+    &super::branch_names::random_suffix(),
+  ))
+}
+
 /// Creates a workspace the way the app and the CLI both expect: jj workspace,
 /// DB row, title, and the flag that triggers a rebase on first view.
 pub fn create_new_workspace(
@@ -531,9 +555,14 @@ pub fn create_new_workspace(
   metadata: WorkspaceMetadata,
   included_copy_files: Option<Vec<String>>,
 ) -> Result<local_db::Workspace, String> {
+  let branch_name = if metadata.exact_branch {
+    branch_name.to_string()
+  } else {
+    resolve_new_branch_name(repo_path, branch_name)?
+  };
   let workspace = create_workspace_with_symlinked_dirs(
     repo_path,
-    branch_name,
+    &branch_name,
     metadata.description,
     metadata.moved_files,
     source_branch,
@@ -1765,6 +1794,7 @@ pub fn workspace_status(
       dag_nodes: Vec::new(),
       conflicted_workspace_ids: Vec::new(),
       commits_ahead_of_target: Vec::new(),
+      target_merge: None,
     });
   };
 
@@ -1845,6 +1875,11 @@ pub fn workspace_status(
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
     || !conflicted_files.is_empty();
 
+  // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
+  let target_merge = (!conflict_target.is_empty())
+    .then(|| jj::jj_trial_merge_with_target(workspace_path_str, &conflict_target).ok())
+    .flatten();
+
   let commits_ahead_count = commits_ahead_of_target.len();
 
   let remote_sync = if current_workspace.not_on_remote {
@@ -1886,6 +1921,7 @@ pub fn workspace_status(
     dag_nodes,
     conflicted_workspace_ids,
     commits_ahead_of_target,
+    target_merge,
   })
 }
 
@@ -2218,7 +2254,7 @@ mod tests {
     assert!(super::list_workspaces(&repo_path)
       .expect("list workspaces")
       .is_empty());
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").is_err());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").unwrap_err();
     assert!(gix::open(&repo_path)
       .expect("open git")
       .try_find_reference("refs/heads/fix/rollback")
@@ -2328,10 +2364,7 @@ mod tests {
       "@",
       "a@{b",
     ] {
-      assert!(
-        super::validate_branch_name(bad).is_err(),
-        "{bad:?} should be rejected"
-      );
+      super::validate_branch_name(bad).expect_err(&format!("{bad:?} should be rejected"));
     }
     for good in [
       "feat/x",
@@ -2341,10 +2374,8 @@ mod tests {
       "café",
       "a@b",
     ] {
-      assert!(
-        super::validate_branch_name(good).is_ok(),
-        "{good:?} should be accepted"
-      );
+      super::validate_branch_name(good)
+        .unwrap_or_else(|e| panic!("{good:?} should be accepted: {e}"));
     }
   }
 
@@ -2382,7 +2413,7 @@ mod tests {
         result.message
       );
     }
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "feat/old").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap();
   }
 
   #[test]
@@ -2411,7 +2442,7 @@ mod tests {
       crate::jj::jj_get_commit_id(&repo_path, "feat/new").expect("new target"),
       before
     );
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "feat/old").is_err());
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap_err();
     let child = crate::local_db::get_workspace_by_id(&repo_path, child.id)
       .expect("lookup")
       .expect("child");
@@ -2551,6 +2582,117 @@ mod tests {
     );
   }
 
+  fn is_suffixed(name: &str, prefix: &str) -> bool {
+    name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_prefix('-'))
+      .is_some_and(|s| s.len() == 6 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+  }
+
+  #[test]
+  fn create_new_workspace_suffixes_a_new_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/x",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(is_suffixed(&ws.branch_name, "feat/x"), "{}", ws.branch_name);
+  }
+
+  #[test]
+  fn create_new_workspace_flattens_a_name_under_an_existing_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "studio", "@").expect("set studio bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "studio/copy-id",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(
+      is_suffixed(&ws.branch_name, "studio-copy-id"),
+      "{}",
+      ws.branch_name
+    );
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_an_existing_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "feat/existing", "@").expect("set bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/existing",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/existing");
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_the_name_when_exact_branch_is_set() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/exact",
+      None,
+      WorkspaceMetadata {
+        exact_branch: true,
+        ..Default::default()
+      },
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/exact");
+  }
+
+  #[test]
+  fn exact_branch_reads_from_metadata_json() {
+    assert!(parse_workspace_metadata(Some(r#"{"exact_branch":true}"#)).exact_branch);
+    assert!(!parse_workspace_metadata(Some("{}")).exact_branch);
+  }
+
+  #[test]
+  fn new_workspaces_run_stacks_on_the_suffixed_parent() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
+      .expect("run");
+    let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
+    let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
+      .expect("db")
+      .expect("parent");
+    let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
+      .expect("db")
+      .expect("child");
+    assert!(
+      is_suffixed(&parent.branch_name, "feat/parent"),
+      "{}",
+      parent.branch_name
+    );
+    assert!(
+      is_suffixed(&child.branch_name, "feat/child"),
+      "{}",
+      child.branch_name
+    );
+    assert_eq!(
+      child.target_branch.as_deref(),
+      Some(parent.branch_name.as_str())
+    );
+  }
+
   #[test]
   fn parse_included_copy_files_trims_and_skips_blank_lines() {
     assert_eq!(
@@ -2588,7 +2730,7 @@ mod tests {
     let repo_path = init_workspace_creation_repo(&temp);
     let first = super::create_workspace(&repo_path, "fix/keep", None, None, None, None, None)
       .expect("create workspace");
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/keep").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").unwrap();
 
     super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
 
@@ -2833,7 +2975,7 @@ mod tests {
       .expect("retry recovers the interrupted create");
 
     assert_eq!(created.workspace_path, format!("{}-fix-killed", created.id));
-    assert!(crate::jj::jj_get_commit_id(&repo_path, "fix/killed").is_ok());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/killed").unwrap();
   }
 
   #[test]
@@ -2987,7 +3129,7 @@ mod tests {
   #[test]
   fn plan_merge_landing_errors_for_unknown_workspace() {
     let a = test_workspace(1, "feat/a", Some("main"));
-    assert!(plan_merge_landing(&[a], 99, "main", false).is_err());
+    plan_merge_landing(&[a], 99, "main", false).unwrap_err();
   }
 
   #[test]
@@ -3280,10 +3422,10 @@ mod tests {
 
   #[test]
   fn parse_hunk_spec_rejects_malformed_values() {
-    assert!(parse_hunk_spec("src/main.rs").is_err());
-    assert!(parse_hunk_spec("src/main.rs:10").is_err());
-    assert!(parse_hunk_spec("src/main.rs:abc-10").is_err());
-    assert!(parse_hunk_spec("src/main.rs:20-10").is_err());
+    parse_hunk_spec("src/main.rs").unwrap_err();
+    parse_hunk_spec("src/main.rs:10").unwrap_err();
+    parse_hunk_spec("src/main.rs:abc-10").unwrap_err();
+    parse_hunk_spec("src/main.rs:20-10").unwrap_err();
   }
 
   #[test]
@@ -3322,7 +3464,6 @@ mod tests {
       "https://linear.app/issue/ENG-123",
       "Test Issue",
     );
-    assert!(result.is_ok());
     let json = result.unwrap();
     let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed.linear_issue_key, Some("ENG-123".to_string()));
@@ -3342,7 +3483,6 @@ mod tests {
       "https://linear.app/issue/ENG-456",
       "Another Issue",
     );
-    assert!(result.is_ok());
     let json = result.unwrap();
     let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed.title, Some("My Workspace".to_string()));
@@ -3811,13 +3951,9 @@ fn merge_workspace_landing(
       .map_err(|e| format!("Failed to squash merge workspace: {}", e))?;
     }
     MergeCommit::RebaseAndMerge => {
-      let rebase_result = jj::jj_rebase_merge_commit(
-        workspace_path_str,
-        &workspace.branch_name,
-        target_branch,
-        message,
-      )
-      .map_err(|e| format!("Failed to rebase merge workspace: {}", e))?;
+      let rebase_result =
+        jj::jj_rebase_merge_commit(workspace_path_str, &workspace.branch_name, target_branch)
+          .map_err(|e| format!("Failed to rebase merge workspace: {}", e))?;
 
       if !rebase_result.success {
         return Err(format!("Rebase merge failed: {}", rebase_result.message));
@@ -4120,11 +4256,12 @@ pub(crate) fn apply_workspace_target_branch_after(
     .map_err(|e| format!("Failed to get workspace from db: {}", e))?
     .ok_or("Workspace not found in database")?;
   // Refuse before the rebase so a blocked retarget leaves the repo untouched.
+  let default_branch = crate::core::get_repo_default_branch(repo_path).unwrap_or_default();
   crate::core::stack_cycle::ensure_no_stack_cycle(
     &local_db::get_workspaces(repo_path)?,
     &workspace.branch_name,
     target_branch,
-    &crate::core::get_repo_default_branch(repo_path).unwrap_or_default(),
+    &default_branch,
   )?;
 
   let workspace_path = Path::new(repo_path)
@@ -4144,16 +4281,32 @@ pub(crate) fn apply_workspace_target_branch_after(
       Ok(Some(_))
     )
   });
-  let rebase_result = jj::jj_retarget_workspace_bookmark(
-    workspace_path_str,
-    &workspace.branch_name,
-    target_branch,
-    parent_workspace,
-  )
+  // Updating onto the same non-workspace target keeps pushed and merged history.
+  let rebase_result = if parent_workspace.is_none()
+    && workspace
+      .target_branch
+      .as_deref()
+      .unwrap_or(&default_branch)
+      == target_branch
+  {
+    jj::jj_update_workspace_bookmark(workspace_path_str, &workspace.branch_name, target_branch)
+  } else {
+    jj::jj_retarget_workspace_bookmark(
+      workspace_path_str,
+      &workspace.branch_name,
+      target_branch,
+      parent_workspace,
+    )
+  }
   .map_err(|e| format!("Failed to rebase workspace: {}", e))?;
 
   if !rebase_result.success {
     return Err(format!("Rebase failed: {}", rebase_result.message));
+  }
+  // Recorded even when nothing moved, so a base rewritten outside treq is replaced.
+  if let Ok(target_commit) = jj::jj_get_commit_id(workspace_path_str, target_branch) {
+    local_db::record_workspaces_rebased(repo_path, &[workspace_id], &target_commit)
+      .warn_on_err("record rebased target commit");
   }
 
   local_db::update_workspace_target_branch(repo_path, workspace_id, target_branch)
@@ -5080,16 +5233,58 @@ fn workspace_diff_with_conflict_style(
   workspace_id: i64,
   conflict_marker_style: &str,
 ) -> Result<jj::JjRevisionDiff, String> {
-  let Some(WorkspaceDiffRange {
+  match load_workspace_diff_range(repo_path, workspace_id)? {
+    Some(range) => diff_range(range, conflict_marker_style),
+    None => Ok(jj::empty_revision_diff()),
+  }
+}
+
+/// The home checkout's Changes: its working copy and, on a branch other
+/// than the default, that branch's commits since it forked from the default.
+pub fn home_diff(
+  repo_path: &str,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
+  let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(repo_path)
+    .map_err(|e| format!("Failed to load repo: {}", e))?;
+  let branch = jj::resolve_home_repo_branch(repo_path).unwrap_or_default();
+  let default_branch = default_branch_or_main(repo_path);
+  // `@..@` is empty: the default branch, a detached head or a deleted branch shows only the working copy.
+  let (base_revision, tip_revision) =
+    if branch.is_empty() || branch == default_branch || !branch_exists(&repo, &branch) {
+      ("@".to_string(), "@".to_string())
+    } else {
+      let target = diff_target_revision(
+        &default_branch,
+        |name| repo.is_bookmark_conflicted(name),
+        |name| repo.bookmark_presence(name, "origin").1,
+      );
+      let tip =
+        resolve_workspace_diff_workspace_revision(&branch, repo.is_bookmark_conflicted(&branch));
+      (jj::fork_point_revset(&target, &tip), tip)
+    };
+  diff_range(
+    WorkspaceDiffRange {
+      repo,
+      working_copy,
+      base_revision,
+      tip_revision,
+    },
+    conflict_marker_style,
+  )
+}
+
+/// Committed files from `base_revision` to `tip_revision`, with the working
+/// copy's uncommitted files and conflicts beside them.
+fn diff_range(
+  WorkspaceDiffRange {
     repo,
     working_copy,
     base_revision,
     tip_revision,
-  }) = load_workspace_diff_range(repo_path, workspace_id)?
-  else {
-    return Ok(jj::empty_revision_diff());
-  };
-
+  }: WorkspaceDiffRange,
+  conflict_marker_style: &str,
+) -> Result<jj::JjRevisionDiff, String> {
   let mut diff = repo
     .merge_diff_between_revisions(&base_revision, &tip_revision, conflict_marker_style)
     .map_err(|e| format!("Failed to get workspace diff: {}", e))?;
@@ -5201,7 +5396,13 @@ fn resolve_workspace_diff_base_revision(
     let current_tip = repo
       .commit_id(&workspace_revision)
       .map_err(|e| format!("Failed to resolve workspace tip: {}", e))?;
-    if current_tip != base_revision {
+    // A stored base rewritten outside treq is hidden or off the branch, and its
+    // fork point with the tip is an old base or several commits.
+    if current_tip != base_revision
+      && repo
+        .is_ancestor(&base_revision, &workspace_revision)
+        .map_err(|e| format!("Failed to check the stored diff base: {}", e))?
+    {
       return Ok(base_revision);
     }
   }

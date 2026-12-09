@@ -29,7 +29,7 @@ The comparison matters because agent throughput changes where the pain shows up.
 
 **Treq** creates isolated workspaces for coding agents, shows diffs for review, and turns comments into the next agent prompt. Workspaces target other workspaces to form a stack before any pull request exists. When a lower layer moves, Treq rebases dependents and shows conflicts. The loop is stacked workspaces, auto-rebase, and auto-resolve.
 
-**Graphite** helps teams create, review, restack, and merge stacked pull requests. It sits on top of GitHub's pull request model and optimizes the social and process layer of code review: smaller diffs, clearer dependencies, and better merge sequencing. It is not a desktop environment for launching Claude, Codex, or Cursor agents in parallel workspaces.
+**Graphite** helps teams create, review, restack, and merge stacked pull requests. It sits on top of GitHub's pull request model and optimizes the social and process layer of code review: smaller diffs, clearer dependencies, and better merge sequencing. It is not a desktop environment for launching Claude, Codex, or Cursor (now Grok Build) agents in parallel workspaces.
 
 Teams looking for a Graphite alternative for AI work usually want one of two things. Some want open-source stacked PR mechanics without Graphite's commercial surface. Others want stacked development that starts earlier, at the agent workspace layer, before a pull request exists. Treq is aimed at the second need, and can still participate in GitHub-centered review after you push.
 
@@ -61,7 +61,7 @@ If your team already has a strong Graphite workflow, Treq can still help on the 
 
 ## Pricing and Licensing
 
-Treq's desktop app is free and open source under Apache 2.0. [Pricing](/pricing) lists Free and Pro at $15 per user per month. Local review stays on your machine either way.
+Treq's desktop app is free and open source under Apache 2.0. [Pricing](/pricing) lists Free, Pro at $15 per user per month, and Team at $199 per month for 5 members plus $8 for each extra member. Local review stays on your machine either way.
 
 Graphite is a commercial product with its own packaging and pricing. Evaluate current Graphite plans on Graphite's site when cost is part of the decision.
 
@@ -90,5 +90,5 @@ Many AI-native teams will eventually want both layers. Use local agent orchestra
 - [Treq as a Graphite alternative](/learn/graphite-alternative): workflow philosophy, not a feature checklist.
 - [Stacked PRs](/learn/concepts/git/stacked-prs): the dependency model behind stacked development.
 - [Stacked PR workflow](/learn/workflows/git/stacked-pr): how to split and restack dependent changes.
-- [Treq vs Superset](./treq-vs-superset.mdx): compare Treq with a direct agent orchestrator.
+- [Treq vs Paradev](./treq-vs-superset.mdx): compare Treq with a direct agent orchestrator.
 - [Installation](/docs/getting-started/installation): install Treq and open a repository.

@@ -1,16 +1,33 @@
 // Navigation the QA specs share. Every spec starts from `ready`, so one
 // area can run alone (`--grep`).
 import { execFileSync } from "node:child_process";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { mod } from "../fixture.ts";
+import { ALERTING, CACHE, MARKETING, STACK_PARENT } from "../landing/seed.ts";
 
 export { mod };
 
 const scale = Number(process.env.GDK_SCALE ?? "2");
 
-/** A sidebar row: a workspace (by branch) or a home row (by repo name). */
+/** The sidebar names a seeded workspace by its title: its first commit's message. */
+const TITLES: Record<string, string> = {
+  [STACK_PARENT]: "feat: ingest Discord and Slack events",
+  [MARKETING]: "feat: handle empty event messages",
+  [CACHE]: "feat: keyvalues cache",
+  [ALERTING]: "feat: alerting logs",
+};
+
+/** The sidebar label of a workspace given by branch (or of any other row). */
+export function title(name: string): string {
+  return TITLES[name] ?? name;
+}
+
+/**
+ * A sidebar row: a workspace (by branch or title) or a home row (by repo
+ * name). Commit rows can share a workspace's title; the sidebar draws first.
+ */
 export function row(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
+  return page.getByRole("button", { name: title(name), exact: true }).first();
 }
 
 /** The window is up on the demo repository, at the QA window size. */
@@ -66,6 +83,25 @@ export function popupBox(): { x: number; y: number; w: number; h: number } | nul
 }
 
 /**
+ * The open menu (context menu or dropdown), drawn in the repo window, in
+ * its logical pixels, or null when none is. The same box `popupBox` gave
+ * for a menu's own window under Xvfb, where no compositor means no shadow
+ * room around it, so row offsets from that box still hold.
+ */
+export async function menuBox(
+  page: Page,
+): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const box = await page
+    .getByTestId("popup-menu")
+    .boundingBox({ timeout: 3000 })
+    .catch(() => {
+      // The wait times out when no menu is open: that is the null answer.
+      return null;
+    });
+  return box && { x: box.x, y: box.y, w: box.width, h: box.height };
+}
+
+/**
  * The demo repository's home view. Only the selected repository's home row
  * has an accessible name (its branch, "main").
  */
@@ -83,7 +119,7 @@ export async function openWorkspace(page: Page, branch: string): Promise<void> {
   await ready(page);
   await row(page, branch).click();
   await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
+    page.getByRole("button", { name: title(branch), exact: true, selected: true }).first(),
   ).toBeVisible();
   await page.waitForTimeout(800);
 }
@@ -107,9 +143,9 @@ export function settle(page: Page, ms = 1200): Promise<void> {
 
 /**
  * Moves (and with `click`, clicks that button) the real X pointer at a point given in
- * the repo window's logical pixels. Menus, popovers and tooltips are popup
- * windows `page.mouse` does not reach, so hovering or clicking inside one
- * goes through `xdotool`. Assumes the repo window sits at the screen's
+ * the repo window's logical pixels. Tooltips and toasts are popup windows
+ * `page.mouse` does not reach, so hovering or clicking inside one goes
+ * through `xdotool`. Assumes the repo window sits at the screen's
  * origin, as it does under Xvfb with no window manager.
  */
 export async function xPointer(
@@ -125,10 +161,9 @@ export async function xPointer(
 }
 
 /**
- * Closes a popover (Checks, Details, the checks badge) or a menu. Popovers
- * draw in the repo window and close on Escape; menus are popup windows of
- * their own that only a real click outside dismisses (`page.mouse` reaches
- * the repo window only), on an empty part of the header row.
+ * Closes a popover (Checks, Details, the checks badge) or a menu. Both draw
+ * in the repo window and close on Escape; a real click outside, on an empty
+ * part of the header row, closes whatever popup window is left.
  */
 export async function dismissPopover(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
@@ -156,4 +191,11 @@ export function noteMiss(note: (what: string) => void, action: string): (err: un
     note(`${action} missed: ${err instanceof Error ? err.message.split("\n")[0] : "non-Error rejection"}`);
     return null;
   };
+}
+
+/** Picks `item` (Start agent, Open shell, Stack on this…) from a workspace
+ * row's right-click menu. */
+export async function pickFromMenu(page: Page, target: Locator, item: string): Promise<void> {
+  await target.click({ button: "right" });
+  await page.getByRole("menuitem", { name: item }).click();
 }

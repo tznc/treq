@@ -158,13 +158,13 @@ fn settings_disables_what_the_yaml_file_sets(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_saves_the_application_itself(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::with_settings(&[
-    ("terminal_font_size", "13"),
+    ("terminal_font_size", "15"),
     ("ui_zoom", "120"),
   ]));
   let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
   let app = drawn_settings(&mut h).application.expect("application tab");
   // A size older builds allowed shows as the nearest preset.
-  assert_eq!(app.font_size, "12");
+  assert_eq!(app.font_size, "16");
   assert_eq!(app.zoom, 120.);
   assert!(app.notify_agent_finished);
   assert_eq!(app.conflict_marker_style, "git");
@@ -466,6 +466,19 @@ fn settings_switches_previews_itself(cx: &mut TestAppContext) {
       "open http://localhost:3001/docs/how-to/devcontainer-environments",
     ]
   );
+}
+
+#[gpui::test]
+fn settings_marks_pro_previews(cx: &mut TestAppContext) {
+  let mut h = Harness::with_host(cx, settings_route("preview"), Arc::new(FakeHost::default()));
+  let preview = drawn_settings(&mut h).preview.expect("preview drawn");
+  let pro: Vec<_> = preview
+    .features
+    .iter()
+    .filter(|f| f.pro)
+    .map(|f| f.id.as_str())
+    .collect();
+  assert_eq!(pro, ["linearIntegration", "cloudSandboxes"]);
 }
 
 /// A Settings harness tall enough that the Code Review section is on screen.

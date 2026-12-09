@@ -43,9 +43,7 @@ use super::{
   prefetch,
   terminal::{Place, TerminalPane},
   terminal_data::TerminalHost,
-  workspace_data::{
-    workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost, DEFAULT_BRANCH,
-  },
+  workspace_data::{workspace_view, Loaded, Outcome, Pending, PrCache, Route, WorkspaceHost},
   workspace_title::TitleEditor,
   ActionSink, ScreenAction,
 };
@@ -171,16 +169,6 @@ pub struct ViewPr {
 
 /// React's `View PR (#12, open)`: the number and state the icon and color show.
 /// What the sync pip signals, as its tooltip and accessible name say it.
-/// The header's create button: a new workspace at home, one stacked on the
-/// workspace on screen elsewhere.
-pub(super) fn stack_label(home: bool) -> &'static str {
-  if home {
-    "New workspace…"
-  } else {
-    "Stack on this…"
-  }
-}
-
 fn sync_state(sync: &Sync) -> String {
   match (sync.ahead, sync.behind) {
     _ if sync.not_on_remote => "Not on remote".into(),
@@ -332,6 +320,13 @@ const PR_POLL: Duration = Duration::from_secs(5);
 /// read again: GitHub starts the pushed commit's checks a moment after.
 const CHECKS_AFTER_PUSH: Duration = Duration::from_secs(5);
 
+/// The repositories syncing with their remote now (`core::remote_sync`),
+/// app-wide: a header spins its Sync while its repository is in it.
+#[derive(Default, Clone, PartialEq)]
+pub struct RemoteSyncing(pub std::collections::BTreeSet<String>);
+
+impl gpui::Global for RemoteSyncing {}
+
 /// The header and tab row, drawn from what they read from the backend.
 pub struct WorkspaceView {
   host: Arc<dyn WorkspaceHost>,
@@ -414,6 +409,7 @@ pub struct WorkspaceView {
   _place: Task<()>,
   /// Draws checks as running while one runs anywhere in the app.
   _running: gpui::Subscription,
+  _syncing: gpui::Subscription,
 }
 
 impl WorkspaceView {
@@ -463,6 +459,8 @@ impl WorkspaceView {
     });
     let running =
       cx.observe_global::<crate::gpui_shell::checks_run::Running>(|view, cx| view.rebuild(cx));
+    // Redraws from what the header read: a sync's start and end read nothing again.
+    let syncing = cx.observe_global::<RemoteSyncing>(|view, cx| view.rebuild(cx));
     let mut this = Self {
       host: host.clone(),
       actions: host.clone(),
@@ -507,6 +505,7 @@ impl WorkspaceView {
       _poll: poll,
       _place: Task::ready(()),
       _running: running,
+      _syncing: syncing,
     };
     this.load(cx);
     this.warm_file_index(cx);
@@ -823,7 +822,7 @@ impl WorkspaceView {
   fn pr_branch(&self) -> Option<String> {
     let loaded = self.loaded.as_ref()?;
     let workspace = loaded.workspace.as_ref()?;
-    (loaded.remote.is_some() && workspace.branch_name != DEFAULT_BRANCH)
+    (loaded.remote.is_some() && workspace.branch_name != self.route.default_branch())
       .then(|| workspace.branch_name.clone())
   }
 
@@ -852,10 +851,15 @@ impl WorkspaceView {
   fn rebuild(&mut self, cx: &mut Context<Self>) {
     let route = self.drawn_route(cx);
     // The last workspace stays drawn until the next one loads, so the header never flashes empty.
-    let Some(loaded) = self.loaded.as_ref() else {
+    let syncing = cx
+      .try_global::<RemoteSyncing>()
+      .is_some_and(|s| s.0.contains(&route.repo_path));
+    let Some(loaded) = self.loaded.as_mut() else {
       self.sync_popover(cx);
       return;
     };
+    loaded.syncing = syncing;
+    let loaded = &*loaded;
     let (header, tab_row) = workspace_view(&route, loaded, &self.pr, self.pending);
     if let (Some((pane, _)), Some(workspace)) = (&self.terminal, &loaded.workspace) {
       let loc = tab_row.as_ref().and_then(|row| row.loc.clone());
@@ -985,13 +989,22 @@ impl WorkspaceView {
         }),
         "workspace.homeRebase" if !self.route.home_branch.is_empty() => {
           let branch = self.route.home_branch.clone();
+          let onto = self.route.default_branch().to_string();
           self.run(Pending::HomeRebase, cx, move |host| {
-            host.rebase_home(&repo, &branch)
+            host.rebase_home(&repo, &branch, &onto)
           })
         }
         "workspace.details" => self.open_popover("workspace-details", cx),
         "workspace.target" => self.open_popover("workspace-target", cx),
         "workspace.checks" => self.open_popover("workspace-checks", cx),
+        "workspace.closePr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ClosePr, cx, move |host| {
+              host.close_pr(&repo, number)
+            });
+          }
+        }
         "workspace.viewPrWeb" => {
           if let Some(Some(pr)) = &self.pr.pr {
             self.host.open_url(&pr.url);
@@ -1090,6 +1103,49 @@ impl WorkspaceView {
       let host = host.clone();
       let menu = popup::copy_link_menu(url, e.position, dark, move |e| host.notify(e));
       popups(menu, cx);
+    }
+  }
+
+  /// A right-click on the PR pill: its copy-link menu, plus Close pull
+  /// request while the PR is open.
+  fn pr_menu(&self, open: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (popups, host, dark, sink) = (
+      self.popups.clone(),
+      self.host.clone(),
+      self.dark,
+      self.sink.clone(),
+    );
+    let url = self.pr_url();
+    move |e, _, cx| {
+      let Some(url) = url.clone() else {
+        return;
+      };
+      let host = host.clone();
+      let mut items = popup::copy_link_items(url, move |e| host.notify(e));
+      if open {
+        let sink = sink.clone();
+        items.push(popup::NativeMenuItem::Separator);
+        items.push(
+          popup::NativeMenuItem::item("Close pull request", move |cx| {
+            sink(
+              ScreenAction::Press {
+                id: "workspace.closePr".into(),
+              },
+              cx,
+            )
+          })
+          .icon(popup::MenuIcon::PrClosed)
+          .destructive(),
+        );
+      }
+      popups(
+        popup::PopupRequest::ShowMenu {
+          entries: popup::native_entries(items),
+          at: e.position,
+          dark,
+        },
+        cx,
+      );
     }
   }
 
@@ -1264,7 +1320,7 @@ impl WorkspaceView {
     cx: &mut Context<Self>,
   ) -> ObservedElement<gpui::Stateful<Div>> {
     let mono_title = |text: &str| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .font_weight(FontWeight::SEMIBOLD)
         .min_w_0()
@@ -1321,7 +1377,7 @@ impl WorkspaceView {
         left = left
           .child(ui::icon(theme::ICON_ARROW_RIGHT, 16., p.muted_foreground))
           .child(
-            ui::text(div(), TextSize::Sm)
+            ui::text(div(), TextSize::Code)
               .font_family(theme::MONO_FONT)
               .text_color(p.muted_foreground)
               .min_w_0()
@@ -1371,21 +1427,6 @@ impl WorkspaceView {
           ));
         }
       }
-    }
-    if let Some(stack) = h.stack.as_ref().filter(|_| h.home) {
-      let button = Button::new("workspace-stack", p)
-        .size(Size::Sm)
-        .gap_1()
-        .px_2()
-        .icon(theme::ICON_PR_CREATE, 16.)
-        .label(stack_label(h.home))
-        .on_click(self.press("workspace.stack"));
-      left = left.child(self.with_tooltip(
-        "workspace-stack",
-        Some(TooltipContent::Text(stack.tooltip.clone().into())),
-        button,
-        cx,
-      ));
     }
 
     // The row wraps the group whole first. At a large zoom its buttons wrap too, right-aligned.
@@ -1550,7 +1591,7 @@ impl WorkspaceView {
       PrState::Closed => ("Closed", theme::ICON_PR_CLOSED, ui::Tone::GitClosed),
       PrState::Merged => ("Merged", theme::ICON_MERGE, ui::Tone::GitMerged),
     };
-    let copy = self.copy_link(self.pr_url());
+    let copy = self.pr_menu(pr.state == PrState::Open);
     let pill = ui::SplitButton::new("workspace-view-pr", label, p)
       .pill(tone)
       .icon(icon)
@@ -1832,7 +1873,7 @@ async fn in_front(this: &WeakEntity<WorkspaceView>, cx: &mut gpui::AsyncWindowCo
 
 /// One of `LocDiffMarker`'s counts, `+N` or `-N`, in its tone's color.
 pub(super) fn loc_count(text: String, color: Hsla) -> Div {
-  ui::text(div(), TextSize::Sm)
+  ui::text(div(), TextSize::Code)
     .font_family(theme::MONO_FONT)
     .text_color(color)
     .child(text)
@@ -1899,7 +1940,7 @@ fn archives(action: &ScreenAction) -> bool {
 
 /// The header's actions the Code tab's stack card presses.
 fn header_press(action: &ScreenAction) -> bool {
-  matches!(action, ScreenAction::Press { id } if id == "workspace.target")
+  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr" | "workspace.push"))
 }
 
 fn launches(action: &ScreenAction) -> bool {
@@ -1934,6 +1975,7 @@ impl WorkspaceView {
         session_name: Some(name.into()),
         link: None,
         profile: None,
+        review: false,
       }
     };
     let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
@@ -1951,7 +1993,10 @@ impl WorkspaceView {
         );
         self.start_then(cx, Some(started), "Failed to create agent", move |host| {
           let agent = host.resolve_agent(&repo, agent.as_deref());
-          request("AI Review", prompt, "acceptEdits", agent)
+          LaunchRequest {
+            review: true,
+            ..request("AI Review", prompt, "acceptEdits", agent)
+          }
         });
       }
       "changes.review" | "fileBrowser.review" => {

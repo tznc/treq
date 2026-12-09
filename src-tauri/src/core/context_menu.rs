@@ -12,15 +12,18 @@ pub const ARCHIVE_SELECTION_KEY: &str = "backspace";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuIcon {
   Archive,
+  Bot,
   Copy,
   FolderOpen,
   FolderPlus,
   FolderSearch,
   GitBranch,
+  Layers,
   Link,
   Pencil,
   RotateCcw,
   Settings,
+  Terminal,
   Trash,
 }
 
@@ -55,6 +58,17 @@ pub enum MenuAction {
   ArchiveWorkspaces {
     repo_path: String,
     workspace_ids: Vec<i64>,
+  },
+  /// The sidebar row's Start agent, Open shell and Stack on this… for
+  /// a workspace of the repository on screen.
+  StartAgent {
+    workspace_id: i64,
+  },
+  OpenShell {
+    workspace_id: i64,
+  },
+  StackOn {
+    workspace_id: i64,
   },
   /// Runs each action in turn, such as opening several paths.
   Each(Vec<MenuAction>),
@@ -217,11 +231,6 @@ pub fn home_items(menu: &HomeMenu, editors: EditorApps) -> Vec<MenuItem> {
     items.extend(path_items(".", path, editors));
   }
   let mut repo = Vec::new();
-  if !menu.supporting {
-    repo.push(
-      MenuItem::item("Add Repository…", MenuAction::AddRepository).icon(MenuIcon::FolderPlus),
-    );
-  }
   if menu.supporting && !menu.missing {
     repo.push(
       MenuItem::item(
@@ -277,14 +286,12 @@ pub fn workspace_relative_path(workspace_path: &str, repo_path: &str) -> String 
   }
 }
 
-/// `workspaceMenuEntries`. `archive` is false for a repository that is not
-/// on screen.
+/// `workspaceMenuEntries`.
 pub fn workspace_items(
   workspace: &Workspace,
   repo_path: &str,
   pr_url: Option<&str>,
   editors: EditorApps,
-  archive: bool,
 ) -> Vec<MenuItem> {
   let mut items = vec![MenuItem::item(
     "Copy branch name",
@@ -298,7 +305,7 @@ pub fn workspace_items(
   }
   items.push(
     MenuItem::item(
-      "Rename workspace",
+      "Rename branch",
       MenuAction::RenameWorkspace {
         repo_path: repo_path.into(),
         workspace_id: workspace.id,
@@ -312,28 +319,52 @@ pub fn workspace_items(
     &full_workspace_path(workspace),
     editors,
   ));
-  if archive {
-    items.push(MenuItem::Separator);
+  items.push(MenuItem::Separator);
+  items.push(
+    MenuItem::item(
+      "Archive Workspace",
+      MenuAction::ArchiveWorkspace {
+        repo_path: workspace.repo_path.clone(),
+        workspace_id: workspace.id,
+      },
+    )
+    .icon(MenuIcon::Archive)
+    .destructive(),
+  );
+  items
+}
+
+/// Start agent, Open shell and Stack on this… for workspace `id`, then a
+/// separator; `agent` and `shell` say whether those can run here.
+pub fn workspace_action_items(id: i64, agent: bool, shell: bool) -> Vec<MenuItem> {
+  let mut items = Vec::new();
+  if agent {
     items.push(
-      MenuItem::item(
-        "Archive Workspace",
-        MenuAction::ArchiveWorkspace {
-          repo_path: workspace.repo_path.clone(),
-          workspace_id: workspace.id,
-        },
-      )
-      .icon(MenuIcon::Archive)
-      .destructive(),
+      MenuItem::item("Start agent", MenuAction::StartAgent { workspace_id: id })
+        .icon(MenuIcon::Bot),
     );
   }
+  if shell {
+    items.push(
+      MenuItem::item("Open shell", MenuAction::OpenShell { workspace_id: id })
+        .icon(MenuIcon::Terminal),
+    );
+  }
+  items.push(
+    MenuItem::item("Stack on this…", MenuAction::StackOn { workspace_id: id })
+      .icon(MenuIcon::Layers),
+  );
+  items.push(MenuItem::Separator);
   items
 }
 
 /// The menu for several selected workspaces of `repo_path`: every item
 /// acts on all of them, and copies join their texts with newlines.
+/// `pr_urls` holds the links of those that have a pull request.
 pub fn workspaces_items(
   workspaces: &[Workspace],
   repo_path: &str,
+  pr_urls: &[String],
   editors: EditorApps,
 ) -> Vec<MenuItem> {
   let lines = |text: fn(&Workspace, &str) -> String| {
@@ -344,12 +375,21 @@ pub fn workspaces_items(
       .join("\n")
   };
   let full: Vec<String> = workspaces.iter().map(full_workspace_path).collect();
-  let mut items = vec![
-    MenuItem::item(
-      "Copy branch names",
-      MenuAction::Copy(lines(|w, _| w.branch_name.clone())),
-    )
-    .icon(MenuIcon::GitBranch),
+  let mut items = vec![MenuItem::item(
+    "Copy branch names",
+    MenuAction::Copy(lines(|w, _| w.branch_name.clone())),
+  )
+  .icon(MenuIcon::GitBranch)];
+  if !pr_urls.is_empty() {
+    items.push(
+      MenuItem::item(
+        "Copy links to GitHub PRs",
+        MenuAction::Copy(pr_urls.join("\n")),
+      )
+      .icon(MenuIcon::Link),
+    );
+  }
+  items.extend([
     MenuItem::item(
       "Copy relative paths",
       MenuAction::Copy(lines(|w, repo| {
@@ -358,7 +398,7 @@ pub fn workspaces_items(
     )
     .icon(MenuIcon::Copy),
     MenuItem::item("Copy full paths", MenuAction::Copy(full.join("\n"))).icon(MenuIcon::Copy),
-  ];
+  ]);
   // The single-workspace "Open in…" items, each run for every path.
   if let Some(MenuItem::Submenu {
     text,
@@ -501,6 +541,8 @@ pub fn project_items(projects: &[ProjectEntry], current: Option<&str>) -> Vec<Me
   } else {
     "Save Project…"
   };
+  items
+    .push(MenuItem::item("Add Repository…", MenuAction::AddRepository).icon(MenuIcon::FolderPlus));
   items.push(MenuItem::item(save, MenuAction::SaveProject).icon(MenuIcon::Pencil));
   if current.is_some() {
     items.push(
@@ -586,7 +628,14 @@ mod tests {
     let items = project_items(&[entry("a", "Checkout"), entry("b", "Refunds")], None);
     assert_eq!(
       labels(&items),
-      ["Checkout", "Refunds", "---", "Save Project…", "New Window…"]
+      [
+        "Checkout",
+        "Refunds",
+        "---",
+        "Add Repository…",
+        "Save Project…",
+        "New Window…"
+      ]
     );
   }
 
@@ -599,6 +648,7 @@ mod tests {
         "Checkout",
         "✓ Refunds",
         "---",
+        "Add Repository…",
         "Rename Project…",
         "Project Instructions…",
         "New Window…"
@@ -610,7 +660,7 @@ mod tests {
   fn project_menu_without_projects_only_saves_and_opens() {
     assert_eq!(
       labels(&project_items(&[], None)),
-      ["Save Project…", "New Window…"]
+      ["Add Repository…", "Save Project…", "New Window…"]
     );
   }
 
@@ -759,8 +809,6 @@ mod tests {
         "Copy relative path",
         "Copy full path",
         format!("Open in…: [{REVEAL_LABEL}]").as_str(),
-        "---",
-        "Add Repository…"
       ]
     );
   }
@@ -814,10 +862,7 @@ mod tests {
       ..Default::default()
     };
     let items = home_items(&menu, NO_EDITORS);
-    assert_eq!(
-      labels(&items)[6..],
-      ["---", "Add Repository…", "Remove Repository"]
-    );
+    assert_eq!(labels(&items)[6..], ["---", "Remove Repository"]);
     let fixed = HomeMenu {
       removable: false,
       ..menu
@@ -845,19 +890,13 @@ mod tests {
   #[test]
   fn matches_the_react_workspace_row_menu() {
     let ws = workspace("feat-a");
-    let items = workspace_items(
-      &ws,
-      "/r",
-      Some("https://github.com/o/r/pull/1"),
-      NO_EDITORS,
-      true,
-    );
+    let items = workspace_items(&ws, "/r", Some("https://github.com/o/r/pull/1"), NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
         "Copy branch name",
         "Copy link to GitHub PR",
-        "Rename workspace",
+        "Rename branch",
         "---",
         "Copy relative path",
         "Copy full path",
@@ -882,7 +921,7 @@ mod tests {
     let mut b = workspace("/r/wt/b");
     b.id = 5;
     b.branch_name = "feat/b".into();
-    let items = workspaces_items(&[workspace("feat-a"), b], "/r", NO_EDITORS);
+    let items = workspaces_items(&[workspace("feat-a"), b], "/r", &[], NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
@@ -931,11 +970,87 @@ mod tests {
   }
 
   #[test]
-  fn leaves_out_the_pr_link_and_archive_when_absent() {
-    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS, false);
-    let labels = labels(&items);
-    assert!(!labels.contains(&"Copy link to GitHub PR".to_string()));
-    assert!(!labels.contains(&"Archive Workspace".to_string()));
+  fn leads_with_the_workspace_row_actions() {
+    let items = workspace_action_items(4, true, true);
+    assert_eq!(
+      labels(&items),
+      ["Start agent", "Open shell", "Stack on this…", "---"]
+    );
+    assert_eq!(
+      items[0],
+      MenuItem::item("Start agent", MenuAction::StartAgent { workspace_id: 4 }).icon(MenuIcon::Bot)
+    );
+    assert_eq!(
+      items[1],
+      MenuItem::item("Open shell", MenuAction::OpenShell { workspace_id: 4 })
+        .icon(MenuIcon::Terminal)
+    );
+    assert_eq!(
+      items[2],
+      MenuItem::item("Stack on this…", MenuAction::StackOn { workspace_id: 4 })
+        .icon(MenuIcon::Layers)
+    );
+  }
+
+  #[test]
+  fn leaves_out_unavailable_row_actions() {
+    assert_eq!(
+      labels(&workspace_action_items(4, false, true)),
+      ["Open shell", "Stack on this…", "---"]
+    );
+    assert_eq!(
+      labels(&workspace_action_items(4, true, false)),
+      ["Start agent", "Stack on this…", "---"]
+    );
+  }
+
+  #[test]
+  fn several_workspaces_menu_copies_their_pr_links() {
+    let urls = [
+      "https://github.com/o/r/pull/1".to_string(),
+      "https://github.com/o/r/pull/2".to_string(),
+    ];
+    let items = workspaces_items(
+      &[workspace("feat-a"), workspace("feat-b")],
+      "/r",
+      &urls,
+      NO_EDITORS,
+    );
+    assert_eq!(
+      labels(&items)[..2],
+      ["Copy branch names", "Copy links to GitHub PRs"]
+    );
+    assert_eq!(
+      items[1],
+      MenuItem::item(
+        "Copy links to GitHub PRs",
+        MenuAction::Copy("https://github.com/o/r/pull/1\nhttps://github.com/o/r/pull/2".into())
+      )
+      .icon(MenuIcon::Link)
+    );
+  }
+
+  #[test]
+  fn leaves_out_the_pr_link_when_absent() {
+    let items = workspace_items(&workspace("feat-a"), "/r", None, NO_EDITORS);
+    assert!(!labels(&items).contains(&"Copy link to GitHub PR".to_string()));
+  }
+
+  #[test]
+  fn archives_a_workspace_of_a_repository_not_on_screen() {
+    let mut ws = workspace("feat-a");
+    ws.repo_path = "/other".into();
+    let items = workspace_items(&ws, "/other", None, NO_EDITORS);
+    let Some(MenuItem::Item { action, .. }) = items.last() else {
+      panic!("no archive item");
+    };
+    assert_eq!(
+      *action,
+      MenuAction::ArchiveWorkspace {
+        repo_path: "/other".into(),
+        workspace_id: ws.id,
+      }
+    );
   }
 
   #[test]

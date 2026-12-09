@@ -195,7 +195,11 @@ impl WindowHost for FakeHost {
   }
 
   fn flags(&self) -> Flags {
-    Flags::default()
+    // Dev builds start with every preview on; the cloud workspace tests need it.
+    Flags {
+      cloud_sandboxes: true,
+      ..Flags::default()
+    }
   }
 
   fn save_setting(&self, key: &str, value: &str) {
@@ -260,6 +264,9 @@ impl WindowHost for FakeHost {
   }
 
   fn launch(&self, request: &LaunchRequest, select: bool) -> Result<(), String> {
+    if let Some(agent) = &request.agent {
+      self.record(format!("launch agent {agent}"));
+    }
     self.record(format!(
       "launch {} {:?} {select}",
       request.repo_path, request.workspace_id
@@ -991,6 +998,14 @@ fn back_and_forward_walk_the_places_shown(cx: &mut TestAppContext) {
   assert_eq!(window.route_workspace(), Some(2));
   go(cx, Shortcut::Forward);
   assert_eq!(page(cx), super::model::Page::Linear);
+  // The title bar's arrows do the same, and show where they can go.
+  let sidebar = window.last().sidebar.unwrap();
+  assert!(sidebar.can_back && !sidebar.can_forward);
+  window.sidebar(cx, SidebarAction::Back);
+  assert_eq!(window.route_workspace(), Some(2));
+  assert!(window.last().sidebar.unwrap().can_forward);
+  window.sidebar(cx, SidebarAction::Forward);
+  assert_eq!(page(cx), super::model::Page::Linear);
 }
 
 /// What a click on a workspace row would show, for reading it ahead, is
@@ -1320,6 +1335,28 @@ fn adds_and_removes_supporting_repositories(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_file_picker_searches_the_projects_other_repos(cx: &mut TestAppContext) {
+  let host = repo_host();
+  host.supporting.lock().unwrap().extend([
+    SupportingRepo {
+      path: "/other".into(),
+      exists: true,
+    },
+    SupportingRepo {
+      path: "/gone".into(),
+      exists: false,
+    },
+  ]);
+  let window = Window::open(cx, host, Some("/repo"));
+  window
+    .controller
+    .update(cx, |c, cx| c.shortcut(Shortcut::FilePicker, cx));
+  let picker = window.last().file_picker.expect("no file picker");
+  assert_eq!(picker.repo_path, "/repo");
+  assert_eq!(picker.linked, ["/other"]);
+}
+
+#[gpui::test]
 fn removing_the_main_repository_shows_the_next_one(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::on("/repo", vec![workspace(1, "a", Some("main"))]));
   host.supporting.lock().unwrap().push(SupportingRepo {
@@ -1461,6 +1498,27 @@ fn starts_an_agent_from_the_sidebar(cx: &mut TestAppContext) {
   assert!(host
     .calls()
     .contains(&"launch /repo Some(1) false".to_string()));
+}
+
+#[gpui::test]
+fn starts_an_agent_of_the_kind_the_terminal_pane_asks_for(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  let dir = super::model::full_path(&workspace(1, "a", Some("main")));
+  window.field(
+    cx,
+    "terminal.newAgent",
+    serde_json::json!({ "dir": dir, "agent": "codex" }),
+  );
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"launch /repo Some(1) false".to_string()),
+    "{calls:?}"
+  );
+  assert!(
+    calls.contains(&"launch agent codex".to_string()),
+    "{calls:?}"
+  );
 }
 
 #[gpui::test]

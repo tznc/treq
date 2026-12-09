@@ -419,7 +419,13 @@ pub fn restore_saved_repository<D: std::ops::Deref<Target = Database>>(
   }
   let inspection = steps
     .inspect(&descriptor.canonical_remote_path)
-    .map_err(|_| RestoreFailure::InspectFailed)?;
+    .map_err(|error| {
+      log::warn!(
+        "inspecting remote repository {}: {error}",
+        descriptor.canonical_remote_path
+      );
+      RestoreFailure::InspectFailed
+    })?;
   let generation = if transition {
     current_generation
   } else {
@@ -434,7 +440,13 @@ pub fn restore_saved_repository<D: std::ops::Deref<Target = Database>>(
     Some(&descriptor.display_name),
     Some(Some(now_iso.to_string())),
   )
-  .map_err(|_| RestoreFailure::InspectFailed)?;
+  .map_err(|error| {
+    log::warn!(
+      "saving remote repository {}: {error}",
+      descriptor.canonical_remote_path
+    );
+    RestoreFailure::InspectFailed
+  })?;
   remember_last_opened(&db, &record.id);
   Ok((record, inspection))
 }
@@ -659,8 +671,8 @@ mod tests {
     assert_eq!(first["endpoint_generation"], 1);
     assert_eq!(first["canonical_remote_path"], "/srv/project");
     assert!(first.get("auth_identity_reference").is_none());
-    assert!(upsert(&db, "ep-1", 1, "/srv/x", Some("my password"), None).is_err());
-    assert!(upsert(&db, "ep-1", 1, "  ", None, None).is_err());
+    upsert(&db, "ep-1", 1, "/srv/x", Some("my password"), None).unwrap_err();
+    upsert(&db, "ep-1", 1, "  ", None, None).unwrap_err();
   }
 
   #[test]

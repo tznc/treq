@@ -78,6 +78,9 @@ impl Route {
 pub struct SetupRoute {
   /// Whether the "Your own VM" path is offered (the `remoteSsh` preview).
   pub allow_user_managed: bool,
+  /// Whether the Treq-managed cloud workspace is hidden (the
+  /// `cloudSandboxes` preview is off).
+  pub hide_managed: bool,
   /// The screen to open on instead of the choice: `managed` (the machines
   /// page's cloud row) or `ownVm` (its SSH Hosts +).
   pub screen: Option<String>,
@@ -272,7 +275,7 @@ fn words(parts: &[(&str, bool)], p: &Palette) -> Div {
     for word in text.split_whitespace() {
       paragraph = paragraph.child(
         div()
-          .when(*mono, |this| this.font_family(theme::MONO_FONT))
+          .when(*mono, |this| this.map(ui::mono))
           .child(word.to_string()),
       );
     }
@@ -328,8 +331,12 @@ impl RemoteView {
         });
       }
       (Some(setup), true) => {
-        let allowed = before.setup.as_ref().map(|s| s.allow_user_managed);
-        if allowed.is_some_and(|allowed| allowed != setup.allow_user_managed) {
+        let allowed = before
+          .setup
+          .as_ref()
+          .map(|s| (s.allow_user_managed, s.hide_managed));
+        if allowed.is_some_and(|allowed| allowed != (setup.allow_user_managed, setup.hide_managed))
+        {
           // The dialog reopens on its first screen when that changes.
           let mode = Self::first_mode(setup);
           if let Some(state) = self.setup.as_mut() {
@@ -357,6 +364,9 @@ impl RemoteView {
   }
 
   fn first_mode(setup: &SetupRoute) -> Mode {
+    if setup.hide_managed && setup.allow_user_managed {
+      return Mode::UserManaged;
+    }
     match setup.screen.as_deref() {
       Some("managed") => return Mode::Managed,
       Some("ownVm") if setup.allow_user_managed => return Mode::UserManaged,
@@ -1024,7 +1034,7 @@ impl RemoteView {
       .route
       .setup
       .as_ref()
-      .is_some_and(|r| r.screen.is_some());
+      .is_some_and(|r| r.screen.is_some() || r.hide_managed);
     let Some(form) = self.setup.as_ref().and_then(|s| s.form.as_ref()) else {
       return (div(), Vec::new(), false);
     };

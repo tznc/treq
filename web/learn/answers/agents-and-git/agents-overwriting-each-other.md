@@ -9,7 +9,7 @@ _Give each agent its own working directory. Two agents in one checkout share eve
 
 ## The Fix
 
-Create one worktree per agent and start each agent inside its own directory:
+Create one [worktree](/learn/concepts/git/git-worktrees) per agent and start each agent inside its own directory:
 
 ```bash
 git worktree add -b agent/api ../repo-api main

@@ -54,7 +54,7 @@ describe('skillPageProps', () => {
 
   test('passes the SKILL.md body, author and generated content for a redistributable license', () => {
     const props = skillPageProps(mit, {...catalog, skills: [mit, chief]}, pages);
-    expect(props.title).toBe('wizard skill by Matt Pocock');
+    expect(props.title).toBe('wizard Claude Code skill by Matt Pocock');
     expect(props.author).toBe('Matt Pocock');
     expect(props.authorRoute).toBe('/skills/mattpocock');
     expect(props.body).toBe('# Wizard');
@@ -85,9 +85,9 @@ describe('skillPageProps', () => {
   });
 });
 
-test('skill page title names the author', () => {
-  expect(skillPageTitle(wizard, catalog.sources)).toBe('wizard skill by Matt Pocock');
-  expect(skillPageTitle({...wizard, source: 'unknown'}, catalog.sources)).toBe('wizard skill by unknown');
+test('skill page title names Claude Code and the author', () => {
+  expect(skillPageTitle(wizard, catalog.sources)).toBe('wizard Claude Code skill by Matt Pocock');
+  expect(skillPageTitle({...wizard, source: 'unknown'}, catalog.sources)).toBe('wizard Claude Code skill by unknown');
 });
 
 // Write-ups live in web/skill-authors, one per catalog source. A file whose

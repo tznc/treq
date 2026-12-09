@@ -2054,9 +2054,9 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -4597,7 +4597,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4646,7 +4646,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4693,7 +4693,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -5017,7 +5017,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -5033,7 +5033,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.7.3"
-source = "git+https://github.com/Ziinc/gpui-kit?branch=main#86526cb00b6490bffa5fc57e927533cbaa1a1578"
+source = "git+https://github.com/Ziinc/gpui-kit?branch=main#2b1b8f194932f9d69418f64b14fc259ecb13e385"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -10611,10 +10611,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
  "indexmap 2.14.2",
  "itoa",
  "memchr",
@@ -12636,7 +12637,7 @@ dependencies = [
 
 [[package]]
 name = "treq"
-version = "0.5.0"
+version = "0.5.4"
 dependencies = [
  "alacritty_terminal",
  "android_logger",

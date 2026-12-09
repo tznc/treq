@@ -1,9 +1,9 @@
 // The home view and the sidebar: two repositories (event-bus and its
-// supporting docs-site), stacked workspaces, hover actions, tooltips,
+// supporting docs-site), stacked workspaces, tooltips,
 // context menus and multi-select with the bulk archive bar.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, openWorkspace, ready, row, settle } from "./helpers.ts";
+import { home, openWorkspace, ready, row, settle, title } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -27,25 +27,13 @@ test("home-sidebar: home view, rows, menus and multi-select", async ({ page }) =
   await settle(page, 1500);
   await capture(page, {
     name: "02-sidebar-row-hover-tooltip",
-    title: "Workspace row hover: actions and PR tooltip",
+    title: "Workspace row hover: PR tooltip",
     screen: true,
     rest: false,
     expectations: [
-      "Hovered row shows Start agent, Open shell and Stack on this… icons, aligned",
+      "Hovered row keeps its status dot and shows no action buttons",
       "Tooltip names the branch and its PR state (Open PR) and does not cover the row",
     ],
-  });
-
-  await row(page, "feat/keyvalues-cache")
-    .getByRole("button", { name: "Stack on this…" })
-    .hover();
-  await settle(page, 1500);
-  await capture(page, {
-    name: "02-sidebar-action-tooltip",
-    title: "Tooltip on a row action button",
-    screen: true,
-    rest: false,
-    expectations: ["The Stack on this… icon's tooltip is readable and placed next to it"],
   });
 
   await row(page, "main").first().click({ button: "right" });
@@ -71,6 +59,7 @@ test("home-sidebar: home view, rows, menus and multi-select", async ({ page }) =
     screen: true,
     rest: false,
     expectations: [
+      "Start agent, Open shell and Stack on this… first, then a separator",
       "Copy branch name, Copy link to GitHub PR, Rename, Copy paths, Open in…, Archive",
       "Archive Workspace is red and set apart by a separator",
     ],
@@ -84,7 +73,7 @@ test("home-sidebar: home view, rows, menus and multi-select", async ({ page }) =
   await row(page, "feat/alerting-logs").click({ modifiers: ["Control"] });
   await settle(page, 800);
   await expect(
-    page.getByRole("button", { name: "feat/alerting-logs", exact: true, selected: true }),
+    page.getByRole("button", { name: title("feat/alerting-logs"), exact: true, selected: true }).first(),
   ).toBeVisible();
   await capture(page, {
     name: "02-sidebar-multi-select-bulk-archive",

@@ -78,6 +78,8 @@ pub struct Github {
   pub review: Option<u64>,
   /// Bumped to read the selected PR again once a review was submitted.
   pub reload: u64,
+  /// The project's repository the view shows, when not the window's.
+  pub repo: Option<String>,
 }
 
 impl Github {
@@ -89,6 +91,7 @@ impl Github {
       creating: false,
       review: None,
       reload: 0,
+      repo: None,
     }
   }
 }
@@ -513,6 +516,30 @@ impl Model {
       main_repo: repo.unwrap_or_default(),
       ..Self::default()
     }
+  }
+
+  /// The project's repositories: the main one, then the supporting ones
+  /// that still exist.
+  pub fn project_repos(&self, data: &Data) -> Vec<String> {
+    std::iter::once(self.main_repo.clone())
+      .chain(
+        data
+          .supporting()
+          .iter()
+          .filter(|r| r.exists)
+          .map(|r| r.path.clone()),
+      )
+      .collect()
+  }
+
+  /// The repository the GitHub view shows: the one picked in its header
+  /// while the project still has it, else the window's.
+  pub fn github_repo(&self, github: &Github, data: &Data) -> String {
+    github
+      .repo
+      .clone()
+      .filter(|r| self.project_repos(data).contains(r))
+      .unwrap_or_else(|| self.repo().to_string())
   }
 
   /// `repoPath`: the repository on screen.
@@ -1094,7 +1121,12 @@ pub fn full_path(workspace: &Workspace) -> String {
 /// The settings that name agent profiles and each agent's default profile.
 pub fn profile_setting_keys() -> impl Iterator<Item = String> {
   use crate::core::agent_profiles;
-  std::iter::once(agent_profiles::PROFILES_SETTING.to_string()).chain(
+  [
+    agent_profiles::PROFILES_SETTING.to_string(),
+    crate::core::agent_modes::MODES_SETTING.to_string(),
+  ]
+  .into_iter()
+  .chain(
     crate::core::agent_launch::AGENTS
       .iter()
       .filter(|(id, _)| agent_profiles::supports_profiles(id))

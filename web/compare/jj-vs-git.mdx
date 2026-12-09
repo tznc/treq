@@ -55,9 +55,24 @@ Jujutsu records the conflict inside the commit and finishes the rebase. You reso
 
 ## What You Give Up With Jujutsu
 
-Jujutsu does not support Git submodules, Git LFS, hooks, `.gitattributes` or partial clones. It can create lightweight tags but not annotated ones. It reads only remote settings and `core.excludesFile` from your Git configuration. Use `jj workspace` in place of `git worktree`.
+Jujutsu does not support Git submodules, Git LFS, hooks, `.gitattributes` or partial clones. It can create lightweight tags but not annotated ones. It reads only remote settings and `core.excludesFile` from your Git configuration. Use `jj workspace` in place of [`git worktree`](/learn/concepts/git/git-worktrees).
 
 Bookmarks also take getting used to. A new commit on top of a bookmark does not move it, so you run `jj bookmark move` before you push, or push with `jj git push --change` and let Jujutsu name the bookmark for you.
+
+## Jujutsu GUI Options
+
+Jujutsu ships as the `jj` command line tool. The GUIs come from the community, and the Jujutsu docs list them without reviewing or endorsing them:
+
+| Tool | Type |
+| --- | --- |
+| [GG](https://github.com/gulbanana/gg) | Cross-platform desktop GUI built around the commit graph |
+| [JayJay](https://github.com/hewigovens/jayjay) | Native macOS app |
+| [LightJJ](https://github.com/chronologos/lightjj) | Keyboard-driven UI in the browser |
+| [Jujutsu Kaizen](https://github.com/keanemind/jjk), [JJ View](https://github.com/brychanrobot/jj-view), [VisualJJ](https://www.visualjj.com) | VS Code extensions. VisualJJ is not open source |
+| [Selvejj](https://selvejj.com) | JetBrains IDE plugin |
+| [jjui](https://github.com/idursun/jjui), [lazyjj](https://github.com/Cretezy/lazyjj) | Terminal UIs |
+
+In a colocated repository, Git GUIs also work, but they show Git's view: bookmarks as branches, and no operation log. The [community tools page](https://docs.jj-vcs.dev/latest/community_tools/) has the full list.
 
 ## Who Should Choose Which
 

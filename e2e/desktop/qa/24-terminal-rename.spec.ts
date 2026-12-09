@@ -3,7 +3,7 @@
 // its name while it runs. Enter saves, Esc cancels.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 
@@ -13,10 +13,10 @@ test("terminal rename: agent and shell titles", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Start agent" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
   await settle(page, 3000);
   await row(page, BRANCH).hover();
-  await row(page, BRANCH).getByRole("button", { name: "Open shell" }).click();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
   await settle(page, 2500);
 
   // Column groups are named after their titles; a title's test id

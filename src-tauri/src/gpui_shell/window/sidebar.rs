@@ -13,7 +13,8 @@ use crate::{
   github::PrInfo,
   gpui_shell::screen::display_title,
   gpui_shell::sidebar::{
-    open_pr_first, PrState, RepoSection, RowStatus, SidebarRow, SidebarSnapshot, StatusColor,
+    open_pr_first, PrState, RepoSection, ReviewPip, RowStatus, SidebarRow, SidebarSnapshot,
+    StatusColor,
   },
   local_db::Workspace,
 };
@@ -50,6 +51,19 @@ fn pr_state(pr: &PrInfo) -> PrState {
     "OPEN" => PrState::Open,
     "MERGED" => PrState::Merged,
     _ => PrState::Closed,
+  }
+}
+
+/// The pip an open, non-draft PR's review decision earns: approved or
+/// changes requested. Pending reviews earn none.
+pub fn review_pip(pr: &PrInfo) -> Option<ReviewPip> {
+  if pr_state(pr) != PrState::Open {
+    return None;
+  }
+  match pr.review_decision.as_deref()?.to_uppercase().as_str() {
+    "APPROVED" => Some(ReviewPip::Approved),
+    "CHANGES_REQUESTED" => Some(ReviewPip::ChangesRequested),
+    _ => None,
   }
 }
 
@@ -186,11 +200,11 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
               let selected = active
                 && (model.multi.contains(&workspace.id)
                   || (page_selects && model.selected == Some(workspace.id)));
-              let pr = repo
+              let info = repo
                 .and_then(|r| r.prs.get(branch))
                 .and_then(Option::as_ref)
-                .filter(|_| has_remote)
-                .map(pr_state);
+                .filter(|_| has_remote);
+              let pr = info.map(pr_state);
               SidebarRow {
                 id: workspace.id,
                 title: branch.clone(),
@@ -204,6 +218,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
                   streaming.get(branch).copied().unwrap_or(false),
                 ),
                 pr,
+                review: info.and_then(review_pip),
                 target: workspace.target_branch.clone(),
                 archiving: false,
                 exiting: false,
@@ -258,6 +273,8 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     project_home: Some(matches!(model.page, Page::ProjectHome)),
     repos,
     modal: None,
+    can_back: model.history.can_go(true),
+    can_forward: model.history.can_go(false),
   })
 }
 
@@ -281,6 +298,8 @@ fn without_repos(model: &Model, data: &Data, name: &str) -> SidebarSnapshot {
     project_home: Some(matches!(model.page, Page::ProjectHome)),
     repos: Vec::new(),
     modal: None,
+    can_back: model.history.can_go(true),
+    can_forward: model.history.can_go(false),
   }
 }
 
@@ -323,6 +342,41 @@ mod tests {
     assert_eq!((yellow.color, yellow.spin), (StatusColor::Yellow, false));
     let neutral = status_indicator(false, false, true).unwrap();
     assert_eq!((neutral.color, neutral.spin), (StatusColor::Neutral, true));
+  }
+
+  #[test]
+  fn review_pip_shows_an_open_prs_review_decision() {
+    let pr = |state: &str, draft: bool, decision: Option<&str>| PrInfo {
+      number: 1,
+      title: String::new(),
+      state: state.into(),
+      url: String::new(),
+      head_ref_name: "feat/a".into(),
+      base_ref_name: "main".into(),
+      merge_state_status: None,
+      is_draft: draft,
+      body: String::new(),
+      review_decision: decision.map(Into::into),
+    };
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("APPROVED"))),
+      Some(ReviewPip::Approved)
+    );
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("CHANGES_REQUESTED"))),
+      Some(ReviewPip::ChangesRequested)
+    );
+    assert_eq!(
+      review_pip(&pr("OPEN", false, Some("REVIEW_REQUIRED"))),
+      None
+    );
+    assert_eq!(review_pip(&pr("OPEN", false, None)), None);
+    assert_eq!(review_pip(&pr("OPEN", true, Some("APPROVED"))), None);
+    assert_eq!(review_pip(&pr("MERGED", false, Some("APPROVED"))), None);
+    assert_eq!(
+      review_pip(&pr("CLOSED", false, Some("CHANGES_REQUESTED"))),
+      None
+    );
   }
 
   #[test]

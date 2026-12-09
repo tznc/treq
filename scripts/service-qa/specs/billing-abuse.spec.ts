@@ -17,6 +17,7 @@ import { clearBilling, grantPro } from "../billing";
 import { getAnonClient, getServiceClient } from "../clients";
 import { recordOutcome } from "../record";
 import {
+  cleanUpTestUser,
   createTestUser,
   deleteTestUser,
   signInWithEmailPassword,
@@ -604,7 +605,7 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
     const calls: Array<{
       method: string;
       path: string;
-      params?: Record<string, unknown>;
+      params: Record<string, unknown> | undefined;
     }> = [];
     const result = await deleteAccount({
       method: "POST",
@@ -644,7 +645,7 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
     expect(meter.map((m) => m.params?.identifier)).toContain(currentId);
     expect(meter.length).toBeGreaterThanOrEqual(2);
     expect(meterIndex).toBeLessThan(cancelIndex);
-    expect(calls[cancelIndex].params).toEqual({ invoice_now: true });
+    expect(calls[cancelIndex]?.params).toEqual({ invoice_now: true });
     expect(gone.user).toBeNull();
 
     await recordOutcome("billing-abuse-07-delete-account-usage", {
@@ -665,7 +666,7 @@ it("sends an account's remaining usage, then cancels with a final invoice, befor
   } finally {
     if (!deleted) {
       await admin.from("remote_instances").delete().eq("owner_user_id", id);
-      await deleteTestUser(admin, id).catch(() => {});
+      await cleanUpTestUser(admin, id);
     }
     await clearBilling(admin, [id]);
   }

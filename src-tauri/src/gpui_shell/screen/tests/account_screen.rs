@@ -1713,3 +1713,27 @@ fn linear_on_free_offers_upgrade_instead_of_api_key(cx: &mut TestAppContext) {
     host.writes()
   );
 }
+
+#[gpui::test]
+fn cloud_sandboxes_off_hides_machines_and_cloud_sections(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::with_settings(&[(
+    "feature_preview.cloudSandboxes",
+    "false",
+  )]));
+  let mut cloud = team_cloud(
+    acme("owner", true, false),
+    Some("o1"),
+    serde_json::json!([]),
+  );
+  cloud["providerKeys"] = boat_key();
+  let mut h = signed_in_with_cloud(cx, host, cloud);
+  assert!(!drawn_settings(&mut h)
+    .tabs
+    .contains(&settings::Tab::Machines));
+  let tab = signed_in_tab(&mut h);
+  assert_eq!(tab.provider_keys, None);
+  assert_eq!(tab.cloud_profile, None);
+  assert!(tab.org_cloud.is_empty());
+  assert!(!h.shows(gpui::Role::Heading, "Provider keys"));
+  assert!(!h.shows(gpui::Role::Heading, "Cloud billing"));
+}

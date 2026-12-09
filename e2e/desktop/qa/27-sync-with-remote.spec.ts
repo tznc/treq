@@ -10,7 +10,7 @@ import { expect, test } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { ALERTING } from "../landing/seed.ts";
 import { capture } from "./capture.ts";
-import { home, openTab, openWorkspace, popupBox, row, settle, xPointer } from "./helpers.ts";
+import { home, openTab, openWorkspace, popupBox, row, settle, xPointer, menuBox } from "./helpers.ts";
 
 const SUBJECT = "docs: note pushed from another machine";
 
@@ -55,16 +55,16 @@ test("sync-with-remote: the home menu brings origin's main into the repo", async
     expectations: [
       "The menu opens on the selected lorem-ipsum/event-bus row",
       "'Sync with remote' is the second item, right under 'Switch Branch...', with an icon",
-      "A separator follows it, then the path items and 'Add Repository…'",
+      "A separator follows it, then the path items",
     ],
   });
 
-  const menu = popupBox();
+  const menu = await menuBox(page);
   if (!menu) throw new Error("no menu");
   // The menu's 4px padding, then the middle of the second 32px row.
   await xPointer(page, menu.x + 40, menu.y + 4 + 32 + 16, 1);
   // The menu closes, then the toast pops up once the sync is done.
-  await expect.poll(() => popupBox() === null, { timeout: 5_000 }).toBe(true);
+  await expect.poll(async () => (await menuBox(page)) === null, { timeout: 5_000 }).toBe(true);
   await expect.poll(() => popupBox() !== null, { timeout: 30_000 }).toBe(true);
   await settle(page, 300);
   await capture(page, {

@@ -18,6 +18,7 @@ fn github_preview(state: &str, merge_state: &str, base: &str) -> merge::Preview 
         merge_state_status: Some(merge_state.into()),
         is_draft: false,
         body: String::new(),
+        review_decision: None,
       },
       settings: Some(crate::github::GhRepoMergeSettings {
         default_method: crate::github::GhMergeMethod::Squash,

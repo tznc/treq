@@ -366,7 +366,7 @@ impl ProjectHomeView {
               .pl(zpx(*depth as f32 * 12.))
               .child(ui::icon(theme::ICON_PR, 12., p.muted_foreground))
               .child(
-                ui::text(div(), TextSize::Sm)
+                ui::text(div(), TextSize::Code)
                   .font_family(theme::MONO_FONT)
                   .truncate()
                   .child(branch.clone()),
@@ -393,28 +393,15 @@ impl ProjectHomeView {
   }
 
   fn code_tab(&self, p: &theme::Palette) -> AnyElement {
-    let mut rows = Vec::new();
-    let mut it = self
-      .route
-      .repos
-      .iter()
-      .enumerate()
-      .map(|(i, r)| self.card(r, i, p));
-    while let Some(first) = it.next() {
-      let second = it.next();
-      rows.push(
-        div()
-          .flex()
-          .gap_3()
-          .child(div().flex_1().min_w_0().child(first))
-          .child(div().flex_1().min_w_0().children(second)),
-      );
-    }
+    // A grid of `1fr` rows sizes every row to the tallest card, so all cards
+    // are the same size.
+    let repos = &self.route.repos;
     div()
-      .flex()
-      .flex_col()
+      .grid()
+      .grid_cols(2)
+      .grid_rows_min_content(repos.len().div_ceil(2) as u16)
       .gap_3()
-      .children(rows)
+      .children(repos.iter().enumerate().map(|(i, r)| self.card(r, i, p)))
       .into_any_element()
   }
 
@@ -494,7 +481,7 @@ impl ProjectHomeView {
                   .child(file.status.clone()),
               )
               .child(
-                ui::text(div(), TextSize::Sm)
+                ui::text(div(), TextSize::Code)
                   .font_family(theme::MONO_FONT)
                   .min_w_0()
                   .truncate()
@@ -835,7 +822,7 @@ fn repo_title(repo: &RepoCard, p: &theme::Palette) -> impl IntoElement {
         .child(repo.label.clone()),
     )
     .children(repo.home_ref.clone().map(|branch| {
-      ui::text(div(), TextSize::Sm)
+      ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
         .text_color(p.muted_foreground)
         .child(branch)
