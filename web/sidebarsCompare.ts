@@ -74,6 +74,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Coding Agents',
       items: [
+        'best-ai-coding-assistants',
         'agentic-coding-tools',
         'best-coding-agent-clis',
         'open-source-coding-agents',
