@@ -217,21 +217,23 @@ fn remote_endpoint_id(place: &Place) -> Result<&str, String> {
 
 impl MachinesHost for Backend {
   fn listing(&self) -> Listing {
-    let (local, endpoints, saved, recent_ids, remote_ssh, containers) = self.with_db(|db| {
-      let mut local = remote_records::recent_local_paths(db);
-      // Before Treq kept a list, it kept only the last one.
-      if local.is_empty() {
-        local.extend(db.get_setting("last_opened_repo_path").ok().flatten());
-      }
-      (
-        local,
-        remote_records::user_managed_endpoints(db),
-        remote_records::all_saved_repositories(db),
-        remote_records::recent_repository_ids(db),
-        feature_preview::is_enabled(db, PreviewFeature::RemoteSsh),
-        feature_preview::is_enabled(db, PreviewFeature::Devcontainers),
-      )
-    });
+    let (local, endpoints, saved, recent_ids, remote_ssh, containers, sandboxes) =
+      self.with_db(|db| {
+        let mut local = remote_records::recent_local_paths(db);
+        // Before Treq kept a list, it kept only the last one.
+        if local.is_empty() {
+          local.extend(db.get_setting("last_opened_repo_path").ok().flatten());
+        }
+        (
+          local,
+          remote_records::user_managed_endpoints(db),
+          remote_records::all_saved_repositories(db),
+          remote_records::recent_repository_ids(db),
+          feature_preview::is_enabled(db, PreviewFeature::RemoteSsh),
+          feature_preview::is_enabled(db, PreviewFeature::Devcontainers),
+          feature_preview::is_enabled(db, PreviewFeature::CloudSandboxes),
+        )
+      });
     let mut listing = Listing::default();
     listing.machines.push(Machine {
       id: "local".into(),
@@ -265,7 +267,7 @@ impl MachinesHost for Backend {
         terminals: Some(e.terminal_backend),
       }));
     }
-    let cloud = cloud_machine(self);
+    let cloud = sandboxes.then(|| cloud_machine(self)).flatten();
     let cloud_endpoint = cloud.as_ref().and_then(|m| match &m.place {
       Place::Cloud { endpoint_id, .. } => endpoint_id.clone(),
       _ => None,

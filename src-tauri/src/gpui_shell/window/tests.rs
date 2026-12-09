@@ -195,7 +195,11 @@ impl WindowHost for FakeHost {
   }
 
   fn flags(&self) -> Flags {
-    Flags::default()
+    // Dev builds start with every preview on; the cloud workspace tests need it.
+    Flags {
+      cloud_sandboxes: true,
+      ..Flags::default()
+    }
   }
 
   fn save_setting(&self, key: &str, value: &str) {

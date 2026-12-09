@@ -59,9 +59,12 @@ pub fn screen(model: &Model, data: &Data) -> Option<ScreenSnapshot> {
 /// The remote dialogs open over the screen (`gpuiRemoteDialogs`).
 fn remote_dialogs(model: &Model, data: &Data) -> Value {
   let remote = &model.remote;
-  let setup = remote.setup.then(|| {
+  // With neither the cloud workspace nor "Your own VM" on, there is nothing to set up.
+  let offers = data.flags.remote_ssh || data.flags.cloud_sandboxes;
+  let setup = (remote.setup && offers).then(|| {
     json!({
       "allowUserManaged": data.flags.remote_ssh,
+      "hideManaged": !data.flags.cloud_sandboxes,
       "screen": remote.setup_screen,
       "registering": remote.registering,
       "registerError": remote.register_error,
@@ -898,11 +901,28 @@ mod tests {
     model.remote.setup = true;
     model.remote.terminal = true;
     model.remote.ambiguous = Some("lost".into());
-    let remote = screen(&model, &Data::default()).unwrap().remote;
+    let mut data = Data::default();
+    data.flags.cloud_sandboxes = true;
+    let remote = screen(&model, &data).unwrap().remote;
     assert!(remote.setup.is_some());
     let terminal = remote.terminal.unwrap();
     assert_eq!(terminal.workspace_id, "root");
     assert_eq!(remote.ambiguous.as_deref(), Some("lost"));
+  }
+
+  #[test]
+  fn hides_the_cloud_workspace_in_setup_without_cloud_sandboxes() {
+    let mut model = remote_model();
+    model.remote.setup = true;
+    let with = |remote_ssh| {
+      let mut data = Data::default();
+      data.flags.remote_ssh = remote_ssh;
+      data
+    };
+    let setup = screen(&model, &with(true)).unwrap().remote.setup.unwrap();
+    assert!(setup.hide_managed);
+    // Neither path is on: the dialog has nothing to offer.
+    assert!(screen(&model, &with(false)).unwrap().remote.setup.is_none());
   }
 
   #[test]
