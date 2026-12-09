@@ -1,8 +1,8 @@
 ---
 sidebar_position: 1
-title: "Fix \"fatal: 'branch' is already used by worktree at\" in Git"
+title: "fatal: branch is already used by worktree at (Fix)"
 sidebar_label: "Fix \"fatal: branch is already used by worktree\""
-description: "fatal: 'branch' is already used by worktree at '<path>' means another worktree has it. Fix: give the new one its own branch with git worktree add -b."
+description: "Another worktree has that branch checked out. Fix: git worktree add -b <new-branch> <path> <branch>, or free it: git worktree list, then switch."
 ---
 
 # Fix "fatal: 'branch' is already used by worktree at"
