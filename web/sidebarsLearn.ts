@@ -15,6 +15,7 @@ const sidebars: SidebarsConfig = {
         'guides/parallel-ai-coding-agents',
         'guides/codex-pricing',
         'guides/claude-code-pricing',
+        'guides/claude-code-max-plan',
         'guides/cursor-pricing',
         'guides/windsurf-pricing',
         'guides/devin-pricing',
