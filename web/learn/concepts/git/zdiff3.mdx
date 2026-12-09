@@ -11,9 +11,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Zealous Diff3 shows the merge base and often pulls matching edge lines out of the conflict markers._
 
-When a [merge or rebase](./merge-vs-rebase.mdx) stops on conflicting edits, Git writes conflict markers into the file. The default layout shows `ours` and `theirs`. **zdiff3** keeps the three-way view from `diff3` and often narrows the marked region by moving matching lines near its beginning or end outside the conflict markers. It does not guarantee a globally minimal conflict.
+**zdiff3** is a Git conflict style that shows the merge base, the text before either side changed it, inside conflict markers like `diff3`, and moves matching lines at the start or end of a conflict outside the markers. Turn it on with `git config --global merge.conflictStyle zdiff3` in Git 2.35 or later.
 
-## Introduction
+When a [merge or rebase](./merge-vs-rebase.mdx) stops on conflicting edits, Git writes conflict markers into the file. The default layout shows only `ours` and `theirs`. zdiff3 often narrows the marked region, but it does not guarantee a minimal conflict.
+
+## What does merge.conflictStyle change?
 
 Git's [`merge.conflictStyle`](https://git-scm.com/docs/git-config#Documentation/git-config.txt-mergeconflictStyle) setting controls how conflicted hunks are written into working-tree files. It does not change the merge strategy or Git's automatic conflict decisions. It changes how unresolved hunks look while you resolve them.
 
@@ -21,7 +23,9 @@ The default style is `merge`. It shows `ours` and `theirs`. That is enough when 
 
 During a rebase, `ours` and `theirs` may be opposite of what their names suggest. The upstream tip is generally `ours`, and the commit being replayed is `theirs`. The [`git rebase`](https://git-scm.com/docs/git-rebase) manual documents that swap.
 
-## Understanding the Concept
+## What is the difference between merge, diff3 and zdiff3?
+
+`merge` shows only your side and their side. `diff3` adds the common ancestor between them. `zdiff3` also shows the ancestor, and moves matching lines at the edges of the conflict outside the markers, so less of the file looks disputed.
 
 A **three-way merge** compares three snapshots: your tip, the tip being merged, and their common ancestor. When both tips changed the same region differently, Git cannot auto-combine them and leaves a conflict for you to resolve.
 
@@ -52,9 +56,9 @@ The **`diff3`** conflict style adds that ancestor as a middle section marked wit
 
 `diff3` and `zdiff3` present the same three sides. The difference is which lines sit inside the markers. `diff3` may keep shared edges inside so the base stays easy to align. `zdiff3` tries to move those matching edges outside, which often shrinks what you have to resolve by hand.
 
-## Applying It in Practice
+## How do you enable zdiff3?
 
-Require Git 2.35 or later, then set the style globally:
+With Git 2.35 or later, set `merge.conflictStyle` to `zdiff3` globally or for one repository. To redraw a conflict that is already in a file, run `git restore --conflict=zdiff3` on that path. Set the style globally:
 
 ```bash
 git config --global merge.conflictStyle zdiff3
@@ -130,7 +134,9 @@ baz,
 
 You still decide how to combine the middle. The shared frame no longer looks like part of the dispute in this case. Other conflicts can still leave matching lines inside the markers.
 
-## Engineering Considerations
+## When should you use zdiff3?
+
+Use zdiff3 as your default when you resolve conflicts by hand. It helps most when both sides share wrappers such as imports, braces or list delimiters.
 
 `zdiff3` is a presentation choice. It does not auto-resolve conflicts, change merge strategies, or replace tests after you finish editing. Resolve the markers, stage the files, and continue the merge or rebase as usual.
 
@@ -138,7 +144,9 @@ Prefer `zdiff3` when conflicts span multi-line regions with identical wrappers o
 
 Editors and merge tools may reformat or hide conflict sections. Confirm that your tool still shows the `|||||||` base section when you rely on three-way context. If a GUI collapses the base, fall back to the working-tree file or regenerate with `git restore --conflict=zdiff3`.
 
-## Scaling and Operations
+## How should teams and tools handle zdiff3 markers?
+
+Put the setting in onboarding docs, and make any script that parses conflicts accept a base section and custom marker sizes.
 
 Set `merge.conflictStyle` in a shared team docs page or onboarding checklist so local clones agree on conflict presentation. Mismatched styles do not break merges, but they change what reviewers see when they open a conflicted file.
 
