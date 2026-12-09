@@ -11,11 +11,13 @@ export function DownloadButton({
   className,
   label,
   icon,
+  params,
 }: {
   location: string;
   className?: string;
   label?: string;
   icon?: ReactNode;
+  params?: Record<string, string> | undefined;
 }): ReactNode {
   const isBrowser = useIsBrowser();
   const platform = isBrowser ? detectPlatform(navigator.userAgent) : null;
@@ -23,7 +25,7 @@ export function DownloadButton({
     <Link
       className={className ?? ''}
       to="/download"
-      onClick={() => trackEvent('download_cta_click', {location})}>
+      onClick={() => trackEvent('download_cta_click', {...params, location})}>
       {icon}
       {label ?? (platform ? `Download for ${PLATFORM_NAMES[platform]}` : 'Download Treq')}
     </Link>
