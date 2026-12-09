@@ -61,6 +61,7 @@ describe('skillPageProps', () => {
     expect(props.licenseUrl).toBe('https://github.com/mattpocock/skills/blob/main/LICENSE');
     expect(props.manualOnly).toBe(true);
     expect(props.install?.folder).toBe('wizard');
+    expect(props.install?.skillsCli).toBe('npx skills add mattpocock/skills --skill wizard');
     expect(props.related.map((s) => s.name)).toEqual(['chief-of-staff']);
     expect(props.metaDescription).toBe('Wizard.');
     expect(props.skill.files).toEqual(mit.files);
