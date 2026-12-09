@@ -165,6 +165,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'how-to/how-to-run-multiple-claude-code-sessions',
         'how-to/run-parallel-agents-in-opencode-and-zed',
+        'how-to/cursor-parallel-agents',
         'how-to/claude-code-remote-ssh',
         'how-to/claude-code-mcp',
         'how-to/claude-code-hooks',
