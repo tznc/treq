@@ -9,13 +9,15 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Cherry-pick copies selected changes. Rebase moves a line of development to a new base._
 
-## Introduction
+[`git cherry-pick`](./git-cherry-pick.mdx) copies the specific commits you name onto your current branch. `git rebase` replays every commit of your branch onto a new base and moves the branch. Both create new commits, and the difference is scope.
 
-[`git cherry-pick`](./git-cherry-pick.mdx) and `git rebase` both create new commits from existing changes. The difference is scope. Cherry-pick applies commits you name, while rebase replays a range of commits onto another base.
+## Cherry-pick vs rebase: which should you use?
 
-Use cherry-pick for an isolated change such as a backport, or to [move a commit into the workspace it belongs in](/docs/how-to/moving-files-between-workspaces). Use rebase when a branch should continue from a different point in history.
+Use cherry-pick for an isolated change such as a backport, or to [move a commit into the workspace it belongs in](/docs/how-to/moving-files-between-workspaces). Use rebase when your whole branch should continue from a different point in history, such as updating a private feature branch from the latest `main`. If you want every commit of a branch, rebase. If you want one or two of them, cherry-pick.
 
-## Understanding the Concept
+## What is the difference between cherry-pick and rebase?
+
+Cherry-pick takes a list of commits you choose and leaves the source branch alone. Rebase works out the range itself, from the commits your branch has that its new base lacks, and rewrites the branch. Neither moves an existing commit: both write new commits with new IDs.
 
 **Cherry-pick** applies the change introduced by a selected commit to `HEAD`. Git creates a new commit with a new object ID. It preserves the original author by default, records the person who performed the cherry-pick as committer, and leaves the source commit untouched.
 
@@ -42,7 +44,9 @@ Use cherry-pick for an isolated change such as a backport, or to [move a commit 
 
 Neither command moves an existing commit object. Git [commits](./version-control.mdx) include their parent IDs, so changing a commit's parent produces a different commit.
 
-## Applying It in Practice
+## How do you cherry-pick a commit or rebase a branch?
+
+Run `git cherry-pick <commit>` on the destination branch to copy one change, and `git rebase <new-base>` on your branch to move all of it. Both stop on conflicts, and both continue after you stage the resolution.
 
 Backport a fix without taking unrelated work from `main`:
 
@@ -82,7 +86,9 @@ If the rebased branch already exists on a remote, updating it usually requires a
 git push --force-with-lease origin feature/my-work
 ```
 
-## Engineering Considerations
+## When are cherry-pick and rebase risky?
+
+Cherry-pick is risky when branches that will later merge carry copies of the same change. Rebase is risky on any branch other people have pulled. Neither guarantees a clean merge later, so run tests against the final result.
 
 Cherry-picking the same logical change into several branches is normal for maintained release lines. It does not guarantee conflicts when those branches later meet. Git's merge machinery often recognizes equivalent changes, but later edits around the copied change can still produce confusing history or conflicts. Record backports clearly and avoid cherry-pick as a substitute for merging branches that are meant to converge.
 
@@ -90,7 +96,9 @@ Rebase is safe when nobody else depends on the commits being replaced. That usua
 
 Rebase also does not guarantee a clean [merge](./merge-vs-rebase.mdx). It exposes conflicts against the new base before integration, but `main` can move again afterward. Tests still need to run against the final result.
 
-## Scaling and Operations
+## How do you track backports and check a rebase?
+
+Use `git cherry-pick -x` to record the source commit of each backport, and `git range-diff` to compare a commit series before and after a rebase.
 
 Teams that maintain several release branches should track which fix was backported where. The `-x` option adds the source commit ID to the new commit message and is useful when the source commit is public:
 
@@ -103,7 +111,7 @@ Set branch protection so shared branches reject force pushes. For rewriteable br
 After any rebase, inspect the range before pushing:
 
 ```bash
-git range-diff origin/main...feature/my-work@{1} origin/main...feature/my-work
+git range-diff origin/main feature/my-work@{1} feature/my-work
 ```
 
 `git range-diff` compares two versions of a commit series. It catches dropped or unexpectedly changed patches better than checking only the final file diff.

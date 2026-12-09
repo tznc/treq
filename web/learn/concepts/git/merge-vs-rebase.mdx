@@ -11,13 +11,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Merge joins histories. Rebase recreates commits on a different base._
 
-## Introduction
+`git merge` combines two branches with a merge commit and keeps every existing commit. `git rebase` replays your commits on top of another branch, which gives a linear history but new commit IDs. Rebase branches only you use, and merge branches other people have pulled.
 
-`git merge` and `git rebase` both bring a feature branch up to date or get it ready to land. Merge keeps the commits you have and records where two histories met. Rebase replaces a line of commits so it starts somewhere else.
+## What is the difference between git merge and git rebase?
 
-The choice shapes your history and how you work with others. It has no bearing on whether the final files are right. The short rule is to rebase private work and merge shared work.
-
-## Understanding the Concept
+Merge adds one commit that joins two histories and leaves every existing commit untouched. Rebase copies your commits onto a new base and moves the branch to the copies, so their IDs change. Both produce the same files when conflicts are resolved the same way. The difference is the history and who must adapt to it.
 
 Every example below starts from the same graph. You branched `feature` from `main` at commit `B`. Since then you added `D` and `E`, and someone pushed `C` to `main`.
 
@@ -66,7 +64,9 @@ A---B---C---S  main
   definition="An integration that applies a branch's combined changes as one new single-parent commit on the target branch."
 />
 
-## Merge and Rebase Side by Side
+## Merge vs rebase vs squash merge: how do they compare?
+
+Merge preserves commits and branch shape, rebase rewrites commits into a straight line, and squash merge collapses a branch into one commit on the target. Only merge and squash merge are safe on branches others share without coordination. The table compares them on the same example graph.
 
 | | Merge | Rebase | Squash merge |
 | --- | --- | --- | --- |
@@ -78,7 +78,9 @@ A---B---C---S  main
 | Push afterwards | Normal push | Force push if already pushed | Normal push |
 | Commit boundaries kept | Yes | Yes | No |
 
-## When to Use Which
+## Merge vs rebase: which should you use?
+
+Rebase your own unpublished feature branch to keep it current and tidy. Merge when the branch is shared, long-lived, or when you want the graph to record when work landed. Squash merge when the team wants one commit per pull request on `main`. The lists below give the specific cases.
 
 Use **merge** when:
 
@@ -94,13 +96,15 @@ Use **rebase** when:
 
 Use **squash merge** when each pull request should land as one commit on `main`. The cost is that intermediate commits vanish from the target branch history.
 
-## The Golden Rule of Rebasing
+## What is the golden rule of rebasing?
 
 Do not rebase commits that exist outside your repository and that others may have built on. The [git rebase documentation](https://git-scm.com/docs/git-rebase#_recovering_from_upstream_rebase) warns that rebasing a branch others have based work on forces everyone downstream to fix their history by hand.
 
 The mechanism is object identity. A colleague's branch points at your old `E`. After your rebase, `E'` replaces `E` on your branch. When they pull, Git sees two versions of the same change and either duplicates the commits or raises conflicts. The rule bends only when everyone who uses the branch agrees to the rewrite and knows how to recover.
 
-## Handling Conflicts
+## How do you resolve conflicts during a merge or rebase?
+
+A merge stops once and you resolve every conflict in one result. A rebase stops at each replayed commit that conflicts, so the same conflict can return several times. In both cases you edit the files, stage them with `git add`, and tell Git to continue.
 
 If a merge reports conflicts, resolve them, stage the files with `git add`, then run `git merge --continue`. To cancel the merge, run `git merge --abort`.
 
@@ -108,7 +112,7 @@ A rebase replays commits one at a time, so it can stop at each one. Fix the file
 
 Two settings cut that repetition. [git rerere](./git-rerere.mdx) records how you resolved a conflict and reapplies the resolution when the same conflict returns. [zdiff3](./zdiff3.mdx) shows the merge base in conflict markers, so you can see what each side changed. After a large rebase, `git range-diff` compares the old and new series to check the rewrite still says what you meant.
 
-## Pushing After a Rebase
+## How do you push after a rebase?
 
 A rebased branch no longer contains the commits on its remote copy, so a plain `git push` is rejected as a non-fast-forward. Use [`--force-with-lease`](./force-with-lease.mdx) instead of `--force`:
 
@@ -121,7 +125,9 @@ git push --force-with-lease origin feature/my-work
 
 `--force-with-lease` refuses the push if the remote branch moved since you last fetched it. That stops you from deleting a commit a reviewer pushed while you were rebasing. A merge never needs a force push, because the new history contains the old one.
 
-## Applying It in Practice
+## How do you merge, squash or rebase-and-merge a branch?
+
+Run `git merge` for a merge commit, `git merge --no-ff` to force one, and `git merge --squash` followed by `git commit` for a single squashed commit. Hosting platforms add rebase-and-merge as a button. These are the commands for each case.
 
 Merge `main` into a shared feature branch:
 
@@ -148,23 +154,25 @@ git commit -m "Add user authentication"
 
 Hosting platforms also offer rebase-and-merge. That option [replays](./cherry-pick-vs-rebase.mdx) pull-request commits onto the target branch and usually creates new object IDs. Check the platform's exact behavior before making policy depend on it.
 
-## Stacked PRs and Parallel Agent Branches
+## Should you merge or rebase stacked PRs and agent branches?
 
-In a [stack of dependent branches](./stacked-prs.mdx), each branch is based on the one below it. When the bottom branch changes after review, every branch above it needs a rebase onto the new tip. Merging the lower branch upward also works, but it fills each pull request with merge commits that reviewers then read past.
+Rebase them. Each branch in a stack or a set of parallel agent branches needs to sit on the current tip of its base to keep its diff small. Merging the base in works too, but it fills every pull request with merge commits that reviewers must read past.
+
+In a [stack of dependent branches](./stacked-prs.mdx), each branch is based on the one below it. When the bottom branch changes after review, every branch above it needs a rebase onto the new tip.
 
 Squash merges make stacks harder. When the bottom pull request lands as one squashed commit, the branch above still holds the original commits. A plain `git rebase main` tries to replay them again and conflicts with their squashed copy. Use [`git rebase --onto main <old-base> <branch>`](./git-rebase-onto.mdx) to replay only the commits that belong to the upper branch. Before the bottom lands, `git rebase --update-refs` moves every branch in the stack in one pass.
 
 Parallel agent branches have the same shape at a larger scale. Several agents branch from `main`, and each lands at a different time. Every landing moves `main`, and the remaining branches fall behind. Rebasing each one onto the new `main` keeps its diff small and reviewable. [Auto-rebasing AI branches](/learn/how-to/auto-rebase-ai-branches) covers how to do that without breaking work in progress. When you need one fix from another agent's branch, [cherry-pick](./git-cherry-pick.mdx) that one commit and leave the branch alone.
 
-## Engineering Considerations
+## Does rebasing make git bisect and git blame more accurate?
 
-`git bisect` works on straight and merged histories alike. A merge commit can muddy a regression when neither parent reproduces it on its own, and a squash can bury the step that caused the bug. What makes history useful is commits that build and stay focused, not the shape of the graph.
+No. `git bisect` works on straight and merged histories alike. A merge commit can muddy a regression when neither parent reproduces it on its own, and a squash can bury the step that caused the bug. What makes history useful is commits that build and stay focused, not the shape of the graph.
 
 `git blame` also works across merges. Options such as `-M` and `-C` help detect moved or copied lines. Rebase does not make blame more accurate by itself.
 
-## Scaling and Operations
+## Which merge strategy should a team use for main?
 
-Set one integration policy for each protected branch. Common choices are:
+Pick one integration policy for each protected branch and enforce it in branch protection settings. Each policy keeps a different part of the history. Common choices are:
 
 - merge commits for an explicit first-parent release history
 - squash merges for one target-branch commit per pull request

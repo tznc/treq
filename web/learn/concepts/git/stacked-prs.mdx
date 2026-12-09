@@ -11,15 +11,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Stacked pull requests split one larger change into an ordered chain of dependent reviews._
 
-## Introduction
+Stacked PRs are pull requests that build on each other: each one targets the branch of the pull request below it instead of `main`. Reviewers see one small layer at a time, and the layers merge from the bottom up.
 
-In a stacked pull-request workflow, each branch builds on the branch below it. Each pull request targets its immediate parent branch, so reviewers see the increment introduced by that layer instead of the full change from `main`.
+## What is a stacked PR?
 
-This makes a large feature reviewable before every layer is complete. The cost is maintaining the dependencies as lower layers change and merge.
-
-## Understanding the Concept
-
-A **stacked pull request** is one pull request in an ordered chain. The bottom layer targets `main`. Every higher layer targets the branch directly below it.
+A **stacked pull request** is one pull request in an ordered chain. The bottom layer targets `main`. Every higher layer targets the branch directly below it, so its diff shows only that layer's change. You can review a large feature before every layer is finished. The cost is keeping the branches current as lower layers change and merge.
 
 <DefinitionCard
   term="Stacked Pull Request"
@@ -53,9 +49,9 @@ If `auth/schema` changes during review, the branches above it still contain comm
 
 The pull requests are independently reviewable, but the branches are not independent. A higher layer cannot be merged safely until its required lower layers are available on the target branch.
 
-## Applying It in Practice
+## How do you create a stacked PR on GitHub?
 
-You can stack pull requests on GitHub with plain Git and the GitHub web interface. The steps below build a three-layer stack, keep it current, and merge it. The [Stacked PR workflow](/learn/workflows/git/stacked-pr) turns them into a routine, with checks for layer boundaries and review order.
+Create each branch from the one below it, push them all, then open one pull request per branch with its base set to the branch below. GitHub then shows each reviewer only that layer's diff. The steps below build a three-layer stack, keep it current, and merge it. The [Stacked PR workflow](/learn/workflows/git/stacked-pr) turns them into a routine.
 
 **1. Create the branches in order.** Branch each layer from the one below it:
 
@@ -125,9 +121,9 @@ git push --force-with-lease
 
 Then restack `auth/api` onto `auth/service` as in step 3. [Rebase a Stacked Branch After a Squash Merge](/learn/answers/rebasing-and-stacks/rebase-stack-after-squash-merge) walks through why the plain rebase replays the parent's commits. Repeat steps 4 and 5 until the stack is gone.
 
-## GitHub's Built-in Stack Support
+## Does GitHub support stacked PRs natively?
 
-GitHub made [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) generally available on all github.com plans in October 2026. GitHub tracks the stack as a unit. Merging a pull request merges every pull request below it, and GitHub retargets and rebases the ones above. The `gh stack` extension for the GitHub CLI creates branches in order, rebases them, and submits the whole stack with `gh stack submit`:
+Yes. GitHub made [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) generally available on all github.com plans in October 2026. GitHub tracks the stack as a unit. Merging a pull request merges every pull request below it, and GitHub retargets and rebases the ones above. The `gh stack` extension for the GitHub CLI creates branches in order, rebases them, and submits the whole stack with `gh stack submit`:
 
 ```bash
 gh extension install github/gh-stack
@@ -135,19 +131,19 @@ gh extension install github/gh-stack
 
 All branches must live in the same repository, so stacks across forks are not supported. GitHub Enterprise Server support has not shipped yet. [Treq vs GitHub Stacked PRs](/compare/treq-vs-github-stacked-prs) compares the native feature with stacking done locally.
 
-## Tooling Options
+## Which tools manage stacked PRs?
 
-The plain Git steps work, but the bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq as a Graphite alternative](/learn/graphite-alternative) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
+Graphite, GitButler, `gh stack` and similar stack tools automate the bookkeeping that plain Git leaves to you. The plain Git steps work, but that bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq as a Graphite alternative](/learn/graphite-alternative) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
 
-## How Treq Handles Stacks
+## How does Treq handle stacked PRs?
 
 In Treq, a stack is a chain of [workspaces](/docs/concepts/workspaces). A workspace can target another workspace's branch instead of the default branch. When a lower workspace changes, Treq rebases the workspaces above it onto the new target, so you skip the manual restack in step 3.
 
 Treq also follows GitHub as it polls pull-request status. When a pull request moves to a new base, its workspace moves to that base. When the pull request below merges, the workspace above moves onto the merged workspace's own target, which covers steps 4 and 5. Fix conflicts from the lowest workspace upward, because each layer feeds the ones above it.
 
-## Stacks for Agent-Generated Code
+## How do you stack PRs from coding agents?
 
-A coding agent can produce a whole feature in one session, faster than anyone can review it. A stack keeps that output reviewable, but only if the layers come from the design, not from the finished diff.
+Plan the layers first and give the agent one layer per task, each in its own branch. A coding agent can produce a whole feature in one session, faster than anyone can review it. A stack keeps that output reviewable, but only if the layers come from the design, not from the finished diff.
 
 - Plan the layers before the agent starts, and give it one layer per task: schema, then service, then API.
 - Run one agent session per layer, each in its own branch or workspace, so work on the API does not rewrite the schema below it.
@@ -157,9 +153,16 @@ A coding agent can produce a whole feature in one session, faster than anyone ca
 
 Splitting a finished agent diff by file count produces layers that do not build on their own. Ask the agent to redo the work in layers instead.
 
-## Engineering Considerations
+## When should you use stacked PRs?
 
-Use a stack when the feature has ordered layers with clear review boundaries. Schema, domain logic, and API changes can form a useful stack when each layer is testable and leaves the target branch in a valid state.
+Use a stack when a feature has ordered layers that each build, pass tests and make sense to review alone. Schema, domain logic and API changes are a common split. Use one pull request when the change is small, and separate pull requests from `main` when the parts do not depend on each other.
+
+| | One large PR | Stacked PRs | Independent PRs |
+| --- | --- | --- | --- |
+| Diff per review | The whole feature | One layer | One unrelated change |
+| Review can start | When the feature is done | When the first layer is done | When each change is done |
+| Merge order | One merge | Bottom to top | Any order |
+| Upkeep | None | Restack after every lower change | None |
 
 Do not create a stack for a small change or split code at arbitrary file boundaries. That mistake is common with agent-generated features, where the whole diff arrives at once and gets split after the fact. Reviewers should be able to explain what one layer does without reading all later layers.
 
@@ -167,9 +170,9 @@ Keep stacks shallow. Two or three stable layers are manageable by hand. Deep sta
 
 Merge order matters. Land layers from the root upward. A [GitHub merge queue](/learn/how-to/github-merge-queue) keeps that order and removes every layer above one that fails. If a project uses squash merge, expect the lower layer's commit identity to change on `main` and restack the remaining branches.
 
-## Scaling and Operations
+## How do teams keep a stack healthy?
 
-Assign one owner to maintain the branch chain, even when several developers contribute. That owner coordinates restacks, verifies pull-request bases, and tells reviewers when a diff changed after a force push.
+Give the stack one owner and automate the checks on bases, commits and pushes. The owner coordinates restacks, verifies pull-request bases, and tells reviewers when a diff changed after a force push, even when several developers contribute.
 
 Automate these checks:
 

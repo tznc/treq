@@ -9,7 +9,9 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Git worktrees let one repository provide several working directories at the same time._
 
-## Introduction
+A Git worktree is an extra working directory attached to the same repository, so you can check out a second branch without cloning again. Create one with `git worktree add <path> <branch>` and remove it with `git worktree remove <path>`.
+
+## What is a Git worktree?
 
 A **Git worktree** is a directory where Git checks out a commit so you can edit and test it. Every repository has a main worktree unless it is bare. `git worktree add` creates linked worktrees, so you can keep several branches open without a second clone.
 
@@ -20,7 +22,9 @@ A **Git worktree** is a directory where Git checks out a commit so you can edit 
 
 With worktrees you stop stashing unfinished work just to review a branch or patch production. Tools and coding agents running at the same time also get their own files to edit. Editors manage them too: see [Git worktrees in VS Code](/learn/answers/worktrees/worktrees-in-vscode) and [Zed worktrees](/learn/answers/worktrees/zed-worktrees).
 
-## Understanding the Concept
+## How do Git worktrees work?
+
+All worktrees of a repository share one object database and most refs, but each has its own `HEAD`, index and working files. A commit made in one worktree is visible at once in the others. Git refuses to check out the same branch in two worktrees.
 
 The main and linked worktrees share one object database and most refs. Each worktree gets its own `HEAD`, index, and working files. A linked worktree holds a `.git` file that points at its own admin directory under `.git/worktrees/<name>` in the main repository.
 
@@ -40,9 +44,9 @@ Because the repository is shared, a commit made in one worktree is visible at on
 
 Git stops you checking out the same local branch in two worktrees. Otherwise both directories could move one branch ref from different working states.
 
-## Core Commands
+## How do you use git worktree add, list and remove?
 
-Every subcommand runs from inside any worktree of the repository. The table lists the ones you use day to day.
+`git worktree add` creates a worktree, `git worktree list` shows them, and `git worktree remove` deletes one. `prune`, `lock` and `move` handle stale records, removable drives and relocation. Every subcommand runs from inside any worktree of the repository. The table lists the ones you use day to day.
 
 | Command | What it does |
 | --- | --- |
@@ -95,7 +99,7 @@ git worktree unlock ../repo-usb
 
 `git worktree move ../repo-old ../repo-new` relocates a linked worktree and updates both sides of its link. It cannot move the main worktree or a worktree that contains submodules. A locked worktree moves only after `git worktree unlock`, or with `--force` given twice. If you moved a directory by hand, run `git worktree repair` from the moved worktree to reconnect it.
 
-## Git Worktree Example
+## How do you fix a bug in a worktree without stashing?
 
 Say you are halfway through `feature/search` in `~/shop`, with an uncommitted file, when a bug report comes in for `main`. Instead of stashing, add a worktree for the fix. The output below is from Git 2.43.
 
@@ -129,7 +133,7 @@ $ git worktree list
 
 The branch outlives the worktree. Delete it with `git branch -d hotfix/cart-total` after the pull request merges. Before that, Git refuses with `error: the branch 'hotfix/cart-total' is not fully merged`.
 
-## Common Errors
+## What are the common git worktree errors?
 
 `fatal: '<branch>' is already used by worktree at '<path>'` means another worktree has that branch checked out. Switch the other worktree away or use a new branch. See [Fix "branch is already used by worktree"](/learn/answers/worktrees/branch-already-used-by-worktree).
 
@@ -139,9 +143,9 @@ The branch outlives the worktree. Delete it with `git branch -d hotfix/cart-tota
 
 Placing worktrees inside the main checkout makes them show up as untracked files and confuses search tools. [Should worktrees go inside the repo or next to it?](/learn/answers/worktrees/nested-or-sibling-worktrees) covers the trade-offs.
 
-## Git Worktrees vs Clones
+## Git worktree vs clone: what is the difference?
 
-Each worktree has its own working files, index, and `HEAD`. Worktrees share local branches, tags, and the object database. A separate clone has its own local branches and remotes, so fetching in one clone does not update the other.
+A worktree shares the object database, branches and tags with the original repository. A clone copies all of them. Each worktree has its own working files, index, and `HEAD`. Worktrees share local branches, tags, and the object database. A separate clone has its own local branches and remotes, so fetching in one clone does not update the other.
 
 | | Worktree | Clone |
 | --- | --- | --- |
@@ -152,9 +156,9 @@ Each worktree has its own working files, index, and `HEAD`. Worktrees share loca
 
 [Git Worktrees vs Clones](./git-worktrees-vs-clones.mdx) explains when the extra isolation of a clone is worth it. For reviewing one pull request, see [worktree or clone to review a PR](/learn/answers/worktrees/worktree-or-clone-to-review-a-pr).
 
-## Git Worktrees and Submodules
+## Do Git worktrees work with submodules?
 
-Worktrees and submodules work together, with gaps. The [`git worktree` manual](https://git-scm.com/docs/git-worktree) says support for submodules is incomplete and does not recommend several checkouts of a superproject. That was still the case in Git 2.56, checked December 5, 2026. Here is what happens in practice, run with Git 2.43:
+Yes, with gaps. The [`git worktree` manual](https://git-scm.com/docs/git-worktree) says support for submodules is incomplete and does not recommend several checkouts of a superproject. That was still the case in Git 2.56, checked December 5, 2026. Here is what happens in practice, run with Git 2.43:
 
 - **`git worktree add` leaves submodules empty.** The new worktree gets `.gitmodules` and the gitlink, but each submodule directory is empty, even with `submodule.recurse=true`. Run `git submodule update --init --recursive` inside the new worktree.
 - **Each worktree clones its own submodules.** That update fetches the submodule again and stores its repository under `.git/worktrees/<name>/modules/`. Every linked worktree adds another copy of each submodule's history.
@@ -168,7 +172,7 @@ git -C ../repo-api submodule update --init --recursive
 
 Coding agents hit the empty-directory case first, as a build that cannot find files under the submodule path. Add the update step to whatever script creates the worktree. [What are Git Submodules?](./git-submodules.mdx) covers gitlinks and detached `HEAD` inside a submodule.
 
-## Worktrees with Coding Agents
+## How do you use Git worktrees with coding agents?
 
 A coding agent edits files and runs commands in its current directory. Two agents in one checkout overwrite each other's edits and break each other's builds. Give each agent its own worktree on its own branch, and each one gets a private set of files and an index of its own.
 
@@ -183,7 +187,7 @@ Shared repository state still needs care. Every agent sees the same branches, so
 
 Treq uses its own managed [workspaces](/docs/concepts/workspaces) instead of Git worktrees. Each workspace has its own working copy under `.treq/workspaces`, and Treq rebases workspace branches when their targets move.
 
-## Git Worktrees and Jujutsu Workspaces
+## How do Git worktrees compare to Jujutsu workspaces?
 
 Jujutsu workspaces also attach several working directories to one repository. They track state differently. Git gives each worktree an index and a `HEAD`. Jujutsu stores each workspace's working copy as a commit that updates as files change.
 
@@ -200,7 +204,7 @@ jj workspace forget repo-hotfix
 
 `jj workspace forget` drops the workspace record but leaves its directory on disk. Use Git worktrees in a Git workflow and Jujutsu workspaces in a Jujutsu workflow. Colocated repositories can show commits to both tools, but mixing their workspace commands without knowing what state is shared invites confusion.
 
-## Engineering Considerations
+## When should you use Git worktrees?
 
 Use worktrees when you want several checkouts inside one trust boundary. They fit reviews, hotfixes, long test runs, and agent tasks running side by side.
 
@@ -208,7 +212,7 @@ Worktrees are not separate repositories. A branch made in one shows up in the ot
 
 Dependencies and ignored files are not shared. In many projects those files take up more disk than Git's object database.
 
-## Scaling and Operations
+## How do you manage many worktrees?
 
 Name worktrees after a task or pull request ID so the names stay stable:
 
