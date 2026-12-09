@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import Link from '@docusaurus/Link';
 import CodeBlock from '@theme/CodeBlock';
+import TabItem from '@theme/TabItem';
+import Tabs from '@theme/Tabs';
 import { MarkdownPreview } from './MarkdownPreview';
 import type { SkillPageProps } from './types';
 import { formatBytes } from './utils';
@@ -79,7 +81,8 @@ export function SkillPageSections({
       {!skill.proprietary && install && (
         <section className={styles.section} aria-labelledby="install">
           <h2 id="install">Install {name}</h2>
-          <h3>In Treq</h3>
+          <Tabs groupId="skill-install">
+            <TabItem value="treq" label="Treq" default>
           <ol>
             <li>
               <Link to="/download">Download Treq</Link> and open it.
@@ -100,26 +103,31 @@ export function SkillPageSections({
             in <code>.claude/skills/</code> and <code>.agents/skills/</code>, so Claude Code and Codex both find it.
             See <Link to="/docs/how-to/installing-skills">Installing Skills from the Library</Link>.
           </p>
-          <h3>With the skills CLI</h3>
+            </TabItem>
+            <TabItem value="skills-cli" label="skills CLI">
           <p>
             The <a href="https://skills.sh" target="_blank" rel="noopener noreferrer">skills</a> CLI copies the skill
             into the folders of the agents you choose. It needs Node.js 22.20 or later. Run it in your project, or
             add <code>-g</code> to install for every project.
           </p>
           <CodeBlock language="bash">{install.skillsCli}</CodeBlock>
-          <h3>By hand in Claude Code</h3>
+            </TabItem>
+            <TabItem value="claude-code" label="Claude Code">
           <p>
             Copy the <code>{install.folder}</code> folder into <code>.claude/skills/</code> in your project. To use it
             in every project, copy it into <code>~/.claude/skills/</code> instead.
           </p>
           <CodeBlock language="bash">{install.claudeCode}</CodeBlock>
-          <h3>By hand in Codex</h3>
+            </TabItem>
+            <TabItem value="codex" label="Codex">
           <p>
             Codex reads skills from <code>.agents/skills/</code> in your repository, and from{' '}
             <code>~/.agents/skills/</code> for every repository. It detects new skills on its own. Restart Codex if{' '}
             {name} does not appear.
           </p>
           <CodeBlock language="bash">{install.codex}</CodeBlock>
+            </TabItem>
+          </Tabs>
         </section>
       )}
 
