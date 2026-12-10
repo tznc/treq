@@ -9,20 +9,39 @@ _How to transfer uncommitted changes from one workspace to another._
 
 Use this when you started work in the wrong workspace, want to split changes into multiple branches, or realize changes belong elsewhere.
 
-## Using Treq's Move Feature
+## What a Move Does
 
-In the source workspace's Changes tab, select changed files (use `Cmd/Ctrl+Click` for multiple or `Shift+Click` for ranges). Right-click and choose **Move to Workspace**, or click **Move**. Pick the destination workspace and confirm.
+A move takes each selected file out of the source workspace and puts it in the destination workspace as an uncommitted change. Treq copies the whole file to the destination, then restores the source's copy to its last committed version. After the move, the edits exist only in the destination.
 
-Only uncommitted changes move. [Committed changes](/docs/concepts/commit-management) belong on a different path, such as [cherry-pick](/learn/concepts/git/git-cherry-pick) or moving a commit from the Commits tab.
+The moved file replaces the destination's copy. If the destination already had its own uncommitted edits to that file, the move overwrites them. Commit or move those edits first.
+
+## Move Files to Another Workspace
+
+1. Open the source workspace's **Changes** tab.
+2. In the **Changes** list, select the files. Use `Cmd/Ctrl+Click` to add files or `Shift+Click` to pick a range. Files in the **Selected** list do not offer a move, so move them back to **Changes** first.
+3. Right-click a selected file, choose **Move to workspace…**, then choose the destination workspace.
+4. Read the confirmation. It names the destination and says the changes will be removed from the current workspace. Click **Move** to confirm.
+
+Treq shows a **Files moved** notification. The move has no **Undo** action.
+
+The arrow button in the list header does something different. It opens the new workspace dialog and splits the selected files into a new workspace. To send them to a workspace that already exists from that dialog, tick **Move to existing workspace instead** and pick the **Target workspace**.
+
+Only uncommitted changes move this way. To move [committed changes](/docs/concepts/commit-management), see [Move a Commit](#move-a-commit).
 
 ## Recovery
 
-If you moved the wrong files, discard them in the destination and use **Undo** on that discard toast if you still need the destination copy. The source workspace already lost those working-copy edits when the move succeeded.
+If you moved the wrong files, move them back:
 
-If the move created a commit in the destination, delete that commit from the Commits tab. The success toast includes **Undo**, which restores the abandoned commit while it is still the latest repository operation.
+1. Open the destination workspace's **Changes** tab.
+2. Select the same files, right-click, and choose **Move to workspace…**, then the original workspace.
+3. Click **Move** to confirm.
 
-Do not use `git stash` or the [git reflog](/learn/concepts/git/git-reflog) for this. Treq workspaces share a colocated Jujutsu repo. Undo is a Treq toast action on the operation Treq just recorded.
+The files return to the source workspace as uncommitted changes. The destination's copies go back to their last committed version. Edits the destination had to those files before the first move do not come back, because the first move overwrote them.
 
-## Commit and Move
+Do not discard the files in the destination. The destination holds the only copy of the edits, and **Undo** on a discard restores them there, not in the source. Do not use `git stash` or the [git reflog](/learn/concepts/git/git-reflog) either, because the edits were never committed.
 
-To keep a named copy, commit in the source, then use **Move commit** on the Commits tab to send that commit to another workspace.
+## Move a Commit
+
+To move committed work, open the source workspace's **Commits** tab, click **Move** on the commit, and choose **Move to new workspace** or **Move to existing workspace**. Both open the new workspace dialog with the commit selected. For an existing workspace, tick **Move to existing workspace instead** and pick the **Target workspace**.
+
+Treq applies the commit's files to the destination as uncommitted changes and abandons the commit in the source. Commit them in the destination to keep a named commit there. To undo a commit move, move the files back to the source as described in [Recovery](#recovery), then commit them again.
