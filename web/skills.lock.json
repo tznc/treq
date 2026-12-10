@@ -166,5 +166,9 @@
   "ultimatile": {
     "commit": "ade1336446d91038b45673ff540202fc23d2d7c7",
     "stars": null
+  },
+  "staticbox": {
+    "commit": "9e5895d50c1a4f2a3b3174fd80e814c7fc33b8c8",
+    "stars": 0
   }
 }

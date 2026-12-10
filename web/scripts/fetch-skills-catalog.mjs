@@ -478,6 +478,15 @@ const SOURCES = [
     skillsRoot: 'skills',
     excludeCategories: [],
   },
+  {
+    id: 'staticbox',
+    name: 'StaticBox',
+    org: 'staticbox-co',
+    repo: 'staticbox',
+    branch: 'main',
+    skillsRoot: 'skills',
+    excludeCategories: [],
+  },
 ];
 
 // Mirrors the isBinaryFile() extension list in src/components/FileBrowser.tsx
