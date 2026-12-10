@@ -180,4 +180,8 @@ startApp({ ...fixture, ...(dbus ? { dbus } : {}) }, {
   // Linear is Pro-only; the QA app has no Supabase session.
   TREQ_E2E_PRO: "1",
   TREQ_FAKE_GH_LOG: join(fixture.root, "gh-calls.log"),
+  // Slows the app's transitions for recordings (`25-terminal-duplicate`).
+  ...(process.env.TREQ_E2E_MOTION_SCALE
+    ? { TREQ_E2E_MOTION_SCALE: process.env.TREQ_E2E_MOTION_SCALE }
+    : {}),
 });

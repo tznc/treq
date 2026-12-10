@@ -34,9 +34,9 @@ use gpui_kit::component::{
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, img, linear_color_stop, linear_gradient, point, prelude::*, px,
-  relative, AnimationExt as _, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity,
-  ExternalPaths, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
-  Pixels, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Task, Window,
+  relative, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, ExternalPaths,
+  FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels,
+  ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Task, Window,
 };
 
 use super::{
@@ -365,15 +365,29 @@ pub fn cell_x(x: f32, advance: f32, cell: f32) -> f32 {
   (x / advance + 1e-3).floor() * cell
 }
 
-/// How long a new terminal column takes to ease in, and how far it rises.
+/// How long a new terminal column takes to slide in, and from how far right.
 /// None in headless tests, which read bounds frame by frame: motion on the
 /// wall clock would make them flaky.
-const ENTER: Duration = if cfg!(test) {
+const ENTER_BASE: Duration = if cfg!(test) {
   Duration::ZERO
 } else {
-  Duration::from_millis(180)
+  Duration::from_millis(220)
 };
-const ENTER_RISE: f32 = 12.;
+const ENTER_SLIDE: f32 = 48.;
+const ENTER_FRAME: Duration = Duration::from_millis(16);
+
+/// The entrance's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
+/// recording from a software-rendered screen catches more than one frame.
+fn enter_duration() -> Duration {
+  #[cfg(feature = "e2e")]
+  if let Some(scale) = std::env::var("TREQ_E2E_MOTION_SCALE")
+    .ok()
+    .and_then(|v| v.parse::<f32>().ok())
+  {
+    return ENTER_BASE.mul_f32(scale);
+  }
+  ENTER_BASE
+}
 
 /// The key context of a focused terminal, which the shell's shortcuts read.
 pub const TERMINAL_CONTEXT: &str = "Terminal";
@@ -2077,6 +2091,17 @@ struct Column {
   entered: Option<Instant>,
 }
 
+impl Column {
+  /// How far into its entrance it is, eased (0 to 1), while it eases in.
+  fn enter_progress(&self) -> Option<f32> {
+    let (elapsed, length) = (self.entered?.elapsed(), enter_duration());
+    (elapsed < length).then(|| {
+      let t = elapsed.as_secs_f32() / length.as_secs_f32();
+      1. - (1. - t).powi(3)
+    })
+  }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
   Agent {
@@ -3231,6 +3256,20 @@ impl TerminalPane {
       bounds: Rc::default(),
       entered: Some(Instant::now()),
     });
+    // Redraw each frame while it eases in.
+    let length = enter_duration();
+    if !length.is_zero() {
+      cx.spawn(async move |pane, cx| {
+        let start = Instant::now();
+        while start.elapsed() < length + ENTER_FRAME {
+          cx.background_executor().timer(ENTER_FRAME).await;
+          if pane.update(cx, |_, cx| cx.notify()).is_err() {
+            break;
+          }
+        }
+      })
+      .detach();
+    }
   }
 
   /// Shows the repository's terminals that a closed window left running,
@@ -4231,31 +4270,12 @@ impl TerminalPane {
     }
   }
 
-  fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-    let entering = self.columns[index]
-      .entered
-      .filter(|at| at.elapsed() < ENTER)
-      .map(|_| SharedString::from(format!("terminal-enter-{}", self.columns[index].id)));
-    let column = self.column_body(index, p, cx);
-    // A terminal the user opens fades in and rises into place.
-    match entering {
-      Some(id) => column
-        .with_animation(
-          id,
-          gpui::Animation::new(ENTER).with_easing(gpui::ease_out_quint()),
-          |d, t| d.opacity(t).top(zpx(ENTER_RISE * (1. - t))),
-        )
-        .into_any_element(),
-      None => column.into_any_element(),
-    }
-  }
-
-  fn column_body(
-    &mut self,
-    index: usize,
-    p: &Palette,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement + Styled + use<> {
+  fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    // A terminal the user opens fades in as its header and terminal slide in
+    // from the right. They move inside the column, which keeps its place and
+    // size: the row doesn't scroll and the PTY isn't resized.
+    let enter = self.columns[index].enter_progress();
+    let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
     let previews = if remote {
@@ -4318,6 +4338,7 @@ impl TerminalPane {
       .when(column.width.is_none(), |d| d.flex_1())
       .min_w(zpx(min))
       .relative()
+      .when_some(enter, |d, t| d.opacity(t))
       .on_mouse_down(
         MouseButton::Left,
         cx.listener(move |pane, e: &MouseDownEvent, _, cx| {
@@ -4350,6 +4371,7 @@ impl TerminalPane {
       .child(
         header
           .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+          .when_some(slide, |d, x| d.relative().left(zpx(x)))
           .when(active, |d| {
             d.debug_selector(|| "terminal-column-active".into())
           }),
@@ -4372,6 +4394,7 @@ impl TerminalPane {
           .selector(state)
           .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
           .relative()
+          .when_some(slide, |d, x| d.left(zpx(x)))
           .flex_1()
           .min_h_0()
           .border_r_1()
@@ -4900,7 +4923,7 @@ impl Render for TerminalPane {
             .into_any_element(),
         );
       }
-      row.push(self.column(index, &p, cx));
+      row.push(self.column(index, &p, cx).into_any_element());
     }
     let row_bounds = self.row.clone();
     let row_scroll = self.row_scroll.clone();
