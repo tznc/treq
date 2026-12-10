@@ -318,10 +318,19 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
   let (mut h, host) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Label, "Synced with PR #42"));
+  // A short status; the full sentence is the tooltip of a warning pip on
+  // the Local draft tab.
+  assert!(h.shows(gpui::Role::Label, "Not synced with PR #42"));
   assert!(h.shows(
-    gpui::Role::Label,
+    gpui::Role::Image,
     "Local draft, sent to PR #42 on your next push"
   ));
+  let pip = h.cx.debug_bounds("workspace-about-tab-draft-dot").unwrap();
+  let draft_tab = h.cx.debug_bounds("workspace-about-tab-draft").unwrap();
+  assert!(
+    pip.left() >= draft_tab.left() && pip.right() <= draft_tab.right(),
+    "{pip:?} {draft_tab:?}"
+  );
   assert!(!h.shows(gpui::Role::Button, "Sync"));
   // The sync state is the card's header, the menu and edit at its right,
   // above the description so long text never runs under them.
@@ -329,7 +338,8 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
   let more = h.cx.debug_bounds("workspace-description-more").unwrap();
   let edit = h.cx.debug_bounds("workspace-description-edit").unwrap();
   let text = h.cx.debug_bounds("workspace-description").unwrap();
-  assert!(more.right() <= edit.left(), "{more:?} {edit:?}");
+  // Edit, then the menu at the far right.
+  assert!(edit.right() <= more.left(), "{edit:?} {more:?}");
   for b in [more, edit] {
     assert!(
       b.top() >= header.top() && b.bottom() <= header.bottom(),
@@ -343,7 +353,14 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
     tabs.top() >= header.top() && tabs.bottom() <= header.bottom(),
     "{tabs:?} {header:?}"
   );
-  assert!(tabs.right() <= more.left(), "{tabs:?} {more:?}");
+  // The status sits at the right, just before the buttons.
+  let status = h.cx.debug_bounds("workspace-pr-draft").unwrap();
+  assert!(tabs.right() <= status.left(), "{tabs:?} {status:?}");
+  assert!(status.right() <= edit.left(), "{status:?} {edit:?}");
+  assert!(
+    edit.left() - status.right() < gpui::px(40.),
+    "{status:?} {edit:?}"
+  );
   assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
   h.click("workspace-description-more");
   h.cx.run_until_parked();
@@ -525,10 +542,7 @@ fn code_tab_shows_no_sync_note_without_a_pr(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Label, "Synced with PR #42"));
   assert!(!h.shows(gpui::Role::Button, "Sync"));
-  assert!(!h.shows(
-    gpui::Role::Label,
-    "Local draft, sent to PR #42 on your next push"
-  ));
+  assert!(!h.shows(gpui::Role::Label, "Not synced with PR #42"));
 }
 
 #[gpui::test]

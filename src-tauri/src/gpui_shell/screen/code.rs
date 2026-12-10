@@ -946,8 +946,8 @@ impl CodeView {
   }
 
   /// The card's header on a workspace with a pull request: the Local draft
-  /// / GitHub tabs while the text differs and whether it matches the PR,
-  /// with the description's menu and edit button at its right.
+  /// / GitHub tabs while the text differs, and at the right whether it
+  /// matches the PR, the edit button and the description's menu.
   fn pr_header(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
     let differs = !(sync.title && sync.description);
@@ -974,10 +974,7 @@ impl CodeView {
     } else {
       note(
         "workspace-pr-draft",
-        format!(
-          "Local draft, sent to PR #{} on your next push",
-          sync.pr_number
-        ),
+        format!("Not synced with PR #{}", sync.pr_number),
       )
       .into_any_element()
     };
@@ -997,25 +994,18 @@ impl CodeView {
         .pb_3()
         .border_b_1()
         .border_color(p.border)
-        .child(
-          div()
-            .min_w_0()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_4()
-            .gap_y_1()
-            .when(differs, |left| left.child(self.about_tabs(p, cx)))
-            .child(status),
-        )
+        .child(div().min_w_0().when(differs, |left| {
+          left.child(self.about_tabs(sync.pr_number, p, cx))
+        }))
         .child(
           div()
             .flex()
             .flex_none()
             .items_center()
             .gap_2()
-            .child(self.more_menu(&sync, p, cx))
-            .children(edit),
+            .child(div().mr_1().child(status))
+            .children(edit)
+            .child(self.more_menu(&sync, p, cx)),
         )
         .into_any_element(),
     )
@@ -1828,11 +1818,18 @@ impl CodeView {
     Some(card.children(body).test_support())
   }
 
-  fn about_tabs(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+  /// Local draft / GitHub, the draft's tab marked with a warning pip whose
+  /// tooltip says where the draft goes.
+  fn about_tabs(&self, pr_number: u64, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.weak_entity();
     ui::Tabs::new("workspace-about-tabs", p)
       .style(ui::TabsStyle::Underline)
-      .tab(ui::Tab::new("workspace-about-tab-draft", "Local draft"))
+      .tab(
+        ui::Tab::new("workspace-about-tab-draft", "Local draft").dot(
+          ui::Tone::Warning,
+          format!("Local draft, sent to PR #{pr_number} on your next push"),
+        ),
+      )
       .tab(ui::Tab::new("workspace-about-tab-github", "GitHub"))
       .selected(match self.about_tab {
         AboutTab::Draft => 0,
