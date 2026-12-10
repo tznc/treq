@@ -241,17 +241,19 @@ fn cmd_click_opens_a_url_in_the_output(cx: &mut TestAppContext) {
     .pop()
     .expect("a terminal");
   let at = terminal.bounds().origin + gpui::point(gpui::px(4.), gpui::px(14.));
-  let opened = |host: &FakeHost| {
+  let opens = |host: &FakeHost| -> Vec<String> {
     host
       .calls()
-      .contains(&"open https://example.com/docs".to_string())
+      .into_iter()
+      .filter(|c| c.starts_with("open "))
+      .collect()
   };
   h.cx.simulate_click(at, Modifiers::none());
   h.cx.run_until_parked();
-  assert!(!opened(&host), "a plain click opens nothing");
+  assert!(opens(&host).is_empty(), "a plain click opens nothing");
   h.cx.simulate_click(at, Modifiers::secondary_key());
   h.cx.run_until_parked();
-  assert!(opened(&host), "{:?}", host.calls());
+  assert_eq!(opens(&host), ["open https://example.com/docs"]);
 }
 
 /// Claude Code and the shell both read `\` then Enter as a new line.
