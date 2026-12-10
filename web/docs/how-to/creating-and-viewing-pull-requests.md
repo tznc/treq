@@ -36,7 +36,7 @@ Use the chevron next to **Create PR** for the other options:
 
 From the header **Create PR** control, including draft and manual compare, the title comes from a conventional-commit derivation of the workspace title or branch name. For example, a workspace titled `Fix empty search results` gets the PR title `fix: Fix empty search results`, because its branch name starts with `treq/fix-`. The body uses the workspace description when one exists.
 
-From the Review tab, open the Commit split button and choose **Commit and create PR** to commit, push if needed, and create the PR in one action. That path uses the workspace title or branch name as the PR title and does not run the conventional-commit derivation. **Commit and push** pushes without creating a PR.
+From the Changes tab, open the Commit split button and choose **Commit and create PR** to commit, push if needed, and create the PR in one action. That path uses the workspace title or branch name as the PR title and does not run the conventional-commit derivation. **Commit and push** pushes without creating a PR.
 
 ## View a Pull Request
 
