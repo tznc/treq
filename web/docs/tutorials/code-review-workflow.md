@@ -7,43 +7,74 @@ description: "Review code in a Treq workspace: read the diff, add inline comment
 
 _How to review code using Treq's built-in review tools._
 
-Treq's review interface lets you examine [changes](/docs/concepts/changes-and-reviews) in a dedicated [workspace](/docs/concepts/workspaces) without disrupting your current work. You can add inline comments, read GitHub review threads on an open PR, test changes locally, and export review summaries.
+Treq has two kinds of review. A local review happens in a [workspace](/docs/concepts/workspaces)'s **Changes** tab. Its comments stay on your machine until you copy them or send them to a coding agent. A GitHub pull request review happens on a pull request's review screen. Its comments are drafts until you submit them, and then Treq posts them to GitHub.
 
-## Starting a Review
+## Local Review in the Changes Tab
 
-Click the **Review** button on any workspace in the dashboard. To review someone else's branch, fetch remote changes (`git fetch origin`), create a workspace from their branch via "New Workspace" → "From existing branch," then open the review interface.
+### Open the Diff
 
-If the branch already has a [GitHub pull request](/docs/concepts/github-integration), the Review tab also shows GitHub review threads on matching hunks. Local comments you add still stay on your machine until you copy or send them.
+Open the workspace and click the **Changes** tab. The file list shows each changed file, and the diff shows its hunks. Tick **Viewed** in a file's header to mark it as read.
 
-## The Review Interface
+To review someone else's branch, create a workspace from it first. In the **New Workspaces** dialog, type the branch name or the pull request link on its own line. See [Changes and Reviews](/docs/concepts/changes-and-reviews) for how Treq loads the diff.
 
-The interface has four areas. The **file tree** on the left shows all changed files with status indicators (M for modified, A for added, D for deleted) and checkmarks for files you've reviewed. The **diff viewer** in the center displays side-by-side or unified diffs with syntax highlighting. Click any line to add a comment. The **review panel** on the right collects all your comments and provides export options. The **commit history** at the bottom lets you review individual commits or the cumulative diff.
+### Add a Comment
 
-Navigate files with arrow keys, press Enter to open, and Space to mark as reviewed. Toggle between side-by-side and unified diff modes in the toolbar.
+1. Hover a line in the diff and click the **+** on the edge of the line-number gutter. Drag in the gutter first to comment on several lines.
+2. Type the comment. On a line comment, **Suggest change** inserts the selected lines as a suggestion block you can edit.
+3. Click **Add comment**.
 
-## Adding Comments
+You can also right-click a line and choose **Add comment**, or use the comment button in a file's header for a comment on the whole file.
 
-Click a line number in the diff viewer to add an inline comment.
+The comment joins the workspace's pending review. Treq saves it on your machine and does not post it to GitHub. A bar above the diff counts the pending comments and shows **Start review**, **Discard pending comments…**, and **Finish review**.
 
-## Reviewing via the File Browser
+### Finish the Review
 
-Open the file tree on the left and click a changed file to load its diff. Click a line number to leave a comment describing the change you want. Repeat across as many files as you need to review.
+Click **Finish review**. The **Finish your review** popover lists how many comments will be submitted and has a box for a summary. Choose what happens to the comments:
 
-Once you're done, send your comments to the **Agent Terminal**. The agent picks them up as instructions and works through them in the workspace's terminal session.
+- **Copy** puts the review on the clipboard as Markdown. The comments stay pending.
+- **Plan** starts a new agent session in plan mode with the review as its prompt.
+- **Edit** starts a new agent session that can edit files, with the review as its prompt.
 
-## Reviewing via the Commit Browser
+Tick **Send to idle agent if one is available** to send the review to an agent in this workspace that is waiting for input, not a new session. After **Plan** or **Edit**, the sent comments stay on the diff, marked as sent, until you resolve them. **Discard pending comments…** deletes the pending review instead.
 
-Open the commit history at the bottom of the review interface and click a commit to load its individual diff. Review the commit the same way you'd review a file: click a line number and leave a comment.
+### Let an Agent Review First
 
-This is useful when an agent produced a sequence of commits and you want to review each step on its own, not the cumulative diff. Once you're done, send your comments to the **Agent Terminal** the same way as in the file browser.
+**Start review** starts a review agent on the workspace's diff. Its comments appear inline as cards. Each card has **Send to agent**, **Resolve**, and **Delete**, plus **Apply** when the comment suggests a replacement.
 
-## Completing the Review
+### Review One Commit
 
-When you've reviewed all files, choose your verdict. Click **Approve** if everything looks good, or **Request Changes** if issues need fixing. Add an overall summary comment explaining your decision.
+To comment on a single commit, open the **Commits** tab, expand the commit, and click the **+** next to a line of its diff. The comment box has **Plan** and **Edit**, which send that one comment straight to a new agent session. The comment does not join the pending review.
 
-The review panel shows your progress: total comments, files reviewed, and diff statistics. Use **Copy Summary** to generate formatted markdown you can paste into GitHub, GitLab, or other platforms.
+### GitHub Threads in a Workspace
 
-When the workspace is ready for a remote review, use **Create PR** in the workspace header or **Commit and create PR** from the Review tab Commit control. See [Creating and Viewing Pull Requests](/docs/how-to/creating-and-viewing-pull-requests).
+If the workspace branch has an open [GitHub pull request](/docs/concepts/github-integration), the **Changes** tab also shows its review threads on the matching lines. **Quote** copies a GitHub comment into a new local comment, so you can send it to an agent. Quoting does not reply on GitHub. **Resolve** on a GitHub thread resolves that thread on GitHub.
+
+## GitHub Pull Request Review
+
+### Open the Pull Request
+
+Open **GitHub** in the sidebar, go to **Pull requests**, and select the pull request. Click **Review changes**. The review screen shows the changed files on the left and the diff on the right.
+
+### Add a Comment
+
+Add a comment the same way as in a local review: click the **+** in the gutter, type, and click **Add comment**. The comment is saved as a draft on your machine. It is not on GitHub yet.
+
+To answer an existing thread, click **Reply** under it, type in the **Reply on GitHub…** box, and click **Send reply**. A reply posts to GitHub right away.
+
+### Submit the Review
+
+1. Click **Finish review** in the header. The button shows the number of drafts, such as **Finish review (3)**.
+2. The **Finish your review** popover says how many pending comments will be posted to GitHub. Add a summary if you want one.
+3. Choose **Comment**, **Approve**, or **Request changes**. **Request changes** needs a summary or at least one comment.
+4. Click **Submit review**.
+
+Treq posts the drafts and the summary to GitHub as one review and shows **Review submitted**. Drafts whose lines no longer match the diff are outdated. They stay as drafts and are not posted. On your own pull request, GitHub allows only **Comment**, so **Approve** and **Request changes** are disabled.
+
+**AI review** in the header starts an agent that reviews the pull request.
+
+## Create the Pull Request
+
+When the workspace is ready for a remote review, use **Create PR** in the workspace header or **Commit and create PR** from the commit control in the **Changes** tab. See [Creating and Viewing Pull Requests](/docs/how-to/creating-and-viewing-pull-requests).
 
 ## Testing Locally
 
@@ -55,7 +86,15 @@ Review commit-by-commit to understand the development progression, or view the c
 
 ## Keyboard Shortcuts
 
-`J`/`K` for next/previous file, `C` to add comment, `R` to mark reviewed, `A` to approve, `X` to request changes.
+These work while the diff in the **Changes** tab has focus.
+
+| Key | Action |
+| --- | --- |
+| `Up` / `Down` | Move the line cursor |
+| `Shift+Up` / `Shift+Down` | Extend the selection within the file |
+| `Home` / `End` | Jump to the first or last line |
+| `Left` | Open the comment box on the selected lines |
+| `Enter` | Edit the comment on the current line |
 
 ## Next Steps
 
