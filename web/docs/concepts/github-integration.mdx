@@ -27,11 +27,13 @@ Treq shows GitHub controls only when the repository's `origin` remote points at 
 
 When a workspace has commits and no open PR yet, the workspace header shows **Create PR**. The primary action pushes the branch if needed, then creates the PR. The dropdown adds **Create draft PR** and **Create PR manually**, which opens GitHub's compare page after a push.
 
+<div style={{maxWidth: 187, margin: '0 auto'}}>
 <ThemeAwareImage
   src="/img/docs/create-pr-dropdown.png"
   alt="Create PR button with dropdown open showing Create draft PR and Create PR manually"
   caption="Create PR split button with draft and manual options"
 />
+</div>
 
 Treq derives a conventional-commit title from the workspace title or branch name when it creates the PR.
 
