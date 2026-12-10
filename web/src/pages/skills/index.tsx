@@ -105,27 +105,12 @@ export default function SkillsPage() {
         <div className={styles.header}>
           <h1 className={styles.title}>Skills Library</h1>
           <p className={styles.subtitle}>
-            A searchable catalog of{' '}
+            Find reusable instructions for your coding agent. This library lists {skills.length}{' '}
             <a href="https://github.com/anthropics/skills" target="_blank" rel="noopener noreferrer">
               Agent Skills
             </a>{' '}
-            curated from trusted sources.
+            from {sources.length} GitHub repositories.
           </p>
-          <p className={styles.intro}>
-            A skill is a folder with a <code>SKILL.md</code> file: a name, a description and instructions, plus
-            any scripts or reference files it needs. Claude Code and Codex keep only the description in context,
-            and load the full instructions when a task matches it. This library lists {skills.length} skills from{' '}
-            {sources.length} GitHub repositories. Each skill page explains when the skill runs and how to install it
-            in Claude Code, Codex or Treq, and shows its SKILL.md when the license allows.
-          </p>
-          <nav className={styles.authors} aria-label="Skills by author">
-            <span>Browse by author:</span>
-            {rankedSources.filter((s) => s.skillCount > 0).map((s) => (
-              <Link key={s.id} to={`/skills/${s.id}`}>
-                {s.name} skills
-              </Link>
-            ))}
-          </nav>
         </div>
 
         <div className={styles.layout}>
@@ -160,6 +145,15 @@ export default function SkillsPage() {
                 )}
               </div>
             </div>
+
+            <nav className={styles.authors} aria-label="Skills by author">
+              <span>Browse by author:</span>
+              {rankedSources.filter((s) => s.skillCount > 0).map((s) => (
+                <Link key={s.id} to={`/skills/${s.id}`}>
+                  {s.name} skills
+                </Link>
+              ))}
+            </nav>
 
             <p className={styles.resultCount}>
               {filtered.length} of {skills.length} skills
@@ -231,6 +225,16 @@ export default function SkillsPage() {
             </ol>
           </aside>
         </div>
+
+        <section className={styles.howItWorks} aria-labelledby="how-skills-work">
+          <h2 id="how-skills-work" className={styles.howTitle}>How skills work</h2>
+          <p className={styles.intro}>
+            A skill is a folder with a <code>SKILL.md</code> file: a name, a description and instructions, plus
+            any scripts or reference files it needs. Claude Code and Codex keep only the description in context,
+            and load the full instructions when a task matches it. Each skill page explains when the skill runs and
+            how to install it in Claude Code, Codex or Treq, and shows its SKILL.md when the license allows.
+          </p>
+        </section>
       </div>
     </Layout>
   );
