@@ -26,7 +26,7 @@ Treq's window is a web view with one exception: the workspace sidebar. The deskt
 - Drag the sidebar edge to resize it. Double-click the edge to reset the width.
 - Collapse a repository section. Treq remembers this per main repository.
 
-Uncommitted files are not dragged onto the sidebar. To move them, use **Move to workspace…** in the file menu of the Review tab.
+Uncommitted files are not dragged onto the sidebar. To move them, use **Move to workspace…** in the file menu of the Changes tab.
 
 ## Platform notes
 

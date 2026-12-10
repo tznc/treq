@@ -3,11 +3,13 @@ sidebar_position: 1
 description: Install Treq on macOS, Windows, or Linux from GitHub Releases, then open a repository and create your first workspace.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Installation and Quickstart
 
 _How to install and set up Treq on your machine._
 
-To install Treq, download the latest build for your platform from GitHub Releases. Builds exist for macOS on Apple silicon and Intel, Windows and Linux. Then click **Open repository…** and select any Git repository. You do not need to install Jujutsu.
+To install Treq, download the latest build for your platform from GitHub Releases. Builds exist for macOS on Apple silicon and Intel, Windows and Linux.
 
 | Platform | Release target |
 |---|---|
@@ -18,25 +20,27 @@ To install Treq, download the latest build for your platform from GitHub Release
 
 [View Releases](https://github.com/tznc/treq/releases/latest)
 
-Treq works with ordinary Git repositories. You do not need to install or learn [Jujutsu](https://docs.jj-vcs.dev/latest/install-and-setup/) to use it. Treq initializes colocated Jujutsu metadata itself when you open a repo, and it runs Git and Jujutsu operations [under the hood](/docs/under-the-hood).
+## Open Your Repository
 
-:::tip[Optional: install `jj` only for power-user debugging]
-
-Installing [Jujutsu (`jj`)](https://docs.jj-vcs.dev/latest/install-and-setup/) and adding it to your `PATH` is optional. It can help when you intentionally inspect repository state from a shell. For normal Treq use, stay in the app. Dropping to the `jj` CLI is not recommended as a day-to-day workflow.
-
-:::
-
-## Initial Setup
-
-Click **Open repository…** on the start screen and select the folder that contains `.git`. [Using Treq with a Git repository](/docs/tutorials/using-treq-with-git-repo) covers what Treq writes to that folder.
+Click **Open repository…** on the start screen and select the folder that contains `.git`. Treq sets up [Jujutsu](https://docs.jj-vcs.dev/latest/install-and-setup/) beside Git in that folder automatically, so you do not need to install or learn it. [Using Treq with a Git repository](/docs/tutorials/using-treq-with-git-repo) covers what Treq writes to the folder.
 
 ## Creating Your First Workspace
 
 A [workspace](/docs/concepts/workspaces) is where each piece of parallel work lives.
 
-1. Click **New** in the sidebar, or press `Cmd+N` on macOS or `Ctrl+N` on Windows and Linux. The **New Workspaces** dialog opens.
-2. Type one line per workspace. A line can be a title for new work, an existing branch name, or a GitHub pull request link.
-3. Click **Create 1 Workspace**. The button counts the lines, so it reads **Create 3 Workspaces** for three lines.
+1. Click the **New workspace** button at the top of the workspace list in the sidebar, or press `Cmd+N` on macOS or `Ctrl+N` on Windows and Linux. The **New workspace** dialog opens.
+2. Type the task as a title, for example `Fix empty search results`.
+3. Click **Create workspace**.
+
+<div style={{maxWidth: 594, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/new-workspace-dialog.png"
+  alt="New workspace dialog with the line Fix empty search results typed, the branch it will create, and the Create workspace button"
+  caption="One line creates one workspace. The footer shows the branch Treq will create for it."
+/>
+</div>
+
+Each line creates one workspace. A line can also be an existing branch name or a GitHub pull request link. With three lines, the button reads **Create 3 workspaces**.
 
 ## Starting an Agent
 
@@ -50,3 +54,7 @@ A [workspace](/docs/concepts/workspaces) is where each piece of parallel work li
 1. Commit changes in the **Changes** tab.
 2. Click **Push** in the workspace header to push the branch to the remote.
 3. Click **Merge...** to merge the workspace into its target branch. When the workspace has an open pull request, choose **Locally** or **On GitHub** in the merge dialog.
+
+## Optional: Install `jj` for Debugging
+
+Treq does not need the [`jj` CLI](https://docs.jj-vcs.dev/latest/install-and-setup/). Install it and add it to your `PATH` only if you want to inspect repository state from a shell. Do repository work in the app, because Treq runs Git and Jujutsu operations [under the hood](/docs/under-the-hood).
