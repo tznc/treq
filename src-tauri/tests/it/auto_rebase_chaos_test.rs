@@ -203,3 +203,32 @@ fn chaos_concurrent_batch_and_ensure_do_not_diverge() {
     );
   }
 }
+
+/// Two processes (the app and a `treq` CLI call) rebase the same workspace at
+/// once. Each loads the repo at the same operation and rewrites the same
+/// commit, so jj keeps both rewrites: the change goes divergent.
+#[test]
+fn chaos_racing_history_edits_do_not_diverge() {
+  let repo = TestRepo::with_remote().unwrap();
+  let (ws, path) = on_default(&repo, "feat/race", "race.txt");
+  let target = repo.default_branch().to_string();
+  for round in 0..30 {
+    repo.create_file(&format!("main{round}.txt"), "x").unwrap();
+    jj::jj_commit(&repo.repo_path, &format!("main {round}")).unwrap();
+    let revset = format!("roots(mutable() & ({target}..{}) ~ @)", ws.branch_name);
+    let barrier = std::sync::Barrier::new(4);
+    std::thread::scope(|s| {
+      for racer in 0..4u64 {
+        let barrier = &barrier;
+        let (path, revset, target, branch) = (&path, &revset, &target, &ws.branch_name);
+        s.spawn(move || {
+          barrier.wait();
+          // Separate processes never start in the same millisecond.
+          std::thread::sleep(std::time::Duration::from_millis(racer * 2));
+          let _ = jj::jj_rebase_with_revset(path, revset, target, branch, "diff");
+        });
+      }
+    });
+    assert_eq!(divergent(&repo.repo_path), "", "diverged in round {round}");
+  }
+}
