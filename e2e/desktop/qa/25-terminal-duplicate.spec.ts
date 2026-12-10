@@ -84,8 +84,10 @@ test("terminal duplicate: on the shortcuts sheet", async ({ page }) => {
   await page.keyboard.press("Escape");
 });
 
-// The new column fades in and rises into place over ~180ms: record the
+// The new column slides in from the right as it fades in, over ~220ms: record the
 // window around Ctrl+Enter and keep a GIF and a strip of frames from it.
+// Xvfb draws a frame every ~100ms, so run with TREQ_E2E_MOTION_SCALE=6 to
+// see the slide in slow motion.
 test("terminal duplicate: the new column eases in", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
@@ -95,7 +97,8 @@ test("terminal duplicate: the new column eases in", async ({ page }) => {
   await page.getByRole("group", { name: "Shell terminal" }).first().click();
   await settle(page, 800);
 
-  const name = `25-terminal-duplicate-04-enter-${theme}`;
+  const slow = Number(process.env.TREQ_E2E_MOTION_SCALE ?? 1);
+  const name = `25-terminal-duplicate-04-enter-${slow > 1 ? `x${slow}-` : ""}${theme}`;
   const video = join(outDir, `${name}.mp4`);
   const [x, y, w, h] = windowGeometry();
   // The terminal pane: the window's bottom third.
@@ -109,7 +112,7 @@ test("terminal duplicate: the new column eases in", async ({ page }) => {
   const done = new Promise((resolve) => ffmpeg.on("exit", resolve));
   await page.waitForTimeout(400);
   await page.keyboard.press(`${mod}+Enter`);
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(900 + 220 * slow);
   ffmpeg.stdin.write("q");
   await done;
   await expect(page.getByRole("group", { name: "Shell terminal" })).toHaveCount(2);
@@ -119,15 +122,15 @@ test("terminal duplicate: the new column eases in", async ({ page }) => {
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "0.3", "-i", video,
     "-vf", `fps=30,${scale},split[a][b];[a]palettegen[p];[b][p]paletteuse`,
     join(outDir, `${name}.gif`)]);
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "0.3", "-t", "0.5", "-i", video,
-    "-vf", `fps=20,${scale},tile=1x10:padding=4:color=gray`, "-frames:v", "1",
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "0.3", "-t", String(0.5 * slow), "-i", video,
+    "-vf", `fps=${20 / slow},${scale},tile=1x10:padding=4:color=gray`, "-frames:v", "1",
     join(outDir, `${name}-strip.png`)]);
   writeFileSync(join(outDir, `${name}.json`), JSON.stringify({
     file: `${name}.gif`,
-    title: "Ctrl+Enter: the new shell column eases in",
+    title: `Ctrl+Enter: the new shell column slides in${slow > 1 ? ` (${slow}× slower)` : ""}`,
     what_to_check: [
-      "The new column fades in from transparent while rising ~12px into place",
-      "The motion is quick (about 180ms) and ends with the column flush with its neighbour",
+      "The new column slides in ~48px from the right while fading in from transparent",
+      "The motion is quick (about 220ms) and ends with the column flush with its neighbour",
       "The existing shell does not jump or flash",
     ],
   }, null, 2));
