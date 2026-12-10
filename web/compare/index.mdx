@@ -7,6 +7,15 @@ description: Compare Treq's Stacking ADE with agent development environments, te
 
 _How Treq's Stacking ADE differs from other agent tools and stacked PR platforms._
 
+| Comparison | Question it answers |
+| --- | --- |
+| [Treq vs Paradev](./treq-vs-superset.mdx) | How does each tool handle agent control, team access and review? |
+| [Treq vs Conductor](./treq-vs-conductor.mdx) | Do you need a Mac-native app, or stacked review and rebase? |
+| [Treq vs Emdash](./treq-vs-emdash.mdx) | Do you want the broadest cross-platform open-source tool, or deeper review and stacks? |
+| [Treq vs Claude Squad](./treq-vs-claude-squad.mdx) | Is a terminal tool enough, or do you want a desktop workspace built for review? |
+| [Treq vs Graphite for AI teams](./treq-vs-graphite-for-ai-teams.mdx) | Which stacked PR tool fits when agents write most of the code? |
+| [Treq vs Orca](./treq-vs-orca.mdx) | Do you need an IDE-like surface, or tighter branch hygiene and review? |
+
 Treq is a desktop **Stacking Agent Development Environment (ADE)**. Agents write code fast. Managing the output is the hard part.
 
 Each coding agent gets an isolated workspace. Dependent workspaces form a stack. You review diffs like a pull request, send comments back to the agent, and Treq rebases higher layers when a lower layer moves. Conflicts go to the agent instead of sitting in a merge tool.
@@ -20,20 +29,9 @@ The four problems Treq is built around:
 | Conflict resolution is grunt work | Auto-resolve: send the conflict to the agent with instructions |
 | Large features need smaller, synced PRs | [Stacked workspaces](/learn/concepts/git/stacked-prs) that stay on the same rebase chain |
 
-Most agent tools solve the first row. Isolation via [git worktrees](/learn/concepts/git/git-worktrees) is now common. Treq's claim is the other three rows: review that feeds the next agent turn, automatic rebase, and a stack that stays current. Git worktrees cannot rebase dependents the way Treq's colocated Jujutsu workspaces do.
-
 Treq also positions itself as an [open-source Graphite alternative](./best-graphite-alternatives.mdx). Graphite stacks pull requests after you push. Treq stacks local agent workspaces before a pull request exists. Review data stays on your machine by default.
 
 Supported agents today are Claude, Codex, Cursor (now Grok Build), Copilot, Devin, and Gemini. The free and OSS desktop app runs on macOS, Windows, and Linux. The app is Apache 2.0.
-
-| Comparison | Best when you care about |
-| --- | --- |
-| [Treq vs Paradev](./treq-vs-superset.mdx) | Broad agent control, team packaging, and review-focused workflows |
-| [Treq vs Conductor](./treq-vs-conductor.mdx) | Mac-native agent workspaces versus stacked review and rebase |
-| [Treq vs Emdash](./treq-vs-emdash.mdx) | Cross-platform open-source breadth versus review and stack depth |
-| [Treq vs Claude Squad](./treq-vs-claude-squad.mdx) | Terminal tools versus a review-first desktop workspace |
-| [Treq vs Graphite for AI teams](./treq-vs-graphite-for-ai-teams.mdx) | Stacked PR tooling when agents write most of the code |
-| [Treq vs Orca](./treq-vs-orca.mdx) | Full IDE-like surface versus branch hygiene and review quality |
 
 Comparing two other tools? See [Orca vs Paradev](./orca-vs-superset.mdx), [Conductor vs Paradev](./conductor-vs-superset.mdx), [Vibe Kanban vs Claude Squad](./vibe-kanban-vs-claude-squad.mdx), [Graphite vs GitButler](./graphite-vs-gitbutler.mdx), and [Jujutsu vs Git for stacked PRs](./jj-vs-git.mdx).
 
