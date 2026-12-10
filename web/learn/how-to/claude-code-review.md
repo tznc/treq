@@ -59,7 +59,7 @@ A diff written by an agent and reviewed by an agent can share one wrong assumpti
 
 ## How Treq fits
 
-Treq gives each branch its own workspace, so the review never runs in your working copy. Create a workspace from the PR branch and open its Review tab. The diff shows GitHub review threads on matching hunks, and you can run Claude Code in the workspace terminal for a first pass. Leave inline comments on the lines you want changed, then send them to the Agent Terminal, where the agent works through them as instructions. The [code review workflow tutorial](/docs/tutorials/code-review-workflow) walks through each step.
+Treq gives each branch its own workspace, so the review never runs in your working copy. Create a workspace from the PR branch and open its Changes tab. The diff shows GitHub review threads on matching hunks, and you can run Claude Code in the workspace terminal for a first pass. Leave inline comments on the lines you want changed, then send them to the Agent Terminal, where the agent works through them as instructions. The [code review workflow tutorial](/docs/tutorials/code-review-workflow) walks through each step.
 
 ## Next Steps
 

@@ -37,7 +37,7 @@ The source repository stays the authority for shared history. Workspaces are mea
 
 Treq reviews are local. Comments attach to files and line ranges in the workspace diff. The review screen keeps file navigation, the diff, inline comments, and commit history in one place, so a reviewer can read the whole change or one commit at a time.
 
-Review comments do not sync to a remote review system by default. When a workspace has an open GitHub pull request, the Review tab can also show GitHub review threads inline. See [GitHub Integration](/docs/concepts/github-integration).
+Review comments do not sync to a remote review system by default. When a workspace has an open GitHub pull request, the Changes tab can also show GitHub review threads inline. See [GitHub Integration](/docs/concepts/github-integration).
 
 ## Terminal Behavior
 

@@ -5,42 +5,11 @@ description: Merge conflicts are becoming an AI-development bottleneck. Learn ho
 
 # How to Fix Merge Conflicts Created by Coding Agents
 
-_Prevent parallel-agent conflicts where you can, and resolve the rest with rebase discipline and reviewed agent help._
+_Resolve an existing conflict from the branch closest to `main` upward, review any resolution an agent writes, then change how you split work so fewer conflicts appear._
 
-## Goal
+## Resolve an existing conflict
 
-Reduce merge conflicts from parallel coding agents, and resolve the conflicts that remain without merging the wrong side of a change.
-
-## Why conflicts rise with parallel agents
-
-Conflicts increase when several writers edit related files against moving bases. Agents amplify that pattern:
-
-- they finish branches quickly, so more branches sit waiting for review
-- they often touch shared entry points, configs, and generated files
-- they continue from stale bases unless something rebases them
-
-Two agents in one checkout also create false conflicts: interleaved edits that look like merge problems but are really shared-filesystem collisions. Isolate agents first. See [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai).
-
-## Prevention patterns
-
-**One task, one branch, one working copy.** Do not run two agents in the same directory.
-
-**Agree on shared contracts before parallel work.** If two tasks need the same interface, define it in a lower stack layer or merge it first.
-
-**Keep tasks small and bounded.** Broad agent prompts wander into shared files and raise collision odds.
-
-**Rebase early.** A conflict against last week's `main` is harder than a conflict against yesterday's.
-
-```bash
-git fetch origin
-git rebase origin/main
-```
-
-**Stack dependent work.** If B needs A's schema, make B target A instead of inventing the schema twice.
-
-## Rebase discipline
-
-Resolve conflicts on the branch that will merge next. For stacks, fix the lowest conflict first:
+Resolve conflicts on the branch that will merge next. For stacked work, start with the conflicted branch closest to `main`, then move up one layer at a time:
 
 ```bash
 git switch auth/schema
@@ -91,12 +60,6 @@ Do not resolve unrelated files by deleting them.
 
 In Treq, conflicted files appear in the workspace review UI. You can attach resolution instructions and send them to an agent. Treq blocks merge while unresolved conflicts remain. See [Changes and Reviews](/docs/concepts/changes-and-reviews).
 
-## Treq angle
-
-Treq reduces avoidable conflicts through workspace isolation and auto-rebase of dependent workspaces. It does not remove semantic conflicts when two tasks change the same contract. Those still need a human decision about which behavior wins.
-
-When a bookmark conflict appears after remote updates, resolve it from the bottom of the stack upward, then let dependents rebase onto the settled base. [Workspaces](/docs/concepts/workspaces) describes how Treq tracks those dependencies.
-
 ## Common failure cases
 
 **Accepting both sides blindly.** The file compiles and still implements two contradictory behaviors. Re-read the conflicted region against the task.
@@ -106,6 +69,39 @@ When a bookmark conflict appears after remote updates, resolve it from the botto
 **Force-pushing a bad resolution.** Run tests before `--force-with-lease`.
 
 **Leaving upper stack layers conflicted while reviewing them.** Fix lower layers first or the upper review is fiction.
+
+## Why conflicts rise with parallel agents
+
+Conflicts increase when several writers edit related files against moving bases. Agents amplify that pattern:
+
+- they finish branches quickly, so more branches sit waiting for review
+- they often touch shared entry points, configs, and generated files
+- they continue from stale bases unless something rebases them
+
+Two agents in one checkout also create false conflicts: interleaved edits that look like merge problems but are really shared-filesystem collisions. Isolate agents first. See [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai).
+
+## Prevent the next conflict
+
+**One task, one branch, one working copy.** Do not run two agents in the same directory.
+
+**Agree on shared contracts before parallel work.** If two tasks need the same interface, define it in a lower stack layer or merge it first.
+
+**Keep tasks small and bounded.** Broad agent prompts wander into shared files and raise collision odds.
+
+**Rebase early.** A conflict against last week's `main` is harder than a conflict against yesterday's.
+
+```bash
+git fetch origin
+git rebase origin/main
+```
+
+**Stack dependent work.** If B needs A's schema, make B target A instead of inventing the schema twice.
+
+## Treq angle
+
+Treq reduces avoidable conflicts through workspace isolation and auto-rebase of dependent workspaces. It does not remove semantic conflicts when two tasks change the same contract. Those still need a human decision about which behavior wins.
+
+When a bookmark conflict appears after remote updates, resolve it from the bottom of the stack upward, then let dependents rebase onto the settled base. [Workspaces](/docs/concepts/workspaces) describes how Treq tracks those dependencies.
 
 ## Related
 
