@@ -4271,9 +4271,8 @@ impl TerminalPane {
   }
 
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-    // A terminal the user opens fades in as its header and terminal slide in
-    // from the right. They move inside the column, which keeps its place and
-    // size: the row doesn't scroll and the PTY isn't resized.
+    // A terminal the user opens widens from nothing as its header and
+    // terminal fade and slide in from the right inside it.
     let enter = self.columns[index].enter_progress();
     let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
@@ -4336,9 +4335,15 @@ impl TerminalPane {
       .flex_shrink_0()
       .when_some(column.width, |d, w| d.w(zpx(w)))
       .when(column.width.is_none(), |d| d.flex_1())
-      .min_w(zpx(min))
+      // Its share of the row grows from nothing, so the divider beside it glides over.
+      .when_some(enter, |mut d, t| {
+        if column.width.is_none() {
+          d.style().flex_grow = Some(t);
+        }
+        d.min_w(zpx(min * t)).opacity(t)
+      })
+      .when(enter.is_none(), |d| d.min_w(zpx(min)))
       .relative()
-      .when_some(enter, |d, t| d.opacity(t))
       .on_mouse_down(
         MouseButton::Left,
         cx.listener(move |pane, e: &MouseDownEvent, _, cx| {
