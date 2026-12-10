@@ -3,6 +3,8 @@ sidebar_position: 4
 description: Move uncommitted changes from one Treq workspace to another when work started in the wrong place or belongs on another branch.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Moving Files Between Workspaces
 
 _How to transfer uncommitted changes from one workspace to another._
@@ -20,7 +22,24 @@ The moved file replaces the destination's copy. If the destination already had i
 1. Open the source workspace's **Changes** tab.
 2. In the **Changes** list, select the files. Use `Cmd/Ctrl+Click` to add files or `Shift+Click` to pick a range. Files in the **Selected** list do not offer a move, so move them back to **Changes** first.
 3. Right-click a selected file, choose **Move to workspace…**, then choose the destination workspace.
+
+   <div style={{maxWidth: 449, margin: '0 auto'}}>
+   <ThemeAwareImage
+     src="/img/docs/move-to-workspace-menu.png"
+     alt="Changes list context menu with the Move to workspace submenu open, listing main, saved-searches-api, saved-searches-db and saved-searches-ui"
+     caption="The Move to workspace… submenu lists the repository's other workspaces."
+   />
+   </div>
+
 4. Read the confirmation. It names the destination and says the changes will be removed from the current workspace. Click **Move** to confirm.
+
+   <div style={{maxWidth: 550, margin: '0 auto'}}>
+   <ThemeAwareImage
+     src="/img/docs/move-to-workspace-confirm.png"
+     alt="Dialog titled Move 1 file to saved-searches-ui? with a Move button"
+     caption="Check the destination in the title before you click Move."
+   />
+   </div>
 
 Treq shows a **Files moved** notification. The move has no **Undo** action.
 

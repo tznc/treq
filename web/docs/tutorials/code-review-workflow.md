@@ -3,6 +3,8 @@ sidebar_position: 5
 description: "Review code in a Treq workspace: read the diff, add inline comments, load GitHub review threads, and send feedback to a coding agent."
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Code Review Workflow
 
 _How to review code using Treq's built-in review tools._
@@ -26,6 +28,12 @@ To review someone else's branch, create a workspace from it first. In the **New 
 You can also right-click a line and choose **Add comment**, or use the comment button in a file's header for a comment on the whole file.
 
 The comment joins the workspace's pending review. Treq saves it on your machine and does not post it to GitHub. A bar above the diff counts the pending comments and shows **Start review**, **Discard pending comments…**, and **Finish review**.
+
+<ThemeAwareImage
+  src="/img/docs/review-local-comment.png"
+  alt="Changes tab with a pending local review comment under a changed line in api/src/search.ts, and the 1 comment pending bar with Start review and Finish review"
+  caption="A local comment stays in Treq until you finish the review or send it to an agent."
+/>
 
 ### Finish the Review
 
