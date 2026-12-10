@@ -34,9 +34,9 @@ use gpui_kit::component::{
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, img, linear_color_stop, linear_gradient, point, prelude::*, px,
-  relative, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, ExternalPaths,
-  FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels,
-  ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Task, Window,
+  relative, AnimationExt as _, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity,
+  ExternalPaths, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
+  Pixels, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Task, Window,
 };
 
 use super::{
@@ -364,6 +364,16 @@ pub fn cell_x(x: f32, advance: f32, cell: f32) -> f32 {
   }
   (x / advance + 1e-3).floor() * cell
 }
+
+/// How long a new terminal column takes to ease in, and how far it rises.
+/// None in headless tests, which read bounds frame by frame: motion on the
+/// wall clock would make them flaky.
+const ENTER: Duration = if cfg!(test) {
+  Duration::ZERO
+} else {
+  Duration::from_millis(180)
+};
+const ENTER_RISE: f32 = 12.;
 
 /// The key context of a focused terminal, which the shell's shortcuts read.
 pub const TERMINAL_CONTEXT: &str = "Terminal";
@@ -2062,6 +2072,9 @@ struct Column {
   width: Option<f32>,
   streaming: bool,
   bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+  /// When the user opened it, while it still eases in; `None` for one a
+  /// closed window left running.
+  entered: Option<Instant>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3216,6 +3229,7 @@ impl TerminalPane {
       width: None,
       streaming: false,
       bounds: Rc::default(),
+      entered: Some(Instant::now()),
     });
   }
 
@@ -3243,6 +3257,10 @@ impl TerminalPane {
       }
       shown = Some(column.id.clone());
       self.push_column(column.id, pty, column.kind, column.start, cx);
+      // It was already open: it shows in place.
+      if let Some(last) = self.columns.last_mut() {
+        last.entered = None;
+      }
     }
     if let Some(id) = shown {
       self.collapsed = false;
@@ -4213,7 +4231,31 @@ impl TerminalPane {
     }
   }
 
-  fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+  fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    let entering = self.columns[index]
+      .entered
+      .filter(|at| at.elapsed() < ENTER)
+      .map(|_| SharedString::from(format!("terminal-enter-{}", self.columns[index].id)));
+    let column = self.column_body(index, p, cx);
+    // A terminal the user opens fades in and rises into place.
+    match entering {
+      Some(id) => column
+        .with_animation(
+          id,
+          gpui::Animation::new(ENTER).with_easing(gpui::ease_out_quint()),
+          |d, t| d.opacity(t).top(zpx(ENTER_RISE * (1. - t))),
+        )
+        .into_any_element(),
+      None => column.into_any_element(),
+    }
+  }
+
+  fn column_body(
+    &mut self,
+    index: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement + Styled + use<> {
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
     let previews = if remote {
@@ -4858,7 +4900,7 @@ impl Render for TerminalPane {
             .into_any_element(),
         );
       }
-      row.push(self.column(index, &p, cx).into_any_element());
+      row.push(self.column(index, &p, cx));
     }
     let row_bounds = self.row.clone();
     let row_scroll = self.row_scroll.clone();
