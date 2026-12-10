@@ -3,6 +3,8 @@ sidebar_position: 9
 description: Workspace Checks run your install, lint, typecheck, and test commands from YAML workflows in a Treq workspace and record pass or fail per step.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Workspace Checks
 
 _How Treq runs shell-based check workflows inside a workspace and records pass or fail for each step._
@@ -37,9 +39,17 @@ A file that is not valid YAML in this shape is skipped. `working-directory` must
 
 Checks run against one workspace. You can start them from three places:
 
-- **Workspace header.** The checks button summarizes the latest Treq runs and the pull request's GitHub checks together, such as `3/3 checks passed` or `1 of 4 checks failing`. Click it to open a popover. The **Treq checks** section lists each workflow with its latest run, such as `run #3 passed`, and a button that runs or re-runs that workflow. **Run all** runs every workflow, and **Setup** re-runs the setup script when one is configured. The button is hidden when there are no workflows and no pull request checks.
+- **Workspace header.** The checks button summarizes the latest Treq runs and the pull request's GitHub checks together, such as `3/3 checks passed` or `1 of 4 checks failing`. Click it to open a popover. The **Treq checks** section lists each workflow with its latest run, such as `run #3 passed`, and a button that runs or re-runs that workflow. **Run all** runs every workflow, and **Setup** re-runs the setup script when one is configured. The button shows as soon as the repository has a workflow, before any run, and then reads `0/2 checks passed` for two workflows. It is hidden when there are no workflows and no pull request checks.
 - **GitHub panel.** Open a pull request whose head branch has a Treq workspace. The **Treq checks** section lists each workflow and job with its latest status and run buttons. The button next to a job runs that job alone.
-- **Command palette.** **Run checks…** runs every workflow in the current workspace. **Run check:** followed by a workflow name runs one workflow. Treq shows a notification when the run finishes.
+- **Command palette.** **Run checks…** runs every workflow in the current workspace. **Run check:** followed by a workflow name runs one workflow. Treq shows a notification when the run finishes. Until you [trust the repository](#trusting-a-repository), the palette offers only **Trust repository to run checks**.
+
+<div style={{maxWidth: 364, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/checks-popover-failing.png"
+  alt="Header button reading 1 of 2 checks failing, with its popover listing CI run #1 failed and Typecheck run #2 passed under Treq checks, plus View logs and Run all"
+  caption="CI failed on its last run. Inspect the failed row under Treq checks, then click View logs to read its output."
+/>
+</div>
 
 | Behavior | Detail |
 | --- | --- |
