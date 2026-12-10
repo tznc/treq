@@ -3,6 +3,8 @@ sidebar_position: 3
 description: Discard uncommitted edits in Treq and bring them back with Undo, which restores the working-copy snapshot taken before the discard.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Discarding Changes
 
 _How to drop uncommitted edits, and how to bring them back._
@@ -13,9 +15,23 @@ Treq records the working-copy commit before a discard. The success toast include
 
 ## Discarding Files
 
-In the Changes tab, right-click a changed file and choose **Discard file**, or select the file and use the discard control. To drop every pending file, use **Discard all changes** and confirm.
+:::warning
 
-The file on disk returns to the parent of the working-copy commit. Untracked files that were only in that working copy disappear with it.
+Discarding a file that is new in this workspace deletes it from disk. **Undo** on the toast brings it back.
+
+:::
+
+In the Changes tab, hover a file in the list and click its discard button, or open the file's **More actions** menu in the diff and choose **Discard file**. To drop every pending file, click **Discard all changes…** at the top of the list and confirm.
+
+The file on disk returns to its state in the parent of the working-copy commit.
+
+<div style={{maxWidth: 379, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/discard-undo-toast.png"
+  alt="Discarded toast for web/src/EmptyResults.tsx with an Undo link"
+  caption="Discarded the wrong file? Click Undo before making another repository change."
+/>
+</div>
 
 ## Partial Discards
 
