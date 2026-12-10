@@ -9,7 +9,7 @@ import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
 
 _How Treq connects workspaces to GitHub pull requests, CI checks, and review threads._
 
-Treq's GitHub integration links each workspace branch to its remote pull request. You create and open PRs from the workspace, watch CI in the header, and read GitHub review threads on the Review tab.
+Treq's GitHub integration links each workspace branch to its remote pull request. You create and open PRs from the workspace, watch CI in the header, and read GitHub review threads on the Changes tab.
 
 The integration has two layers. Day-to-day PR and CI actions use the local [GitHub CLI](https://cli.github.com/) (`gh`) with your GitHub credentials. Repository linking uses the Treq GitHub App through your Treq account. See [Connecting GitHub](/docs/how-to/connecting-github).
 
@@ -21,7 +21,7 @@ Treq shows GitHub controls only when the repository's `origin` remote points at 
 |---|---|
 | Create, view, and comment on PRs and issues | Local `gh` |
 | CI status in the workspace header and PR detail | Local `gh` |
-| Inline GitHub review threads on the Review tab | Local `gh` |
+| Inline GitHub review threads on the Changes tab | Local `gh` |
 
 ## Pull Requests
 
@@ -39,7 +39,7 @@ Treq derives a conventional-commit title from the workspace title or branch name
 
 **View PR** opens the in-app GitHub panel on that pull request. A secondary control opens the same PR in the browser. The sidebar context menu can copy the PR URL when Treq already knows it.
 
-The Review tab Commit control can **Commit and create PR** or **Commit and push** in one step. Those actions share creation state with the header button, so an in-flight create shows as pending on both surfaces.
+The Changes tab Commit control can **Commit and create PR** or **Commit and push** in one step. Those actions share creation state with the header button, so an in-flight create shows as pending on both surfaces.
 
 For the full create and view flow, see [Creating and Viewing Pull Requests](/docs/how-to/creating-and-viewing-pull-requests).
 
@@ -55,7 +55,7 @@ Treq only displays active GitHub checks, and does not merge the PR automatically
 
 ## Review Threads
 
-When a workspace has an open PR, the Review tab loads GitHub review comment threads and loads them inline for referencing during the code review.
+When a workspace has an open PR, the Changes tab loads GitHub review comment threads and loads them inline for referencing during the code review.
 
 You can quote a GitHub thread into a local pending review comment for an agent. Quoting does not post back to GitHub. Local [review comments](/docs/concepts/changes-and-reviews) can be copied to clipboard or sent to an agent terminal.
 
