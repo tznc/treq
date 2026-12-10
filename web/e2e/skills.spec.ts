@@ -20,6 +20,19 @@ test.describe("Skills Library (/skills)", () => {
     ).toBeVisible();
   });
 
+  test("search comes before the author list, and How skills work follows the catalog", async ({
+    page,
+  }) => {
+    const search = page.getByRole("searchbox", { name: "Search skills" });
+    const authors = page.getByRole("navigation", { name: "Skills by author" });
+    const howItWorks = page.getByRole("heading", { name: "How skills work", level: 2 });
+    const searchBox = await search.boundingBox();
+    const authorsBox = await authors.boundingBox();
+    const howBox = await howItWorks.boundingBox();
+    expect(searchBox!.y).toBeLessThan(authorsBox!.y);
+    expect(authorsBox!.y).toBeLessThan(howBox!.y);
+  });
+
   test("lists skill cards from curated sources", async ({ page }) => {
     await expect(page.getByRole("link", { name: /pdf/ }).first()).toBeVisible();
   });
