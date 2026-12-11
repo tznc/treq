@@ -72,6 +72,16 @@ const prs = [
     ].join("\n"),
   },
   {
+    // Stacked on #415, with no workspace, so the New workspace dialog lists both.
+    number: 424,
+    title: "feat(spool): export the spool depth as a metric",
+    headRefName: "feat/spool-depth-metric",
+    baseRefName: "feat/spool-readiness",
+    mergeStateStatus: "CLEAN",
+    author: author("erin"),
+    createdAt: "2026-08-10T09:00:00Z",
+  },
+  {
     number: 409,
     title: "docs: add the ingest runbook",
     headRefName: "docs/ingest-runbook",
