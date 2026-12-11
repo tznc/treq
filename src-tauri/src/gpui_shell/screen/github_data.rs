@@ -658,15 +658,10 @@ mod tests {
   }
 
   fn workspace(branch: &str, archived: bool) -> Workspace {
-    let mut ws: Workspace = serde_json::from_value(serde_json::json!({
-      "id": 1, "repo_path": "/r", "workspace_name": branch, "workspace_path": branch,
-      "branch_name": branch, "created_at": "", "refreshed_at": null, "metadata": null,
-      "target_branch": null, "title": "", "description": null, "moved_files": null,
-      "not_on_remote": false, "sparse_patterns": null,
-    }))
-    .expect("workspace");
-    ws.archived = archived;
-    ws
+    Workspace {
+      archived,
+      ..crate::core::test_workspace(1, branch, None)
+    }
   }
 
   #[test]

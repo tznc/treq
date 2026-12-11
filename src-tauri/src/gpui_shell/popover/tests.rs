@@ -1,6 +1,6 @@
 //! Tests for the header popovers.
 
-use crate::gpui_shell::test_helpers::WindowHarness;
+use crate::gpui_shell::test_helpers::{press, WindowHarness};
 use std::{
   cell::{Cell, RefCell},
   rc::Rc,
@@ -214,10 +214,6 @@ impl Harness {
   fn sent(&self) -> Vec<ScreenAction> {
     self.sent.borrow().clone()
   }
-}
-
-fn press(id: &str) -> ScreenAction {
-  ScreenAction::Press { id: id.into() }
 }
 
 fn field(field: &str, value: &str) -> ScreenAction {

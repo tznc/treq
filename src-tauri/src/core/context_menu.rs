@@ -735,21 +735,11 @@ mod tests {
 
   fn workspace(path: &str) -> Workspace {
     Workspace {
-      id: 4,
       repo_path: "/r".into(),
       workspace_name: "feat-a".into(),
       workspace_path: path.into(),
-      branch_name: "feat/a".into(),
-      created_at: String::new(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: None,
       title: "Feature A".into(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
+      ..crate::local_db::test_workspace(4, "feat/a", None)
     }
   }
 

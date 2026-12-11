@@ -1,4 +1,4 @@
-use crate::gpui_shell::test_helpers::WindowHarness;
+use crate::gpui_shell::test_helpers::{field, press, WindowHarness};
 use std::{
   cell::RefCell,
   collections::HashMap,
@@ -2935,13 +2935,6 @@ fn remote_snapshot(remote: serde_json::Value) -> ScreenSnapshot {
   .expect("parse")
 }
 
-fn field(field: &str, value: serde_json::Value) -> ScreenAction {
-  ScreenAction::Field {
-    field: field.into(),
-    value,
-  }
-}
-
 fn commit(id: &str, insertions: u32, deletions: u32) -> serde_json::Value {
   serde_json::json!({
     "commit_id": id,
@@ -2957,10 +2950,6 @@ fn commit(id: &str, insertions: u32, deletions: u32) -> serde_json::Value {
     "insertions": insertions,
     "deletions": deletions
   })
-}
-
-fn press(id: &str) -> ScreenAction {
-  ScreenAction::Press { id: id.into() }
 }
 
 /// Clicks the element of `role` named `name`, found as the user finds it.

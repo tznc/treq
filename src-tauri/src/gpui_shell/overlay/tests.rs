@@ -1,4 +1,7 @@
-use crate::gpui_shell::{screen::ChecksHost, test_helpers::WindowHarness};
+use crate::gpui_shell::{
+  screen::ChecksHost,
+  test_helpers::{field, press, WindowHarness},
+};
 use gpui_testing_library::Queries as _;
 use std::{cell::RefCell, rc::Rc, sync::Mutex};
 
@@ -265,17 +268,6 @@ impl Harness {
       let entries = o.entries();
       o.selected.map(|i| entries[i].value.clone())
     })
-  }
-}
-
-fn press(id: &str) -> ScreenAction {
-  ScreenAction::Press { id: id.into() }
-}
-
-fn field(field: &str, value: serde_json::Value) -> ScreenAction {
-  ScreenAction::Field {
-    field: field.into(),
-    value,
   }
 }
 

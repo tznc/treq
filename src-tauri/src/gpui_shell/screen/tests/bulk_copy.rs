@@ -6,22 +6,12 @@ use crate::core::context_menu::{workspaces_items, EditorApps};
 use crate::local_db::Workspace;
 
 fn workspace(id: i64, branch: &str) -> Workspace {
+  let name = branch.replace('/', "-");
   Workspace {
-    id,
     repo_path: "/r".into(),
-    workspace_name: branch.replace('/', "-"),
-    workspace_path: format!("/r/.treq/workspaces/{}", branch.replace('/', "-")),
-    branch_name: branch.into(),
-    created_at: String::new(),
-    refreshed_at: None,
-    metadata: None,
-    target_branch: None,
-    title: String::new(),
-    description: None,
-    moved_files: None,
-    not_on_remote: false,
-    sparse_patterns: None,
-    archived: false,
+    workspace_path: format!("/r/.treq/workspaces/{name}"),
+    workspace_name: name,
+    ..crate::core::test_workspace(id, branch, None)
   }
 }
 

@@ -39,6 +39,28 @@ pub struct Workspace {
   pub archived: bool,
 }
 
+/// A workspace row for tests: `branch` stacked on `target`, in `/tmp/repo`.
+#[cfg(test)]
+pub(crate) fn test_workspace(id: i64, branch: &str, target: Option<&str>) -> Workspace {
+  Workspace {
+    id,
+    repo_path: "/tmp/repo".to_string(),
+    workspace_name: branch.to_string(),
+    workspace_path: format!("ws/{branch}"),
+    branch_name: branch.to_string(),
+    created_at: "2026-01-01T00:00:00.000Z".to_string(),
+    refreshed_at: None,
+    metadata: None,
+    target_branch: target.map(str::to_string),
+    title: branch.to_string(),
+    description: None,
+    moved_files: None,
+    not_on_remote: false,
+    sparse_patterns: None,
+    archived: false,
+  }
+}
+
 /// The PR values last copied into a workspace (`core::pr_sync`). A field is
 /// `None` when it does not follow the PR.
 #[derive(Debug, Clone, PartialEq, Eq)]

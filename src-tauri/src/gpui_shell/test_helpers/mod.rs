@@ -5,6 +5,8 @@
 use gpui::{ElementId, Modifiers, MouseButton, Role, VisualTestContext};
 use gpui_testing_library::{by, normalize, prelude::*, Screen};
 
+use crate::gpui_shell::screen::ScreenAction;
+
 /// A test harness that owns a window. Implement `cx`; the rest is shared.
 pub(crate) trait WindowHarness {
   fn cx(&mut self) -> &mut VisualTestContext;
@@ -89,6 +91,19 @@ pub(crate) fn act(cx: &mut VisualTestContext, selector: &'static str, action: Ac
     Action::Hover => cx.simulate_mouse_move(at, None, Modifiers::none()),
   }
   cx.run_until_parked();
+}
+
+/// The action a press on the control `id` sends.
+pub(crate) fn press(id: &str) -> ScreenAction {
+  ScreenAction::Press { id: id.into() }
+}
+
+/// The action an edit of `field` to `value` sends.
+pub(crate) fn field(field: &str, value: serde_json::Value) -> ScreenAction {
+  ScreenAction::Field {
+    field: field.into(),
+    value,
+  }
 }
 
 #[cfg(test)]
