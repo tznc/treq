@@ -2566,7 +2566,11 @@ impl CodeView {
         div()
           .flex_1()
           .min_w_0()
-          .child(ui::text(div(), TextSize::Sm).truncate().child(title))
+          .child(
+            ui::text(div(), TextSize::Sm)
+              .truncate()
+              .child(title.clone()),
+          )
           .child(
             div()
               .flex()
@@ -2582,6 +2586,7 @@ impl CodeView {
                     .text_color(p.muted_foreground)
                     .min_w_0()
                     .truncate()
+                    .selector(format!("stack-branch-{}", row.workspace.id))
                     .child(branch),
                 )
               })
@@ -3315,7 +3320,11 @@ impl CodeView {
       })
       .when(target, |this| this.bg(p.muted.opacity(0.3)).p_2().m_neg_2())
       .hover(move |s| s.bg(p.hover()))
-      .child(ui::text(div(), TextSize::Sm).truncate().child(title))
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .truncate()
+          .child(title.clone()),
+      )
       .when_some(
         match &kind {
           Kind::Tentative(label) if !label.is_empty() => Some(label.clone()),

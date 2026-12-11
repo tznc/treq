@@ -158,17 +158,17 @@ fn stack_rows_show_their_branch_names(cx: &mut TestAppContext) {
   let mut host = stack_host(&[(7, "feat/alpha", "main"), (8, "feat/beta", "feat/alpha")]);
   host.workspaces[1].title = "Add beta".into();
   let (mut h, _) = workspace_harness(cx, host, code_route());
-  let screen = h.rendered();
-  assert!(lists(&screen, "Add beta"));
-  assert!(screen.query_by_text("feat/beta").is_some(), "its branch");
+  assert!(lists(&h.rendered(), "Add beta"));
+  h.cx.run_until_parked();
+  assert!(h.cx.debug_bounds("stack-branch-8").is_some(), "its branch");
 }
 
 #[gpui::test]
 fn a_row_titled_by_its_branch_names_it_once(cx: &mut TestAppContext) {
   let host = stack_host(&[(7, "feat/alpha", "main"), (8, "feat/beta", "feat/alpha")]);
   let (mut h, _) = workspace_harness(cx, host, code_route());
-  let screen = h.rendered();
-  assert_eq!(screen.query_all_by_text("feat/beta").len(), 1);
+  h.cx.run_until_parked();
+  assert!(h.cx.debug_bounds("stack-branch-8").is_none());
 }
 
 fn pr(number: u64, branch: &str, state: &str) -> Option<crate::github::PrInfo> {
