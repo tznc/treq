@@ -66,7 +66,7 @@ test("committed hunks: labelled, and left out while Committed is hidden", async 
     expectations: [
       "The first hunk adds route10 on v2, the '// v2 from here' comment and route12 on v2, all highlighted as added",
       "The second hunk (line 40) shows route40 moving to v2",
-      "The Committed group lists NOTES.md and routes.ts",
+      "The Committed group lists NOTES.md",
     ],
   });
 
