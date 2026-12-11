@@ -144,3 +144,67 @@ fn pr_stack_sync_follows_a_pr_retargeted_on_github() {
   ));
   assert_eq!(target_of(&repo, b.id).as_deref(), Some("feat/a"));
 }
+
+/// A stacked PR whose head was cut from a newer default branch than its base
+/// PR: `base..head` then holds default-branch commits the base lacks. Opening
+/// the child must move only its own commits; rewriting the shared trunk
+/// commits forked `main` and left every workspace on it conflicted.
+#[test]
+fn pr_workspace_on_an_older_base_leaves_trunk_commits_alone() {
+  let repo = TestRepo::with_remote().expect("test repo with remote");
+  let default = repo.default_branch().to_string();
+  repo
+    .remote_branch_on("feat/parent", &default, "parent.txt", "p")
+    .expect("push feat/parent");
+  repo
+    .remote_commit_file("m1.txt", "m1", "main 1")
+    .expect("advance main");
+  repo
+    .remote_commit_file("m2.txt", "m2", "main 2")
+    .expect("advance main");
+  repo
+    .remote_branch_on("feat/child", &default, "child.txt", "c")
+    .expect("push feat/child");
+  treq_lib::jj::jj_git_fetch(&repo.repo_path).expect("fetch");
+  let trunk = treq_lib::jj::jj_get_commit_id(&repo.repo_path, &format!("{default}@origin"))
+    .expect("resolve trunk");
+
+  treq_lib::core::open_or_create_workspace_from_pr(
+    &repo.repo_path,
+    "feat/parent",
+    &default,
+    None,
+    None,
+    None,
+  )
+  .expect("open parent PR workspace");
+  let (child, _) = treq_lib::core::open_or_create_workspace_from_pr(
+    &repo.repo_path,
+    "feat/child",
+    "feat/parent",
+    None,
+    None,
+    None,
+  )
+  .expect("open child PR workspace");
+
+  let ids = |revset: &str| {
+    treq_lib::jj::jj_log_revset_commit_ids(&repo.repo_path, revset).expect("log revset")
+  };
+  assert_eq!(
+    treq_lib::jj::jj_get_commit_id(&repo.repo_path, &default).expect("resolve main"),
+    trunk,
+    "the local default branch must not be rewritten"
+  );
+  assert!(ids("conflicts()").is_empty(), "no commit may be conflicted");
+  assert!(
+    ids(&format!("::{default}@origin ~ ::{default}")).is_empty(),
+    "trunk commits must stay on the default branch"
+  );
+  assert_eq!(
+    ids("feat/parent..feat/child").len(),
+    1,
+    "only the child's own commit stacks on the parent"
+  );
+  assert_eq!(target_of(&repo, child.id).as_deref(), Some("feat/parent"));
+}
