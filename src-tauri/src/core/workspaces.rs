@@ -1958,25 +1958,7 @@ mod tests {
     assert_eq!(names, [".github", "src", ".env"]);
   }
 
-  fn test_workspace(id: i64, branch: &str, target: Option<&str>) -> Workspace {
-    Workspace {
-      id,
-      repo_path: "/tmp/repo".to_string(),
-      workspace_name: branch.to_string(),
-      workspace_path: format!("ws/{}", branch),
-      branch_name: branch.to_string(),
-      created_at: "2026-01-01T00:00:00.000Z".to_string(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: target.map(str::to_string),
-      title: branch.to_string(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
-    }
-  }
+  use crate::local_db::test_workspace;
 
   fn linear_workspace(id: i64, branch: &str, key: &str, archived: bool) -> Workspace {
     Workspace {

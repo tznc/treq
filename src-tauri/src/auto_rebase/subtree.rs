@@ -253,27 +253,8 @@ pub fn rebase_root_subtree_from_workspace_force(
 #[cfg(test)]
 mod tests {
   use super::{format_workspace_rebase_message, resolve_rooted_subtree_ordered};
-  use crate::local_db::Workspace;
 
-  fn ws(id: i64, branch: &str, target: Option<&str>) -> Workspace {
-    Workspace {
-      id,
-      repo_path: "/tmp/repo".to_string(),
-      workspace_name: branch.to_string(),
-      workspace_path: format!("ws-{}", id),
-      branch_name: branch.to_string(),
-      created_at: "".to_string(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: target.map(ToString::to_string),
-      title: branch.to_string(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
-    }
-  }
+  use crate::local_db::test_workspace as ws;
 
   #[test]
   fn rooted_subtree_scope_includes_siblings_and_cousins() {

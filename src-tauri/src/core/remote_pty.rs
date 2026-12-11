@@ -573,64 +573,12 @@ mod tests {
   }
 
   use super::*;
-  use crate::core::remote_control_plane::{SshAuthentication, SshEndpointSource, TrustedHostKey};
+  use crate::core::ssh_test_server::{serve, test_endpoint, test_host_key, write_client_key};
   use russh::keys::PrivateKey;
-  use russh::server::{self, Msg as ServerMsg, Server as _, Session as ServerSession};
+  use russh::server::{self, Msg as ServerMsg, Session as ServerSession};
   use russh::{Channel, ChannelId, Pty};
   use std::sync::mpsc;
   use std::time::Duration;
-
-  fn test_host_key() -> PrivateKey {
-    use getrandom::SysRng;
-    use rand_core::UnwrapErr;
-    PrivateKey::random(&mut UnwrapErr(SysRng), russh::keys::Algorithm::Ed25519).unwrap()
-  }
-
-  fn trusted_host_key(key: &PrivateKey) -> TrustedHostKey {
-    TrustedHostKey {
-      algorithm: "ssh-ed25519".to_string(),
-      fingerprint_sha256: key
-        .public_key()
-        .fingerprint(russh::keys::HashAlg::Sha256)
-        .to_string(),
-      comment: None,
-    }
-  }
-
-  fn write_client_key(dir: &std::path::Path, key: &PrivateKey) -> String {
-    let path = dir.join("id_test");
-    let pem = key
-      .to_openssh(russh::keys::ssh_key::LineEnding::LF)
-      .unwrap();
-    std::fs::write(&path, pem.as_bytes()).unwrap();
-    #[cfg(unix)]
-    {
-      use std::os::unix::fs::PermissionsExt;
-      std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
-    path.to_string_lossy().into_owned()
-  }
-
-  fn test_endpoint(
-    id: &str,
-    addr: std::net::SocketAddr,
-    host_key: &PrivateKey,
-    key_reference: String,
-  ) -> SshEndpoint {
-    SshEndpoint {
-      id: id.to_string(),
-      instance_id: None,
-      source: SshEndpointSource::UserManaged,
-      hostname: addr.ip().to_string(),
-      port: addr.port(),
-      // The test server accepts any user.
-      username: "user".to_string(),
-      host_keys: vec![trusted_host_key(host_key)],
-      authentication: SshAuthentication::PublicKey { key_reference },
-      transport: Default::default(),
-      terminal_backend: Default::default(),
-    }
-  }
 
   /// A minimal in-process SSH server that echoes back everything written to
   /// a PTY channel's stdin — enough to exercise the manager's
@@ -730,27 +678,7 @@ mod tests {
   }
 
   async fn start_echo_server() -> (std::net::SocketAddr, PrivateKey) {
-    let host_key = test_host_key();
-    let mut config = server::Config::default();
-    config.keys.push(host_key.clone());
-    config.auth_rejection_time = Duration::from_millis(10);
-    let config = Arc::new(config);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let mut server = EchoServer;
-    tokio::spawn(async move {
-      loop {
-        let Ok((socket, peer)) = listener.accept().await else {
-          break;
-        };
-        let handler = server.new_client(Some(peer));
-        let config = config.clone();
-        tokio::spawn(async move {
-          let _ = server::run_stream(config, socket, handler).await;
-        });
-      }
-    });
-    (addr, host_key)
+    serve(EchoServer).await
   }
 
   fn binding(endpoint_id: &str, session_id: &str) -> RemotePtyBinding {

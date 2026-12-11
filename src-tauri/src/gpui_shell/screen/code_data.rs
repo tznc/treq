@@ -1153,21 +1153,8 @@ mod tests {
 
   fn workspace(id: i64, branch: &str, target: Option<&str>) -> Workspace {
     Workspace {
-      id,
-      repo_path: "/repo".into(),
-      workspace_name: branch.into(),
-      workspace_path: branch.into(),
-      branch_name: branch.into(),
-      created_at: "2026-10-19T10:00:00Z".into(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: target.map(str::to_string),
       title: String::new(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
+      ..crate::core::test_workspace(id, branch, target)
     }
   }
 

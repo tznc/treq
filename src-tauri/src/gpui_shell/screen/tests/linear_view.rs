@@ -328,13 +328,6 @@ fn pick_in(h: &mut Harness, submenu: &str, text: &str) {
   h.cx.run_until_parked();
 }
 
-fn field(name: &str, value: serde_json::Value) -> ScreenAction {
-  ScreenAction::Field {
-    field: name.into(),
-    value,
-  }
-}
-
 #[gpui::test]
 fn linear_lists_issues_and_kicks_one_off(cx: &mut TestAppContext) {
   let (mut h, host) = linear_harness(cx, linear_host());

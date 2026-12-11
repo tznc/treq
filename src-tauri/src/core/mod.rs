@@ -75,6 +75,11 @@ pub mod session_secrets;
 pub mod sessions;
 pub mod shell_step;
 pub mod skills;
+#[cfg(test)]
+pub(crate) mod ssh_test_server;
+/// Test fixture: a `Workspace` row with defaults, re-exported so GPUI tests reach it through `core`.
+#[cfg(test)]
+pub(crate) use crate::local_db::test_workspace;
 pub mod stack_cycle;
 pub mod stack_order;
 pub mod stash;

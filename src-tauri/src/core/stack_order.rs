@@ -141,23 +141,7 @@ mod tests {
   use super::*;
 
   fn ws(id: i64, branch: &str, target: &str) -> Workspace {
-    Workspace {
-      id,
-      repo_path: "/tmp/repo".to_string(),
-      workspace_name: branch.to_string(),
-      workspace_path: format!("ws/{branch}"),
-      branch_name: branch.to_string(),
-      created_at: "2026-01-01T00:00:00.000Z".to_string(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: Some(target.to_string()),
-      title: branch.to_string(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
-    }
+    crate::local_db::test_workspace(id, branch, Some(target))
   }
 
   /// `a` on `main`, `b` on `a`, `c` on `b`.

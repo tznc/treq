@@ -50,32 +50,11 @@ pub fn ensure_no_stack_cycle(
 }
 
 #[cfg(test)]
-pub(crate) fn test_workspace(branch: &str, target: Option<&str>) -> Workspace {
-  Workspace {
-    id: 0,
-    repo_path: String::new(),
-    workspace_name: branch.to_string(),
-    workspace_path: branch.to_string(),
-    branch_name: branch.to_string(),
-    created_at: String::new(),
-    refreshed_at: None,
-    metadata: None,
-    target_branch: target.map(str::to_string),
-    not_on_remote: false,
-    title: branch.to_string(),
-    moved_files: None,
-    description: None,
-    sparse_patterns: None,
-    archived: false,
-  }
-}
-
-#[cfg(test)]
 mod tests {
   use super::*;
 
   fn ws(branch: &str, target: Option<&str>) -> Workspace {
-    test_workspace(branch, target)
+    crate::local_db::test_workspace(0, branch, target)
   }
 
   #[test]
