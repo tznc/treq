@@ -64,7 +64,8 @@ use parts::named;
 /// The heading over a stack of pull requests in the list.
 fn stack_heading(first: u64, count: usize, p: &Palette) -> gpui::AnyElement {
   let name = format!("Stack of {count} pull requests");
-  div()
+  // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
+  ui::text(div(), ui::TextSize::Xs)
     .id(SharedString::from(format!("github-stack-{first}")))
     .role(gpui::Role::Heading)
     .aria_label(name.clone())
@@ -76,11 +77,11 @@ fn stack_heading(first: u64, count: usize, p: &Palette) -> gpui::AnyElement {
     .border_b_1()
     .border_color(p.border)
     .bg(p.muted)
-    .text_xs()
     .font_weight(gpui::FontWeight::MEDIUM)
     .text_color(p.muted_foreground)
     .child(ui::icon(theme::ICON_LAYERS, 12., p.muted_foreground))
     .child(name)
+    .test_support()
     .into_any_element()
 }
 
