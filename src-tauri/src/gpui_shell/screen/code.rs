@@ -3322,11 +3322,7 @@ impl CodeView {
       })
       .when(target, |this| this.bg(p.muted.opacity(0.3)).p_2().m_neg_2())
       .hover(move |s| s.bg(p.hover()))
-      .child(
-        ui::text(div(), TextSize::Sm)
-          .truncate()
-          .child(title.clone()),
-      )
+      .child(ui::text(div(), TextSize::Sm).truncate().child(title))
       .when_some(
         match &kind {
           Kind::Tentative(label) if !label.is_empty() => Some(label.clone()),
