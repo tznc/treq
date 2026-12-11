@@ -2009,6 +2009,40 @@ fn a_long_saved_quote_folds_to_two_lines(cx: &mut TestAppContext) {
   assert_eq!(quote_height(&mut h, "Expand quote"), folded);
 }
 
+/// Resting on a saved quote says what a click does, in place of the card's "Click to edit".
+#[gpui::test]
+fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let at = a11y_screen(&mut h)
+    .get_by_role(by::role(gpui::Role::Button).name("Expand quote"))
+    .bounds()
+    .center();
+  h.popups.borrow_mut().clear();
+  h.cx.simulate_mouse_move(at, None, Modifiers::none());
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(1500));
+  h.cx.run_until_parked();
+  let shown: Vec<String> = h
+    .popups
+    .borrow()
+    .iter()
+    .filter_map(|p| match p {
+      PopupRequest::ShowTooltip {
+        content: TooltipContent::Text(text),
+        ..
+      } => Some(text.to_string()),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(shown, vec!["Click to expand quote"]);
+}
+
 /// A saved quote reads under the thread it quotes, like a reply.
 #[gpui::test]
 fn a_saved_quote_sits_under_the_quoted_thread(cx: &mut TestAppContext) {
