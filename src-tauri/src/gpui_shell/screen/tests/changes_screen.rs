@@ -1887,10 +1887,13 @@ fn a_quoted_review_comment_has_no_badge(cx: &mut TestAppContext) {
 
 /// Quotes the first thread's comment and saves the reply "Agreed".
 fn save_quote(h: &mut Harness) {
-  h.click("github-comment-quote");
-  h.click("comment-input");
-  h.cx.simulate_input("Agreed");
-  h.click("comment-submit");
+  use gpui_testing_library::prelude::*;
+  click_button(h, "Quote");
+  let screen = a11y_screen(h);
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Add a comment…"));
+  screen.user().click(&input);
+  screen.user().type_text(&input, "Agreed");
+  click_button(h, "Add comment");
   settle_save(h);
 }
 
