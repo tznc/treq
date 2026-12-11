@@ -37,6 +37,7 @@ jobs:
       rust_changed: ${{ steps.filter.outputs.rust }}
       js_changed: ${{ steps.filter.outputs.js }}
       e2e_changed: ${{ steps.filter.outputs.e2e }}
+      deps_changed: ${{ steps.filter.outputs.deps }}
       landing_changed: ${{ steps.filter.outputs.landing }}
     # No checkout: on pull_request, paths-filter lists the changed files
     # through the GitHub API.
@@ -83,6 +84,10 @@ jobs:
               - ".github/workflows/ci.yml"
             e2e:
               - "e2e/desktop/**"
+            deps:
+              - "**/Cargo.toml"
+              - "Cargo.lock"
+              - "deny.toml"
             # What the landing capture renders: the desktop UI and the
             # capture itself.
             landing:
@@ -298,8 +303,18 @@ jobs:
         with:
           tool: cargo-deny
 
+      # A new advisory against a crate already on main would fail every PR
+      # and eject the merge queue, so advisories block only the change that
+      # touches dependencies. advisories.yml reports new ones daily.
       - name: cargo deny
-        run: cargo deny --locked check
+        env:
+          DEPS: ${{ needs.detect-changes.outputs.deps_changed }}
+        run: |
+          if [ "$DEPS" = "true" ]; then
+            cargo deny --locked check
+          else
+            cargo deny --locked check bans licenses sources
+          fi
 
   test-rust:
     needs: detect-changes
