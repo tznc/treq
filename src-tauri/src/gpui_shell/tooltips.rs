@@ -36,6 +36,9 @@ pub struct Tooltips {
   current: Option<(SharedString, bool)>,
   /// The tooltip whose popup is open.
   sent: Rc<RefCell<Option<SharedString>>>,
+  /// A tooltip took this pointer move: the innermost hovered element runs
+  /// first, so the elements around it keep their tooltips back.
+  claimed: bool,
 }
 
 impl Tooltips {
@@ -45,6 +48,7 @@ impl Tooltips {
       dark,
       current: None,
       sent: Rc::default(),
+      claimed: false,
     }
   }
 
@@ -65,9 +69,16 @@ impl Tooltips {
       }
       return;
     }
-    if !enter(&mut tips.current, &key) {
+    if tips.claimed || !enter(&mut tips.current, &key) {
       return;
     }
+    tips.claimed = true;
+    let this = cx.weak_entity();
+    cx.defer(move |cx| {
+      this
+        .update(cx, |view, _| view.tooltips().claimed = false)
+        .ignore_closed();
+    });
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(DELAY).await;
       this

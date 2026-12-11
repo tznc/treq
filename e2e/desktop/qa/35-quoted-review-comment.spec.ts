@@ -51,6 +51,14 @@ test("quoted-review-comment: the saved quote folds to two lines", async ({ page 
       "No GitHub comment shows a 'Quoted in your review' pill",
     ],
   });
+  await fold.hover();
+  await settle(page, 1200);
+  await capture(page, {
+    name: "35-quoted-02b-quote-tooltip",
+    title: "Hovering the quote: its tooltip says a click expands it",
+    screen: true,
+    expectations: ["A 'Click to expand quote' tooltip shows above the quote, not 'Click to edit'"],
+  });
   const folded = (await fold.boundingBox())!.height;
   await fold.click();
   const open = page.getByRole("button", { name: "Collapse quote" });
