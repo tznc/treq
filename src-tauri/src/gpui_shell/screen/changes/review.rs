@@ -1596,8 +1596,14 @@ impl ChangesView {
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
     let open = self.review.quotes_open.contains(key);
+    let tip = if open {
+      "Click to collapse quote"
+    } else {
+      "Click to expand quote"
+    };
+    let tip_key = format!("comment-quote-tip-{key}");
     let key = key.to_string();
-    div()
+    let quote = div()
       .selector(SharedString::from(format!("comment-quote-{key}")))
       .role(gpui::Role::Button)
       .aria_label(if open {
@@ -1629,7 +1635,8 @@ impl ChangesView {
           .test_support()
           .when(!open, |d| d.line_clamp(2).text_ellipsis())
           .child(text.to_string()),
-      )
+      );
+    self.tip(tip_key, tip, quote, cx)
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
