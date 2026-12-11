@@ -37,6 +37,7 @@ use super::{
 };
 use crate::{
   core::{
+    pr_list_stacks,
     running_checks::{CheckRun, ChecksTarget},
     RunSummary,
   },
@@ -59,6 +60,29 @@ mod new_pr;
 pub(super) mod parts;
 
 use parts::named;
+
+/// The heading over a stack of pull requests in the list.
+fn stack_heading(first: u64, count: usize, p: &Palette) -> gpui::AnyElement {
+  let name = format!("Stack of {count} pull requests");
+  div()
+    .id(SharedString::from(format!("github-stack-{first}")))
+    .role(gpui::Role::Heading)
+    .aria_label(name.clone())
+    .flex()
+    .items_center()
+    .gap_1p5()
+    .px_3()
+    .py_1p5()
+    .border_b_1()
+    .border_color(p.border)
+    .bg(p.muted)
+    .text_xs()
+    .font_weight(gpui::FontWeight::MEDIUM)
+    .text_color(p.muted_foreground)
+    .child(ui::icon(theme::ICON_LAYERS, 12., p.muted_foreground))
+    .child(name)
+    .into_any_element()
+}
 
 /// How often the open PR's GitHub checks are read again (`usePrChecksForPr`).
 const CHECKS_POLL: Duration = Duration::from_secs(30);
@@ -139,7 +163,11 @@ enum ListRow {
     number: u64,
     sig: u64,
     branches: bool,
+    /// Levels in, when the PR is part of a stack.
+    indent: usize,
   },
+  /// The heading over a stack of `count` PRs, the first of them `first`.
+  Stack { first: u64, count: usize },
   /// "No pull requests match", among those loaded.
   NoMatch,
   LoadMore,
@@ -710,10 +738,10 @@ impl GithubView {
       }
     }
     let prs = self.pr_items();
-    let mut rows: Vec<ListRow> = data::filter_pr_indices(&prs, &self.filters, now)
-      .into_iter()
-      .map(|ix| (ix, &prs[ix]))
-      .map(|(ix, pr)| ListRow::Item {
+    let kept = data::filter_pr_indices(&prs, &self.filters, now);
+    let item = |ix: usize, indent: usize| {
+      let pr = &prs[ix];
+      ListRow::Item {
         ix,
         number: pr.number,
         sig: signature(
@@ -728,8 +756,26 @@ impl GithubView {
           pr.is_draft,
         ),
         branches,
-      })
+        indent,
+      }
+    };
+    let heads: Vec<(&str, &str)> = kept
+      .iter()
+      .map(|ix| (prs[*ix].head_ref_name.as_str(), prs[*ix].base_ref_name.as_str()))
       .collect();
+    let mut rows: Vec<ListRow> = Vec::new();
+    for group in pr_list_stacks::group(&heads) {
+      match group {
+        pr_list_stacks::Group::Single(at) => rows.push(item(kept[at], 0)),
+        pr_list_stacks::Group::Stack(members) => {
+          rows.push(ListRow::Stack {
+            first: prs[kept[members[0].0]].number,
+            count: members.len(),
+          });
+          rows.extend(members.iter().map(|(at, depth)| item(kept[*at], depth + 1)));
+        }
+      }
+    }
     if rows.is_empty() {
       rows.push(ListRow::NoMatch);
     }
@@ -1841,6 +1887,7 @@ impl GithubView {
             number: issue.number,
             sig: signature(&[&issue.title, &issue.state, &issue.created_at], false),
             branches: false,
+            indent: 0,
           })
           .chain(self.issues.has_next().then_some(ListRow::LoadMore))
           .collect();
@@ -1958,7 +2005,7 @@ impl GithubView {
           .child(chevron(&p))
           .into_any_element()
       }
-      ListRow::NoMatch => div().into_any_element(),
+      ListRow::NoMatch | ListRow::Stack { .. } => div().into_any_element(),
       ListRow::LoadMore => self.load_more_row(&p, cx),
     }
   }
@@ -1973,6 +2020,7 @@ impl GithubView {
         ix,
         number: n,
         branches,
+        indent,
         ..
       } => {
         let prs = self.pr_items();
@@ -1992,10 +2040,12 @@ impl GithubView {
           .on_hover(
             cx.listener(move |view, hovered: &bool, _, cx| view.hover_item(n, *hovered, cx)),
           )
+          .when(indent > 0, |row| row.pl(zpx(12. + 20. * indent as f32)))
           .child(parts::pr_list_item(pr, branches, &p))
           .child(chevron(&p))
           .into_any_element()
       }
+      ListRow::Stack { first, count } => stack_heading(first, count, &p),
       ListRow::NoMatch => ui::EmptyState::new(
         "github-no-matching-prs",
         "No pull requests match",
