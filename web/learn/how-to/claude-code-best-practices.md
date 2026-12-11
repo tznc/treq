@@ -112,7 +112,7 @@ The docs list habits that current models made unnecessary:
 
 ## How Treq fits
 
-Treq applies the last few tips by default. Each task runs in its own workspace, a separate working copy and branch, so parallel agents never share a checkout. [Workspace Checks](/docs/concepts/checks) give every workspace a pass or fail result from your own commands. You then read each diff in the workspace's Review tab before it merges. The [parallel AI coding agents guide](/learn/guides/parallel-ai-coding-agents) walks through the full loop.
+Treq applies the last few tips by default. Each task runs in its own workspace, a separate working copy and branch, so parallel agents never share a checkout. [Workspace Checks](/docs/concepts/checks) give every workspace a pass or fail result from your own commands. You then read each diff in the workspace's Changes tab before it merges. The [parallel AI coding agents guide](/learn/guides/parallel-ai-coding-agents) walks through the full loop.
 
 ## Related
 
@@ -120,3 +120,4 @@ Treq applies the last few tips by default. Each task runs in its own workspace, 
 - [How to Review Code with Claude Code](/learn/how-to/claude-code-review): first-pass review of the agent's diff
 - [Quality Gates for Agent Output](/learn/concepts/ai-engineering/quality-gates-for-agent-output): design the checks Claude runs
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code): install Claude Code and write project instructions
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

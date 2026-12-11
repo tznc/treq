@@ -1,0 +1,70 @@
+---
+sidebar_position: 2
+slug: /claude-code
+title: "Claude Code Guide: Pricing, Setup, MCP, Hooks and Alternatives"
+sidebar_label: Claude Code Guide
+description: "Claude Code guide: what it costs, how to set it up, MCP, hooks and subagents, how it compares with Cursor, Codex and OpenCode, and parallel sessions."
+---
+
+# Claude Code Guide: Pricing, Setup, Extensions and Alternatives
+
+_Claude Code is Anthropic's coding agent. You give it a task in a repository, and it reads the code, edits files and runs commands until the task is done._
+
+Claude Code runs in the terminal, VS Code, JetBrains, a desktop app and the browser, and it runs Claude models only. You install the CLI, sign in with a paid Claude plan or an API key, and start `claude` in your project directory. This page answers the common questions in a sentence or two each and links to the page that covers each one in full.
+
+## How much does Claude Code cost?
+
+Claude Code has no price of its own. You pay through a Claude subscription or through API usage, and the Free plan does not include it. As of December 2026, Pro is $20 a month, Max is $100 a month and Ultra is $200 a month.
+
+- [Claude Code pricing](/learn/guides/claude-code-pricing): every plan, Team seats, API billing and which plan fits parallel agents
+- [Claude Code Max plan](/learn/guides/claude-code-max-plan): what Max includes, its limits, and when Pro or Ultra fits better
+
+## How do you set up and use Claude Code day to day?
+
+Install the CLI for your operating system, sign in, and add a `CLAUDE.md` file with the project instructions Claude cannot read from the code. Then plan a change, review the plan, let Claude edit and test, and read the diff before you commit.
+
+- [Setting up Claude Code](/learn/tutorials/setting-up-claude-code): install on macOS, Windows and Linux, then build and test one change
+- [Claude Code best practices](/learn/how-to/claude-code-best-practices): tips from the official docs on prompts, `CLAUDE.md`, checks and context
+- [How to review code with Claude Code](/learn/how-to/claude-code-review): a first-pass review of a pull request or local diff
+- [Claude Code in a devcontainer](/learn/how-to/claude-code-devcontainer): run its commands in a container instead of on your machine
+- [Claude Code over SSH](/learn/how-to/claude-code-remote-ssh): run the agent on a remote machine
+
+## How do you extend Claude Code with MCP, hooks, subagents and skills?
+
+Each extension point solves a different problem. MCP servers connect Claude Code to systems outside the repository, such as an issue tracker. Hooks run your own commands at fixed points in the agent loop, so a rule holds every time. Subagents take a delegated job with only the tools you give them. Skills are folders with a `SKILL.md` file whose full instructions load only when a task matches the description.
+
+- [How to add a Claude Code MCP server](/learn/how-to/claude-code-mcp): `claude mcp add`, scopes, and one `.mcp.json` across worktrees
+- [How to use Claude Code hooks](/learn/how-to/claude-code-hooks): format edits, block protected files and gate the agent on checks
+- [How to use Claude Code subagents](/learn/how-to/claude-code-subagents): define a subagent in `.claude/agents/` and limit its tools
+- [Skills Library](/skills): a searchable catalog of Agent Skills and how to install them
+
+## How does Claude Code compare with other coding agents?
+
+Claude Code runs only Claude models and bills through a Claude plan. People look at alternatives when they want other vendors' models, a free tier, open source code, or an agent bundled with a plan they already pay for.
+
+- [Cursor vs Claude Code](/compare/cursor-vs-claude-code): an editor with a built-in agent against a terminal agent
+- [Claude Code vs Codex](/compare/claude-code-vs-codex-cli): Anthropic's agent against OpenAI's open source CLI
+- [OpenCode vs Claude Code](/compare/opencode-vs-claude-code): an MIT-licensed agent for almost any model
+- [Claude Code vs Gemini CLI](/compare/claude-code-vs-gemini-cli): Google's agent and its move to Antigravity CLI
+- [Claude Code vs Cline](/compare/claude-code-vs-cline), [vs Kilo Code](/compare/claude-code-vs-kilo-code) and [vs Roo Code](/compare/claude-code-vs-roo-code): free agents for any model, and where Roo Code users went after it shut down
+- [Claude Code alternatives](/compare/claude-code-alternatives): every option in one decision table
+- [Claude Code GUI](/compare/claude-code-gui): Anthropic's desktop app, editor extensions and web UI, and third-party apps
+
+If you are leaving another tool, start from its page: [Cursor alternatives](/compare/cursor-alternatives), [Codex alternatives](/compare/codex-alternatives) or [GitHub Copilot alternatives](/compare/github-copilot-alternatives).
+
+## How do you run several Claude Code sessions at once?
+
+Give each session its own branch and working directory, usually a [Git worktree](/learn/concepts/git/git-worktrees), so two agents never write to the same checkout. Sessions on one account draw from the same plan allowance, so four sessions use it about four times as fast as one.
+
+- [How to run multiple Claude Code sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): one worktree per session, from the CLI or in Treq
+- [Parallel coding agents](/learn/parallel-coding-agents): why parallel agents collide and how isolation fixes it
+
+## Where does Treq fit?
+
+[Treq](/docs/) is a free, open source desktop app that runs coding agents, Claude Code included, each in its own [workspace](/docs/concepts/workspaces). It starts the Claude Code CLI you already have installed and signs in with your own account, so it adds no usage of its own. You review each workspace's diff before it merges.
+
+## Next Steps
+
+- [The complete guide to running AI coding agents in parallel](/learn/guides/parallel-ai-coding-agents): split, isolate, stack, review and merge agent work
+- [Best coding agent CLIs](/compare/best-coding-agent-clis): every current terminal agent in one table
+- [Review AI-generated PRs](/learn/how-to/review-ai-generated-prs): check agent output before it merges

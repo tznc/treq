@@ -11,13 +11,9 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 _A routine for building a stack layer by layer, keeping it rebased, and merging it from the root up._
 
-## Introduction
+To run a stacked PR workflow, split the feature into layers that each build on their own, open one pull request per layer against the layer below, restack from the bottom up after every change, and merge from the root up. [What are Stacked PRs?](/learn/concepts/git/stacked-prs) explains what a stack is and how GitHub models it.
 
-This workflow covers the routine of running a stack: picking layer boundaries, restacking after review, and merging in order. [What are Stacked PRs?](/learn/concepts/git/stacked-prs) explains what a stack is and how GitHub models it.
-
-A stack improves review focus but adds branch maintenance whenever a lower layer changes.
-
-## Understanding the Workflow
+## What is a stack layer?
 
 A **stack layer** is one branch and pull request in the chain. Its diff should contain one coherent increment relative to its direct base.
 
@@ -44,7 +40,7 @@ main
 
 Every layer should leave its target branch buildable when merged. A pull request can depend on earlier layers while remaining understandable without later ones.
 
-## Applying It in Practice
+## How do you build, restack and merge a stack?
 
 Choose boundaries based on contracts and dependencies. A schema change, service implementation, and API endpoint can form separate layers when each has its own tests and purpose.
 
@@ -87,7 +83,7 @@ Review every updated diff after a restack. Conflict resolution can change behavi
 
 Merge from the root upward. After a lower layer lands, retarget or restack the next layer onto current `main`. Hosting platforms differ in how they update dependent pull requests, especially after squash merge or rebase-and-merge. Verify the displayed base and diff instead of assuming an automatic update.
 
-## Engineering Considerations
+## When should you stack PRs instead of working in parallel?
 
 Use a stack when layers have a clear dependency order and one combined pull request would be hard to review. Use [parallel development](./parallel-development.mdx) when branches can merge in any order.
 
@@ -95,9 +91,9 @@ Keep stacks shallow enough for the team to maintain. Depth is less important tha
 
 Do not use line count as the only split rule. A small change with a difficult contract deserves its own review, while a larger mechanical change can remain one layer. This matters most for agent-generated stacks, where the whole diff lands at once.
 
-[Stack-aware tools](/learn/graphite-alternative) can automate restacking, branch submission, and pull-request retargeting. They do not resolve unclear dependencies or semantic conflicts.
+[Stack-aware tools](/compare/best-graphite-alternatives) can automate restacking, branch submission, and pull-request retargeting. They do not resolve unclear dependencies or semantic conflicts.
 
-## Scaling and Operations
+## How do you keep a stack maintainable?
 
 Assign a stack owner who coordinates base changes and tells reviewers when [force pushes](/learn/concepts/git/force-with-lease) alter a diff. Several developers can contribute, but one person should maintain the chain.
 

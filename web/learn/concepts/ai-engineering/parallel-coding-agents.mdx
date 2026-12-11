@@ -10,7 +10,9 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _To run coding agents in parallel, give each agent one task, its own branch, and its own working directory, then review and merge each diff on its own._
 
-Parallel coding agents let you assign independent tasks to separate agent processes at the same time. Each agent edits files, runs commands, and produces a diff. The cost shows up in Git state. Checkouts collide, files overlap, and branches drift while you review something else.
+Give one agent the payment retry bug and another the search filter. Start each in its own worktree so their uncommitted edits stay separate. Each agent edits files, runs commands, and commits to its own branch.
+
+Separate worktrees keep the agents from overwriting each other while they work. They do not stop conflicts at merge time. If both fixes change the same shared helper, Git finds the overlap only when the second branch merges or rebases onto `main`. Each merge also leaves the other open branches behind `main` until you update them.
 
 ## Why Do Parallel Coding Agents Collide?
 
@@ -22,7 +24,7 @@ Most developers start with several terminal tabs in one working directory. That 
 
 ## What is a Parallel Coding Agent?
 
-A **parallel coding agent** is one agent process assigned to one task, one branch, and one working directory. Concurrency comes from running several of those assignments together. Locally, that usually means one Git worktree per agent session. Cloud agents get the same isolation from a fresh clone on a remote machine for each run.
+A **parallel coding agent** runs alongside other agents, each with its own task, branch, and working directory. Locally, that usually means one Git worktree per agent session. Cloud agents get the same isolation from a fresh clone on a remote machine for each run.
 
 <DefinitionCard
   term="Parallel Coding Agent"
@@ -129,6 +131,6 @@ Full workspace behavior is covered in [Workspaces](/docs/concepts/workspaces). F
 
 - [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai): set up isolation for Claude Code, Codex, and similar tools
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): practical session setup
-- [Human in the Loop AI Code Review](/learn/ai-code-review): keep a person responsible for merge
+- [How to Review AI-Generated Code](./ai-code-review.mdx): match review depth to the risk of each change
 - [What is Agent Orchestration?](/learn/concepts/ai-engineering/agent-orchestration): coordinate several agents on a larger piece of work
 - [Coding Agents and Git Answers](/learn/answers/agents-and-git): short fixes for agents overwriting each other and shared dependencies

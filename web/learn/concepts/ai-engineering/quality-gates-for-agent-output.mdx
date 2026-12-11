@@ -37,7 +37,7 @@ Gates run at four distances from the merge: inside the agent session, in the age
 | CI on the pull request | On a hosted runner, after push | Failures in a clean environment and across the full suite |
 | Human review | In the review UI | Intent, design, and risk the commands cannot see |
 
-The workspace gate does not replace CI, which runs in a clean environment. It does not replace [human-in-the-loop review](/learn/ai-code-review), because commands cannot judge whether the change is the right one.
+The workspace gate does not replace CI, which runs in a clean environment. It does not replace [human-in-the-loop review](./ai-code-review.mdx), because commands cannot judge whether the change is the right one.
 
 ## How to Set Up a Quality Gate for a Coding Agent
 
@@ -63,7 +63,6 @@ Keep the workspace gate under a few minutes and move the slow suites to CI, beca
 
 ## Next Steps
 
-- [Human in the Loop AI Code Review](/learn/ai-code-review): the human checkpoint after the gates pass
 - [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review): add AI findings on top of command results
 - [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): a checklist for agent pull requests
 - [What is Human-in-the-Loop Development?](/learn/concepts/ai-engineering/human-in-the-loop-development): where review checkpoints belong around agent work

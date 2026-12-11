@@ -3,6 +3,8 @@ sidebar_position: 6
 description: Create, open, and inspect GitHub pull requests from a Treq workspace once the repository has a GitHub origin and GitHub access.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Creating and Viewing Pull Requests
 
 _Create, open, and inspect GitHub pull requests from a Treq workspace._
@@ -11,22 +13,30 @@ Once the repository has a GitHub `origin` remote and GitHub access is set up, ea
 
 ## Create a Pull Request
 
-1. Open a workspace that is not the default branch.
-2. Make at least one commit. Working-copy changes alone do not enable Create PR.
-3. In the workspace header, click **Create PR**.
+1. Open a workspace that is not the default branch and make at least one commit. Working-copy changes alone do not enable **Create PR**.
+2. In the workspace header, click **Create PR**. Treq pushes the branch when it is missing on the remote, then creates the PR.
+3. Click **Open in web** on the **Pull request created** toast to see the PR on GitHub.
 
-Treq pushes the branch when it is missing on the remote, then creates the PR. From the header **Create PR** control (including draft and manual compare), the title comes from a conventional-commit derivation of the workspace title or branch name. The body uses the workspace description when one exists.
+After the PR exists, **Create PR** hides.
 
-Use the chevron next to **Create PR** for:
+Use the chevron next to **Create PR** for the other options:
+
+<div style={{maxWidth: 187, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/create-pr-dropdown.png"
+  alt="Create PR button in the workspace header with its dropdown open, showing Create draft PR and Create PR manually"
+  caption="The Create PR dropdown in the workspace header."
+/>
+</div>
 
 | Action | Result |
 |---|---|
 | Create draft PR | Same push-and-create path with a draft PR |
 | Create PR manually | Push if needed, then open GitHub's compare URL with title and body filled in |
 
-After the PR exists, **Create PR** hides. A toast offers **Open in Web**.
+From the header **Create PR** control, including draft and manual compare, the title comes from a conventional-commit derivation of the workspace title or branch name. For example, a workspace titled `Fix empty search results` gets the PR title `fix: Fix empty search results`, because its branch name starts with `treq/fix-`. The body uses the workspace description when one exists.
 
-From the Review tab, open the Commit split button and choose **Commit and create PR** to commit, push if needed, and create the PR in one action. That path uses the workspace title or branch name as the PR title and does not run the conventional-commit derivation. **Commit and push** pushes without creating a PR.
+From the Changes tab, open the Commit split button and choose **Commit and create PR** to commit, push if needed, and create the PR in one action. That path uses the workspace title or branch name as the PR title and does not run the conventional-commit derivation. **Commit and push** pushes without creating a PR.
 
 ## View a Pull Request
 

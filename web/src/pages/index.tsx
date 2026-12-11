@@ -62,8 +62,8 @@ function Hero(): ReactNode {
               One workspace per agent. <span className={styles.mute}>Rebased when main moves.</span>
             </Heading>
             <p className={styles.lead}>
-              Open a Git repo and give each agent an isolated checkout. When the target branch moves,
-              Treq rebases the dependent workspaces.
+              Run one agent on the API and another on the UI. If the UI workspace builds on the API
+              workspace, Treq rebases it when the API branch changes.
             </p>
             <div className={styles.buttons}>
               <DownloadButton location="hero" className={clsx(styles.btn, styles.primary)} icon={<DownloadIcon />} />
@@ -137,8 +137,13 @@ const GLANCE: {question: string; answer: ReactNode}[] = [
   },
   {
     question: 'Who is it for?',
-    answer:
-      'Developers who run several coding agents on one repository at the same time and want to ship the results as small, stacked pull requests. It works with Claude Code, Codex, Cursor, Copilot, Devin and Gemini.',
+    answer: (
+      <>
+        Developers who run several coding agents on one repository at the same time and want to ship the results as
+        small, stacked pull requests. It works with <Link to="/learn/claude-code">Claude Code</Link>, Codex, Cursor,
+        Copilot, Devin and Gemini.
+      </>
+    ),
   },
   {
     question: 'What does it cost?',
@@ -277,22 +282,20 @@ function AgentPrompt({branch, prompt}: {branch: string; prompt: string}): ReactN
   );
 }
 
-const DELEGATE = [
+const DELEGATE: {title: string; body?: string; branch: string; prompt: string}[] = [
   {
     title: 'Agents start more agents',
-    body: 'Tell one agent to split the work across three agents in three workspaces. Each agent gets its own checkout and can keep going in parallel.',
     branch: 'feat/keyvalues-cache',
     prompt: 'Split the work across 3 agents in 3 different workspaces',
   },
   {
     title: 'Move changes between workspaces',
-    body: 'Agents can move commits, working-copy files and hunks through the treq CLI, then continue the fix in the new workspace.',
+    body: 'Agents move commits and working-copy files between workspaces with treq mv.',
     branch: 'feat/empty-event-message',
     prompt: 'Move my changes to a new workspace and continue the fix there',
   },
   {
     title: 'Break up a large workspace',
-    body: 'Tell an agent to break this workspace into smaller stacked or separate workspaces. Each slice gets its own checkout.',
     branch: 'feat/empty-event-message',
     prompt: 'Break up this workspace into smaller stacked or separate workspaces',
   },
@@ -314,7 +317,7 @@ function DelegateSection(): ReactNode {
                 </div>
                 <div className={styles.copy}>
                   <Heading as="h3">{card.title}</Heading>
-                  <p>{card.body}</p>
+                  {card.body ? <p>{card.body}</p> : null}
                 </div>
               </article>
             ))}
@@ -422,8 +425,7 @@ function MoreSection(): ReactNode {
               <div className={styles.copy}>
                 <Heading as="h3">Agent CLI</Heading>
                 <p>
-                  Workspace management can be delegated to agents through the treq CLI. Ask an agent to
-                  create a workspace for this fix and it runs the same commands you would.
+                  Workspace management can be delegated to agents through the treq CLI.
                 </p>
               </div>
             </article>

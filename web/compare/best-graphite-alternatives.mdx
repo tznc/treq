@@ -1,10 +1,10 @@
 ---
 sidebar_position: 21
-title: Best Graphite Alternatives for Stacked PRs (2026)
-description: Open source and free alternatives to Graphite for stacked pull requests, from GitHub's native stacks and GitButler to ghstack, spr, git-town and Jujutsu.
+title: Best Graphite Alternatives for Stacked PRs and Diffs (2026)
+description: "Alternatives to Graphite for stacked diffs and PRs: GitHub's native stacks, GitButler, ghstack, spr, git-town, Jujutsu and Treq, and when to pick each."
 ---
 
-# Best Graphite Alternatives for Stacked PRs
+# Best Graphite Alternatives for Stacked PRs and Diffs
 
 _Graphite made stacked pull requests mainstream. You can now get stacks from GitHub itself, from open source CLIs, or from a desktop app._
 
@@ -25,7 +25,9 @@ _Graphite made stacked pull requests mainstream. You can now get stacks from Git
 
 ## 1. Treq
 
-[Treq](/) stacks local workspaces before any pull request exists. Each coding agent works in its own layer. When a lower layer changes, Treq rebases the layers above it and sends conflicts back to the agent. You review each layer locally, then open ordinary stacked PRs on GitHub. The desktop app is free and open source. See [Treq as a Graphite Alternative](/learn/graphite-alternative) and [Treq vs Graphite](./treq-vs-graphite-for-ai-teams.mdx).
+[Treq](/) stacks local workspaces before any pull request exists. Each coding agent works in its own layer. When a lower layer changes, Treq rebases the layers above it and sends conflicts back to the agent. You review each layer locally, then open ordinary stacked PRs on GitHub. The desktop app is free and open source under Apache 2.0.
+
+The difference from Graphite is the unit of work. Graphite organizes pull requests on GitHub. Treq organizes the local working copies where agents run. Pick Treq when several agents collide in one checkout or work on stale bases. Pick Graphite when many reviewers, long-lived shared stacks and a merge queue are the bottleneck. The two also combine: agents build and revise the layers in Treq, and finished layers go into your Graphite stack. [Treq vs Graphite](./treq-vs-graphite-for-ai-teams.mdx) compares them feature by feature.
 
 ## 2. GitHub Stacked PRs
 
@@ -59,8 +61,11 @@ Sapling is Meta's source control system, built around stacks of commits. ReviewS
 - **One PR per commit from the terminal:** ghstack or spr.
 - **Any Git host:** git-town.
 
+Whatever you pick, two rules carry over from Graphite. Every tool that restacks rewrites branches and force-pushes them, so branch protection and CI must allow [`--force-with-lease`](/learn/concepts/git/force-with-lease) pushes on stack branches. And stack only changes that depend on each other. Independent changes belong on parallel branches that merge in any order, because a fake dependency adds restack work with no review benefit.
+
 ## Next Steps
 
 - [Stacked PR Workflow](/learn/workflows/git/stacked-pr): run a stack from first branch to merge
 - [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): isolate agents before you stack their work
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): the operation every stack tool depends on
+- [Stacked diffs vs stacked PRs](/learn/answers/rebasing-and-stacks/stacked-diffs): the Phabricator origin of stacking and how it maps to Git branches

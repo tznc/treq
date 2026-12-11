@@ -9,7 +9,9 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Git submodules embed another repository inside a parent repository and pin it to an exact commit._
 
-## Introduction
+A Git submodule is a separate Git repository checked out inside another repository at a fixed commit. The parent repository stores only that commit's hash and the submodule's URL, so each project keeps its own history.
+
+## What is a Git submodule?
 
 A **Git submodule** lets a primary repository, called the **superproject**, record an independent Git [repository](./version-control.mdx) as a subdirectory. The superproject does not copy the submodule's blobs or trees into its own object store. It stores a pointer to one commit in the submodule's history.
 
@@ -25,7 +27,9 @@ A **Git submodule** lets a primary repository, called the **superproject**, reco
 
 That design keeps each dependency's history separate. Clones can still rebuild the same composite project from recorded pins.
 
-## Understanding the Concept
+## How do Git submodules work?
+
+The parent repository records each submodule as a commit hash in its tree and lists its path and URL in `.gitmodules`. Checking out a parent commit puts each submodule at its recorded commit, usually on a detached `HEAD`. The submodule's objects live under `.git/modules/`.
 
 Git records a submodule as a **gitlink**: a tree entry with file mode `160000`. That mode means the entry is a commit pointer. It is not a normal file blob, and it is not a nested subdirectory tree. The hash in the tree is the submodule commit the superproject expects.
 
@@ -48,7 +52,9 @@ Modern Git keeps the submodule's real repository data under the superproject at 
 
 {/* TODO: Diagram: superproject gitlink (160000) to submodule commit, and working-tree .git file to .git/modules/<name>/. */}
 
-## Applying It in Practice
+## How do you clone, update and push Git submodules?
+
+Clone with `--recurse-submodules`, or run `git submodule update --init` after a plain clone. Run `git submodule update --remote` to move a submodule to a newer upstream commit, then commit the new pin in the parent. Push with `--recurse-submodules=check`.
 
 After cloning a superproject, map `.gitmodules` into local config and check out the recorded commits:
 
@@ -84,7 +90,9 @@ git submodule update --init
 
 `git submodule sync` rewrites the remote URLs in `.git/config` from the current `.gitmodules` values. Later fetches then use the new origin.
 
-## Engineering Considerations
+## When should you use Git submodules?
+
+Use a submodule when one project must pin another project's exact history inside its tree. Use a package manager when a released version is enough, and a [worktree](./git-worktrees.mdx) when you only need another checkout of the same repository.
 
 Treat the gitlink as the contract between repositories. The superproject history is only reproducible when clones can fetch the referenced submodule commit.
 
@@ -94,7 +102,9 @@ Submodules and [worktrees](./git-worktrees.mdx) solve different isolation proble
 
 Keep `.gitmodules` and the staged gitlink hashes in sync during review. A parent commit that updates only one of those two records is hard to reason about later.
 
-## Scaling and Operations
+## How do teams avoid submodule problems?
+
+Automate the init step in onboarding and CI, push submodule commits before the parent, and sync URLs when a remote moves.
 
 Large monorepos that vendor many submodules pay for an extra fetch and checkout step on every fresh clone. Automate `git submodule update --init` in onboarding and CI so missing checkouts fail early.
 

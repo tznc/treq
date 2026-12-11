@@ -11,11 +11,14 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Stacked pull requests split one larger change into an ordered chain of dependent reviews._
 
-Stacked PRs are pull requests that build on each other: each one targets the branch of the pull request below it instead of `main`. Reviewers see one small layer at a time, and the layers merge from the bottom up.
+For a three-layer auth feature, the schema PR targets `main`. The service PR targets the schema branch. The API PR targets the service branch. Each **stacked pull request** shows its reviewer one layer's diff, and the layers merge from the bottom up.
 
-## What is a stacked PR?
-
-A **stacked pull request** is one pull request in an ordered chain. The bottom layer targets `main`. Every higher layer targets the branch directly below it, so its diff shows only that layer's change. You can review a large feature before every layer is finished. The cost is keeping the branches current as lower layers change and merge.
+```text
+main
+└── auth/schema       PR 1: auth/schema -> main
+    └── auth/service  PR 2: auth/service -> auth/schema
+        └── auth/api  PR 3: auth/api -> auth/service
+```
 
 <DefinitionCard
   term="Stacked Pull Request"
@@ -29,14 +32,7 @@ A **stacked pull request** is one pull request in an ordered chain. The bottom l
 
 {/* TODO: Add a branch-relationship diagram showing main, three dependent branches, each pull request's base and head, and the incremental diff visible to its reviewer. */}
 
-For example:
-
-```text
-main
-└── auth/schema       PR 1: auth/schema -> main
-    └── auth/service  PR 2: auth/service -> auth/schema
-        └── auth/api  PR 3: auth/api -> auth/service
-```
+Review of a large feature can start before every layer is finished. The cost is keeping the branches current as lower layers change and merge.
 
 If `auth/schema` changes during review, the branches above it still contain commits based on the old version. [Rebasing](./merge-vs-rebase.mdx) each dependent branch in order is a **restack**.
 
@@ -133,7 +129,7 @@ All branches must live in the same repository, so stacks across forks are not su
 
 ## Which tools manage stacked PRs?
 
-Graphite, GitButler, `gh stack` and similar stack tools automate the bookkeeping that plain Git leaves to you. The plain Git steps work, but that bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq as a Graphite alternative](/learn/graphite-alternative) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
+Graphite, GitButler, `gh stack` and similar stack tools automate the bookkeeping that plain Git leaves to you. The plain Git steps work, but that bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq vs Graphite](/compare/treq-vs-graphite-for-ai-teams) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
 
 ## How does Treq handle stacked PRs?
 
@@ -143,7 +139,7 @@ Treq also follows GitHub as it polls pull-request status. When a pull request mo
 
 ## How do you stack PRs from coding agents?
 
-Plan the layers first and give the agent one layer per task, each in its own branch. A coding agent can produce a whole feature in one session, faster than anyone can review it. A stack keeps that output reviewable, but only if the layers come from the design, not from the finished diff.
+Plan the layers first and give the agent one layer per task, each in its own branch. A coding agent can write a whole feature in one session, and the result arrives as one large diff. A stack keeps the output reviewable only if the layers come from the design, not from the finished diff.
 
 - Plan the layers before the agent starts, and give it one layer per task: schema, then service, then API.
 - Run one agent session per layer, each in its own branch or workspace, so work on the API does not rewrite the schema below it.
@@ -164,7 +160,7 @@ Use a stack when a feature has ordered layers that each build, pass tests and ma
 | Merge order | One merge | Bottom to top | Any order |
 | Upkeep | None | Restack after every lower change | None |
 
-Do not create a stack for a small change or split code at arbitrary file boundaries. That mistake is common with agent-generated features, where the whole diff arrives at once and gets split after the fact. Reviewers should be able to explain what one layer does without reading all later layers.
+Do not create a stack for a small change or split code at arbitrary file boundaries. Reviewers should be able to explain what one layer does without reading all later layers.
 
 Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. Stack tools reduce the bookkeeping, as the section above describes.
 

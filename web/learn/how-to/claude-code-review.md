@@ -55,11 +55,11 @@ The model sees the diff and the repository. It does not know why the change exis
 - Does a migration, API change, or permission change carry risk the tests do not cover?
 - Would you accept this design if a teammate proposed it?
 
-A diff written by an agent and reviewed by an agent can share one wrong assumption. The [checklist for AI-generated PRs](/learn/how-to/review-ai-generated-prs) covers that case in detail. The [AI code review workflow](/learn/workflows/ai/ai-code-review) shows how to split the work between you and the model.
+A diff written by an agent and reviewed by an agent can share one wrong assumption. The [checklist for AI-generated PRs](/learn/how-to/review-ai-generated-prs) covers that case in detail. [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review) shows how to split the work between you and the model.
 
 ## How Treq fits
 
-Treq gives each branch its own workspace, so the review never runs in your working copy. Create a workspace from the PR branch and open its Review tab. The diff shows GitHub review threads on matching hunks, and you can run Claude Code in the workspace terminal for a first pass. Leave inline comments on the lines you want changed, then send them to the Agent Terminal, where the agent works through them as instructions. The [code review workflow tutorial](/docs/tutorials/code-review-workflow) walks through each step.
+Treq gives each branch its own workspace, so the review never runs in your working copy. Create a workspace from the PR branch and open its Changes tab. The diff shows GitHub review threads on matching hunks, and you can run Claude Code in the workspace terminal for a first pass. Leave inline comments on the lines you want changed, then send them to the Agent Terminal, where the agent works through them as instructions. The [code review workflow tutorial](/docs/tutorials/code-review-workflow) walks through each step.
 
 ## Next Steps
 
@@ -67,3 +67,6 @@ Treq gives each branch its own workspace, so the review never runs in your worki
 - [How to use Claude Code subagents](/learn/how-to/claude-code-subagents): define a read-only reviewer that cannot edit files
 - [Fix merge conflicts from coding agents](/learn/how-to/merge-conflicts-with-coding-agents): resolve conflicts after review feedback lands
 - [Changes and reviews](/docs/concepts/changes-and-reviews): how Treq models the diff you review
+- [Best AI code review tools](/compare/best-ai-code-review-tools): compare Claude Code Review with CodeRabbit, Copilot and others
+- [What is AI code review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and misses
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

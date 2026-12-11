@@ -9,13 +9,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 _Run independent tasks in separate working directories and integrate each result through normal review._
 
-## Introduction
+Parallel development runs independent tasks at the same time, each on its own branch in its own working directory, such as a Git worktree. Each result merges through normal review in any order. It only helps while review and merging keep up.
 
-Parallel development cuts waiting time when tasks do not depend on each other. Each task gets its own branch and working directory, so edits and local build state never collide.
+## What makes tasks safe to run in parallel?
 
-Running work in parallel only helps while review and merging keep up.
-
-## Understanding the Workflow
+Tasks are safe to run in parallel when you can build, review and merge them in any order. Each one also needs its own branch and working directory, so edits and local build state never collide. Shared schemas, interfaces and deploy order are the usual hidden links.
 
 A **workstream** is one bounded task with an owner, a workspace, and a clear way in.
 
@@ -33,11 +31,11 @@ A **workstream** is one bounded task with an owner, a workspace, and a clear way
 
 {/* Diagram: Show a task queue assigning independent tasks to separate Git worktrees and branches, then sending each branch through review and merge into main. Mark shared repository state separately from isolated files. */}
 
-Tasks are independent when you can build, review, and merge them in any order. Different file names are a hint, not proof: shared schemas, interfaces, generated output, and deploy order all tie tasks together.
+Different file names are a hint, not proof: shared schemas, interfaces, generated output, and deploy order all tie tasks together.
 
 Use a [stacked PR workflow](./stacked-pr.mdx) when one task must build on another.
 
-## Applying It in Practice
+## How do you run parallel development with Git worktrees?
 
 Check each candidate task for:
 
@@ -75,7 +73,7 @@ git worktree remove ../repo-search-index
 git branch -d task/search-index
 ```
 
-## Engineering Considerations
+## How many tasks should run in parallel?
 
 Start with two or three workstreams. Add more only while reviews stay quick and conflicts stay rare. There is no single right number, because task size and review capacity differ from team to team.
 
@@ -85,7 +83,7 @@ Rebasing often is not a substitute for thinking about dependencies. It keeps you
 
 Feature flags let independent changes land before the feature is ready for users. They shift the coordination into runtime config, which then needs an owner, a cleanup plan, and testing in production.
 
-## Scaling and Operations
+## How do you keep parallel work under control?
 
 Track each workstream's task, branch, workspace, owner, review state, and dependencies. Close dead work quickly and delete its workspace.
 

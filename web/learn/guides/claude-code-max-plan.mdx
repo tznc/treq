@@ -1,0 +1,77 @@
+---
+sidebar_position: 4
+slug: /guides/claude-code-max-plan
+title: "Claude Code Max plan: price, limits and Max vs Pro vs Ultra"
+description: The Claude Max plan for Claude Code costs $100 a month for 5x Pro usage. Limits, Fable access, Max vs Pro, Ultra and the API, as of December 2026.
+---
+
+# Claude Code Max plan: price, limits and Max vs Pro vs Ultra
+
+_Max costs $100 a month and gives Claude Code five times the Pro allowance, every five hours and every week. The $200 tier that used to be Max 20x is now called Ultra._
+
+As of December 9, 2026, Claude Max is $100 per month, billed monthly only. It includes Claude Code, 5x the Pro usage in each five-hour session and each week, Fable for up to half the weekly limit, and $100 a month in API credits. Claude Code and the Claude apps share one allowance. This page goes deep on Max. For every plan, Team seats and API billing, see [Claude Code pricing](./claude-code-pricing.mdx).
+
+## What does the Claude Max plan include for Claude Code?
+
+Max includes everything in Pro, Claude Code among it, with five times the Pro usage. It adds Fable, Anthropic's top model, for up to half your weekly limit. It also adds priority access at busy times, early access to new features, and $100 a month in API credits. Those credits cannot pay for Claude Code or the Claude apps.
+
+Sources: [Claude pricing](https://claude.com/pricing) and [What is the Max plan?](https://support.claude.com/en/articles/11049741), checked December 9, 2026.
+
+## How much does Max cost compared with Pro, Ultra and the API?
+
+Pro is $20 a month, or $17 a month billed annually. Max is $100 a month and Ultra is $200 a month, both billed monthly only. The API has no monthly fee and charges per token. Every subscription draws from one allowance that resets, while the API bills every token with no allowance to run out.
+
+| | Pro | Max | Ultra | API key |
+| --- | --- | --- | --- | --- |
+| Price, as of Dec 2026 | $20/month, or $17/month billed annually | $100/month | $200/month | Per token |
+| Five-hour session limit | 1x | 5x Pro | None for verified accounts | None |
+| Weekly limit | 1x | 5x Pro | 10x Pro | None |
+| Fable | Paid with usage credits | Up to 50% of the weekly limit | Up to 50% of the weekly limit | $8 input, $40 output per million tokens (Fable 5.2) |
+| Monthly API credits | None | $100 | $200 | Not applicable |
+| Priority access at busy times | No | Yes | Yes | Not applicable |
+
+Source: [Claude pricing](https://claude.com/pricing), checked December 9, 2026. Prices exclude tax.
+
+## What happened to Max 5x and Max 20x?
+
+Anthropic renamed both tiers. The $100 tier, once Max 5x, is now just Max, with the same 5x multiplier. The $200 tier, once Max 20x, is now Ultra. Ultra lists 10x the weekly Pro usage and drops the five-hour session limit for verified accounts. Anthropic's Max help article carries an October 30, 2026 date.
+
+If an older guide quotes "Max 20x", it means the plan the pricing page now sells as Ultra. Compare the weekly multiplier, not the old name, because the pricing page no longer states a 20x figure.
+
+## How do Claude Code limits work on Max?
+
+Max has two limits: a rolling five-hour session limit and a weekly limit, both 5x Pro. A separate weekly limit applies to Fable. Chat, Claude Code in the terminal and Claude Code in an IDE all draw from the same pool. Anthropic gives no fixed message count, because the model, context length and files change the cost of each request.
+
+The weekly reset happens at a fixed time per account, shown under Settings > Usage. Run `/usage` in Claude Code to see your plan usage bars and what used them. If a limit hits mid-response, Claude Code shows `Usage limit reached · wrapping up` and finishes the step in progress. That wrap-up counts toward your weekly limit. Sources: [Using Claude Code with your plan](https://support.claude.com/en/articles/11145838) and [Manage costs](https://code.claude.com/docs/en/costs).
+
+## What can you do when Max runs out?
+
+You have four options: wait for the reset, upgrade to Ultra, turn on usage credits, or switch Claude Code to a Console account. Usage credits and Console billing both charge standard API rates. Run `/usage-credits` to open the usage settings. Set a monthly spend limit there, because credits have no ceiling without one.
+
+Watch for one trap. If `ANTHROPIC_API_KEY` is set in your environment, Claude Code uses that key instead of your subscription, and every token bills to the API. Unset it and run `/login` to move back to Max.
+
+## Is Max cheaper than paying for the API?
+
+For steady daily use, usually yes. Anthropic's [costs page](https://code.claude.com/docs/en/costs) puts the API average across enterprise deployments at about $13 per developer per active day, or $150 to $250 a month. Max costs $100 flat. The API wins when you code a few days a month, since idle days cost nothing.
+
+Model choice moves the API side a lot. As of December 2026, Opus 5.5 costs $4 per million input tokens and $20 per million output tokens. Sonnet 5.5 costs $2 and $10. On Max, the same work counts against the allowance instead, so a heavier model makes you reach the limit sooner, not pay more.
+
+## Should you pick Max, Pro or Ultra?
+
+Pick Pro if you run one Claude Code session at a time and rarely hit the five-hour limit. Pick Max if you hit Pro's limits most weeks or run two or three sessions side by side. Pick Ultra if a session limit interrupts long tasks, or if Max's weekly limit runs out before the week ends.
+
+Track how often you reach each limit for a week before you upgrade. `/usage` shows which skills, subagents and MCP servers used the allowance, and it recommends changes for anything behind 10% or more of recent usage. Trimming a large `CLAUDE.md` or clearing stale context can save more than a plan change.
+
+## How does Treq fit with a Max plan?
+
+[Treq](/docs/) starts the Claude Code CLI you already have installed, one agent per [workspace](/docs/concepts/workspaces), so each task gets its own working copy. Claude Code signs in with your own account, so every session in Treq draws from your Max allowance. Treq adds no usage of its own and has no Claude plan of its own.
+
+Parallel sessions spend the allowance faster. Four agents at once use the five-hour limit about four times as fast as one. Split work into tasks you can review on their own, as the [guide to parallel coding agents](./parallel-ai-coding-agents.mdx) describes, and start the next agent once you have reviewed the first change.
+
+## Next Steps
+
+- [Claude Code pricing](./claude-code-pricing.mdx): every Claude plan, Team seats and API billing side by side
+- [How to run multiple Claude Code sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): run parallel sessions without them overwriting each other
+- [Codex pricing](./codex-pricing.mdx): what OpenAI's coding agent costs on ChatGPT plans
+- [Claude Code alternatives](/compare/claude-code-alternatives): other coding agents and what they cost
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

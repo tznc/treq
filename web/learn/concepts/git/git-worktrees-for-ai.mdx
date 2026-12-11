@@ -10,7 +10,9 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Give each coding agent its own checkout so parallel tasks stop colliding in one working tree._
 
-## Introduction
+To run several coding agents at once, give each one its own Git worktree and branch with `git worktree add -b <branch> <path>`, then start the agent inside that directory. The agents share history but never edit the same files.
+
+## Why do coding agents need separate worktrees?
 
 Coding agents edit real files. If two agents share one checkout, they share one `HEAD`, one index, and one set of working files. That is how you get overwritten patches, confused rebases, and merge conflicts that have nothing to do with the product.
 
@@ -18,7 +20,9 @@ A **Git worktree** gives each agent a separate directory while still sharing the
 
 This guide covers what changes when the writer in each worktree is a coding agent. That means one worktree per task, launching the agent, dependencies and secrets, cleanup, and when worktrees are the wrong tool. For the worktree model and every `git worktree` subcommand, see [What are Git Worktrees?](./git-worktrees.mdx).
 
-## Understanding the Concept
+## What does a worktree isolate for an agent, and what not?
+
+A worktree gives each agent its own working files, index and `HEAD`. It does not isolate branches, refs, hooks, Git config, credentials, local services or ports. Ignored files such as `.env` and `node_modules` are not copied in either.
 
 <DefinitionCard
   term="Agent Worktree"
@@ -39,7 +43,7 @@ Worktrees are not clones and not sandboxes. They do not isolate credentials, hoo
 
 Worktrees isolate working files. That is usually enough for concurrent local agents. It is not enough when tasks need separate remotes, configs, or security boundaries. See [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones).
 
-## Applying It in Practice
+## How do you run a coding agent in a Git worktree?
 
 Create one branch and worktree per agent task from current `main`:
 
@@ -70,9 +74,9 @@ git worktree remove ../app-auth-timeout
 git branch -d agent/auth-timeout
 ```
 
-## Engineering Considerations
+## What goes wrong with agent worktrees?
 
-Worktrees fail in predictable ways.
+Worktrees fail in predictable ways: branch clashes, shared refs, per-worktree dependencies, copied secrets and shared hooks.
 
 **Same branch in two places.** Give every agent a unique branch name, so no two agents ask for the same one.
 
@@ -88,7 +92,7 @@ Worktrees fail in predictable ways.
 
 When worktrees are the wrong tool, use a clone or a stronger sandbox. Choose a clone when the task needs different remotes, credential settings, or disposable repository state. Choose a container or separate user account when the agent must not share host credentials or filesystem access.
 
-## Scaling and Operational Considerations
+## How do you manage many agent worktrees?
 
 Name worktrees after the task, not after the agent product. Prefer names with words as well as IDs so people can recognise the work without looking up a ticket number:
 
@@ -105,7 +109,7 @@ git worktree prune
 
 For many short-lived agents, measure working-tree size as carefully as Git object size. Dependency installs often dominate disk use, and enough of them can make the host struggle for free space and I/O.
 
-## How Treq Fits
+## How does Treq isolate agents?
 
 Treq manages this isolation pattern as workspaces. Each workspace is a [Jujutsu](https://jj-vcs.github.io/jj/latest/) working copy under `.treq/workspaces/`, with its own bookmark and agent session. Treq also handles stack rebases when a lower workspace moves, which plain Git worktrees leave as manual operations.
 

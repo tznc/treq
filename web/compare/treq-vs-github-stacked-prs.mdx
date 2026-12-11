@@ -1,15 +1,15 @@
 ---
 sidebar_position: 10
-title: "GitHub Stacked PRs: Native PR Stacks and gh stack vs Treq"
+title: "Treq vs GitHub Stacked PRs: Which Should You Use?"
 sidebar_label: Treq vs GitHub Stacked PRs
-description: How GitHub stacked PRs work, from native PR stacks to the gh stack CLI, and how they compare with Treq's local stacked agent workspaces.
+description: "Treq vs GitHub stacked PRs: GitHub stacks pull requests after you push, Treq stacks agent workspaces before. When to use each, and how they combine."
 ---
 
-# GitHub Stacked PRs vs Treq
+# Treq vs GitHub Stacked PRs
 
 _GitHub stacks pull requests after you push. Treq stacks the work before a pull request exists, while agents are still writing it._
 
-GitHub made [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) generally available on all github.com plans in October 2026. A stack is an ordered series of small pull requests, each targeting the branch of the one below it. The `gh stack` CLI extension creates, rebases and submits stacks from the terminal. Treq works on the same idea one step earlier, on your machine. Facts were checked on GitHub's documentation and changelog in November 2026.
+GitHub made [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) generally available on all github.com plans in October 2026. A stack is an ordered series of small pull requests, each targeting the branch of the one below it. The `gh stack` CLI extension creates, rebases and submits stacks from the terminal. Treq works on the same idea one step earlier, on your machine. This page is about choosing between the two. For how stacking works and how to build a stack by hand, read [What are Stacked PRs?](/learn/concepts/git/stacked-prs). Facts were checked on GitHub's documentation and changelog in November 2026.
 
 ## At a Glance
 
@@ -48,6 +48,7 @@ Add **Treq** if you:
 
 ## Next Steps
 
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): the stack model and how to build one with plain Git
 - [Best Graphite Alternatives](./best-graphite-alternatives.mdx): every way to stack pull requests today
 - [Stacked PR Workflow](/learn/workflows/git/stacked-pr): a stack from first branch to merge
 - [Treq vs Graphite](./treq-vs-graphite-for-ai-teams.mdx): the hosted stacking platform
