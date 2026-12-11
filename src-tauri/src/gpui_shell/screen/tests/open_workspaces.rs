@@ -205,6 +205,56 @@ fn pasted_lines_show_what_will_be_opened(cx: &mut TestAppContext) {
     .is_none());
 }
 
+/// The progress bar the footer shows while workspaces are on their way.
+fn progress(screen: &gpui_testing_library::Screen) -> Option<String> {
+  screen
+    .query_by_role(by::role(Role::ProgressIndicator))
+    .and_then(|node| node.name())
+}
+
+#[gpui::test]
+fn create_while_lines_check_shows_progress_then_creates(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nfeat/b");
+  // Pressed before the lines are checked: no wait for the check.
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+  let screen = h.rendered();
+  assert_eq!(progress(&screen).as_deref(), Some("Checking 2 lines…"));
+  assert!(!host.calls().iter().any(|c| c.starts_with("open workspaces")));
+
+  let screen = settled(&mut h);
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main,feat/b@main".to_string()));
+  assert!(screen
+    .query_by_role(by::role(Role::Heading).name("New workspace"))
+    .is_none());
+}
+
+#[gpui::test]
+fn create_while_lines_check_stops_on_a_line_that_cannot_open(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nmain");
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+
+  let screen = settled(&mut h);
+  assert!(progress(&screen).is_none());
+  expect(screen.get_by_role(by::role(Role::Alert).name("1 line can't be opened"))).to_be_visible();
+  assert!(!host.calls().iter().any(|c| c.starts_with("open workspaces")));
+}
+
 #[gpui::test]
 fn pull_request_links_open_their_head_branch(cx: &mut TestAppContext) {
   let mut host = with_branches(FakeHost::default());
