@@ -2120,6 +2120,25 @@ mod tests {
   }
 
   #[gpui::test]
+  fn wraps_a_long_branch_inside_the_tooltip(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+      theme::init(cx);
+      let branch = |title: &str| TooltipContent::Branch {
+        name: None,
+        title: title.to_string().into(),
+        target: Some("main".into()),
+        conflicted: false,
+        pr: None,
+      };
+      let (_, short) = tooltip_size(cx, &branch("a"));
+      // A branch wider than `max-w-xs` wraps onto lines of its own.
+      let (width, long) = tooltip_size(cx, &branch(&"x".repeat(120)));
+      assert!(width <= TOOLTIP_MAX_WIDTH);
+      assert!(long >= short + 2. * LINE_HEIGHT);
+    });
+  }
+
+  #[gpui::test]
   fn sizes_a_branch_tooltip_with_its_pr_pill(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
       theme::init(cx);
