@@ -2587,6 +2587,8 @@ impl CodeView {
                     .min_w_0()
                     .truncate()
                     .selector(format!("stack-branch-{}", row.workspace.id))
+                    .role(Role::Status)
+                    .aria_label(format!("Branch {branch}"))
                     .child(branch),
                 )
               })
