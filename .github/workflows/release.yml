@@ -533,6 +533,43 @@ jobs:
           sha256sum "$ASSET" > "$ASSET.sha256"
           gh release upload "v${VERSION}" "$ASSET" "$ASSET.sha256" --clobber
 
+  # Fails the run and deletes the draft when any asset is missing, so an
+  # incomplete draft is never mistaken for one ready to publish. Runs even
+  # when an earlier job failed or the run was cancelled.
+  verify-assets:
+    name: verify release assets
+    needs: [prepare, release, mobile-assets, linux-cli]
+    if: ${{ always() && needs.prepare.outputs.should_run == 'true' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: v${{ needs.prepare.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check every asset is attached
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' --repo "${{ github.repository }}" \
+            | bash scripts/verify-release-assets.sh "$VERSION" \
+            | sed 's/^/::error::Missing release asset: /'
+
+      - name: Delete the incomplete draft
+        if: failure()
+        run: |
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases" \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id")
+          # Only a draft: a release published mid-run keeps its tag.
+          [ -n "$RELEASE_ID" ] || exit 0
+          echo "Deleting incomplete draft release for ${TAG}"
+          gh api -X DELETE "repos/${{ github.repository }}/releases/${RELEASE_ID}"
+          if gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" > /dev/null 2>&1; then
+            echo "Deleting tag ${TAG}"
+            gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${TAG}"
+          fi
+
   # Base sandbox image for this version (sandbox-image/), on GHCR.
   sandbox-image:
     needs: [prepare, release]
