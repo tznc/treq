@@ -36,6 +36,13 @@ valid:
     p.catch(console.error);
   - |
     p.then(() => {});
+  - |
+    function isDir(p) {
+      try { return fs.statSync(p).isDirectory(); } catch (err) {
+        if (err.code === 'ENOENT') return false;
+        throw err;
+      }
+    }
 invalid:
   - |
     try { run(); } catch {}

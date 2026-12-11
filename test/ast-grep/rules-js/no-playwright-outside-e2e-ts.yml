@@ -3,7 +3,7 @@ language: typescript
 severity: error
 message: >
   Playwright test cases belong in web/e2e or e2e/. Write unit tests with Jest instead.
-files: ["**/*.ts"]
+files: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]
 ignores: ["web/e2e/**", "e2e/**", "**/playwright.config.*"]
 rule:
   any:
