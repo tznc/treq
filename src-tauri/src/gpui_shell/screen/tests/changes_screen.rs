@@ -288,36 +288,58 @@ fn shows_hunk_lines(h: &mut Harness, path: &str, hunk: usize) -> bool {
     .is_some()
 }
 
-/// With Committed hidden, a committed hunk shows only its header until
-/// its label opens it.
+/// With Committed hidden, a committed and dirty file shows the working
+/// copy's diff: its committed hunk is gone, its new one alone remains.
 #[gpui::test]
-fn changes_tab_collapses_committed_hunks_while_committed_is_hidden(cx: &mut TestAppContext) {
+fn changes_tab_drops_committed_hunks_while_committed_is_hidden(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_partly_committed(), committed_route(false));
-  assert!(labels_committed(&mut h, "a.rs", 0));
-  assert!(!shows_hunk_lines(&mut h, "a.rs", 0));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 1));
-  h.click("committed-hunk-a.rs-0");
   assert!(shows_hunk_lines(&mut h, "a.rs", 0));
+  assert!(!labels_committed(&mut h, "a.rs", 0));
+  assert!(!shows_hunk_lines(&mut h, "a.rs", 1));
 }
 
-/// `a.rs` committed on the branch and dirty again: hiding Committed from
-/// its checkbox shuts the file's committed hunks, leaving only the new ones.
+/// `a.rs` committed on the branch and dirty again, its new line `x` next to
+/// the committed `b`: the branch diff joins them in one hunk.
+fn changes_host_mixed_hunk() -> FakeHost {
+  let mut host = changes_host();
+  let change = serde_json::json!(
+    {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false}
+  );
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [change],
+    "uncommitted_files": [change],
+    "hunks_by_file": [{"path": "a.rs", "hunks": [
+      {"id": "h", "header": "@@ -8,3 +8,5 @@", "lines": [" a", "+b", "+x", " c", " d"], "patch": ""}
+    ]}],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host.working_hunks = serde_json::from_value(serde_json::json!([{"path": "a.rs", "hunks": [
+    {"id": "h", "header": "@@ -9,2 +9,3 @@", "lines": [" b", "+x", " c"], "patch": ""}
+  ]}]))
+  .expect("working-copy hunks");
+  host
+}
+
+/// Hiding Committed from its checkbox leaves a dirty file's new changes
+/// alone: a hunk mixing committed and new lines shows only the new ones.
 #[gpui::test]
-fn changes_tab_shuts_committed_hunks_when_committed_is_hidden(cx: &mut TestAppContext) {
-  let mut host = changes_host_partly_committed();
-  if let Some(working) = host.working.as_mut() {
-    working.committed_files = working.uncommitted_files.clone();
-  }
-  let (mut h, _) = workspace_harness(cx, host, committed_route(true));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
+fn changes_tab_shows_only_new_changes_when_committed_is_hidden(cx: &mut TestAppContext) {
+  // The branch hunk draws five lines, the working copy's three.
+  let fifth_line = |h: &mut Harness| {
+    h.cx.run_until_parked();
+    h.cx.debug_bounds("line-new-a.rs-0-4").is_some()
+  };
+  let (mut h, _) = workspace_harness(cx, changes_host_mixed_hunk(), committed_route(true));
+  assert!(fifth_line(&mut h));
   h.click("committed-hide");
   h.update(|s| {
     if let View::Workspace(r) = &mut s.view {
       r.show_committed = Some(false);
     }
   });
-  assert!(!shows_hunk_lines(&mut h, "a.rs", 0));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 1));
+  assert!(!fifth_line(&mut h));
+  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
 }
 
 #[gpui::test]
