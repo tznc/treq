@@ -660,6 +660,56 @@ fn checks_list_pull_request_checks_failed_first(cx: &mut TestAppContext) {
     .contains(&"open https://github.com/tznc/treq/actions/runs/1".to_string()));
 }
 
+fn failing_ci() -> PrCiStatus {
+  let check = |name: &str, bucket: &str, link: &str| PrCheckEntry {
+    name: name.into(),
+    bucket: bucket.into(),
+    link: link.into(),
+    duration_secs: None,
+  };
+  PrCiStatus {
+    state: "failure".into(),
+    total: 3,
+    passed: 1,
+    failed: 2,
+    pending: 0,
+    checks: vec![
+      check("build", "pass", ""),
+      check("lint", "fail", "https://github.com/o/r/actions/runs/1"),
+      check("e2e", "cancel", ""),
+    ],
+  }
+}
+
+#[gpui::test]
+fn checks_send_failing_pull_request_checks_to_an_agent(cx: &mut TestAppContext) {
+  let mut input = checks_input();
+  input.ci = Some(failing_ci());
+  let mut h = Harness::new(cx, checks(input), FakeHost::default());
+  assert!(h.shows(gpui::Role::Button, "Fix failing checks"));
+  h.click("checks-fix");
+  let sent = h.sent();
+  assert_eq!(sent.len(), 1, "{sent:?}");
+  let ScreenAction::Field { field, value } = &sent[0] else {
+    panic!("{sent:?}");
+  };
+  assert_eq!(field, "workspace.fixChecks");
+  let prompt = value.as_str().expect("prompt");
+  assert!(prompt.contains("- lint: https://github.com/o/r/actions/runs/1"), "{prompt}");
+  assert!(prompt.contains("- e2e"), "{prompt}");
+  assert!(!prompt.contains("build"), "{prompt}");
+}
+
+#[gpui::test]
+fn checks_offer_no_fix_while_none_fail(cx: &mut TestAppContext) {
+  let mut input = checks_input();
+  let mut ci = failing_ci();
+  ci.checks.retain(|c| c.bucket == "pass");
+  input.ci = Some(ci);
+  let mut h = Harness::new(cx, checks(input), FakeHost::default());
+  assert!(!h.shows(gpui::Role::Button, "Fix failing checks"));
+}
+
 #[gpui::test]
 fn checks_list_the_wip_status_last_as_inactive(cx: &mut TestAppContext) {
   let mut input = checks_input();
