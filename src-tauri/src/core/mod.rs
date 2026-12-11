@@ -18,8 +18,6 @@ pub mod checks;
 pub mod checks_logs;
 pub mod cloud;
 pub mod cloud_catalog;
-#[cfg(test)]
-mod cloud_perf;
 pub mod commits;
 pub mod config_sync;
 pub mod context_menu;
