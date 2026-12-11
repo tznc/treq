@@ -300,6 +300,26 @@ fn changes_tab_collapses_committed_hunks_while_committed_is_hidden(cx: &mut Test
   assert!(shows_hunk_lines(&mut h, "a.rs", 0));
 }
 
+/// `a.rs` committed on the branch and dirty again: hiding Committed from
+/// its checkbox shuts the file's committed hunks, leaving only the new ones.
+#[gpui::test]
+fn changes_tab_shuts_committed_hunks_when_committed_is_hidden(cx: &mut TestAppContext) {
+  let mut host = changes_host_partly_committed();
+  if let Some(working) = host.working.as_mut() {
+    working.committed_files = working.uncommitted_files.clone();
+  }
+  let (mut h, _) = workspace_harness(cx, host, committed_route(true));
+  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
+  h.click("committed-hide");
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(false);
+    }
+  });
+  assert!(!shows_hunk_lines(&mut h, "a.rs", 0));
+  assert!(shows_hunk_lines(&mut h, "a.rs", 1));
+}
+
 #[gpui::test]
 fn changes_tab_opens_committed_hunks_while_committed_shows(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_partly_committed(), committed_route(true));
