@@ -7,10 +7,11 @@ use treq_ui::SelectorExt as _;
 use tauri_plugin_gpui::gpui::{self, div, prelude::*, svg, AnyElement, App, SharedString};
 
 use super::{
-  popup::{is_compact, Toast, ToastKind},
+  popup::is_compact,
   theme::{self, Palette},
   ui::{self, zpx, TextSize},
 };
+use crate::core::toast_queue::{QueuedToast as Toast, ToastKind};
 
 /// A click on toast `id`: its action (`true`) or close button.
 pub type ToastClick = Rc<dyn Fn(&str, bool, &mut App)>;

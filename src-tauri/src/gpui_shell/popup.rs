@@ -19,6 +19,8 @@ use std::{
 use treq_ui::SelectorExt as _;
 
 use serde::{Deserialize, Serialize};
+
+use crate::core::toast_queue::{QueuedToast, ToastKind};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Wry};
 use tauri_plugin_gpui::{
   gpui::{
@@ -76,7 +78,7 @@ const MENU_PADDING: f32 = 4.;
 const MENU_MIN_WIDTH: f32 = 128.;
 /// A success toast with nothing but a title is one short line with no close
 /// button; it dismisses itself.
-pub(crate) fn is_compact(toast: &Toast) -> bool {
+pub(crate) fn is_compact(toast: &QueuedToast) -> bool {
   toast.kind == ToastKind::Success && toast.description.is_none() && toast.action.is_none()
 }
 
@@ -512,31 +514,6 @@ pub enum MenuEntry {
   Label {
     text: String,
   },
-}
-
-/// A toast's kind, which picks its icon.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ToastKind {
-  Success,
-  Error,
-  Info,
-  Warning,
-}
-
-/// One toast, as React's toast store holds it.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Toast {
-  pub id: String,
-  pub title: String,
-  #[serde(default)]
-  pub description: Option<String>,
-  #[serde(rename = "type")]
-  pub kind: ToastKind,
-  /// The action button's label.
-  #[serde(default)]
-  pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2083,18 +2060,6 @@ mod tests {
       place_submenu(trigger, (150., 100.), screen),
       gpui::point(px(300.), px(100.))
     );
-  }
-
-  #[test]
-  fn reads_toasts_from_react() {
-    let toasts: Vec<Toast> = serde_json::from_str(
-      r#"[{"id":"a","title":"Saved","type":"success"},
-          {"id":"b","title":"Push failed","description":"Rejected","type":"error","action":"Retry"}]"#,
-    )
-    .unwrap();
-    assert_eq!(toasts[0].kind, ToastKind::Success);
-    assert_eq!(toasts[0].description, None);
-    assert_eq!(toasts[1].action.as_deref(), Some("Retry"));
   }
 
   #[gpui::test]

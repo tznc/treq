@@ -57,7 +57,7 @@ use super::{
   file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
-  ActionSink, ScreenAction,
+  ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   conflict_markers::{ConflictLineKind, ConflictLineRole},
@@ -264,6 +264,12 @@ pub struct ChangesView {
 impl HasTooltips for ChangesView {
   fn tooltips(&mut self) -> &mut Tooltips {
     &mut self.tips
+  }
+}
+
+impl SendsActions for ChangesView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
   }
 }
 
@@ -496,21 +502,6 @@ impl ChangesView {
         .ignore_closed();
     })
     .detach();
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Everything React read from the repository is stale.

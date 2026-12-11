@@ -53,7 +53,7 @@ use super::{
     COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
-  highlight, prefetch, ActionSink, ScreenAction,
+  highlight, prefetch, ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   core::WorkspaceEntry,
@@ -252,6 +252,12 @@ pub struct FileBrowserView {
 impl HasTooltips for FileBrowserView {
   fn tooltips(&mut self) -> &mut Tooltips {
     &mut self.tips
+  }
+}
+
+impl SendsActions for FileBrowserView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
   }
 }
 
@@ -462,11 +468,6 @@ impl FileBrowserView {
         .ignore_closed();
     })
     .detach();
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
   }
 
   fn popup(&self, request: PopupRequest, cx: &mut App) {
