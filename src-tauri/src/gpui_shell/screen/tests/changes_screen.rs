@@ -2009,6 +2009,35 @@ fn a_long_saved_quote_folds_to_two_lines(cx: &mut TestAppContext) {
   assert_eq!(quote_height(&mut h, "Expand quote"), folded);
 }
 
+fn saved_card_height(h: &mut Harness) -> gpui::Pixels {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .get_by_role(by::role(gpui::Role::Button).name("Edit comment"))
+    .bounds()
+    .size
+    .height
+}
+
+/// A pending review comment folds to its header and opens again, without
+/// opening its edit box.
+#[gpui::test]
+fn a_pending_review_comment_collapses_and_expands(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let open = saved_card_height(&mut h);
+  click_button(&mut h, "Collapse comment");
+  assert!(h.shows(gpui::Role::Button, "Expand comment"));
+  assert!(!h.shows(gpui::Role::Button, "Expand quote"));
+  assert!(h.shows(gpui::Role::Label, "Pending review comment"));
+  assert!(saved_card_height(&mut h) < open);
+  click_button(&mut h, "Expand comment");
+  assert!(h.shows(gpui::Role::Button, "Expand quote"));
+  assert_eq!(saved_card_height(&mut h), open);
+}
+
 /// Resting on a saved quote says what a click does, in place of the card's "Click to edit".
 #[gpui::test]
 fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
