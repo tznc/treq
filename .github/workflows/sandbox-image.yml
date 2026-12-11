@@ -83,7 +83,8 @@ jobs:
         with:
           cache-on-failure: true
           workspaces: ". -> target"
-          key: ${{ matrix.target }}
+          # Shared with release.yml's linux-cli and cli-binary.yml: same build.
+          shared-key: musl-${{ matrix.target }}
 
       - name: Build only the rlib for the CLI
         run: |
