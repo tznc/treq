@@ -1,5 +1,5 @@
 // Fetch the SQLite DB once as a binary blob and query it with sql.js in-memory.
-// Lazy: init only when preWarm() or getDb() is first called.
+// Lazy: init only when getDb() is first called.
 
 import type { Database } from 'sql.js';
 
@@ -20,12 +20,6 @@ export function getDb(): Promise<Database> {
     })().catch(err => { dbPromise = null; throw err; });
   }
   return dbPromise;
-}
-
-export function preWarm(): void {
-  getDb().catch(() => {
-    // Prefetch only: getDb resets after a failure, and the first search retries and logs it.
-  });
 }
 
 export type SearchResult = { title: string; url: string; excerpt: string };

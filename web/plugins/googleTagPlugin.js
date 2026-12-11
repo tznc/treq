@@ -9,7 +9,7 @@ const CONSENT_REGIONS = [
   'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH',
 ];
 
-const CONSENT_STORAGE_KEY = 'treq-analytics-consent';
+const {CONSENT_STORAGE_KEY} = require('../src/lib/consent');
 
 // GA4 counts a page only after a real interaction (pointer, key, scroll or
 // touch): crawlers that run JavaScript in a normal-looking browser never
@@ -89,4 +89,3 @@ function googleTagPlugin(_context, options) {
 module.exports = googleTagPlugin;
 module.exports.buildGoogleTagHeadTags = buildGoogleTagHeadTags;
 module.exports.CONSENT_REGIONS = CONSENT_REGIONS;
-module.exports.CONSENT_STORAGE_KEY = CONSENT_STORAGE_KEY;
