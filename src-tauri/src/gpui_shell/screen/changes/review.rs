@@ -1553,7 +1553,12 @@ impl ChangesView {
   }
 
   /// A saved quote's pending label and the text it quotes.
-  fn quote_header(&self, id: &str, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+  fn quote_header(
+    &self,
+    id: &str,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<impl IntoElement> {
     let c = self.review.comments.iter().find(|c| c.id == id)?;
     c.github_author.as_deref()?;
     let label = "Pending review comment";
@@ -1595,7 +1600,11 @@ impl ChangesView {
     div()
       .selector(SharedString::from(format!("comment-quote-{key}")))
       .role(gpui::Role::Button)
-      .aria_label(if open { "Collapse quote" } else { "Expand quote" })
+      .aria_label(if open {
+        "Collapse quote"
+      } else {
+        "Expand quote"
+      })
       .aria_expanded(open)
       .test_support()
       .border_l_2()
@@ -1614,6 +1623,7 @@ impl ChangesView {
       }))
       .child(
         div()
+          .selector("comment-quote-text")
           .role(gpui::Role::Paragraph)
           .aria_label(text.to_string())
           .test_support()
