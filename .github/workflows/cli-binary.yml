@@ -109,9 +109,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-          workspaces: |
-            ./src-tauri -> target
-          key: musl
+          # The workspace root owns target/. Shared with release.yml's
+          # linux-cli and sandbox-image.yml: same build.
+          workspaces: ". -> target"
+          shared-key: musl-x86_64-unknown-linux-musl
 
       # Same build as the release's linux-cli job, without the webkit/gtk
       # packages: the build fails if a desktop dependency leaks back in.
