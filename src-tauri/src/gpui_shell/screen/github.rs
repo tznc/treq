@@ -168,7 +168,10 @@ enum ListRow {
     indent: usize,
   },
   /// The heading over a stack of `count` PRs, the first of them `first`.
-  Stack { first: u64, count: usize },
+  Stack {
+    first: u64,
+    count: usize,
+  },
   /// "No pull requests match", among those loaded.
   NoMatch,
   LoadMore,
@@ -762,7 +765,12 @@ impl GithubView {
     };
     let heads: Vec<(&str, &str)> = kept
       .iter()
-      .map(|ix| (prs[*ix].head_ref_name.as_str(), prs[*ix].base_ref_name.as_str()))
+      .map(|ix| {
+        (
+          prs[*ix].head_ref_name.as_str(),
+          prs[*ix].base_ref_name.as_str(),
+        )
+      })
       .collect();
     let mut rows: Vec<ListRow> = Vec::new();
     for group in pr_list_stacks::group(&heads) {
