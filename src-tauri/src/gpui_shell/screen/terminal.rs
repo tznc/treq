@@ -3384,7 +3384,13 @@ impl TerminalPane {
 
   /// `TerminalSendPreviews`: the column's attachments over the top of its
   /// terminal, under a fade, each a thumbnail to preview, drag or dismiss.
-  fn previews(&mut self, index: usize, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+  /// A dimmed column's thumbnails stay opaque, under a veil of the terminal's background.
+  fn previews(
+    &mut self,
+    index: usize,
+    dimmed: bool,
+    cx: &mut Context<Self>,
+  ) -> Option<impl IntoElement> {
     let column = &self.columns[index];
     let assets = self.column_assets(column, cx);
     if assets.is_empty() {
@@ -3474,6 +3480,15 @@ impl TerminalPane {
         .on_click(cx.listener(move |pane, _, _, cx| pane.open_lightbox(&open_column, &open_id, cx)))
         .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
         .child(media)
+        .when(dimmed, |d| {
+          d.child(
+            div()
+              .absolute()
+              .inset_0()
+              .rounded(radius::MD)
+              .bg(bg.opacity(1. - DIMMED_OPACITY)),
+          )
+        })
         .when(shown, |d| {
           d.child(
             div()
@@ -3523,6 +3538,7 @@ impl TerminalPane {
             .inset_0()
             .flex()
             .flex_col()
+            .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
             .child(div().flex_1().bg(linear_gradient(
               180.,
               linear_color_stop(bg, 0.),
@@ -4216,11 +4232,6 @@ impl TerminalPane {
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
-    let previews = if remote {
-      None
-    } else {
-      self.previews(index, cx)
-    };
     let min = self.min_width();
     let column = &self.columns[index];
     let (id, view, bounds) = (
@@ -4247,6 +4258,12 @@ impl TerminalPane {
         "shell"
       }
     );
+    let previews = if remote {
+      None
+    } else {
+      self.previews(index, dimmed, cx)
+    };
+    let column = &self.columns[index];
     let hover_id = id.clone();
     let hover_dir = self.column_key(column);
     let focus_id = id.clone();
@@ -4326,17 +4343,17 @@ impl TerminalPane {
       })
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
+        let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
+        // Dimmed per layer, not here: GPUI fades each primitive on its own, so
+        // the thumbnails would turn see-through over the terminal's text.
         div()
           .selector(state)
-          .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
           .relative()
           .flex_1()
           .min_h_0()
           .border_r_1()
-          .border_color(p.border)
-          .bg(theme::data_color(
-            terminal_emu::scheme(self.dark).background,
-          ))
+          .border_color(p.border.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
+          .bg(bg.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
           .on_drop(move |drag: &SendAssetDrag, _, cx| {
             on_asset.update(cx, |view, cx| view.insert(&shell_quote(&drag.path), cx));
           })
@@ -4358,7 +4375,12 @@ impl TerminalPane {
               .inset_0()
           })
           // Its redraws (output, the blink) leave other terminals' drawing untouched.
-          .child(view.cached(gpui::StyleRefinement::default().size_full()))
+          .child(
+            div()
+              .size_full()
+              .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+              .child(view.cached(gpui::StyleRefinement::default().size_full())),
+          )
           .children(previews)
           // Lights up while files or an attachment hover it. A remote session takes no drops.
           .when(!remote, |d| {
