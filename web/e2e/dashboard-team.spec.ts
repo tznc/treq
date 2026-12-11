@@ -53,7 +53,7 @@ type Membership = {
 type Team = {
   organizations: { id: string; name: string }[];
   memberships: Membership[];
-  profiles: { id: string; email: string; full_name: string | null }[];
+  profiles: { id: string; email: string; full_name: string | null; can_own_team: boolean }[];
   invites: { id: string; org_id: string; email: string; expires_at: string; created_at: string }[];
   subscriptions: {
     owner_id: string;
@@ -76,7 +76,7 @@ type Team = {
 const emptyTeam = (): Team => ({
   organizations: [],
   memberships: [],
-  profiles: [{ id: ME, email: user.email, full_name: 'Olivia Owner' }],
+  profiles: [{ id: ME, email: user.email, full_name: 'Olivia Owner', can_own_team: true }],
   invites: [],
   subscriptions: [],
   customers: [],
@@ -95,7 +95,7 @@ function acmeTeam(role: 'owner' | 'admin' | 'member' = 'owner'): Team {
       created_at: '2026-10-02T00:00:00Z',
     },
   ];
-  team.profiles.push({ id: MIA, email: 'mia@example.com', full_name: 'Mia Member' });
+  team.profiles.push({ id: MIA, email: 'mia@example.com', full_name: 'Mia Member', can_own_team: false });
   if (role === 'owner') {
     team.invites = [
       {
@@ -229,7 +229,12 @@ async function openTeamTab(
         .map((m) => ({ ...m, organizations: team.organizations.find((o) => o.id === m.org_id) })),
     ),
   );
-  await page.route(/\/rest\/v1\/profiles(\?|$)/, (route) => rows(route, team.profiles));
+  await page.route(/\/rest\/v1\/profiles(\?|$)/, (route) => {
+    // The dashboard reads its own row by `id=eq.<id>`, members' by `id=in.(…)`.
+    const id = new URL(route.request().url()).searchParams.get('id') ?? '';
+    const eq = id.startsWith('eq.') ? id.slice(3) : null;
+    return rows(route, eq ? team.profiles.filter((p) => p.id === eq) : team.profiles);
+  });
   await page.route(/\/rest\/v1\/organization_invites(\?|$)/, (route) => rows(route, team.invites));
   await page.route(/\/rest\/v1\/billing_subscriptions(\?|$)/, (route) => rows(route, team.subscriptions));
   await page.route(/\/rest\/v1\/billing_customers(\?|$)/, (route) =>
@@ -621,6 +626,45 @@ test.describe('Dashboard team tab', () => {
     await expect(teamSection(page).getByRole('status')).toContainText('You joined Acme');
     await expect(orgCard(page, 'Acme').getByRole('group', { name: 'Your role' })).toContainText('Member');
     expect(calls.organizations).toContainEqual({ action: 'accept', token: TOKEN });
+    await close();
+  });
+
+  test('an existing team keeps its invites when its owner cannot own a team', async ({ browser }) => {
+    const team = acmeTeam('owner');
+    team.profiles[0]!.can_own_team = false;
+    const { page, close } = await openTeamTab(browser, team);
+    const acme = orgCard(page, 'Acme');
+    await expect(acme.getByRole('list', { name: 'Pending invites' })).toBeVisible();
+    await expect(acme.getByRole('textbox', { name: 'Email to invite' })).toHaveCount(1);
+    await close();
+  });
+
+  test('an account without a team that cannot own one sees only the contact card', async ({
+    browser,
+  }) => {
+    const team = emptyTeam();
+    team.profiles[0]!.can_own_team = false;
+    const { page, close } = await openTeamTab(browser, team);
+    const card = page.getByRole('region', { name: 'Need team features?' });
+    await expect(card.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
+      'href',
+      'mailto:support@treq.dev',
+    );
+    await expect(teamSection(page)).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Team plan' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Get Team' })).toHaveCount(0);
+    await close();
+  });
+
+  test('a member of a team with Team who cannot own one is asked to contact us', async ({ browser }) => {
+    const team = acmeTeam('member');
+    team.profiles[0]!.can_own_team = false;
+    team.subscriptions = [
+      { owner_id: ORG, status: 'active', current_period_end: '2026-11-05T00:00:00', cancel_at_period_end: false },
+    ];
+    const { page, close } = await openTeamTab(browser, team);
+    await expect(teamSection(page).getByRole('region', { name: 'Need team features?' })).toBeVisible();
+    await expect(teamSection(page).getByRole('button', { name: 'Create organization' })).toHaveCount(0);
     await close();
   });
 
