@@ -228,10 +228,13 @@ jobs:
           toolchain: stable
           targets: aarch64-linux-android
 
+      # Registry only: a ~1 GB target cache here pushed main's PR caches
+      # out of the 10 GB quota. A cold build fits this job's timeout.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-          key: release-android
+          cache-targets: false
+          key: release-android-registry
           workspaces: ". -> target"
 
       - name: Setup Java
@@ -347,10 +350,13 @@ jobs:
           toolchain: stable
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
+      # Registry only: a ~1 GB target cache here pushed main's PR caches
+      # out of the 10 GB quota. A cold build fits this job's timeout.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-          key: release-ios
+          cache-targets: false
+          key: release-ios-registry
           workspaces: ". -> target"
 
       - name: Setup Node.js
@@ -506,11 +512,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
 
+      # Shared with sandbox-image.yml and cli-binary.yml: the same build, so
+      # one cache per target instead of one per job.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
           workspaces: ". -> target"
-          key: ${{ matrix.target }}
+          shared-key: musl-${{ matrix.target }}
 
       - name: Build only the rlib for the CLI
         run: |
