@@ -169,15 +169,6 @@ fn pr_workspace_on_an_older_base_leaves_trunk_commits_alone() {
   let trunk = treq_lib::jj::jj_get_commit_id(&repo.repo_path, &format!("{default}@origin"))
     .expect("resolve trunk");
 
-  treq_lib::core::open_or_create_workspace_from_pr(
-    &repo.repo_path,
-    "feat/parent",
-    &default,
-    None,
-    None,
-    None,
-  )
-  .expect("open parent PR workspace");
   let (child, _) = treq_lib::core::open_or_create_workspace_from_pr(
     &repo.repo_path,
     "feat/child",
