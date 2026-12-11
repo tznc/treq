@@ -24,12 +24,6 @@ on:
       - ".github/workflows/warm-caches.yml"
   workflow_dispatch:
 
-# Merges can land faster than a cold build. Queue instead of cancelling, so
-# a run always finishes and saves.
-concurrency:
-  group: warm-caches
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
@@ -38,6 +32,13 @@ jobs:
   # Consumers: ci.yml test-rust (clippy + tests) and test-desktop-e2e.
   rust:
     name: clippy + test build / ubuntu-22.04
+    # Merges can land faster than a cold build. Queue instead of cancelling,
+    # so a run always finishes and saves. Per job, not per workflow: a slow
+    # or hung macOS run must not hold the next Linux warm-up, which every PR
+    # reads.
+    concurrency:
+      group: warm-caches-linux
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -106,6 +107,9 @@ jobs:
   # merge, and also keeps its own cache warm.
   test-macos:
     name: test-rust / test / macos-latest
+    concurrency:
+      group: warm-caches-macos
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 30
     env:
