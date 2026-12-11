@@ -262,9 +262,11 @@ jobs:
       # build rather than waiting for a runner of its own. The window renders
       # at GDK_SCALE=2, so the screen is larger than the suite's.
       # It takes 4-12 minutes, so it runs only when the UI or the capture
-      # changes; Deploy Web still catches anything else on main.
+      # changes; Deploy Web still catches anything else on main. The merge
+      # queue skips it: the PR already ran it, and it was the queue's
+      # slowest step.
       - name: Capture landing screenshots under Xvfb
-        if: ${{ !cancelled() && needs.detect-changes.outputs.landing_changed == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.detect-changes.outputs.landing_changed == 'true' }}
         working-directory: e2e/desktop
         env:
           TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq
