@@ -422,7 +422,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "format",
@@ -466,7 +466,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "path",
@@ -599,7 +599,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "limit",
@@ -648,7 +648,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "path",
@@ -702,7 +702,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "format",
@@ -746,7 +746,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "title",
@@ -801,7 +801,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "format",
@@ -988,7 +988,7 @@
             {
               "name": "idempotency-key",
               "takesValue": true,
-              "description": "Idempotency key for mutations where a retry could duplicate work"
+              "description": "Idempotency key for mutations where a retry could duplicate work (default: a fresh key per run, so retries are not deduplicated)"
             },
             {
               "name": "format",

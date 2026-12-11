@@ -819,13 +819,36 @@ fn rejects_unknown_remote_action_and_arbitrary_command_kinds() {
 }
 
 #[test]
-fn create_commit_requires_idempotency_key_at_cli_boundary() {
-  let error = parse_remote_command_request(
+fn create_commit_defaults_a_fresh_idempotency_key_at_cli_boundary() {
+  let key = || {
+    let request = parse_remote_command_request(
+      "commits",
+      &remote_matches(&[("action", "create"), ("repo", "/tmp/r"), ("value", "msg")]),
+    )
+    .unwrap();
+    serde_json::to_value(request).unwrap()["idempotency_key"]
+      .as_str()
+      .unwrap()
+      .to_string()
+  };
+  let (first, second) = (key(), key());
+  assert!(first.starts_with("cli-"), "{first}");
+  assert_ne!(first, second, "each invocation gets its own key");
+}
+
+#[test]
+fn create_commit_keeps_an_explicit_idempotency_key() {
+  let request = parse_remote_command_request(
     "commits",
-    &remote_matches(&[("action", "create"), ("repo", "/tmp/r"), ("value", "msg")]),
+    &remote_matches(&[
+      ("action", "create"),
+      ("repo", "/tmp/r"),
+      ("value", "msg"),
+      ("idempotency-key", "k1"),
+    ]),
   )
-  .unwrap_err();
-  assert!(error.contains("idempotency-key is required"));
+  .unwrap();
+  assert_eq!(serde_json::to_value(request).unwrap()["idempotency_key"], "k1");
 }
 
 #[test]

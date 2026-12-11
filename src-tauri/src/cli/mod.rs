@@ -334,10 +334,19 @@ fn split_csv(value: Option<String>) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// `--idempotency-key`, or a fresh `cli-<uuid>` when it is missing. The key
+/// lets a retry of the same mutation (the desktop app re-sending over a dropped
+/// SSH link) replay the first result instead of running twice. A one-off
+/// invocation has nothing to dedupe against, so a unique key per run keeps the
+/// old no-key behavior. Pass a key yourself to make your own retries safe.
 fn require_idempotency_key(key: Option<String>) -> Result<String, String> {
-  key
-    .filter(|k| !k.trim().is_empty())
-    .ok_or_else(|| "invalid_arguments: --idempotency-key is required".to_string())
+  match key {
+    Some(key) if key.trim().is_empty() => {
+      Err("invalid_arguments: --idempotency-key must not be empty".to_string())
+    }
+    Some(key) => Ok(key),
+    None => Ok(format!("cli-{}", uuid::Uuid::new_v4())),
+  }
 }
 
 /// `--repo` as an absolute path with `~`, `.`, `..` and trailing slashes
