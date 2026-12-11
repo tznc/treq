@@ -975,6 +975,10 @@ impl WorkspaceView {
   }
 
   pub(super) fn handle(&mut self, action: ScreenAction, cx: &mut Context<Self>) {
+    // The Checks popover's Fix button.
+    if launches(&action) {
+      return self.launch(action, cx);
+    }
     if self.act(&action, cx) {
       return;
     }
@@ -1951,6 +1955,7 @@ fn launches(action: &ScreenAction) -> bool {
       | "fileBrowser.review"
       | "changes.agentComment"
       | "logs.sendToAgent"
+      | "workspace.fixChecks"
   ))
 }
 
@@ -2062,6 +2067,13 @@ impl WorkspaceView {
         let prompt = value.as_str().unwrap_or_default().to_string();
         self.start(cx, None, "Failed to send logs to agent", move |_| {
           request("Logs", prompt, "plan", None)
+        });
+      }
+      "workspace.fixChecks" => {
+        let prompt = value.as_str().unwrap_or_default().to_string();
+        let done = ("Agent started", "Fixing the failing checks");
+        self.start(cx, Some(done), "Failed to create agent", move |_| {
+          request("Fix checks", prompt, "acceptEdits", None)
         });
       }
       _ => (self.react)(ScreenAction::Field { field, value }, cx),
