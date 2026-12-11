@@ -1589,11 +1589,11 @@ impl OpenWorkspacesDialog {
           .disabled(self.pending),
       )
       .child(
-        div()
+        // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
           .flex()
           .items_center()
           .gap_1p5()
-          .text_xs()
           .font_weight(gpui::FontWeight::MEDIUM)
           .text_color(p.muted_foreground)
           .child(ui::icon(theme::ICON_LAYERS, 12., p.muted_foreground))
