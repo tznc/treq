@@ -69,6 +69,7 @@ fn stack_heading(first: u64, count: usize, p: &Palette) -> gpui::AnyElement {
     .id(SharedString::from(format!("github-stack-{first}")))
     .role(gpui::Role::Heading)
     .aria_label(name.clone())
+    .w_full()
     .flex()
     .items_center()
     .gap_1p5()
