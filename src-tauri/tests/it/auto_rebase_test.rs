@@ -541,8 +541,8 @@ fn rebase_still_moves_stack_whose_changes_only_partly_landed() {
   );
 }
 
-/// A pushed branch whose first commit was squash-merged, after which the
-/// target changed the same file. Rebasing would replay the landed commit and
+/// A pushed branch whose first commit was squash-merged, that then merged the
+/// target, after which the target changed the same file. Rebasing would replay the landed commit and
 /// conflict every descendant; auto-rebase must merge the target instead.
 #[test]
 fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
@@ -559,6 +559,20 @@ fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
   repo
     .remote_commit_file("a.txt", "one\n", "squash of a")
     .unwrap();
+  jj::jj_git_fetch(&repo.repo_path).unwrap();
+  // The branch merges main (now holding the squash) and is pushed again.
+  TestRepo::run_jj_cli(
+    &workspace_path,
+    &["new", "feat/pushed", &target, "-m", "merge main"],
+  )
+  .unwrap();
+  TestRepo::run_jj_cli(
+    &workspace_path,
+    &["bookmark", "set", "feat/pushed", "-r", "@"],
+  )
+  .unwrap();
+  TestRepo::run_jj_cli(&workspace_path, &["new", "feat/pushed"]).unwrap();
+  jj::jj_push(&workspace_path).unwrap();
   repo
     .remote_commit_file("a.txt", "one\nlater\n", "edit a")
     .unwrap();
@@ -574,5 +588,9 @@ fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
   assert!(conflicted.is_empty(), "conflicted: {}", result.message);
   let rewritten =
     jj::jj_log_revset_commit_ids(&workspace_path, "feat/pushed@origin ~ ::feat/pushed").unwrap();
-  assert!(rewritten.is_empty(), "pushed history was rewritten: {}", result.message);
+  assert!(
+    rewritten.is_empty(),
+    "pushed history was rewritten: {}",
+    result.message
+  );
 }

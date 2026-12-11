@@ -106,7 +106,13 @@ fn rebase_or_merge_target(
   if let Some(merged) = jj::jj_merge_target_if_history_kept(full_path, branch, jj_target_branch)? {
     return Ok(merged);
   }
-  jj::jj_rebase_with_revset(full_path, revset, jj_target_branch, branch, conflict_marker_style)
+  jj::jj_rebase_with_revset(
+    full_path,
+    revset,
+    jj_target_branch,
+    branch,
+    conflict_marker_style,
+  )
 }
 
 /// The base to rebase a workspace's commits from, or the target itself when

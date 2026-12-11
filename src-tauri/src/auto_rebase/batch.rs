@@ -1,7 +1,7 @@
 use super::{
   convert_to_jj_branch_format, fast_forward_branch_without_commits, get_full_workspace_path,
-  passes_guard, rebase_base_or_target, rebase_or_merge_target, resolve_bookmark_conflict_if_needed, AutoRebaseResult,
-  WorkspaceBookmarkConflict, OTHER_WORKING_COPIES,
+  passes_guard, rebase_base_or_target, rebase_or_merge_target, resolve_bookmark_conflict_if_needed,
+  AutoRebaseResult, WorkspaceBookmarkConflict, OTHER_WORKING_COPIES,
 };
 use crate::jj::{self, JjRebaseResult};
 use crate::local_db::{self, Workspace};
