@@ -1021,7 +1021,9 @@ fn a_stack_of_pull_requests_is_picked_with_one_toggle(cx: &mut TestAppContext) {
   for name in ["#1 Change 1", "#2 Change 2", "#3 Change 3"] {
     expect(screen.get_by_role(by::role(Role::CheckBox).name(name))).to_be_checked();
   }
-  expect(screen.get_by_role(by::role(Role::CheckBox).name("#9 Change 9"))).not().to_be_checked();
+  expect(screen.get_by_role(by::role(Role::CheckBox).name("#9 Change 9")))
+    .not()
+    .to_be_checked();
   assert_eq!(status(&screen), "Will create 3 workspaces");
 
   // Opened base first, so each stacks on the one before.
@@ -1029,9 +1031,9 @@ fn a_stack_of_pull_requests_is_picked_with_one_toggle(cx: &mut TestAppContext) {
     .user()
     .click(&screen.get_by_role(by::role(Role::Button).name("Create 3 workspaces")));
   h.cx.run_until_parked();
-  assert!(host.calls().contains(
-    &"open workspaces /repo feat/a@main,feat/b@feat/a,feat/c@feat/b".to_string()
-  ));
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main,feat/b@feat/a,feat/c@feat/b".to_string()));
 }
 
 #[gpui::test]
@@ -1055,6 +1057,10 @@ fn a_partly_picked_stack_is_mixed_and_its_toggle_picks_the_rest(cx: &mut TestApp
   // Off again: every PR of the stack.
   screen.user().click(&screen.get_by_role(stack()));
   let screen = settled(&mut h);
-  expect(screen.get_by_role(by::role(Role::CheckBox).name("#1 Change 1"))).not().to_be_checked();
-  expect(screen.get_by_role(by::role(Role::CheckBox).name("#2 Change 2"))).not().to_be_checked();
+  expect(screen.get_by_role(by::role(Role::CheckBox).name("#1 Change 1")))
+    .not()
+    .to_be_checked();
+  expect(screen.get_by_role(by::role(Role::CheckBox).name("#2 Change 2")))
+    .not()
+    .to_be_checked();
 }

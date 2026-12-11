@@ -660,9 +660,8 @@ impl OpenWorkspacesDialog {
   /// Picks every PR of a stack, base first, or drops them all when all are
   /// picked.
   fn toggle_stack(&mut self, stack: &[GhPullRequest], cx: &mut Context<Self>) {
-    let picked = |pr: &GhPullRequest, chosen: &[GhPullRequest]| {
-      chosen.iter().any(|c| c.number == pr.number)
-    };
+    let picked =
+      |pr: &GhPullRequest, chosen: &[GhPullRequest]| chosen.iter().any(|c| c.number == pr.number);
     if stack.iter().all(|pr| picked(pr, &self.chosen)) {
       self
         .chosen
