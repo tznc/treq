@@ -157,11 +157,6 @@ pub fn needs_refresh(expires_at: i64, now: i64) -> bool {
   expires_at - now <= REFRESH_MARGIN_SECS
 }
 
-/// The website's sign-in page for `web_url`.
-pub fn sign_in_url(web_url: &str) -> String {
-  format!("{web_url}/sign-in?source=desktop")
-}
-
 /// Extracts the one-time token from a `treq://auth/callback?token=...` link.
 pub fn callback_token(link: &str) -> Option<String> {
   let url = url::Url::parse(link).ok()?;

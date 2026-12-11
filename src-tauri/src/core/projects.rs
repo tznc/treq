@@ -273,17 +273,6 @@ pub fn set_context(
     .map(drop)
 }
 
-/// Saved projects owned by `org_id` (`None`: personal), most recently
-/// opened first.
-pub fn list_for_owner(conn: &Connection, org_id: Option<&str>) -> Result<Vec<Project>, String> {
-  Ok(
-    list(conn)?
-      .into_iter()
-      .filter(|p| p.org_id.as_deref() == org_id)
-      .collect(),
-  )
-}
-
 /// Moves the project to a Team organization, or back to personal with `None`.
 pub fn set_owner(conn: &Connection, id: &str, org_id: Option<&str>) -> Result<(), String> {
   exists(conn, id)?;
@@ -835,25 +824,6 @@ mod tests {
     );
     set_owner(&conn, &saved.id, None).expect("to personal");
     assert_eq!(get(&conn, &saved.id).unwrap().unwrap().org_id, None);
-  }
-
-  #[test]
-  fn list_for_owner_filters_by_personal_or_org() {
-    let conn = conn();
-    let mine = save(&conn, "Mine", &repos(&["/r/a"])).expect("save");
-    let team = save(&conn, "Team", &repos(&["/r/b"])).expect("save");
-    let other = save(&conn, "Other", &repos(&["/r/c"])).expect("save");
-    set_owner(&conn, &team.id, Some("org-1")).unwrap();
-    set_owner(&conn, &other.id, Some("org-2")).unwrap();
-    let ids = |o| {
-      list_for_owner(&conn, o)
-        .unwrap()
-        .into_iter()
-        .map(|p| p.id)
-        .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(None), vec![mine.id]);
-    assert_eq!(ids(Some("org-1")), vec![team.id]);
   }
 
   #[test]

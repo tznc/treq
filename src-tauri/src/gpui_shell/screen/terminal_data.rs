@@ -284,7 +284,6 @@ impl TerminalHost for Backend {
     let launch = crate::commands::pty_commands::launch(
       &state,
       &spawn.id,
-      None,
       spawn.repo_path.as_deref(),
       spawn.workspace_id,
       spawn.working_dir.clone(),
