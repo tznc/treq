@@ -643,6 +643,73 @@ fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn secondary_enter_keeps_the_focused_agents_profile_and_mode(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.settings.lock().unwrap().extend([
+    (
+      "agent_profiles".to_string(),
+      Some(r#"[{"agent":"claude","name":"work"}]"#.into()),
+    ),
+    (
+      "agent_modes".to_string(),
+      Some(
+        r#"[{"agent":"claude","profile":"work","default":"fast","modes":[{"name":"fast"},{"name":"deep","permissionMode":"plan"}]}]"#
+          .into(),
+      ),
+    ),
+  ]);
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("claude".into()),
+      profile: Some("work/deep".into()),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let expected = serde_json::json!({
+    "dir": "/repo/.treq/workspaces/login",
+    "agent": "claude",
+    "profile": "work/deep",
+  });
+  assert!(
+    h.sent().contains(&field("terminal.newAgent", expected)),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
+fn secondary_enter_keeps_the_focused_agents_permission_mode(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("claude".into()),
+      permission_mode: Some("acceptEdits".into()),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let expected = serde_json::json!({
+    "dir": "/repo/.treq/workspaces/login",
+    "agent": "claude",
+    "mode": "acceptEdits",
+  });
+  assert!(
+    h.sent().contains(&field("terminal.newAgent", expected)),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
 fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));

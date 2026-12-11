@@ -308,6 +308,8 @@ pub enum Effect {
     repo_path: String,
     workspace_id: Option<i64>,
     agent: Option<String>,
+    /// The account profile, as `profile` or `profile/mode`.
+    profile: Option<String>,
     prompt: Option<String>,
     mode: Option<String>,
     name: Option<String>,
@@ -930,6 +932,7 @@ impl Model {
       repo_path: self.repo().to_string(),
       workspace_id,
       agent: None,
+      profile: None,
       prompt: None,
       mode: None,
       name: None,
