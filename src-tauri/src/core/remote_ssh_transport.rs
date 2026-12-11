@@ -1534,28 +1534,11 @@ pub enum PtyReadEvent {
 mod tests {
   use super::*;
   use crate::core::remote_control_plane::{SshEndpointSource, TrustedHostKey};
+  use crate::core::ssh_test_server::{serve, test_host_key, trusted_host_key, write_client_key};
   use russh::keys::PrivateKey;
-  use russh::server::{self, Msg as ServerMsg, Server as _, Session as ServerSession};
+  use russh::server::{self, Msg as ServerMsg, Session as ServerSession};
   use russh::{Channel, ChannelId};
   use std::sync::atomic::AtomicUsize;
-
-  fn test_host_key() -> PrivateKey {
-    use getrandom::SysRng;
-    use rand_core::UnwrapErr;
-    PrivateKey::random(&mut UnwrapErr(SysRng), russh::keys::Algorithm::Ed25519).unwrap()
-  }
-
-  fn trusted_host_key(key: &PrivateKey) -> TrustedHostKey {
-    let fingerprint = key
-      .public_key()
-      .fingerprint(russh::keys::HashAlg::Sha256)
-      .to_string();
-    TrustedHostKey {
-      algorithm: "ssh-ed25519".to_string(),
-      fingerprint_sha256: fingerprint,
-      comment: None,
-    }
-  }
 
   // -- Host-key verification -------------------------------------------------
 
@@ -1673,7 +1656,6 @@ mod tests {
 
   #[derive(Clone)]
   struct MockServer {
-    host_key_algo: &'static str,
     reply: Arc<AtomicUsize>, // 0 = normal echo, 1 = slow (for deadline test), 2 = huge output
     call_count: Arc<AtomicUsize>,
     certificate_key_ids: Arc<std::sync::Mutex<Vec<String>>>,
@@ -1850,51 +1832,13 @@ mod tests {
     Arc<std::sync::Mutex<Vec<String>>>,
   ) {
     let certificate_key_ids = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let host_key = test_host_key();
-    let mut config = server::Config::default();
-    config.keys.push(host_key.clone());
-    config.auth_rejection_time = Duration::from_millis(10);
-    let config = Arc::new(config);
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-
-    let mut server = MockServer {
-      host_key_algo: "ssh-ed25519",
+    let (addr, host_key) = serve(MockServer {
       reply: Arc::new(AtomicUsize::new(mode)),
       call_count: Arc::new(AtomicUsize::new(0)),
       certificate_key_ids: certificate_key_ids.clone(),
-    };
-    let _ = server.host_key_algo;
-
-    tokio::spawn(async move {
-      loop {
-        let Ok((socket, peer)) = listener.accept().await else {
-          break;
-        };
-        let handler = server.new_client(Some(peer));
-        let config = config.clone();
-        tokio::spawn(async move {
-          let _ = server::run_stream(config, socket, handler).await;
-        });
-      }
-    });
-
+    })
+    .await;
     (addr, host_key, certificate_key_ids)
-  }
-
-  fn write_client_key(dir: &std::path::Path, key: &PrivateKey) -> String {
-    let path = dir.join("id_test");
-    let pem = key
-      .to_openssh(russh::keys::ssh_key::LineEnding::LF)
-      .unwrap();
-    std::fs::write(&path, pem.as_bytes()).unwrap();
-    #[cfg(unix)]
-    {
-      use std::os::unix::fs::PermissionsExt;
-      std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
-    path.to_string_lossy().into_owned()
   }
 
   fn test_endpoint(
@@ -1902,27 +1846,7 @@ mod tests {
     host_key: &PrivateKey,
     key_reference: String,
   ) -> SshEndpoint {
-    let fingerprint = host_key
-      .public_key()
-      .fingerprint(russh::keys::HashAlg::Sha256)
-      .to_string();
-    SshEndpoint {
-      id: "test-endpoint".to_string(),
-      instance_id: None,
-      source: SshEndpointSource::UserManaged,
-      hostname: addr.ip().to_string(),
-      port: addr.port(),
-      // The test server accepts any user.
-      username: "user".to_string(),
-      host_keys: vec![TrustedHostKey {
-        algorithm: "ssh-ed25519".to_string(),
-        fingerprint_sha256: fingerprint,
-        comment: None,
-      }],
-      authentication: SshAuthentication::PublicKey { key_reference },
-      transport: Default::default(),
-      terminal_backend: Default::default(),
-    }
+    crate::core::ssh_test_server::test_endpoint("test-endpoint", addr, host_key, key_reference)
   }
 
   #[tokio::test]

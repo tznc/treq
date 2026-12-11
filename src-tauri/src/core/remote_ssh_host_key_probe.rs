@@ -61,7 +61,7 @@ pub async fn probe_host_key_fingerprint(hostname: &str, port: u16) -> Result<Str
 mod tests {
   use super::*;
   use russh::keys::PrivateKey;
-  use russh::server::{self, Server as _};
+  use russh::server;
 
   #[derive(Clone)]
   struct NoopServer;
@@ -80,25 +80,8 @@ mod tests {
   }
 
   async fn start_server() -> (u16, PrivateKey) {
-    use getrandom::SysRng;
-    use rand_core::UnwrapErr;
-    let host_key =
-      PrivateKey::random(&mut UnwrapErr(SysRng), russh::keys::Algorithm::Ed25519).unwrap();
-    let mut config = server::Config::default();
-    config.keys.push(host_key.clone());
-    let config = Arc::new(config);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-      while let Ok((socket, peer)) = listener.accept().await {
-        let handler = NoopServer.new_client(Some(peer));
-        let config = config.clone();
-        tokio::spawn(async move {
-          let _ = server::run_stream(config, socket, handler).await;
-        });
-      }
-    });
-    (port, host_key)
+    let (addr, host_key) = crate::core::ssh_test_server::serve(NoopServer).await;
+    (addr.port(), host_key)
   }
 
   #[tokio::test]

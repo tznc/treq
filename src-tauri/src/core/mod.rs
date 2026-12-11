@@ -75,6 +75,8 @@ pub mod session_secrets;
 pub mod sessions;
 pub mod shell_step;
 pub mod skills;
+#[cfg(test)]
+pub(crate) mod ssh_test_server;
 pub mod stack_cycle;
 pub mod stack_order;
 pub mod stash;
