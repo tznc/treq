@@ -4344,8 +4344,7 @@ impl TerminalPane {
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
         let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
-        // Dimmed per layer, not here: GPUI fades each primitive on its own, so
-        // the thumbnails would turn see-through over the terminal's text.
+        // Dimmed per layer: GPUI fades each primitive alone, so thumbnails would go see-through.
         div()
           .selector(state)
           .relative()
