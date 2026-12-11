@@ -1,5 +1,4 @@
-// The dashboard's side of organizations and Team (prds/billing-and-teams.md,
-// "Organizations and seats"). The organizations Edge Function and the SQL
+// The dashboard's side of organizations and Team. The organizations Edge Function and the SQL
 // behind it enforce every rule. These helpers read invite links, carry an
 // invite through sign-in, and count seats for display.
 

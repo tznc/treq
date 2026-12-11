@@ -523,8 +523,7 @@ const TEAM_PERKS = [
 
 // ── Team tab ─────────────────────────────────────────────────────────────────
 //
-// Organizations and Team (prds/billing-and-teams.md, "Organizations and
-// seats"). Reads go through RLS. Every change goes through the organizations
+// Organizations and Team. Reads go through RLS. Every change goes through the organizations
 // Edge Function, whose SQL enforces the rules; this tab only shows them.
 
 function roleLabel(role: OrgMembership["role"] | undefined): string {

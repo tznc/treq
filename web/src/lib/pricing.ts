@@ -1,4 +1,4 @@
-// Plans on the pricing page (prds/billing-and-teams.md, "Plans"). Only list
+// Plans on the pricing page. Only list
 // what the service enforces today. A feature that is gated but not open to
 // everyone yet says "private alpha". Team is listed only when the `teams`
 // feature flag is on; otherwise the page offers CONTACT_EMAIL instead.
