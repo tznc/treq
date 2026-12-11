@@ -3,6 +3,7 @@
 // integrations beside them (GitHub's open pull requests, the user's own
 // first, a search across everyone's; Linear's task list from the fake
 // Linear), and opening several workspaces at once.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -156,11 +157,11 @@ test("open-workspaces: type, pick pull requests and issues, and create", async (
   });
 
   await page.getByRole("button", { name: "Create 6 workspaces" }).click();
-  await expect(
-    page.getByRole("heading", { name: "New workspace" }),
-  ).toBeHidden({
-    timeout: 30_000,
-  });
+  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
+    {
+      timeout: 30_000,
+    },
+  );
   // A sidebar row is named by the title it shows: the typed line, the
   // pull request's title, or the branch when there is neither.
   for (const name of [
@@ -178,7 +179,7 @@ test("open-workspaces: type, pick pull requests and issues, and create", async (
     expectations: [
       "Sidebar lists Retry flaky webhook tests, chore/bump-deps, fix: retry Slack webhooks on 429 and the ENG-142 issue as new workspaces",
       "Retry flaky webhook tests (the first line) is selected",
-      "A one-line toast (\"Created N workspaces\") reports what was created",
+      'A one-line toast ("Created N workspaces") reports what was created',
     ],
   });
 
@@ -259,7 +260,9 @@ test("open-workspaces: the pull request search shows loading, no matches and err
   });
 
   await search.fill("unreachable");
-  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Retry", exact: true }),
+  ).toBeVisible();
   await expect(searching).toBeHidden();
   await settle(page, 300);
   await capture(page, {
@@ -324,9 +327,7 @@ test("open-workspaces: Assigned to me narrows the pull requests to the user's as
   await expect(
     page.getByRole("heading", { name: "Matching pull requests" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("checkbox", { name: /^#421 / }),
-  ).toBeHidden();
+  await expect(page.getByRole("checkbox", { name: /^#421 / })).toBeHidden();
   await settle(page, 500);
   await capture(page, {
     name: "13-open-workspaces-assigned-search",
@@ -386,11 +387,11 @@ test("open-workspaces: indented lines stack on the line above", async ({
   });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Create 3 workspaces" }).click();
-  await expect(
-    page.getByRole("heading", { name: "New workspace" }),
-  ).toBeHidden({
-    timeout: 30_000,
-  });
+  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
+    {
+      timeout: 30_000,
+    },
+  );
   for (const name of ["Add the audit log", "Audit log API", "Audit log page"]) {
     await expect(row(page, name)).toBeVisible({ timeout: 20_000 });
   }
@@ -462,6 +463,10 @@ for (const [state, key] of [
 test("open-workspaces: Create while lines check shows progress, then creates", async ({
   page,
 }) => {
+  // A slow remote, so the fetch the check waits on stays on screen.
+  const { repo } = fixture();
+  const uploadpack = ["-C", repo, "config", "remote.origin.uploadpack"];
+  execFileSync("git", [...uploadpack, "sleep 3; git-upload-pack"]);
   await home(page);
   await page.getByRole("button", { name: "New workspace…" }).first().click();
   await expect(
@@ -473,20 +478,25 @@ test("open-workspaces: Create while lines check shows progress, then creates", a
   // Pressed before the line's check lands: Create waits for it.
   await page.getByRole("button", { name: "Create workspace" }).click();
   const progress = page.getByRole("progressbar");
-  await expect(progress).toHaveAccessibleName(/^(Checking 1 line|Creating 1 workspace)…$/);
+  await expect(progress).toHaveAccessibleName("Checking 1 line…");
   await capture(page, {
     name: "13-open-workspaces-create-progress",
     title: "Create pressed while the line is still checking",
     rest: false,
     expectations: [
-      "The footer's left side shows 'Checking 1 line…' or 'Creating 1 workspace…' over a thin bar with a blue sweep",
+      "The footer's left side shows 'Checking 1 line…' over a thin grey track with a blue sweep",
       "The Workspaces textarea is disabled; the button reads 'Creating…'",
     ],
   });
-  await expect(
-    page.getByRole("heading", { name: "New workspace" }),
-  ).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
+    { timeout: 30_000 },
+  );
   await expect(row(page, "Speed up workspace creation")).toBeVisible({
     timeout: 20_000,
   });
+  execFileSync("git", [
+    ...uploadpack.slice(0, -1),
+    "--unset",
+    "remote.origin.uploadpack",
+  ]);
 });
