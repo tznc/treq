@@ -94,6 +94,21 @@ pub(crate) fn convert_to_jj_branch_format(branch: &str, repo_path: &str) -> Stri
   jj::convert_git_branch_to_jj_format_public(branch, repo_path)
 }
 
+/// Merges the target into a branch whose history must be kept (pushed, or
+/// already merged the target); otherwise rebases `revset` onto the target.
+fn rebase_or_merge_target(
+  full_path: &str,
+  revset: &str,
+  jj_target_branch: &str,
+  branch: &str,
+  conflict_marker_style: &str,
+) -> Result<JjRebaseResult, jj::JjError> {
+  if let Some(merged) = jj::jj_merge_target_if_history_kept(full_path, branch, jj_target_branch)? {
+    return Ok(merged);
+  }
+  jj::jj_rebase_with_revset(full_path, revset, jj_target_branch, branch, conflict_marker_style)
+}
+
 /// The base to rebase a workspace's commits from, or the target itself when
 /// it cannot be resolved (the rebase then starts at the target).
 fn rebase_base_or_target(full_path: &str, jj_target_branch: &str) -> String {
@@ -286,7 +301,7 @@ pub fn rebase_workspaces_for_target(
       rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
     );
 
-    let rebase_result = jj::jj_rebase_with_revset(
+    let rebase_result = rebase_or_merge_target(
       &full_path, // Run from workspace directory
       &revset,
       &jj_target_branch,
@@ -444,7 +459,7 @@ pub fn rebase_single_workspace(
     "roots(mutable() & ({}..{}) ~ @ ~ {})",
     rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
   );
-  let rebase_result = jj::jj_rebase_with_revset(
+  let rebase_result = rebase_or_merge_target(
     &full_path, // Run from workspace directory
     &revset,
     &jj_target_branch,
