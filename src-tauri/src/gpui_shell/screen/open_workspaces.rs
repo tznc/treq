@@ -40,6 +40,7 @@ use super::{
   ActionSink, ScreenAction,
 };
 use crate::{
+  core::pr_list_stacks,
   github::GhPullRequest,
   gpui_shell::{
     form::SelectOption,
@@ -651,6 +652,26 @@ impl OpenWorkspacesDialog {
         self.chosen.remove(at);
       }
       None => self.chosen.push(pr.clone()),
+    }
+    self.errors.clear();
+    cx.notify();
+  }
+
+  /// Picks every PR of a stack, base first, or drops them all when all are
+  /// picked.
+  fn toggle_stack(&mut self, stack: &[GhPullRequest], cx: &mut Context<Self>) {
+    let picked =
+      |pr: &GhPullRequest, chosen: &[GhPullRequest]| chosen.iter().any(|c| c.number == pr.number);
+    if stack.iter().all(|pr| picked(pr, &self.chosen)) {
+      self
+        .chosen
+        .retain(|c| !stack.iter().any(|pr| pr.number == c.number));
+    } else {
+      for pr in stack {
+        if !picked(pr, &self.chosen) {
+          self.chosen.push(pr.clone());
+        }
+      }
     }
     self.errors.clear();
     cx.notify();
@@ -1455,7 +1476,7 @@ impl OpenWorkspacesDialog {
       // The last answer stays readable, dimmed, while a search replaces it.
       div()
         .when(self.prs.loading, |d| d.opacity(0.5))
-        .children(listed.iter().map(|pr| self.pr_row(pr, p, cx)))
+        .children(self.pr_groups(&listed, p, cx))
         .into_any_element()
     };
     // The centered spinner covers a search with nothing on screen yet.
@@ -1495,9 +1516,104 @@ impl OpenWorkspacesDialog {
     )
   }
 
+  /// The listed pull requests, each stack under a row that picks all of it
+  /// and its PRs indented beneath.
+  fn pr_groups(
+    &self,
+    listed: &[&GhPullRequest],
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Vec<gpui::AnyElement> {
+    let branches: Vec<(&str, &str)> = listed
+      .iter()
+      .map(|pr| (pr.head_ref_name.as_str(), pr.base_ref_name.as_str()))
+      .collect();
+    let mut rows = Vec::new();
+    for group in pr_list_stacks::group(&branches) {
+      match group {
+        pr_list_stacks::Group::Single(ix) => {
+          rows.push(self.pr_row(listed[ix], 0, p, cx).into_any_element());
+        }
+        pr_list_stacks::Group::Stack(members) => {
+          let stack: Vec<GhPullRequest> =
+            members.iter().map(|(ix, _)| listed[*ix].clone()).collect();
+          rows.push(self.stack_row(stack, p, cx).into_any_element());
+          for (ix, depth) in members {
+            rows.push(self.pr_row(listed[ix], depth + 1, p, cx).into_any_element());
+          }
+        }
+      }
+    }
+    rows
+  }
+
+  /// A stack's row: its checkbox picks every PR of the stack.
+  fn stack_row(
+    &self,
+    stack: Vec<GhPullRequest>,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let picked = stack
+      .iter()
+      .filter(|pr| self.chosen.iter().any(|c| c.number == pr.number))
+      .count();
+    let state = match picked {
+      0 => ui::CheckState::Off,
+      n if n == stack.len() => ui::CheckState::On,
+      _ => ui::CheckState::Mixed,
+    };
+    let id = format!("open-workspaces-stack-{}", stack[0].number);
+    let name = format!("Stack of {} pull requests", stack.len());
+    ui::Row::new(SharedString::from(format!("{id}-row")), p)
+      .role(gpui::Role::CheckBox)
+      .label(name.clone())
+      .aria_toggled(match state {
+        ui::CheckState::On => gpui::accesskit::Toggled::True,
+        ui::CheckState::Off => gpui::accesskit::Toggled::False,
+        ui::CheckState::Mixed => gpui::accesskit::Toggled::Mixed,
+      })
+      .density(ui::RowDensity::Default)
+      .w_full()
+      .px_3()
+      .py_1p5()
+      .border_b_1()
+      .border_color(p.border)
+      .rounded_none()
+      .items_center()
+      .bg(p.muted)
+      .leading(
+        ui::Checkbox::new(SharedString::from(format!("{id}-check")), p)
+          .checked(state)
+          .disabled(self.pending),
+      )
+      .child(
+        // Short label (section heading). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
+          .flex()
+          .items_center()
+          .gap_1p5()
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .text_color(p.muted_foreground)
+          .child(ui::icon(theme::ICON_LAYERS, 12., p.muted_foreground))
+          .child(name),
+      )
+      .on_click(cx.listener(move |view, _, _, cx| {
+        if !view.pending {
+          view.toggle_stack(&stack, cx);
+        }
+      }))
+  }
+
   /// A pull request with its checkbox: `PrListItem` without the branches,
-  /// which do not fit.
-  fn pr_row(&self, pr: &GhPullRequest, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+  /// which do not fit. `indent` levels in when it is part of a stack.
+  fn pr_row(
+    &self,
+    pr: &GhPullRequest,
+    indent: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
     let checked = self.chosen.iter().any(|c| c.number == pr.number);
     let pr_for_click = pr.clone();
     pick_row(
@@ -1508,6 +1624,7 @@ impl OpenWorkspacesDialog {
       parts::pr_list_item(pr, false, p),
       p,
     )
+    .when(indent > 0, |row| row.pl(zpx(12. + 20. * indent as f32)))
     .on_click(cx.listener(move |view, _, _, cx| {
       if !view.pending {
         view.toggle_pr(&pr_for_click, cx);
