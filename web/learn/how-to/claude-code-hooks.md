@@ -105,7 +105,7 @@ Each handler has a `type`. Most hooks are `command`, and the examples below use 
 | Type | What runs |
 | --- | --- |
 | `command` | A shell command that reads JSON on stdin and answers with an exit code and stdout |
-| `http` | A POST of the same JSON to a URL, answered in the response body |
+| `http` | A `POST` of the same JSON to a URL, answered in the response body |
 | `mcp_tool` | A tool on a configured MCP server |
 | `prompt` | A single-turn prompt to a Claude model that returns a decision |
 | `agent` | A subagent that can read files before it returns a decision. Experimental |

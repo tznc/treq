@@ -1,11 +1,32 @@
 ---
 sidebar_position: 4
-description: AI code review uses a model to report possible defects, security risks, and missing tests in a diff. What it catches, what it misses, and how to run it.
+title: "How to Review AI-Generated Code, and What AI Code Review Catches"
+sidebar_label: How to Review AI-Generated Code
+description: "How to review AI-generated code: match review depth to the risk of the change, then use AI code review for a first pass. What it catches and misses."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
 
-# What is AI Code Review?
+# How to Review AI-Generated Code
+
+A coding agent can hand you a wording fix and a payment change as diffs of the same size. They need different reviews. For the wording fix, skim the diff, confirm it changes only the text you asked for, and check that no other files changed. For the payment change, read every line against the task, check that tests cover failed and repeated charges, and ask someone who knows the payment rules to review it.
+
+## How Much Review Does an Agent's Change Need?
+
+Match review depth to the change's risk class, not its size. Plausible agent code can pass tests and an AI review pass and still solve the wrong problem.
+
+| Risk class | Examples | Review expectation |
+| --- | --- | --- |
+| Low | Docs, comments, narrow test additions | Skim scope, confirm no unexpected files |
+| Medium | Feature work behind clear contracts | Full diff, behavior and tests |
+| High | Auth, payments, migrations, shared libraries | Specialist review, explicit acceptance criteria |
+| Critical | Production data paths, security controls | Slow review, threat model, no rubber-stamping |
+
+When a [coding agent](./coding-agents.mdx) finishes, compare the original task, the agent's summary of what changed, and the actual diff. Disagreement between those three is a scope bug. Stop and correct the task instead of reviewing a solution to the wrong problem. Check tests for false confidence, especially tests written by the same agent.
+
+In [Treq](/docs/concepts/changes-and-reviews), review comments attach to changed lines and become a prompt you send back to the agent in plan or edit mode. The reviewer stays in the loop, and the agent does the mechanical revision. If you often rewrite agent output by hand instead, the task, the repository guidance, or the model is wrong.
+
+## What is AI Code Review?
 
 **AI code review** puts a language model over a code change to look for likely bugs, security problems, missing tests, and breaks from project convention. It can run before a human opens the diff, or beside them while they read.
 
@@ -14,7 +35,7 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
   definition="The use of an AI model to examine code changes and report possible defects, security risks, missing tests, and departures from agreed coding practices."
 />
 
-Code review runs on limited human attention. A reviewer can burn so much of it on missing null checks and forgotten error handling that little is left for the design or the product. AI can take a fast first pass over every change, but it cannot stand in for someone who knows why the change exists. That split is the basis of [human-in-the-loop development](./human-in-the-loop-development.mdx): tools narrow the search for defects, and a person makes the merge decision.
+Code review runs on limited human attention. A reviewer can burn so much of it on missing null checks and forgotten error handling that little is left for the design or the product. AI can take a fast first pass over every change, but it cannot stand in for someone who knows why the change exists. That split is the basis of [human-in-the-loop development](./human-in-the-loop-development.mdx): tools narrow the search for defects, and a person judges what is left.
 
 ## How Does AI Code Review Work?
 
@@ -45,7 +66,6 @@ AI code review catches familiar, local mistakes: unchecked null or error values,
 | Strong at | Unchecked nulls and errors, boundary mistakes, injection and unsafe input, missing tests, duplication | Intent, design fit, product trade-offs, business rules |
 | Weak at | Anything that depends on context it was not given | Repetitive line-by-line checks on large diffs |
 | Speed | Seconds on every change | Limited by reviewer attention |
-| Owns the merge decision | No | Yes |
 
 Runtime behavior is the biggest blind spot. A model reads code without running it, so a precise, detailed finding is still a claim, not evidence. For high-risk changes, AI review does not replace threat modeling, dependency scanning, or a reviewer who knows the security boundary.
 
@@ -81,24 +101,9 @@ Read the code each finding cites and sort it into one of three states before a h
 | Rejected | The claim is false or outside the change's contract | Record a short reason |
 | Unresolved | Available context cannot prove or dismiss it | Investigate or ask the owner |
 
-When AI reviews AI-written code, use a different model or at least different instructions from the agent that wrote it. Different models have different blind spots, and a reviewer hunting for security bugs comes at the change from somewhere else than an agent trying to ship a feature. The two can still hold the same wrong assumption, so you still need a human.
+When AI reviews AI-written code, use a different model or at least different instructions from the agent that wrote it. Different models have different blind spots, and a reviewer hunting for security bugs comes at the change from somewhere else than an agent trying to ship a feature. The two can still hold the same wrong assumption.
 
 For a first rollout, pick one category worth having, such as unsafe input handling or missing error paths. Run it on real pull requests for a few weeks, cut the rules that only make noise, then add more. [Best AI Code Review Tools](/compare/best-ai-code-review-tools) compares the hosted reviewers, and [How to Review Code with Claude Code](/learn/how-to/claude-code-review) runs a review from your terminal.
-
-## How Much Review Does an Agent's Change Need?
-
-Match review depth to the change's risk class. Plausible agent code can pass tests and an AI pass and still solve the wrong problem, so the human bar rises with the risk.
-
-| Risk class | Examples | Review expectation |
-| --- | --- | --- |
-| Low | Docs, comments, narrow test additions | Skim scope, confirm no unexpected files |
-| Medium | Feature work behind clear contracts | Full diff, behavior and tests |
-| High | Auth, payments, migrations, shared libraries | Specialist review, explicit acceptance criteria |
-| Critical | Production data paths, security controls | Slow review, threat model, no rubber-stamping |
-
-When a [coding agent](./coding-agents.mdx) finishes, compare the original task, the agent's summary of what changed, and the actual diff. Disagreement between those three is a scope bug. Stop and correct the task instead of reviewing a solution to the wrong problem. Check tests for false confidence, especially tests written by the same agent.
-
-In [Treq](/docs/concepts/changes-and-reviews), review comments attach to changed lines and become a prompt you send back to the agent in plan or edit mode. The reviewer stays in the loop, and the agent does the mechanical revision. If you often rewrite agent output by hand instead, the task, the repository guidance, or the model is wrong.
 
 ## Is AI Code Review Worth It?
 
