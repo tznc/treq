@@ -28,6 +28,7 @@ use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, prelude::*, px, Context, Div, Entity, FocusHandle, FontWeight,
   MouseButton, SharedString, Subscription, Task, Window,
 };
+use tauri_plugin_gpui::gpui::{relative, Animation, AnimationExt as _};
 
 use super::{
   github::parts,
@@ -211,6 +212,8 @@ pub struct OpenWorkspacesDialog {
   /// Those branches by the Linear issue key their workspace is linked to.
   linear_branches: HashMap<String, String>,
   pub(super) pending: bool,
+  /// Create was pressed before every line was checked: it runs once they are.
+  queued: bool,
   /// What failed in the last open, a line per workspace.
   pub(super) errors: Vec<String>,
   pub(super) dismissed: bool,
@@ -262,6 +265,7 @@ impl OpenWorkspacesDialog {
       open_branches: HashSet::new(),
       linear_branches: HashMap::new(),
       pending: false,
+      queued: false,
       errors: Vec::new(),
       dismissed: false,
     };
@@ -572,6 +576,7 @@ impl OpenWorkspacesDialog {
           view.checking = false;
           // Lines typed while checking.
           view.check_lines(cx);
+          view.run_queued(cx);
           cx.notify();
         })
         .ignore_closed();
@@ -641,8 +646,24 @@ impl OpenWorkspacesDialog {
     self.lines().iter().filter(|(_, c)| c.is_none()).count()
   }
 
+  /// Lines still checking don't hold Create back: pressed, it waits for them.
   pub(super) fn can_submit(&self) -> bool {
-    !self.pending && self.unchecked() == 0 && !self.targets().is_empty()
+    !self.pending && (self.unchecked() > 0 || !self.targets().is_empty())
+  }
+
+  /// Runs the Create pressed while lines were checking, once all are; a
+  /// line that can't be opened stops it, so the user sees which.
+  fn run_queued(&mut self, cx: &mut Context<Self>) {
+    if !self.queued || self.unchecked() > 0 {
+      return;
+    }
+    self.queued = false;
+    self.pending = false;
+    let invalid = self.lines().iter().any(|(_, c)| matches!(c, Some(Err(_))));
+    if !invalid {
+      self.submit(cx);
+    }
+    cx.notify();
   }
 
   fn toggle_pr(&mut self, pr: &GhPullRequest, cx: &mut Context<Self>) {
@@ -693,6 +714,14 @@ impl OpenWorkspacesDialog {
   /// Opens every target, a repository at a time.
   fn submit(&mut self, cx: &mut Context<Self>) {
     if !self.can_submit() {
+      return;
+    }
+    if self.unchecked() > 0 {
+      self.queued = true;
+      self.pending = true;
+      self.lines_open = false;
+      self.errors.clear();
+      cx.notify();
       return;
     }
     let targets = self.targets();
@@ -1056,14 +1085,29 @@ impl OpenWorkspacesDialog {
       div()
         .flex_1()
         .min_w_0()
-        .child(self.status(status, invalid, &checks, p, cx))
+        .child(if self.pending {
+          let label = if self.queued {
+            format!("Checking {}…", plural(unchecked, "1 line", "lines"))
+          } else {
+            format!(
+              "Creating {}…",
+              plural(targets.len(), "1 workspace", "workspaces")
+            )
+          };
+          progress(label, p).into_any_element()
+        } else {
+          self
+            .status(status, invalid, &checks, p, cx)
+            .into_any_element()
+        })
         .into_any_element(),
       Button::new("open-workspaces-submit", p)
         .disabled(!self.can_submit())
         .label(if self.pending {
           "Creating…".to_string()
         } else {
-          match targets.len() {
+          // A line still checking counts as the workspace it will likely open.
+          match targets.len() + unchecked {
             0 | 1 => "Create workspace".to_string(),
             n => format!("Create {n} workspaces"),
           }
@@ -1748,6 +1792,47 @@ impl Plan {
   }
 }
 
+/// The footer's progress while Create runs: what it waits on, over a bar
+/// that sweeps, since neither the check nor the create reports how far it is.
+fn progress(label: String, p: &Palette) -> impl IntoElement {
+  let fill = p.primary;
+  ui::text(div(), TextSize::Sm)
+    .id("open-workspaces-progress")
+    .role(gpui::Role::ProgressIndicator)
+    .aria_label(SharedString::from(label.clone()))
+    .flex()
+    .flex_col()
+    .gap_1p5()
+    .font_weight(FontWeight::MEDIUM)
+    .child(label)
+    .child(
+      div()
+        .relative()
+        .w(zpx(200.))
+        .h(zpx(4.))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(p.muted)
+        .child(
+          div()
+            .absolute()
+            .top_0()
+            .h_full()
+            .w(relative(0.4))
+            .rounded_full()
+            .bg(fill)
+            .with_animation(
+              "open-workspaces-progress-bar",
+              Animation::new(Duration::from_millis(1200))
+                .repeat()
+                .with_max_fps(treq_ui::SPIN_FPS),
+              |bar, delta| bar.left(relative(delta * 1.4 - 0.4)),
+            ),
+        ),
+    )
+    .test_support()
+}
+
 /// `n` as "1 thing" or "n things".
 fn plural(n: usize, one: &str, many: &str) -> String {
   if n == 1 {
@@ -1908,7 +1993,8 @@ impl Render for OpenWorkspacesDialog {
       .on_close(ui::handler(cx, |view, _, cx| {
         if view.lines_open {
           view.close_lines(cx);
-        } else if !view.pending {
+        } else if !view.pending || view.queued {
+          // Nothing is made while queued, so it can still be closed.
           view.close(cx);
         }
       }))

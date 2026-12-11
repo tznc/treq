@@ -226,7 +226,10 @@ fn create_while_lines_check_shows_progress_then_creates(cx: &mut TestAppContext)
     .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
   let screen = h.rendered();
   assert_eq!(progress(&screen).as_deref(), Some("Checking 2 lines…"));
-  assert!(!host.calls().iter().any(|c| c.starts_with("open workspaces")));
+  assert!(!host
+    .calls()
+    .iter()
+    .any(|c| c.starts_with("open workspaces")));
 
   let screen = settled(&mut h);
   assert!(host
@@ -252,7 +255,10 @@ fn create_while_lines_check_stops_on_a_line_that_cannot_open(cx: &mut TestAppCon
   let screen = settled(&mut h);
   assert!(progress(&screen).is_none());
   expect(screen.get_by_role(by::role(Role::Alert).name("1 line can't be opened"))).to_be_visible();
-  assert!(!host.calls().iter().any(|c| c.starts_with("open workspaces")));
+  assert!(!host
+    .calls()
+    .iter()
+    .any(|c| c.starts_with("open workspaces")));
 }
 
 #[gpui::test]

@@ -458,3 +458,35 @@ for (const [state, key] of [
     await page.keyboard.press("Escape");
   });
 }
+
+test("open-workspaces: Create while lines check shows progress, then creates", async ({
+  page,
+}) => {
+  await home(page);
+  await page.getByRole("button", { name: "New workspace…" }).first().click();
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Workspaces", { exact: true })
+    .fill("Speed up workspace creation");
+  // Pressed before the line's check lands: Create waits for it.
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  const progress = page.getByRole("progressbar");
+  await expect(progress).toHaveAccessibleName(/^(Checking 1 line|Creating 1 workspace)…$/);
+  await capture(page, {
+    name: "13-open-workspaces-create-progress",
+    title: "Create pressed while the line is still checking",
+    rest: false,
+    expectations: [
+      "The footer's left side shows 'Checking 1 line…' or 'Creating 1 workspace…' over a thin bar with a blue sweep",
+      "The Workspaces textarea is disabled; the button reads 'Creating…'",
+    ],
+  });
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeHidden({ timeout: 30_000 });
+  await expect(row(page, "Speed up workspace creation")).toBeVisible({
+    timeout: 20_000,
+  });
+});
