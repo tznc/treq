@@ -4,3 +4,19 @@
 # in the output and doesn't fail the run.
 retries = 1
 fail-fast = false
+# Kill a hung test after 5 minutes instead of letting it run into the job's
+# timeout (a hang on macOS held warm-caches for its full 30 minutes).
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+# The slowest tests start first, so none of them is the last one running
+# while the other threads sit idle.
+[[profile.ci.overrides]]
+filter = """
+test(=local_db::tests::concurrent_inits_of_an_old_db_all_succeed)
+| test(=local_db::tests::every_released_schema_upgrades_to_the_current_one)
+| test(=core_workspaces_default_branch_remote_proptest::default_branch_workspace_follows_a_moving_remote)
+| test(=commit_ops_proptest::commit_ops_follow_the_model)
+| test(=jj::tests::working_copy_lock_does_not_serialize_different_workspaces)
+| test(=gpui_shell::screen::tests::changes_large::scrolling_through_a_file_keeps_its_header_in_place)
+"""
+priority = 100
