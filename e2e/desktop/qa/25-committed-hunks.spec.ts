@@ -1,6 +1,7 @@
-// A file both committed and dirty shows one diff from the fork point. Its
-// hunks with no uncommitted change carry a "Committed" label, and with
-// Committed hidden they shut to their header until the label opens them.
+// A file both committed and dirty shows one diff from the fork point while
+// Committed shows. Its hunks with no uncommitted change carry a "Committed"
+// label. With Committed hidden it shows the working copy's diff: only the
+// new changes, even where they share a hunk with committed ones.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,12 +24,16 @@ const route = (n: number, v = 1) => `export const route${n} = "/v${v}/route-${n}
 const MAIN = lines((n) => route(n));
 // Committed: line 10 moves to v2 and gains a comment.
 const COMMITTED = lines((n) => (n === 10 ? `${route(10, 2)}\n// v2 from here` : route(n)));
-// Uncommitted on top: line 40 moves to v2 too.
+// Uncommitted on top: lines 12 (next to the committed 10) and 40 move to v2 too.
 const DIRTY = lines((n) =>
-  n === 10 ? `${route(10, 2)}\n// v2 from here` : n === 40 ? route(40, 2) : route(n),
+  n === 10
+    ? `${route(10, 2)}\n// v2 from here`
+    : n === 12 || n === 40
+      ? route(n, 2)
+      : route(n),
 );
 
-test("committed hunks: labelled, and shut while Committed is hidden", async ({ page }) => {
+test("committed hunks: labelled, and left out while Committed is hidden", async ({ page }) => {
   const f = fixture();
   const treq = (...args: string[]) =>
     execFileSync(appBinary, args, {
@@ -52,40 +57,29 @@ test("committed hunks: labelled, and shut while Committed is hidden", async ({ p
   await openWorkspace(page, BRANCH);
   await openTab(page, "Changes");
   await settle(page, 1500);
-  await expect(page.getByTestId(`committed-hunk-${FILE}-0`)).toBeVisible();
-  await expect(page.getByTestId(`committed-hunk-${FILE}-1`)).toHaveCount(0);
+  // Line 10 (committed) and 12 (new) share the first hunk: it is not all committed.
+  await expect(page.getByTestId(`committed-hunk-${FILE}-0`)).toHaveCount(0);
+  await expect(page.getByText('export const route10 = "/v2/route-10";').first()).toBeVisible();
   await capture(page, {
-    name: "25-committed-hunks-01-labelled",
+    name: "25-committed-hunks-01-shown",
     title: "routes.ts, committed and dirty, with Committed shown",
     expectations: [
-      "The first hunk's header (line 10) carries a 'Committed' badge after its header text",
-      "The second hunk (line 40, uncommitted) has no badge",
-      "Both hunks show their lines",
+      "The first hunk adds route10 on v2, the '// v2 from here' comment and route12 on v2, all highlighted as added",
+      "The second hunk (line 40) shows route40 moving to v2",
+      "The Committed group lists NOTES.md and routes.ts",
     ],
   });
 
-  // The Hide toggle is not observable: click its fixed point (1400x900 window).
-  await page.mouse.click(463, 308);
+  await page.getByRole("checkbox", { name: "Hide" }).click();
   await settle(page, 1500);
-  const open = page.getByRole("button", { name: "Show committed hunk" });
-  await expect(open).toBeVisible();
+  await expect(page.getByText("// v2 from here").first()).toBeVisible();
   await capture(page, {
-    name: "25-committed-hunks-02-shut",
-    title: "The same file with Committed hidden",
+    name: "25-committed-hunks-02-hidden",
+    title: "The same file with Committed hidden: new changes only",
     expectations: [
-      "The first hunk shows only its header, with a right chevron and the 'Committed' badge",
-      "The second hunk (line 40) shows its lines as before",
-    ],
-  });
-
-  await open.click();
-  await settle(page, 1000);
-  await expect(page.getByRole("button", { name: "Hide committed hunk" })).toBeVisible();
-  await capture(page, {
-    name: "25-committed-hunks-03-opened",
-    title: "The committed hunk opened from its label",
-    expectations: [
-      "The first hunk shows its lines again, its badge now with a down chevron",
+      "The first hunk highlights only route12 moving to v2; route10 on v2 and the comment are plain context",
+      "The second hunk (line 40) shows route40 moving to v2 as before",
+      "No 'Committed' badge or Show committed hunk chevron appears",
     ],
   });
 });
