@@ -3451,7 +3451,10 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
 fn trunk_revset(workspace_path: &str) -> String {
   let repo_path =
     derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  let branch = get_default_branch(&repo_path).unwrap_or_else(|_| "main".to_string());
+  let branch = get_default_branch(&repo_path).unwrap_or_else(|error| {
+    tracing::warn!(%error, repo_path, "default branch unknown; protecting main");
+    "main".to_string()
+  });
   format!(
     "present({}) | present({})",
     format_revset_symbol(&branch),
