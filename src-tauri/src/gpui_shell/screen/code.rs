@@ -2578,6 +2578,7 @@ impl CodeView {
               .gap_2()
               .mt_0p5()
               .flex_wrap()
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
               // Its branch, unless the title already names it.
               .when(branch != title, |this| {
                 this.child(
@@ -2592,8 +2593,7 @@ impl CodeView {
                     .child(branch),
                 )
               })
-              .child(time)
-              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p))),
+              .child(time),
           ),
       )
       .when(ins > 0 || del > 0, |this| {

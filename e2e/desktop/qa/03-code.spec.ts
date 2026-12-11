@@ -74,8 +74,8 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     name: "03-code-stack-branches",
     title: "Stack card: each row names its branch",
     expectations: [
-      `Each stack row shows its branch (${STACK_PARENT}, ${BRANCH}) in muted mono text under its title`,
-      "The branch sits on the row's second line, before the relative time and pull request badge",
+      `Each stack row shows its branch (${STACK_PARENT}, ${BRANCH}) in muted mono text on the line under its title`,
+      "The row's second line reads: pull request badge, the branch, then the relative time",
       "A long branch truncates with an ellipsis instead of pushing the diff count or ⋯ out of the row",
     ],
   });
