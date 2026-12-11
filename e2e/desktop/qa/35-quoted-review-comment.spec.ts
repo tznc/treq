@@ -1,11 +1,11 @@
-// A GitHub review comment quoted into the local review says so: after the
-// quote is saved, the comment shows a "Quoted in your review" pill and the
-// saved comment sits under its thread.
+// A GitHub review comment quoted into the local review: the saved comment sits
+// under its thread, the GitHub comment gets no pill, and the quote shows two
+// lines until a click opens it in full.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { openTab, openWorkspace, settle } from "./helpers.ts";
 
-test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) => {
+test("quoted-review-comment: the saved quote folds to two lines", async ({ page }) => {
   await openWorkspace(page, "feat/empty-event-message");
   await openTab(page, "Changes");
   await settle(page, 1500);
@@ -24,27 +24,46 @@ test("quoted-review-comment: the quoted comment shows a pill", async ({ page }) 
     name: "35-quoted-01-draft",
     title: "Before save: the quote box is open, no pill yet",
     expectations: [
-      "The comment box sits under the quoted review thread, headed 'Quoting @<author>'",
+      "The comment box sits under the quoted review thread, its quote shown with no 'Quoting @<author>' heading",
+      "The quote shows at most two lines, ending in an ellipsis if longer",
       "No 'Quoted in your review' pill on any GitHub comment",
     ],
   });
   await page.getByRole("button", { name: "Add comment", exact: true }).click();
-  await expect(pill.first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  await expect(pill).toHaveCount(0);
   // The saved quote sits under the thread it quotes, like a reply.
   const quoted = await page.getByRole("group", { name: "Comment by zoe" }).boundingBox();
   const saved = await page.getByRole("button", { name: "Edit comment" }).boundingBox();
   expect(saved!.y).toBeGreaterThanOrEqual(quoted!.y + quoted!.height);
   // It says it is a pending local comment, and shows what it quotes.
   await expect(page.getByText("Pending review comment", { exact: true })).toBeVisible();
-  await expect(page.getByRole("group", { name: "Quoting @zoe" })).toHaveCount(1);
+  const fold = page.getByRole("button", { name: "Expand quote" });
+  await expect(fold).toHaveCount(1);
+  await expect(page.getByText("Quoting @zoe", { exact: true })).toHaveCount(0);
   await settle(page, 600);
   await capture(page, {
     name: "35-quoted-02-saved",
-    title: "After save: the quoted GitHub comment shows the pill",
+    title: "After save: the quote is folded to two lines",
     expectations: [
-      "The quoted GitHub comment's header shows a violet 'Quoted in your review' pill after the GitHub icon",
-      "The saved local comment sits directly under @zoe's thread: a violet 'Pending review comment' pill, then 'Quoting @zoe' over the quoted text, then 'Agreed, will fix'",
-      "Other GitHub comments show no pill",
+      "The saved local comment sits directly under @zoe's thread: a violet 'Pending review comment' pill, the quote, then 'Agreed, will fix'",
+      "The quote shows at most two lines with no 'Quoting @zoe' heading",
+      "No GitHub comment shows a 'Quoted in your review' pill",
+    ],
+  });
+  const folded = (await fold.boundingBox())!.height;
+  await fold.click();
+  const open = page.getByRole("button", { name: "Collapse quote" });
+  await expect(open).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  expect((await open.boundingBox())!.height).toBeGreaterThan(folded);
+  await settle(page, 600);
+  await capture(page, {
+    name: "35-quoted-03-expanded",
+    title: "After a click: the quote shows in full",
+    expectations: [
+      "The quote shows its full text, taller than before",
+      "The comment did not switch into its edit box",
     ],
   });
 });
