@@ -157,11 +157,11 @@ test("open-workspaces: type, pick pull requests and issues, and create", async (
   });
 
   await page.getByRole("button", { name: "Create 6 workspaces" }).click();
-  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
-    {
-      timeout: 30_000,
-    },
-  );
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeHidden({
+    timeout: 30_000,
+  });
   // A sidebar row is named by the title it shows: the typed line, the
   // pull request's title, or the branch when there is neither.
   for (const name of [
@@ -179,7 +179,7 @@ test("open-workspaces: type, pick pull requests and issues, and create", async (
     expectations: [
       "Sidebar lists Retry flaky webhook tests, chore/bump-deps, fix: retry Slack webhooks on 429 and the ENG-142 issue as new workspaces",
       "Retry flaky webhook tests (the first line) is selected",
-      'A one-line toast ("Created N workspaces") reports what was created',
+      "A one-line toast (\"Created N workspaces\") reports what was created",
     ],
   });
 
@@ -260,9 +260,7 @@ test("open-workspaces: the pull request search shows loading, no matches and err
   });
 
   await search.fill("unreachable");
-  await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   await expect(searching).toBeHidden();
   await settle(page, 300);
   await capture(page, {
@@ -327,7 +325,9 @@ test("open-workspaces: Assigned to me narrows the pull requests to the user's as
   await expect(
     page.getByRole("heading", { name: "Matching pull requests" }),
   ).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: /^#421 / })).toBeHidden();
+  await expect(
+    page.getByRole("checkbox", { name: /^#421 / }),
+  ).toBeHidden();
   await settle(page, 500);
   await capture(page, {
     name: "13-open-workspaces-assigned-search",
@@ -387,11 +387,11 @@ test("open-workspaces: indented lines stack on the line above", async ({
   });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Create 3 workspaces" }).click();
-  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
-    {
-      timeout: 30_000,
-    },
-  );
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeHidden({
+    timeout: 30_000,
+  });
   for (const name of ["Add the audit log", "Audit log API", "Audit log page"]) {
     await expect(row(page, name)).toBeVisible({ timeout: 20_000 });
   }
