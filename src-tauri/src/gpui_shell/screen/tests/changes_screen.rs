@@ -1972,7 +1972,9 @@ fn a_saved_quote_shows_its_quote_and_pending_label(cx: &mut TestAppContext) {
 fn click_button(h: &mut Harness, name: &str) {
   use gpui_testing_library::prelude::*;
   let screen = a11y_screen(h);
-  screen.user().click(&screen.get_by_role(by::role(gpui::Role::Button).name(name)));
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name(name)));
 }
 
 fn quote_height(h: &mut Harness, name: &str) -> gpui::Pixels {
