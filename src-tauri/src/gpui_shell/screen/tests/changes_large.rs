@@ -1,13 +1,11 @@
 //! The Changes tab on a large working copy: several files of about 500
 //! changed lines each, every one expanded. The diff is a virtual list, so
 //! only the rows on screen are drawn; jumping to a file, the arrow keys and
-//! find still reach rows that are not. `changes_perf` (ignored) prints the
-//! frame cost: `cargo test --features gpui-shell --lib changes_perf --
-//! --ignored --nocapture`.
+//! find still reach rows that are not.
 
 use std::time::{Duration, Instant};
 
-use gpui::{Modifiers, MouseButton, TestAppContext};
+use gpui::{Modifiers, TestAppContext};
 
 use super::*;
 
@@ -87,18 +85,6 @@ pub(super) fn frame(h: &mut Harness) -> Duration {
     window.draw(cx).clear(cx);
     start.elapsed()
   })
-}
-
-pub(super) fn report(name: &str, samples: &mut [Duration]) {
-  samples.sort();
-  let ms = |d: Duration| d.as_secs_f64() * 1000.;
-  let mean = samples.iter().map(|d| ms(*d)).sum::<f64>() / samples.len() as f64;
-  println!(
-    "{name:<28} n={:<3} mean={mean:>8.2}ms  p50={:>8.2}ms  max={:>8.2}ms",
-    samples.len(),
-    ms(samples[samples.len() / 2]),
-    ms(samples[samples.len() - 1]),
-  );
 }
 
 pub(super) fn timed(h: &mut Harness, act: impl FnOnce(&mut Harness)) -> Duration {
@@ -356,184 +342,6 @@ fn the_pinned_header_marks_its_file_viewed(cx: &mut TestAppContext) {
     "{:?}",
     host.writes()
   );
-}
-
-/// `large_host` under review: a kept review of `COMMENTS` line comments and
-/// `THREADS` GitHub review threads on every file.
-pub(super) fn reviewed_host() -> FakeHost {
-  const COMMENTS: usize = 20;
-  const THREADS: usize = 5;
-  let mut host = large_host();
-  // New-side numbers run to `pairs() * 11 / 10`; spread the lines over them.
-  let step = (pairs() * 11 / 10 / COMMENTS).max(1);
-  let comments: Vec<_> = (0..FILES)
-    .flat_map(|f| {
-      (0..COMMENTS).map(move |c| {
-        let line = 1 + c * step;
-        serde_json::json!({
-          "id": format!("c{f}-{c}"), "file_path": format!("src/module_{f}.rs"),
-          "hunk_id": "h", "start_line": line, "end_line": line,
-          "line_content": [], "text": "Kept", "created_at": "", "side": "new"
-        })
-      })
-    })
-    .collect();
-  *host.review.lock().unwrap() = Some(serde_json::Value::Array(comments).to_string());
-  host.threads = (0..FILES)
-    .flat_map(|f| {
-      (0..THREADS).map(move |t| {
-        let mut thread = gh_thread(&format!("t{f}-{t}"), (3 + t * step * 4) as i64, false);
-        thread.path = format!("src/module_{f}.rs");
-        thread
-      })
-    })
-    .collect();
-  host
-}
-
-/// Opens find and applies `query`.
-fn search(h: &mut Harness, query: &str) {
-  h.cx.simulate_keystrokes("cmd-f");
-  h.cx.simulate_input(query);
-  h.cx.executor().advance_clock(Duration::from_millis(150));
-  h.cx.run_until_parked();
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn changes_perf(cx: &mut TestAppContext) {
-  let mut h = expanded(cx);
-  measure(&mut h);
-}
-
-/// `changes_perf` with line comments, review threads and an applied find.
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn changes_review_perf(cx: &mut TestAppContext) {
-  let mut h = expanded_with(cx, reviewed_host());
-  assert!(
-    h.shows(gpui::Role::Button, "Edit comment") || h.shows(gpui::Role::Button, "Add reaction")
-  );
-  println!("-- with comments and threads");
-  measure(&mut h);
-  search(&mut h, "value_1");
-  println!("-- and a find applied");
-  let mut full: Vec<_> = (0..10).map(|_| frame(&mut h)).collect();
-  report("full frame", &mut full);
-}
-
-fn measure(h: &mut Harness) {
-  assert!(shows_line(h, 0, 0));
-  let mut full: Vec<_> = (0..10).map(|_| frame(h)).collect();
-  report("full frame", &mut full);
-
-  let origin = h
-    .cx
-    .debug_bounds("gutter-src/module_0.rs-0-0")
-    .expect("gutter")
-    .center();
-  let mut hover: Vec<_> = (0..30)
-    .map(|i| {
-      let at = gpui::point(
-        origin.x + gpui::px(300.),
-        origin.y + gpui::px(i as f32 * 7.),
-      );
-      timed(h, |h| h.cx.simulate_mouse_move(at, None, Modifiers::none()))
-    })
-    .collect();
-  report("hover a line", &mut hover);
-
-  let mut click: Vec<_> = (0..5)
-    .map(|i| {
-      let at = gpui::point(origin.x, origin.y + gpui::px(i as f32 * 20.));
-      timed(h, |h| {
-        h.cx
-          .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
-        h.cx
-          .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
-      })
-    })
-    .collect();
-  report("click a line", &mut click);
-
-  let mut keys: Vec<_> = (0..20)
-    .map(|_| timed(h, |h| h.cx.simulate_keystrokes("down")))
-    .collect();
-  report("arrow down", &mut keys);
-
-  let mut scroll: Vec<_> = (0..20)
-    .map(|_| {
-      timed(h, |h| {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
-          position: origin,
-          delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
-          modifiers: Modifiers::none(),
-          touch_phase: gpui::TouchPhase::Moved,
-        })
-      })
-    })
-    .collect();
-  report("scroll 200px", &mut scroll);
-
-  // A sidebar frame redraws the shell; the cached screen replays.
-  let mut beside: Vec<_> = (0..20)
-    .map(|_| {
-      timed(h, |h| {
-        h.cx.update(|window, cx| {
-          if let Some(Some(root)) = window.root::<Framed>() {
-            root.update(cx, |_, cx| cx.notify());
-          }
-        })
-      })
-    })
-    .collect();
-  report("a frame beside the screen", &mut beside);
-  let screen = h.screen.clone();
-  let mut own: Vec<_> = (0..20)
-    .map(|_| timed(h, |h| screen.update(&mut h.cx, |_, cx| cx.notify())))
-    .collect();
-  report("the screen's own frame", &mut own);
-
-  h.click("commit-message");
-  let mut typing: Vec<_> = (0..20)
-    .map(|_| timed(h, |h| h.cx.simulate_input("x")))
-    .collect();
-  report("type in the message", &mut typing);
-}
-
-/// A refresh (window focus) of the large working copy that reads back the
-/// same diff: from the revision bump to the settled frame. Without a token
-/// every file's hunks are read and compared again; with one, none are.
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn changes_refresh_perf(cx: &mut TestAppContext) {
-  refresh_perf(cx, None);
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn changes_refresh_token_perf(cx: &mut TestAppContext) {
-  refresh_perf(cx, Some("t1"));
-}
-
-fn refresh_perf(cx: &mut TestAppContext, token: Option<&str>) {
-  let mut host = large_host();
-  if let Some(working) = host.working.as_mut() {
-    working.working_copy_token = token.map(str::to_string);
-  }
-  let mut h = expanded_with(cx, host);
-  let mut samples: Vec<_> = (0..10)
-    .map(|_| {
-      timed(&mut h, |h| {
-        h.update(|s| {
-          if let View::Workspace(r) = &mut s.view {
-            r.changes_revision += 1;
-          }
-        })
-      })
-    })
-    .collect();
-  report(&format!("refresh, token {token:?}"), &mut samples);
 }
 
 /// `count` modified Rust files, `src/f{i}.rs`, one added line each, and the

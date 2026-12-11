@@ -1249,32 +1249,6 @@ esac
     );
   }
 
-  /// `cargo test --lib bulk_fetch_wall_time -- --ignored --nocapture`
-  #[test]
-  #[ignore = "measurement"]
-  fn bulk_fetch_wall_time() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let gh = fake_gh(dir.path());
-    let path = std::env::var("PATH").unwrap();
-    for count in [10, 50] {
-      let branches: Vec<String> = (0..count).map(|i| format!("feat/{i}")).collect();
-      let _ = std::fs::remove_file(dir.path().join("calls.log"));
-      let mut times: Vec<_> = (0..5)
-        .map(|_| {
-          let start = std::time::Instant::now();
-          let _ = bulk_fetch_via(&gh, &path, dir.path().to_str().unwrap(), &branches);
-          start.elapsed()
-        })
-        .collect();
-      times.sort();
-      println!(
-        "{count} missing branches: {} gh calls/poll, median {:?}",
-        gh_calls(dir.path()) / 5,
-        times[2]
-      );
-    }
-  }
-
   #[test]
   fn a_gh_error_on_one_branch_keeps_the_others() {
     let dir = tempfile::TempDir::new().unwrap();

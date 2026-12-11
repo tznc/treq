@@ -1,12 +1,10 @@
 //! The Commits tab with a large commit open: several files of about 500
 //! changed lines each. The timeline and the open diff are one virtual
-//! list, so only the rows on screen are drawn. `commits_perf` (ignored)
-//! prints the frame cost: `cargo test --features gpui-shell --lib
-//! commits_perf -- --ignored --nocapture`.
+//! list, so only the rows on screen are drawn.
 
-use gpui::{Modifiers, MouseButton, TestAppContext};
+use gpui::{Modifiers, TestAppContext};
 
-use super::changes_large::{frame, leak, report, timed};
+use super::changes_large::leak;
 use super::*;
 
 pub(super) const FILES: usize = 6;
@@ -215,135 +213,4 @@ fn a_large_commit_pushes_the_pinned_row_up_with_the_next_file(cx: &mut TestAppCo
     (pinned.bottom() - (list.top() + gpui::px(10.))).abs() < gpui::px(1.),
     "ends where the next file's row starts: {pinned:?}"
   );
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn commits_perf(cx: &mut TestAppContext) {
-  let mut h = opened(cx);
-  assert!(h.shows(gpui::Role::Button, "src/module_0.rs"));
-  let mut full: Vec<_> = (0..10).map(|_| frame(&mut h)).collect();
-  report("full frame", &mut full);
-
-  let origin = h
-    .cx
-    .debug_bounds("commit-file-row")
-    .expect("file row")
-    .center();
-  let mut hover: Vec<_> = (0..30)
-    .map(|i| {
-      let at = gpui::point(origin.x, origin.y + gpui::px(40. + i as f32 * 7.));
-      timed(&mut h, |h| {
-        h.cx.simulate_mouse_move(at, None, Modifiers::none())
-      })
-    })
-    .collect();
-  report("hover a line", &mut hover);
-
-  let mut click: Vec<_> = (0..5)
-    .map(|i| {
-      let at = gpui::point(origin.x, origin.y + gpui::px(40. + i as f32 * 20.));
-      timed(&mut h, |h| {
-        h.cx
-          .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
-        h.cx
-          .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
-      })
-    })
-    .collect();
-  report("click a line", &mut click);
-
-  let mut scroll: Vec<_> = (0..20)
-    .map(|_| {
-      timed(&mut h, |h| {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
-          position: origin,
-          delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
-          modifiers: Modifiers::none(),
-          touch_phase: gpui::TouchPhase::Moved,
-        })
-      })
-    })
-    .collect();
-  report("scroll 200px", &mut scroll);
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn commits_steady_perf(cx: &mut TestAppContext) {
-  let mut host = large_host();
-  let commits: Vec<_> = (0..100).map(|i| commit(&format!("c{i}"), 10, 4)).collect();
-  host.history = serde_json::from_value(serde_json::json!({
-    "commits": commits,
-    "target_branch": "main",
-    "workspace_branch": "feature/login"
-  }))
-  .ok();
-  let (mut h, _) = workspace_harness(cx, host, commits_route());
-  h.click("commit-row-c0");
-  h.cx.run_until_parked();
-  assert!(h.shows(gpui::Role::Button, "src/module_0.rs"));
-  let mut steady: Vec<_> = (0..20).map(|_| frame(&mut h)).collect();
-  report("steady frame, 100 commits", &mut steady);
-}
-
-/// 2,000 commits over 100 days, the first one's large diff aside.
-fn history_host() -> FakeHost {
-  let mut host = large_host();
-  let commits: Vec<_> = (0..2000)
-    .map(|i| {
-      let mut c = commit(&format!("c{i}"), 10, 4);
-      c["timestamp"] = format!("2026-07-{:02}T{:02}:00:00Z", 1 + (i / 20) % 28, i % 20).into();
-      c["description"] = format!("Commit number {i}\n\nA body that runs on for a while.").into();
-      c
-    })
-    .collect();
-  host.history = serde_json::from_value(serde_json::json!({
-    "commits": commits,
-    "target_branch": "main",
-    "workspace_branch": "feature/login"
-  }))
-  .ok();
-  host
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn commits_history_perf(cx: &mut TestAppContext) {
-  let (mut h, _) = workspace_harness(cx, history_host(), commits_route());
-  h.cx.run_until_parked();
-  assert!(h.shows(gpui::Role::Button, "Commit number 0"));
-  let mut steady: Vec<_> = (0..20).map(|_| frame(&mut h)).collect();
-  report("steady frame, 2000 commits", &mut steady);
-
-  // Opening and closing a commit lays the rows out again.
-  let mut toggle: Vec<_> = (0..10)
-    .map(|_| timed(&mut h, |h| h.click("commit-row-c1")))
-    .collect();
-  report("open/close a commit", &mut toggle);
-
-  let origin = h.cx.debug_bounds("commits-list").expect("list").center();
-  let mut hover: Vec<_> = (0..30)
-    .map(|i| {
-      let at = gpui::point(origin.x, origin.y + gpui::px(i as f32 * 9.));
-      timed(&mut h, |h| {
-        h.cx.simulate_mouse_move(at, None, Modifiers::none())
-      })
-    })
-    .collect();
-  report("hover rows", &mut hover);
-
-  let mut scroll: Vec<_> = (0..30)
-    .map(|_| {
-      timed(&mut h, |h| {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
-          position: origin,
-          delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-400.))),
-          modifiers: Modifiers::none(),
-          touch_phase: gpui::TouchPhase::Moved,
-        })
-      })
-    })
-    .collect();
-  report("scroll 400px", &mut scroll);
 }

@@ -1350,47 +1350,6 @@ mod tests {
     assert_eq!(emu.frame(&DARK).lines[0][0].bg, None);
   }
 
-  /// What a frame costs on a full screen of colored output: built after
-  /// output scrolls the screen, after an echo, and reused when nothing
-  /// changed.
-  /// `cargo test --features gpui-shell --lib terminal_emu::tests::frame_cost -- --ignored --nocapture`
-  #[test]
-  #[ignore = "benchmark"]
-  fn frame_cost() {
-    let mut emu = Emulator::new(250, 70);
-    for i in 0..1000 {
-      emu.feed(
-        format!(
-          "\x1b[3{}m{i:>6}\x1b[0m \x1b[1;3{}m✓ passed\x1b[0m src/日本/mod_{i}.rs:7 \x1b[4{}m##\x1b[0m {}\r\n",
-          i % 8,
-          (i + 3) % 8,
-          i % 8,
-          "word ".repeat(10 + i % 30)
-        )
-        .as_bytes(),
-      );
-    }
-    let n = 200;
-    let start = std::time::Instant::now();
-    for i in 0..n {
-      emu.feed(format!("\x1b[3{}m{i}\x1b[0m {}\r\n", i % 8, "word ".repeat(30)).as_bytes());
-      std::hint::black_box(emu.frame(&DARK));
-    }
-    let scrolled = start.elapsed() / n;
-    let start = std::time::Instant::now();
-    for _ in 0..n {
-      emu.feed(b"x");
-      std::hint::black_box(emu.frame(&DARK));
-    }
-    let echoed = start.elapsed() / n;
-    let start = std::time::Instant::now();
-    for _ in 0..n {
-      std::hint::black_box(emu.frame(&DARK));
-    }
-    let reused = start.elapsed() / n;
-    println!("frame 250x70: scrolled {scrolled:?}, echoed {echoed:?}, reused {reused:?}");
-  }
-
   #[test]
   fn wraps_pastes_in_bracketed_mode() {
     assert_eq!(paste_bytes("a\nb", false), b"a\rb");

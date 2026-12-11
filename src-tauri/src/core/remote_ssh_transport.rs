@@ -2744,14 +2744,9 @@ mod tests {
     assert!(closed.await.unwrap(), "the session never closed");
   }
 
-  /// TCP proxy that delays every chunk by `one_way` in each direction.
-  async fn delay_proxy(target: std::net::SocketAddr, one_way: Duration) -> std::net::SocketAddr {
-    delay_proxy_with(target, one_way, Arc::default(), Arc::default()).await
-  }
-
-  /// [`delay_proxy`] that silently drops everything while `blackhole` is set
-  /// (a NAT mapping that expired: no FIN, no RST), signalling `dropped` each
-  /// time it does.
+  /// A proxy that adds `one_way` latency each way and silently drops
+  /// everything while `blackhole` is set (a NAT mapping that expired: no
+  /// FIN, no RST), signalling `dropped` each time it does.
   async fn delay_proxy_with(
     target: std::net::SocketAddr,
     one_way: Duration,
@@ -2818,88 +2813,6 @@ mod tests {
       }
     });
     addr
-  }
-
-  /// Round 6 measurement: parallel exec reads on one pooled connection at a
-  /// 150 ms RTT (75 ms each way). Prints wall time for 1, 2, 4 and 6
-  /// concurrent reads after the connection is warm.
-  #[tokio::test]
-  #[ignore = "measurement"]
-  async fn r6_parallel_exec_at_mobile_rtt() {
-    let (addr, host_key) = start_mock_server(0).await;
-    let proxy = delay_proxy(addr, Duration::from_millis(75)).await;
-    let client_key = test_host_key();
-    let temp_dir = tempfile::tempdir().unwrap();
-    let key_reference = write_client_key(temp_dir.path(), &client_key);
-    let endpoint = test_endpoint(proxy, &host_key, key_reference);
-    let pool = Arc::new(SshConnectionPool::new());
-    let args = ["repo".to_string(), "inspect".to_string()];
-    let started = Instant::now();
-    pool.get_or_connect(&endpoint).await.unwrap();
-    println!(
-      "R6 connect (kex+auth) at 150ms RTT: {:?}",
-      started.elapsed()
-    );
-    for n in [1usize, 2, 4, 6] {
-      let started = Instant::now();
-      let mut tasks = Vec::new();
-      for _ in 0..n {
-        let (pool, endpoint, args) = (pool.clone(), endpoint.clone(), args.clone());
-        tasks.push(tokio::spawn(async move {
-          exec_command(
-            &pool,
-            &endpoint,
-            &args,
-            ExecLimits::default(),
-            &CancellationToken::new(),
-          )
-          .await
-          .unwrap();
-          Instant::now()
-        }));
-      }
-      let mut done = Vec::new();
-      for task in tasks {
-        done.push(task.await.unwrap().duration_since(started));
-      }
-      println!(
-        "R6 {n} parallel exec: last done after {:?}, each {:?}",
-        started.elapsed(),
-        done
-      );
-    }
-  }
-
-  /// Round 6: connect plus first exec, repeated, on loopback (Nagle/delayed-ACK stalls).
-  #[tokio::test]
-  #[ignore = "measurement"]
-  async fn r6_connect_and_first_exec_loop() {
-    let (addr, host_key) = start_mock_server(0).await;
-    let client_key = test_host_key();
-    let temp_dir = tempfile::tempdir().unwrap();
-    let key_reference = write_client_key(temp_dir.path(), &client_key);
-    let endpoint = test_endpoint(addr, &host_key, key_reference);
-    let args = ["repo".to_string(), "inspect".to_string()];
-    let mut times = Vec::new();
-    for _ in 0..30 {
-      let pool = SshConnectionPool::new();
-      let started = Instant::now();
-      exec_command(
-        &pool,
-        &endpoint,
-        &args,
-        ExecLimits::default(),
-        &CancellationToken::new(),
-      )
-      .await
-      .unwrap();
-      times.push(started.elapsed().as_millis());
-    }
-    times.sort();
-    println!(
-      "R6 connect+exec ms: min {} median {} p90 {} max {}",
-      times[0], times[15], times[27], times[29]
-    );
   }
 
   /// Round 6: the path goes silent (NAT expiry, network change) without a

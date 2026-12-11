@@ -2,8 +2,7 @@
 //! host reads over a stretch of idle time, focused and in
 //! the background. The display is modelled as the platform runs it: an
 //! animation frame is delivered at 60 Hz while the window is active and at
-//! GPUI's 30 Hz cap while it is not. `idle_perf` (ignored) prints them:
-//! `cargo test --features gpui-shell --lib idle_perf -- --ignored --nocapture`.
+//! GPUI's 30 Hz cap while it is not.
 
 use std::{cell::Cell, time::Duration};
 
@@ -70,17 +69,6 @@ pub(super) fn counted(
 pub(super) struct Idle {
   pub frames: usize,
   pub reads: usize,
-}
-
-impl Idle {
-  fn per_sec(self, secs: u64) -> String {
-    let s = secs as f64;
-    format!(
-      "frames/s={:>6.2}  reads/s={:>5.2}",
-      self.frames as f64 / s,
-      self.reads as f64 / s
-    )
-  }
 }
 
 /// Lets `secs` pass untouched, delivering animation frames as the display
@@ -156,28 +144,4 @@ fn a_background_terminal_does_not_blink(cx: &mut TestAppContext) {
   idle_for(&mut h, &host, &frames, 2);
   let idle = idle_for(&mut h, &host, &frames, 10);
   assert_eq!(idle.frames, 0, "{idle:?}");
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn idle_perf(cx: &mut TestAppContext) {
-  const SECS: u64 = 30;
-  let (mut h, host, frames) = changes(cx);
-  let focused = idle_for(&mut h, &host, &frames, SECS);
-  println!("changes, focused     {}", focused.per_sec(SECS));
-  h.cx.deactivate_window();
-  let background = idle_for(&mut h, &host, &frames, SECS);
-  println!("changes, background  {}", background.per_sec(SECS));
-}
-
-#[gpui::test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
-fn idle_terminal_perf(cx: &mut TestAppContext) {
-  const SECS: u64 = 30;
-  let (mut h, host, frames) = terminal(cx);
-  let focused = idle_for(&mut h, &host, &frames, SECS);
-  println!("terminal, focused    {}", focused.per_sec(SECS));
-  h.cx.deactivate_window();
-  let background = idle_for(&mut h, &host, &frames, SECS);
-  println!("terminal, background {}", background.per_sec(SECS));
 }

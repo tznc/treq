@@ -724,19 +724,6 @@ mod tests {
     assert!(cache.current.len() + cache.previous.len() < CACHE_MAX_BYTES / weight + 2);
   }
 
-  /// `cargo test highlight::tests::first_draw_of_a_long_line -- --ignored --nocapture`
-  #[test]
-  #[ignore = "measurement"]
-  fn first_draw_of_a_long_line_cost() {
-    for chars in [1_000usize, 1_900, 2_100, 5_000, 20_000] {
-      let line: String = "var a=function(b){return b+1},c=\"s\";".repeat(chars / 35 + 1);
-      let line = &line[..chars];
-      let started = std::time::Instant::now();
-      let n = spans("js", line).len();
-      println!("{chars} chars: {:?}, {n} spans", started.elapsed());
-    }
-  }
-
   #[test]
   fn long_lines_are_left_plain() {
     let long = format!("let s = \"{}\";", "a".repeat(LONG_LINE));
@@ -858,28 +845,5 @@ mod tests {
       assert!(LANGUAGES.contains(&language), "{language}");
       assert!(syntax(language).is_some(), "{language}");
     }
-  }
-
-  /// What the first diff line of each language costs the main thread
-  /// after [`warm`] ran elsewhere (`COLD=1`: without it). Run alone, so
-  /// nothing else warmed the syntax set:
-  /// `cargo test --features gpui-shell --lib highlight_warm_perf -- --ignored --nocapture`
-  #[test]
-  #[ignore]
-  fn highlight_warm_perf() {
-    let started = std::time::Instant::now();
-    if std::env::var_os("COLD").is_none() {
-      std::thread::spawn(warm).join().expect("warm");
-    }
-    let warm_took = started.elapsed();
-    let started = std::time::Instant::now();
-    for language in LANGUAGES {
-      spans(language, "const y = g('c', 2); # d");
-    }
-    println!(
-      "warm (background): {warm_took:?}; first line of {} languages after: {:?}",
-      LANGUAGES.len(),
-      started.elapsed()
-    );
   }
 }
