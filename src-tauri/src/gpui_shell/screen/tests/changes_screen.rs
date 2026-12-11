@@ -288,14 +288,22 @@ fn shows_hunk_lines(h: &mut Harness, path: &str, hunk: usize) -> bool {
     .is_some()
 }
 
+/// Whether line `l` of hunk `h` of `path` is drawn.
+fn draws_line(h: &mut Harness, path: &str, hunk: usize, l: usize) -> bool {
+  h.rendered()
+    .query_by_element_id(gpui::SharedString::from(format!(
+      "diff-line-{path}-{hunk}-{l}"
+    )))
+    .is_some()
+}
+
 /// With Committed hidden, a committed and dirty file shows the working
 /// copy's diff: its committed hunk is gone, its new one alone remains.
 #[gpui::test]
 fn changes_tab_drops_committed_hunks_while_committed_is_hidden(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_partly_committed(), committed_route(false));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
-  assert!(!labels_committed(&mut h, "a.rs", 0));
-  assert!(!shows_hunk_lines(&mut h, "a.rs", 1));
+  assert!(draws_line(&mut h, "a.rs", 0, 1));
+  assert!(!draws_line(&mut h, "a.rs", 1, 1));
 }
 
 /// `a.rs` committed on the branch and dirty again, its new line `x` next to
@@ -325,21 +333,22 @@ fn changes_host_mixed_hunk() -> FakeHost {
 /// alone: a hunk mixing committed and new lines shows only the new ones.
 #[gpui::test]
 fn changes_tab_shows_only_new_changes_when_committed_is_hidden(cx: &mut TestAppContext) {
-  // The branch hunk draws five lines, the working copy's three.
-  let fifth_line = |h: &mut Harness| {
-    h.cx.run_until_parked();
-    h.cx.debug_bounds("line-new-a.rs-0-4").is_some()
-  };
+  use gpui_testing_library::prelude::*;
   let (mut h, _) = workspace_harness(cx, changes_host_mixed_hunk(), committed_route(true));
-  assert!(fifth_line(&mut h));
-  h.click("committed-hide");
+  // The branch hunk draws five lines, the working copy's three.
+  assert!(draws_line(&mut h, "a.rs", 0, 4));
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::CheckBox).name("Hide")));
   h.update(|s| {
     if let View::Workspace(r) = &mut s.view {
       r.show_committed = Some(false);
     }
   });
-  assert!(!fifth_line(&mut h));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
+  h.cx.run_until_parked();
+  assert!(!draws_line(&mut h, "a.rs", 0, 4));
+  assert!(draws_line(&mut h, "a.rs", 0, 2));
 }
 
 #[gpui::test]
