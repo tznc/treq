@@ -1669,3 +1669,37 @@ fn a_failed_list_is_an_error_state_with_retry(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::Button).name("Retry"))).to_be_visible();
   expect(screen.get_by_role(by::role(gpui::Role::Button).name("Copy error"))).to_be_visible();
 }
+
+#[gpui::test]
+fn github_groups_stacked_prs_base_first_under_a_stack_heading(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let github = Fake {
+    remote: acme(),
+    pr_pages: vec![page(
+      vec![
+        pr(3, "feat/c", "feat/b"),
+        pr(9, "feat/other", "main"),
+        pr(2, "feat/b", "feat/a"),
+        pr(1, "feat/a", "main"),
+      ],
+      false,
+      None,
+    )],
+    ..Fake::default()
+  };
+  let (mut h, _) = harness(cx, github, route("prs", None, false));
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  expect(screen.get_by_role(by::role(Role::Heading).name("Stack of 3 pull requests")))
+    .to_be_visible();
+  let order: Vec<String> = screen
+    .get_all_by_role(by::role(Role::ListItem))
+    .iter()
+    .filter_map(|row| row.name())
+    .filter(|name| name.starts_with("Change"))
+    .collect();
+  assert_eq!(order, ["Change 1", "Change 2", "Change 3", "Change 9"]);
+}
