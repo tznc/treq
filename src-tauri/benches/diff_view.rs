@@ -2,7 +2,7 @@
 
 //! The Changes tab's per-row and per-frame helpers on a large diff: line
 //! numbers, comment and thread placement, intraline marks and syntax
-//! highlighting. `changes_perf` (an ignored lib test) measures whole frames.
+//! highlighting.
 
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -25,7 +25,7 @@ fn line(file: usize, i: usize, new: bool) -> String {
   )
 }
 
-/// One file's diff: one hunk of `PAIRS` replaced lines, as `changes_perf` has.
+/// One file's diff: one hunk of `PAIRS` replaced lines.
 fn hunk(file: usize) -> JjDiffHunk {
   let mut lines = Vec::new();
   for chunk in 0..PAIRS / 10 {

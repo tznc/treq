@@ -1189,38 +1189,6 @@ mod watch_tests {
     assert!(!prepared_recently("/tmp/some-other-repo"));
   }
 
-  /// inotify watches a checkout with `node_modules` and `target` trees:
-  /// directories watched recursively vs. per non-ignored directory.
-  #[cfg(target_os = "linux")]
-  #[test]
-  #[ignore = "measurement"]
-  fn watch_count_with_ignored_trees() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    for i in 0..20 {
-      std::fs::create_dir_all(root.join(format!("src/m{i}/inner"))).unwrap();
-    }
-    for i in 0..500 {
-      std::fs::create_dir_all(root.join(format!("node_modules/p{i}/lib"))).unwrap();
-      std::fs::create_dir_all(root.join(format!("target/debug/d{i}"))).unwrap();
-    }
-    let all = walkdir_count(&root);
-    println!(
-      "recursive: {all} watches, per directory: {}",
-      watchable_dirs(&root).len()
-    );
-  }
-
-  #[cfg(target_os = "linux")]
-  fn walkdir_count(dir: &Path) -> usize {
-    1 + std::fs::read_dir(dir)
-      .unwrap()
-      .filter_map(Result::ok)
-      .filter(|e| e.path().is_dir())
-      .map(|e| walkdir_count(&e.path()))
-      .sum::<usize>()
-  }
-
   #[cfg(target_os = "linux")]
   #[test]
   fn watchable_dirs_skip_ignored_trees() {
