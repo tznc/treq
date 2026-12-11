@@ -66,4 +66,21 @@ test("quoted-review-comment: the saved quote folds to two lines", async ({ page 
       "The comment did not switch into its edit box",
     ],
   });
+  const card = page.getByRole("button", { name: "Edit comment" });
+  const tall = (await card.boundingBox())!.height;
+  await page.getByRole("button", { name: "Collapse comment" }).click();
+  await expect(page.getByRole("button", { name: "Expand comment" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^(Expand|Collapse) quote$/ })).toHaveCount(0);
+  expect((await card.boundingBox())!.height).toBeLessThan(tall);
+  await settle(page, 600);
+  await capture(page, {
+    name: "35-quoted-04-collapsed",
+    title: "Collapsed: the pending comment folds to its header",
+    expectations: [
+      "The pending comment shows a right chevron, the 'Pending review comment' pill and one line of 'Agreed, will fix'",
+      "The quote is hidden",
+    ],
+  });
+  await page.getByRole("button", { name: "Expand comment" }).click();
+  await expect(page.getByRole("button", { name: "Collapse quote" })).toHaveCount(1);
 });

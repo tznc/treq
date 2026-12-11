@@ -122,6 +122,8 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub prune: bool,
   /// Quotes shown in full, by comment id, or `DRAFT_QUOTE` for the comment box's.
   quotes_open: HashSet<String>,
+  /// Pending review comments folded to their header, by id.
+  comments_folded: HashSet<String>,
   /// The workspace whose kept review was read.
   hydrated: Option<(String, i64)>,
   save: Option<Task<()>>,
@@ -1519,7 +1521,15 @@ impl ChangesView {
               .gap_1p5()
               .children(self.agent_tag(id, p))
               .children(self.quote_header(id, p, cx))
-              .child(self.comment_body(id, text, p, cx)),
+              .child(if self.review.comments_folded.contains(id) {
+                div()
+                  .line_clamp(1)
+                  .text_ellipsis()
+                  .text_color(muted)
+                  .child(text.to_string())
+              } else {
+                self.comment_body(id, text, p, cx)
+              }),
           )
           .child(
             self.tip(
@@ -1562,6 +1572,9 @@ impl ChangesView {
     let c = self.review.comments.iter().find(|c| c.id == id)?;
     c.github_author.as_deref()?;
     let label = "Pending review comment";
+    let folded = self.review.comments_folded.contains(id);
+    let key = id.to_string();
+    let muted = p.muted_foreground;
     Some(
       div()
         .flex()
@@ -1569,21 +1582,62 @@ impl ChangesView {
         .items_start()
         .gap_1p5()
         .child(
-          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .selector("pending-comment-label")
-            .role(gpui::Role::Label)
-            .aria_label(label)
-            .px_1p5()
-            .py_0p5()
-            .rounded(radius::SM)
-            .bg(Tone::GitMerged.color(p).opacity(0.1))
-            .text_color(Tone::GitMerged.text(p))
-            .font_weight(FontWeight::MEDIUM)
-            .child(label)
-            .test_support(),
+          div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+              div()
+                .selector(SharedString::from(format!("fold-comment-{id}")))
+                .role(gpui::Role::Button)
+                .aria_label(if folded {
+                  "Expand comment"
+                } else {
+                  "Collapse comment"
+                })
+                .aria_expanded(!folded)
+                .test_support()
+                .flex_none()
+                .p_0p5()
+                .rounded(radius::SM)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover()))
+                .child(ui::icon(
+                  if folded {
+                    theme::ICON_CHEVRON_RIGHT
+                  } else {
+                    theme::ICON_CHEVRON_DOWN
+                  },
+                  12.,
+                  muted,
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                  cx.stop_propagation();
+                  if !view.review.comments_folded.remove(&key) {
+                    view.review.comments_folded.insert(key.clone());
+                  }
+                  cx.notify();
+                })),
+            )
+            .child(
+              // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+              ui::text(div(), TextSize::Xs)
+                .selector("pending-comment-label")
+                .role(gpui::Role::Label)
+                .aria_label(label)
+                .px_1p5()
+                .py_0p5()
+                .rounded(radius::SM)
+                .bg(Tone::GitMerged.color(p).opacity(0.1))
+                .text_color(Tone::GitMerged.text(p))
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
+                .test_support(),
+            ),
         )
-        .child(self.quote_block(id, &c.line_content.join(" "), p, cx)),
+        .when(!folded, |d| {
+          d.child(self.quote_block(id, &c.line_content.join(" "), p, cx))
+        }),
     )
   }
 
