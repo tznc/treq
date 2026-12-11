@@ -36,8 +36,7 @@ workspace whose `.git` or `.jj` metadata points outside the mounted repository
 cannot access that external metadata inside the container.
 
 Supabase services and service QA are separate setups; this container does not
-start them or expose the host Docker socket. See
-[`supabase/docker/README.md`](../supabase/docker/README.md) for that environment.
+start them or expose the host Docker socket.
 
 System packages follow the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/),
 and configuration follows the [Dev Container specification](https://containers.dev/implementors/json_reference/).
