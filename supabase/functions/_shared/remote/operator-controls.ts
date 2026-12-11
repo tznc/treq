@@ -28,7 +28,7 @@ import { errorMessage } from "../error-message.ts";
 export const RETIRING_TTL_HOURS = 24;
 const DEFAULT_BATCH = 25;
 const DRAIN_NOTICE_DAYS = 7;
-const PROVIDER_KINDS: readonly ProviderKind[] = ["boat", "local", "daytona", "e2b", "cloudflare", "fly_machines"];
+const PROVIDER_KINDS: readonly ProviderKind[] = ["boat", "local", "daytona", "e2b", "cloudflare"];
 
 export class OperatorInputError extends Error {
   constructor(message: string, public readonly status = 400) {

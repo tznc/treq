@@ -14,7 +14,6 @@ import { BOAT_CAPABILITIES, BoatProvider } from "../_shared/remote/boat-adapter.
 import { DAYTONA_CAPABILITIES, DaytonaProvider } from "../_shared/remote/daytona-adapter.ts";
 import { E2B_CAPABILITIES, E2BProvider } from "../_shared/remote/e2b-adapter.ts";
 import { CLOUDFLARE_CAPABILITIES, CloudflareProvider } from "../_shared/remote/cloudflare-adapter.ts";
-import { FLY_CAPABILITIES, FlyMachinesProvider } from "../_shared/remote/fly-adapter.ts";
 import { LocalProvider } from "../_shared/remote/local-provider.ts";
 
 function envOf(values: Record<string, string>): (key: string) => string | undefined {
@@ -51,12 +50,14 @@ Deno.test("boat resolves to an in-memory provider under TREQ_REMOTE_PROVIDER_STU
   assertEquals(provider.capabilities(), BOAT_CAPABILITIES);
 });
 
-Deno.test("fly_sprites is no longer a provider kind", () => {
-  const err = assertThrows(
-    () => providerFor("fly_sprites" as never, envOf({ TREQ_REMOTE_PROVIDER_STUB: "1" })),
-    ProviderError,
-  );
-  assertEquals(err.kind, "invalid_request");
+Deno.test("fly_sprites and fly_machines are no longer provider kinds", () => {
+  for (const kind of ["fly_sprites", "fly_machines"]) {
+    const err = assertThrows(
+      () => providerFor(kind as never, envOf({ TREQ_REMOTE_PROVIDER_STUB: "1" })),
+      ProviderError,
+    );
+    assertEquals(err.kind, "invalid_request");
+  }
 });
 
 Deno.test("the old TREQ_REMOTE_SPRITES_STUB name no longer turns the stub on", () => {
@@ -114,35 +115,6 @@ Deno.test("e2b resolves to an in-memory provider under TREQ_REMOTE_PROVIDER_STUB
   assertInstanceOf(provider, LocalProvider);
   assertEquals(provider.kind, "e2b");
   assertEquals(provider.capabilities(), E2B_CAPABILITIES);
-});
-
-Deno.test("fly_machines resolves to the real adapter when the stub is off", () => {
-  const provider = providerFor(
-    "fly_machines",
-    envOf({ TREQ_FLY_API_TOKEN: "t", TREQ_FLY_APP: "a", TREQ_FLY_IMAGE: "i" }),
-  );
-  assertInstanceOf(provider, FlyMachinesProvider);
-  assertEquals(provider.kind, "fly_machines");
-});
-
-Deno.test("fly_machines resolves to an in-memory provider under TREQ_REMOTE_PROVIDER_STUB", () => {
-  const provider = providerFor("fly_machines", envOf({ TREQ_REMOTE_PROVIDER_STUB: "1" }));
-  assertInstanceOf(provider, LocalProvider);
-  assertEquals(provider.kind, "fly_machines");
-  assertEquals(provider.capabilities(), { ...FLY_CAPABILITIES });
-});
-
-Deno.test("fly_machines refuses a BYOS credential instead of falling back to treq's account", () => {
-  const err = assertThrows(
-    () =>
-      providerFor(
-        "fly_machines",
-        envOf({ TREQ_FLY_API_TOKEN: "managed", TREQ_FLY_APP: "a", TREQ_FLY_IMAGE: "i" }),
-        { apiKey: "user-key" },
-      ),
-    ProviderError,
-  );
-  assertEquals(err.kind, "invalid_request");
 });
 
 Deno.test("cloudflare resolves to the real adapter with a BYOS bridge credential", () => {
