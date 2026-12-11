@@ -687,8 +687,8 @@ fn checks_send_failing_pull_request_checks_to_an_agent(cx: &mut TestAppContext) 
   input.ci = Some(failing_ci());
   let mut h = Harness::new(cx, checks(input), FakeHost::default());
   let screen = h.rendered();
-  let fix =
-    screen.get_by_role(gpui_testing_library::by::role(gpui::Role::Button).name("Fix failing checks"));
+  let fix = screen
+    .get_by_role(gpui_testing_library::by::role(gpui::Role::Button).name("Fix failing checks"));
   screen.user().click(&fix);
   h.cx.run_until_parked();
   assert!(h.closed.get(), "the popover closes");
