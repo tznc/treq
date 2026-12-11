@@ -946,8 +946,8 @@ impl CodeView {
   }
 
   /// The card's header on a workspace with a pull request: the Local draft
-  /// / GitHub tabs while the text differs, and at the right whether it
-  /// matches the PR, the edit button and the description's menu.
+  /// / GitHub tabs while the text differs, and at the right "Synced" while
+  /// it matches the PR, the edit button and the description's menu.
   fn pr_header(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
     let differs = !(sync.title && sync.description);
@@ -960,7 +960,8 @@ impl CodeView {
         .text_color(p.muted_foreground)
         .child(text)
     };
-    let status = if !differs {
+    // While the text differs, the Local draft tab's pip says so.
+    let status = (!differs).then(|| {
       div()
         .flex()
         .items_center()
@@ -970,14 +971,8 @@ impl CodeView {
           "workspace-description-synced",
           format!("Synced with PR #{}", sync.pr_number),
         ))
-        .into_any_element()
-    } else {
-      note(
-        "workspace-pr-draft",
-        format!("Not synced with PR #{}", sync.pr_number),
-      )
-      .into_any_element()
-    };
+        .mr_1()
+    });
     // Edit lives here while the description shows, not under the GitHub tab
     // or while its editor is open.
     let edit = (self.about_tab == AboutTab::Draft && self.description_draft.is_none())
@@ -1003,7 +998,7 @@ impl CodeView {
             .flex_none()
             .items_center()
             .gap_2()
-            .child(div().mr_1().child(status))
+            .children(status)
             .children(edit)
             .child(self.more_menu(&sync, p, cx)),
         )
