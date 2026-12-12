@@ -197,6 +197,43 @@
   }
 }
 
+/* Demo video: overlaps the foot of the hero so it starts above the fold. The
+   hero text keeps clear of it (.heroText padding below). */
+.demo {
+  --demo-overlap: clamp(120px, 20svh, 220px);
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin-top: calc(-1 * var(--demo-overlap));
+  padding: 0 24px;
+}
+
+.demoFrame {
+  width: min(1120px, 60vw);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b0c0e;
+  box-shadow: 0 40px 100px -30px var(--treq-shadow), 0 0 0 1px var(--treq-line);
+}
+
+.demoFrame video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 999px), (max-height: 719px) {
+  .demo {
+    --demo-overlap: 0px;
+    padding-top: 24px;
+  }
+
+  .demoFrame {
+    width: 100%;
+  }
+}
+
 .heroGrid {
   position: relative;
   z-index: 1;
@@ -208,7 +245,13 @@
   grid-column: 1 / span 5;
   display: flex;
   flex-direction: column;
-  padding-bottom: 72px;
+  padding-bottom: calc(24px + clamp(120px, 20svh, 220px));
+}
+
+@media (max-width: 999px), (max-height: 719px) {
+  .heroText {
+    padding-bottom: 72px;
+  }
 }
 
 .heroText h1 {

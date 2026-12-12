@@ -1,4 +1,4 @@
-import {useRef, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import Head from '@docusaurus/Head';
@@ -113,6 +113,40 @@ function Hero(): ReactNode {
             </div>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The demo video (web/demo), rendered in Deploy Web from the landing
+ * screenshots. It overlaps the foot of the hero so it starts above the fold.
+ * With reduced motion it stays paused on its poster, with controls.
+ */
+function DemoVideo(): ReactNode {
+  const src = useBaseUrl('/video/demo.mp4');
+  const poster = useBaseUrl('/video/demo-poster.jpg');
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, []);
+  return (
+    <section className={styles.demo} aria-label="Demo">
+      <div className={styles.demoFrame}>
+        <video
+          key={still ? 'still' : 'auto'}
+          src={src}
+          poster={poster}
+          width={1920}
+          height={1080}
+          aria-label="Treq demo: one workspace per agent, with any coding agent"
+          autoPlay={!still}
+          controls={still}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+        />
       </div>
     </section>
   );
@@ -529,6 +563,7 @@ export default function Home(): ReactNode {
         <script type="application/ld+json">{JSON.stringify(SOFTWARE_APP_SCHEMA)}</script>
       </Head>
       <Hero />
+      <DemoVideo />
       <main>
         <GlanceSection />
         <ReviewSection />
