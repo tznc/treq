@@ -34,6 +34,9 @@ defaults:
   run:
     shell: bash
 
+permissions:
+  contents: read
+
 jobs:
   # Consumers: ci.yml test-rust (clippy + tests) and test-desktop-e2e.
   rust:

@@ -29,6 +29,9 @@ defaults:
   run:
     shell: bash
 
+permissions:
+  contents: read
+
 jobs:
   rust:
     name: coverage / rust / ubuntu-22.04

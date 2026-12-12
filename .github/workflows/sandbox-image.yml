@@ -32,8 +32,14 @@ on:
 env:
   CLOUDFLARE_BASE: docker.io/cloudflare/sandbox:0.4.18
 
+# Jobs that need more ask for it.
+permissions:
+  contents: read
+
 jobs:
   build:
+    # Publishes images people run: main only.
+    if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -83,8 +89,8 @@ jobs:
         with:
           cache-on-failure: true
           workspaces: ". -> target"
-          # Shared with release.yml's linux-cli and cli-binary.yml: same build.
-          shared-key: musl-${{ matrix.target }}
+          # Shared with release.yml's linux-cli only (see there).
+          shared-key: release-musl-${{ matrix.target }}
 
       - name: Build only the rlib for the CLI
         run: |

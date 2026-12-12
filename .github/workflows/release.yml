@@ -18,8 +18,14 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Jobs that need more ask for it.
+permissions:
+  contents: read
+
 jobs:
   prepare:
+    # Releases come from main only; every other job needs this one.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -515,13 +521,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
 
-      # Shared with sandbox-image.yml and cli-binary.yml: the same build, so
-      # one cache per target instead of one per job.
+      # Shared with sandbox-image.yml only: cli-binary.yml runs on every main
+      # push, and a release build must not reuse its target/.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
           workspaces: ". -> target"
-          shared-key: musl-${{ matrix.target }}
+          shared-key: release-musl-${{ matrix.target }}
 
       - name: Build only the rlib for the CLI
         run: |

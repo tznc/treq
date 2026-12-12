@@ -17,6 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   detect-rust-changes:
     timeout-minutes: 15
@@ -109,8 +112,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-          # The workspace root owns target/. Shared with release.yml's
-          # linux-cli and sandbox-image.yml: same build.
+          # The workspace root owns target/. Not shared with release.yml's
+          # linux-cli: release builds do not reuse this workflow's cache.
           workspaces: ". -> target"
           shared-key: musl-x86_64-unknown-linux-musl
 
