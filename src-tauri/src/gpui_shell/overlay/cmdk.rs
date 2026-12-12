@@ -2,8 +2,6 @@
 //! `commandScore` filter, the order it shows matches in, and how the arrow
 //! keys move the selection.
 
-use std::collections::HashMap;
-
 use crate::gpui_shell::ui;
 
 const SCORE_CONTINUE_MATCH: f64 = 1.;
@@ -29,17 +27,12 @@ fn is_space(ch: char) -> bool {
 }
 
 /// `toLowerCase()` with `[\s-]` turned into spaces, one char per char.
-fn normalize(text: &[char]) -> Vec<char> {
-  text
-    .iter()
-    .map(|&ch| {
-      if is_space(ch) {
-        ' '
-      } else {
-        ch.to_lowercase().next().unwrap_or(ch)
-      }
-    })
-    .collect()
+fn normalize(ch: char) -> char {
+  if is_space(ch) {
+    ' '
+  } else {
+    ch.to_lowercase().next().unwrap_or(ch)
+  }
 }
 
 struct Scorer<'a> {
@@ -47,7 +40,8 @@ struct Scorer<'a> {
   abbr: &'a [char],
   lower_string: &'a [char],
   lower_abbr: &'a [char],
-  memo: HashMap<(usize, usize), f64>,
+  /// Scores by `string_index * abbr.len() + abbr_index`; negative until scored.
+  memo: &'a mut [f64],
 }
 
 impl Scorer<'_> {
@@ -63,8 +57,9 @@ impl Scorer<'_> {
         PENALTY_NOT_COMPLETE
       };
     }
-    if let Some(&memo) = self.memo.get(&(string_index, abbr_index)) {
-      return memo;
+    let memo_ix = string_index * self.abbr.len() + abbr_index;
+    if self.memo[memo_ix] >= 0. {
+      return self.memo[memo_ix];
     }
     let abbr_char = self.lower_abbr[abbr_index];
     let next_abbr = self.lower_abbr.get(abbr_index + 1).copied();
@@ -111,7 +106,7 @@ impl Scorer<'_> {
       }
       index = self.find(abbr_char, i + 1);
     }
-    self.memo.insert((string_index, abbr_index), high);
+    self.memo[memo_ix] = high;
     high
   }
 
@@ -126,19 +121,54 @@ impl Scorer<'_> {
 }
 
 /// cmdk's `commandScore(value, search)`: 0 for no match, up to 1.
-pub fn command_score(value: &str, search: &str) -> f64 {
-  let string: Vec<char> = value.chars().collect();
-  let abbr: Vec<char> = search.chars().collect();
-  let lower_string = normalize(&string);
-  let lower_abbr = normalize(&abbr);
-  Scorer {
-    string: &string,
-    abbr: &abbr,
-    lower_string: &lower_string,
-    lower_abbr: &lower_abbr,
-    memo: HashMap::new(),
+#[cfg(test)]
+fn command_score(value: &str, search: &str) -> f64 {
+  Scoring::new(search).score(value)
+}
+
+/// cmdk's `commandScore` for one search against many values. It keeps its
+/// buffers from one value to the next: a keystroke scores every branch, and
+/// four `Vec`s and a `HashMap` memo for each cost more than the scoring.
+struct Scoring {
+  abbr: Vec<char>,
+  lower_abbr: Vec<char>,
+  string: Vec<char>,
+  lower_string: Vec<char>,
+  memo: Vec<f64>,
+}
+
+impl Scoring {
+  fn new(search: &str) -> Self {
+    let abbr: Vec<char> = search.chars().collect();
+    Self {
+      lower_abbr: abbr.iter().map(|&ch| normalize(ch)).collect(),
+      abbr,
+      string: Vec::new(),
+      lower_string: Vec::new(),
+      memo: Vec::new(),
+    }
   }
-  .score(0, 0)
+
+  fn score(&mut self, value: &str) -> f64 {
+    self.string.clear();
+    self.string.extend(value.chars());
+    self.lower_string.clear();
+    self
+      .lower_string
+      .extend(self.string.iter().map(|&ch| normalize(ch)));
+    self.memo.clear();
+    self
+      .memo
+      .resize((self.string.len() + 1) * self.abbr.len(), -1.);
+    Scorer {
+      string: &self.string,
+      abbr: &self.abbr,
+      lower_string: &self.lower_string,
+      lower_abbr: &self.lower_abbr,
+      memo: &mut self.memo,
+    }
+    .score(0, 0)
+  }
 }
 
 /// One `Command.Item`: what it filters on, its `Command.Group` and whether
@@ -157,9 +187,10 @@ pub fn visible(entries: &[Entry], search: &str) -> Vec<usize> {
   if search.is_empty() {
     return (0..entries.len()).collect();
   }
+  let mut scoring = Scoring::new(search);
   let scores: Vec<f64> = entries
     .iter()
-    .map(|e| command_score(e.value.trim(), search))
+    .map(|e| scoring.score(e.value.trim()))
     .collect();
   let mut matched: Vec<usize> = (0..entries.len()).filter(|&i| scores[i] > 0.).collect();
   matched.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
@@ -335,6 +366,29 @@ mod tests {
     }
     assert_eq!(command_score("Go to Settings", "zz"), 0.);
     assert_eq!(command_score("Settings", "Settings"), 1.);
+  }
+
+  #[test]
+  fn scores_transpositions_and_each_value_of_a_list_alone() {
+    assert_eq!(command_score("ab", "ba"), SCORE_TRANSPOSITION);
+    // A long value scored before a short one leaves nothing behind for it.
+    let values = [
+      "feature/ABC-0042-some-descriptive-slug@origin",
+      "fe",
+      "Go to Settings",
+      "feat",
+      "",
+    ];
+    let entries: Vec<Entry> = values.iter().map(|v| entry(v)).collect();
+    let mut alone: Vec<(usize, f64)> = values
+      .iter()
+      .map(|v| command_score(v, "fe"))
+      .enumerate()
+      .filter(|(_, score)| *score > 0.)
+      .collect();
+    alone.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let order: Vec<usize> = alone.into_iter().map(|(i, _)| i).collect();
+    assert_eq!(visible(&entries, "fe"), order);
   }
 
   #[test]
