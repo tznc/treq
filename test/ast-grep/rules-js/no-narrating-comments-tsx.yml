@@ -8,7 +8,7 @@ message: >
 note: >
   Matches // line comments that open with a narrating verb and an article.
   Block and JSDoc comments are not checked.
-files: ["**/*.tsx"]
+files: ["**/*.tsx", "**/*.jsx"]
 rule:
   kind: comment
   regex: '^//\s(Create|Get|Set|Check if|Return|Initialize|Loop (through|over)|Iterate (through|over)|Call|Update|Add|Convert|Parse|Build|Store|Save|Handle|Increment) (the|a|an)\b'
