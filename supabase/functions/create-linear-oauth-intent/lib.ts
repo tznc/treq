@@ -2,7 +2,7 @@
 // runs under service-qa. index.ts verifies the user's JWT and supplies the
 // service-role store.
 //
-// Linear OAuth is a Pro feature (prds/billing-and-teams.md, "Enforcement").
+// Linear OAuth is a Pro feature.
 // The personal API key path is Pro-gated in the desktop app; it never reaches this
 // function.
 

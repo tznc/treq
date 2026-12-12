@@ -35,8 +35,7 @@
 //! ## What remains mocked / out of scope
 //!
 //! - The far-end `treq` binary is the CI stub shim, not the real CLI.
-//!   JSON command payloads and real JJ/Git behavior are still gap #11
-//!   in `remote_e2e_README.md`.
+//!   JSON command payloads and real JJ/Git behavior are not covered here.
 //! - Client-key *revocation* as OpenSSH understands it (KRL /
 //!   `RevokedKeys`) is not configured on this sshd. sshd cannot see a
 //!   Treq control-plane key revocation. The production cutoff

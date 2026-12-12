@@ -1,5 +1,5 @@
 // Edge function: managed compute instance lifecycle for Remote Development
-// (prds/remote-development.md; docs/design/sandbox-provider-adapter.md).
+// (docs/design/sandbox-provider-adapter.md).
 //
 // POST body: { action, idempotency_key?, region?, size_preset?, tier_id?,
 //              acknowledged_data_loss? }
@@ -17,7 +17,7 @@
 //                    (docs/design/sandbox-provider-adapter.md §6)
 //
 // `ensure`, `wake` and `reprovision` require Pro and answer 402
-// `pro_required` otherwise (prds/billing-and-teams.md, "Enforcement").
+// `pro_required` otherwise.
 //
 // Auth: user JWT in Authorization header. Every mutating action verifies the
 // Supabase principal and that the instance (if referenced) belongs to them —

@@ -50,7 +50,6 @@ icons! {
   // At lucide's default stroke, as React's header draws it; the sidebar's
   // is thinner.
   ICON_BRANCH_BOLD => "git-branch-bold",
-  ICON_BRANCH_PLUS => "git-branch-plus",
   ICON_CHEVRON_DOWN => "chevron-down",
   ICON_CHEVRON_LEFT => "chevron-left",
   ICON_CHEVRONS_UP_DOWN => "chevrons-up-down",
@@ -113,19 +112,15 @@ icons! {
   ICON_UPLOAD => "upload",
   ICON_USER => "user",
   ICON_X => "x",
-  ICON_ZAP => "zap",
   ICON_ZOOM_IN => "zoom-in",
   ICON_ZOOM_OUT => "zoom-out",
   ICON_MINUS => "minus",
-  ICON_EYE => "eye",
-  ICON_EYE_OFF => "eye-off",
   ICON_CHEVRON_UP => "chevron-up",
   ICON_SQUARE => "square",
   ICON_MESSAGE => "message-square",
   ICON_MESSAGE_PLUS => "message-square-plus",
   ICON_SEND => "send",
   ICON_WAND => "wand-sparkles",
-  ICON_QUOTE => "quote",
   ICON_SMILE_PLUS => "smile-plus",
   ICON_GLOBE => "globe",
   ICON_TABLE => "table-2",
@@ -146,7 +141,6 @@ icons! {
   ICON_LIST_FILTER => "list-filter",
   ICON_SPARKLES => "sparkles",
   ICON_SCROLL_TEXT => "scroll-text",
-  ICON_ROCKET => "rocket",
 }
 
 // Inter, as in the React app. The TTFs are shared with the mobile app.

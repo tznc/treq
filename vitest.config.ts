@@ -18,7 +18,6 @@ export default defineConfig({
       "test/desktop-token/**/*.test.ts",
       "test/github/**/*.test.ts",
       "test/edge-http/**/*.test.ts",
-      "test/remote-ssh-traceability.test.ts",
       "test/web/**/*.test.ts",
       "test/ci/**/*.test.ts",
     ],

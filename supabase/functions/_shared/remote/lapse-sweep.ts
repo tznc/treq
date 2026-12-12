@@ -1,6 +1,5 @@
-// Stops and later deletes the cloud workspace of an owner whose Pro ended
-// (prds/billing-and-teams.md, "Enforcement" and open decision B02, now 30 days:
-// stopped, then deleted). Run by remote-admin's `sweep_lapsed_instances`
+// Stops the cloud workspace of an owner whose Pro ended, then deletes it after
+// 30 days. Run by remote-admin's `sweep_lapsed_instances`
 // action from a scheduler.
 //
 // For each live instance whose owner has no Pro, or that still carries a

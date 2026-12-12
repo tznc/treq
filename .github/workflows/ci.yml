@@ -37,6 +37,7 @@ jobs:
       rust_changed: ${{ steps.filter.outputs.rust }}
       js_changed: ${{ steps.filter.outputs.js }}
       e2e_changed: ${{ steps.filter.outputs.e2e }}
+      landing_changed: ${{ steps.filter.outputs.landing }}
     # No checkout: on pull_request, paths-filter lists the changed files
     # through the GitHub API.
     permissions:
@@ -82,6 +83,14 @@ jobs:
               - ".github/workflows/ci.yml"
             e2e:
               - "e2e/desktop/**"
+            # What the landing capture renders: the desktop UI and the
+            # capture itself.
+            landing:
+              - "src-tauri/src/gpui_shell/**"
+              - "crates/treq-ui/**"
+              - "e2e/desktop/**"
+              - "web/src/data/landing-screenshots.json"
+              - ".github/workflows/ci.yml"
 
   # One job for the quick lint/format/type checks and the unit tests. Each
   # check takes seconds; as separate jobs each one paid ~30s of setup and its
@@ -252,8 +261,10 @@ jobs:
       # screenshot fails on the PR instead of on main. It reuses this job's
       # build rather than waiting for a runner of its own. The window renders
       # at GDK_SCALE=2, so the screen is larger than the suite's.
+      # It takes 4-12 minutes, so it runs only when the UI or the capture
+      # changes; Deploy Web still catches anything else on main.
       - name: Capture landing screenshots under Xvfb
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.detect-changes.outputs.landing_changed == 'true' }}
         working-directory: e2e/desktop
         env:
           TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq

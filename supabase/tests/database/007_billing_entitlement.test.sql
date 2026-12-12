@@ -27,32 +27,32 @@ insert into public.billing_subscriptions
    current_period_end, cancel_at_period_end, trial_end, stripe_event_created)
 values
   ('sub_trialing', 'cus_trialing', 'user', '00000000-0000-0000-0000-0000000000a1', 'pro', 'trialing',
-   '2026-11-01 00:00:00+00', false, '2026-11-01 00:00:00+00', now()),
+   '2099-11-01 00:00:00+00', false, '2099-11-01 00:00:00+00', now()),
   ('sub_active', 'cus_active', 'user', '00000000-0000-0000-0000-0000000000a2', 'pro', 'active',
-   '2026-11-02 00:00:00+00', false, null, now()),
+   '2099-11-02 00:00:00+00', false, null, now()),
   ('sub_past_due', 'cus_past_due', 'user', '00000000-0000-0000-0000-0000000000a3', 'pro', 'past_due',
-   '2026-11-03 00:00:00+00', false, null, now()),
+   '2099-11-03 00:00:00+00', false, null, now()),
   ('sub_canceled', 'cus_canceled', 'user', '00000000-0000-0000-0000-0000000000a4', 'pro', 'canceled',
-   '2026-10-01 00:00:00+00', false, null, now()),
+   '2099-10-01 00:00:00+00', false, null, now()),
   ('sub_unpaid', 'cus_unpaid', 'user', '00000000-0000-0000-0000-0000000000a5', 'pro', 'unpaid',
-   '2026-11-05 00:00:00+00', false, null, now()),
+   '2099-11-05 00:00:00+00', false, null, now()),
   ('sub_incomplete', 'cus_incomplete', 'user', '00000000-0000-0000-0000-0000000000a6', 'pro', 'incomplete',
-   '2026-11-06 00:00:00+00', false, null, now()),
+   '2099-11-06 00:00:00+00', false, null, now()),
   ('sub_incomplete_expired', 'cus_incomplete_expired', 'user', '00000000-0000-0000-0000-0000000000a7', 'pro', 'incomplete_expired',
-   '2026-11-07 00:00:00+00', false, null, now()),
+   '2099-11-07 00:00:00+00', false, null, now()),
   ('sub_paused', 'cus_paused', 'user', '00000000-0000-0000-0000-0000000000a8', 'pro', 'paused',
-   '2026-11-08 00:00:00+00', false, null, now()),
+   '2099-11-08 00:00:00+00', false, null, now()),
   -- Team belongs to organizations. A user-owned Team row grants nothing.
   ('sub_team', 'cus_team', 'user', '00000000-0000-0000-0000-0000000000a9', 'team', 'active',
-   '2026-11-09 00:00:00+00', false, null, now()),
+   '2099-11-09 00:00:00+00', false, null, now()),
   -- An organization that happens to share the free user's id owns nothing for them.
   ('sub_org', 'cus_org', 'organization', '00000000-0000-0000-0000-0000000000aa', 'pro', 'active',
-   '2026-11-10 00:00:00+00', false, null, now()),
+   '2099-11-10 00:00:00+00', false, null, now()),
   ('sub_canceling', 'cus_canceling', 'user', '00000000-0000-0000-0000-0000000000ab', 'pro', 'active',
-   '2026-11-11 00:00:00+00', true, null, now()),
+   '2099-11-11 00:00:00+00', true, null, now()),
   -- Not yet mapped to an owner.
   ('sub_orphan', 'cus_orphan', null, null, 'pro', 'active',
-   '2026-11-12 00:00:00+00', false, null, now());
+   '2099-11-12 00:00:00+00', false, null, now());
 
 -- ── has_pro shape and grants ──────────────────────────────────────────────
 select is_definer('public', 'has_pro', array['uuid'], 'has_pro is security definer');
@@ -187,14 +187,14 @@ select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 select results_eq(
   $$select plan, status, current_period_end from public.subscriptions$$,
-  $$values ('pro'::text, 'trialing'::text, '2026-11-01 00:00:00'::timestamp)$$,
+  $$values ('pro'::text, 'trialing'::text, '2099-11-01 00:00:00'::timestamp)$$,
   'a trialing user reads pro / trialing with the trial end as the period end');
 
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
 select results_eq(
   $$select plan, status, current_period_end from public.subscriptions$$,
-  $$values ('pro'::text, 'active'::text, '2026-11-02 00:00:00'::timestamp)$$,
+  $$values ('pro'::text, 'active'::text, '2099-11-02 00:00:00'::timestamp)$$,
   'an active user reads pro / active with the renewal date');
 
 select set_config('request.jwt.claims',
@@ -208,7 +208,7 @@ select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000ab","role":"authenticated"}', true);
 select results_eq(
   $$select plan, status, current_period_end from public.subscriptions$$,
-  $$values ('pro'::text, 'canceled'::text, '2026-11-11 00:00:00'::timestamp)$$,
+  $$values ('pro'::text, 'canceled'::text, '2099-11-11 00:00:00'::timestamp)$$,
   'cancel at period end reads pro / canceled with the end date');
 
 select set_config('request.jwt.claims',
