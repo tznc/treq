@@ -225,7 +225,7 @@ fn create_while_lines_check_shows_progress_then_creates(cx: &mut TestAppContext)
     .user()
     .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
   let screen = h.rendered();
-  assert_eq!(progress(&screen).as_deref(), Some("Checking 2 lines…"));
+  assert_eq!(progress(&screen).as_deref(), Some("Creating 2 workspaces…"));
   assert!(!host
     .calls()
     .iter()
@@ -238,6 +238,38 @@ fn create_while_lines_check_shows_progress_then_creates(cx: &mut TestAppContext)
   assert!(screen
     .query_by_role(by::role(Role::Heading).name("New workspace"))
     .is_none());
+}
+
+#[test]
+fn opening_reports_each_workspace_done() {
+  use crate::gpui_shell::screen::{open_workspaces::Plan, open_workspaces_data::Target};
+  let host = with_branches(FakeHost::default());
+  let plan = Plan {
+    repo_path: "/repo".into(),
+    stack_on: None,
+    sparse_paths: String::new(),
+    symlinked_dirs: String::new(),
+  };
+  let target = |branch: &str, create: bool| Target {
+    repo_path: "/repo".into(),
+    branch: branch.into(),
+    base: None,
+    title: None,
+    pr: None,
+    issue: None,
+    existing: false,
+    create,
+  };
+  let done = std::cell::RefCell::new(Vec::new());
+  let targets = vec![
+    target("feat/a", false),
+    target("new-one", true),
+    target("new-two", true),
+  ];
+  let results = plan.run(&host, targets, &|n| done.borrow_mut().push(n));
+  assert!(results.iter().all(|(_, r)| r.is_ok()));
+  // The bar fills as each one lands.
+  assert_eq!(*done.borrow(), vec![1, 2, 3]);
 }
 
 #[gpui::test]

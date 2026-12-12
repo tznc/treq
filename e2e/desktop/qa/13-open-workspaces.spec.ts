@@ -474,26 +474,26 @@ test("open-workspaces: Create while lines check shows progress, then creates", a
   ).toBeVisible();
   await page
     .getByLabel("Workspaces", { exact: true })
-    .fill("Speed up workspace creation");
+    .fill("Speed up workspace creation\nShow create progress");
   // Pressed before the line's check lands: Create waits for it.
-  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("button", { name: "Create 2 workspaces" }).click();
   const progress = page.getByRole("progressbar");
-  await expect(progress).toHaveAccessibleName("Checking 1 line…");
+  await expect(progress).toHaveAccessibleName("Creating 2 workspaces…");
   await capture(page, {
     name: "13-open-workspaces-create-progress",
     title: "Create pressed while the line is still checking",
     rest: false,
     expectations: [
-      "The footer's left side shows 'Checking 1 line…' over a thin grey track with a blue sweep",
+      "The footer's left side shows 'Creating 2 workspaces…' over an empty thin grey track (nothing created yet)",
       "The Workspaces textarea is disabled; the button reads 'Creating…'",
     ],
   });
   await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
     { timeout: 30_000 },
   );
-  await expect(row(page, "Speed up workspace creation")).toBeVisible({
-    timeout: 20_000,
-  });
+  for (const name of ["Speed up workspace creation", "Show create progress"]) {
+    await expect(row(page, name)).toBeVisible({ timeout: 20_000 });
+  }
   execFileSync("git", [
     ...uploadpack.slice(0, -1),
     "--unset",

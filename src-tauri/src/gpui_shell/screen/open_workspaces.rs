@@ -16,6 +16,7 @@ use std::{
 };
 use treq_ui::SelectorExt as _;
 
+use futures::StreamExt as _;
 use gpui_kit::{
   base::TestSupportExt as _,
   component::{
@@ -24,11 +25,11 @@ use gpui_kit::{
     IndexPath,
   },
 };
+use tauri_plugin_gpui::gpui::relative;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, prelude::*, px, Context, Div, Entity, FocusHandle, FontWeight,
   MouseButton, SharedString, Subscription, Task, Window,
 };
-use tauri_plugin_gpui::gpui::{relative, Animation, AnimationExt as _};
 
 use super::{
   github::parts,
@@ -214,6 +215,9 @@ pub struct OpenWorkspacesDialog {
   pub(super) pending: bool,
   /// Create was pressed before every line was checked: it runs once they are.
   queued: bool,
+  /// How many of the `total` workspaces being opened are done, for the bar.
+  done: usize,
+  total: usize,
   /// What failed in the last open, a line per workspace.
   pub(super) errors: Vec<String>,
   pub(super) dismissed: bool,
@@ -266,6 +270,8 @@ impl OpenWorkspacesDialog {
       linear_branches: HashMap::new(),
       pending: false,
       queued: false,
+      done: 0,
+      total: 0,
       errors: Vec::new(),
       dismissed: false,
     };
@@ -726,6 +732,7 @@ impl OpenWorkspacesDialog {
     }
     let targets = self.targets();
     self.pending = true;
+    (self.done, self.total) = (0, targets.len());
     self.errors.clear();
     cx.notify();
     let host = self.host.clone();
@@ -735,10 +742,24 @@ impl OpenWorkspacesDialog {
       sparse_paths: self.sparse_paths.clone(),
       symlinked_dirs: self.symlinked_dirs.clone(),
     };
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let run = cx.background_spawn(async move {
+      plan.run(&*host, targets, &|done| {
+        tx.unbounded_send(done).ok();
+      })
+    });
     cx.spawn(async move |this, cx| {
-      let results = cx
-        .background_spawn(async move { plan.run(&*host, targets) })
-        .await;
+      // Ends when the run does, which drops the sender.
+      while let Some(done) = rx.next().await {
+        let shown = this.update(cx, |view, cx| {
+          view.done = done;
+          cx.notify();
+        });
+        if shown.is_err() {
+          break;
+        }
+      }
+      let results = run.await;
       this
         .update(cx, |view, cx| view.opened(results, cx))
         .ignore_closed();
@@ -1086,15 +1107,14 @@ impl OpenWorkspacesDialog {
         .flex_1()
         .min_w_0()
         .child(if self.pending {
-          let label = if self.queued {
-            format!("Checking {}…", plural(unchecked, "1 line", "lines"))
+          // While lines check, each counts as the workspace it will likely open.
+          let (done, total) = if self.queued {
+            (0, targets.len() + unchecked)
           } else {
-            format!(
-              "Creating {}…",
-              plural(targets.len(), "1 workspace", "workspaces")
-            )
+            (self.done, self.total)
           };
-          progress(label, p).into_any_element()
+          let label = format!("Creating {}…", plural(total, "1 workspace", "workspaces"));
+          progress(label, done, total, p).into_any_element()
         } else {
           self
             .status(status, invalid, &checks, p, cx)
@@ -1692,20 +1712,27 @@ fn pick_row(
 }
 
 /// How the dialog's targets are opened or made.
-struct Plan {
-  repo_path: String,
-  stack_on: Option<String>,
-  sparse_paths: String,
-  symlinked_dirs: String,
+pub(super) struct Plan {
+  pub(super) repo_path: String,
+  pub(super) stack_on: Option<String>,
+  pub(super) sparse_paths: String,
+  pub(super) symlinked_dirs: String,
 }
 
 impl Plan {
   /// Opens or makes the targets in order, so a stacked line's parent comes
   /// first: runs of existing branches of one repository at a time, new
   /// branches on their base or the Stack on branch, and Linear issues as the
-  /// Linear view opens them; each result in the targets' order.
-  fn run(&self, host: &dyn OpenWorkspacesHost, targets: Vec<Target>) -> Vec<(Target, Opened)> {
+  /// Linear view opens them; each result in the targets' order. `progress`
+  /// hears how many are done after each one lands.
+  pub(super) fn run(
+    &self,
+    host: &dyn OpenWorkspacesHost,
+    targets: Vec<Target>,
+    progress: &dyn Fn(usize),
+  ) -> Vec<(Target, Opened)> {
     let mut results: Vec<Option<Opened>> = vec![None; targets.len()];
+    let mut done = 0;
     let mut batch: Vec<usize> = Vec::new();
     for i in 0..=targets.len() {
       let next = targets.get(i);
@@ -1729,7 +1756,9 @@ impl Plan {
           .collect();
         for (b, opened) in batch.drain(..).zip(host.open_workspaces(repo, &requests)) {
           results[b] = Some(opened);
+          done += 1;
         }
+        progress(done);
       }
       let Some(target) = next else { break };
       results[i] = Some(if let Some(issue) = &target.issue {
@@ -1740,6 +1769,8 @@ impl Plan {
         batch.push(i);
         continue;
       });
+      done += 1;
+      progress(done);
     }
     targets
       .into_iter()
@@ -1792,10 +1823,10 @@ impl Plan {
   }
 }
 
-/// The footer's progress while Create runs: what it waits on, over a bar
-/// that sweeps, since neither the check nor the create reports how far it is.
-fn progress(label: String, p: &Palette) -> impl IntoElement {
-  let fill = p.primary;
+/// The footer's progress while Create runs: what it makes, over a bar that
+/// fills as each workspace is done.
+fn progress(label: String, done: usize, total: usize, p: &Palette) -> impl IntoElement {
+  let fraction = done.min(total) as f32 / total.max(1) as f32;
   ui::text(div(), TextSize::Sm)
     .id("open-workspaces-progress")
     .role(gpui::Role::ProgressIndicator)
@@ -1807,7 +1838,6 @@ fn progress(label: String, p: &Palette) -> impl IntoElement {
     .child(label)
     .child(
       div()
-        .relative()
         .w(zpx(200.))
         .h(zpx(4.))
         .rounded_full()
@@ -1815,19 +1845,10 @@ fn progress(label: String, p: &Palette) -> impl IntoElement {
         .bg(p.muted)
         .child(
           div()
-            .absolute()
-            .top_0()
             .h_full()
-            .w(relative(0.4))
+            .w(relative(fraction))
             .rounded_full()
-            .bg(fill)
-            .with_animation(
-              "open-workspaces-progress-bar",
-              Animation::new(Duration::from_millis(1200))
-                .repeat()
-                .with_max_fps(treq_ui::SPIN_FPS),
-              |bar, delta| bar.left(relative(delta * 1.4 - 0.4)),
-            ),
+            .bg(p.primary),
         ),
     )
     .test_support()
