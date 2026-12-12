@@ -36,6 +36,14 @@ for sql in "${MIGRATIONS_DIR}"/*.sql; do
     "insert into public._treq_schema_migrations (filename) values ('${name}')"
 done
 
+# The ledger decides which migrations run, so the API roles must not reach
+# it; 008_public_grants.sql grants them every table in public. Runs on every
+# boot, so an existing database is fixed too.
+psql_cmd <<'SQL'
+alter table public._treq_schema_migrations enable row level security;
+revoke all on table public._treq_schema_migrations from anon, authenticated;
+SQL
+
 if [ -f /opt/treq/seed.sql ]; then
   echo "apply seed.sql"
   psql_cmd -f /opt/treq/seed.sql
