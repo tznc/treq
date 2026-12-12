@@ -5,7 +5,7 @@
 // the files in a popover; and picking lines opens their history across the
 // workspace's commits.
 //
-// The alerting workspace gets two commits (rules, labels and a monitor),
+// The cache workspace gets two commits (rules, labels and a monitor),
 // then a working copy that moves matchRule() into filters.ts, merges
 // labels.ts into filters.ts and splits monitor.ts into three files.
 import { execFileSync } from "node:child_process";
@@ -15,9 +15,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { appBinary } from "../env.ts";
 import { appEnv } from "../harness.ts";
-import { ALERTING, workspaceDir, writeInWorkspace } from "../landing/seed.ts";
+import { CACHE, workspaceDir, writeInWorkspace } from "../landing/seed.ts";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, ready, settle } from "./helpers.ts";
+import { mod, openTab, openWorkspace, ready, settle } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -90,7 +90,7 @@ const REPORT = `export function reportCounts(counts: Map<string, number>): strin
 /** Commits the alerting workspace's working copy with the `treq` CLI. */
 function commit(message: string): void {
   const f = fixture();
-  execFileSync(appBinary, ["commit", ALERTING, "-m", message], {
+  execFileSync(appBinary, ["commit", CACHE, "-m", message], {
     cwd: f.repo,
     env: {
       ...appEnv({ ...f, bin: join(f.root, "bin") }),
@@ -101,11 +101,11 @@ function commit(message: string): void {
 }
 
 function write(file: string, text: string): void {
-  writeInWorkspace(fixture().repo, ALERTING, `packages/api/src/${file}`, text);
+  writeInWorkspace(fixture().repo, CACHE, `packages/api/src/${file}`, text);
 }
 
 function remove(file: string): void {
-  rmSync(join(workspaceDir(fixture().repo, ALERTING), "packages/api/src", file));
+  rmSync(join(workspaceDir(fixture().repo, CACHE), "packages/api/src", file));
 }
 
 async function seedStack(): Promise<void> {
@@ -128,6 +128,12 @@ async function seedStack(): Promise<void> {
   write("monitor/watch.ts", WATCH);
   write("monitor/poll.ts", POLL);
   write("monitor/report.ts", REPORT);
+}
+
+/** Hides committed work, if it shows, so files read as the working copy changed them. */
+async function workingCopyOnly(page: Page): Promise<void> {
+  const hide = page.getByRole("checkbox", { name: "Hide", checked: false });
+  if ((await hide.count()) > 0) await hide.click();
 }
 
 /** Opens `file`'s card from the file list, then scrolls until `name` shows. */
@@ -164,15 +170,22 @@ test("move-aware diff: the preview switch", async ({ page }) => {
 
 test("move-aware diff: moves, merges and splits", async ({ page }) => {
   await seedStack();
-  await openWorkspace(page, ALERTING);
+  // The whole diff fits the window at 60%: gpui-kit leaves rows laid out
+  // below the viewport but never painted half-recorded, and a query that
+  // reaches their Viewed checkbox panics (it does on main too).
+  for (let i = 0; i < 8; i += 1) await page.keyboard.press(`${mod}+-`);
+  await openWorkspace(page, CACHE);
   await openTab(page, "Changes");
+  // The working copy's own diff: with committed work shown, a file the
+  // branch added reads against trunk, where it never existed.
+  await workingCopyOnly(page);
   await settle(page, 2500);
-  await reveal(page, "labels.ts", "Whole file merged into packages/api/src/filters.ts lines 18 to 26");
+  await reveal(page, "labels.ts", "Whole file merged into packages/api/src/filters.ts lines 17 to 24");
   await capture(page, {
     name: "21-move-aware-02-merge-and-split",
     title: "Deleted files say where their lines went",
     expectations: [
-      "labels.ts reads 'whole file · 9 lines merged into packages/api/src/filters.ts:18–26' in purple, with a '1 edited' badge, not 'File deleted'",
+      "labels.ts reads 'whole file · 9 lines merged into packages/api/src/filters.ts:17–24' in purple, with a '1 edited' badge, not 'File deleted'",
       "monitor.ts reads 'Split into 3 files' as a label with a chevron, not 'File deleted'",
       "No green or red line rows under either deleted file",
     ],
@@ -202,33 +215,35 @@ test("move-aware diff: moves, merges and splits", async ({ page }) => {
 });
 
 test("move-aware diff: a moved function", async ({ page }) => {
-  await openWorkspace(page, ALERTING);
+  await openWorkspace(page, CACHE);
   await openTab(page, "Changes");
+  await workingCopyOnly(page);
   await settle(page, 1500);
-  await reveal(page, "rules.ts", "7 lines moved to packages/api/src/filters.ts lines 9 to 15");
+  await reveal(page, "rules.ts", "8 lines moved to packages/api/src/filters.ts lines 9 to 16");
   await capture(page, {
     name: "21-move-aware-05-moved-to",
     title: "The source of a move collapses to one row",
     expectations: [
-      "rules.ts shows one blue row '7 lines moved to packages/api/src/filters.ts:9–15' with an edited badge, instead of seven red lines",
+      "rules.ts shows one blue row '8 lines moved to packages/api/src/filters.ts:9–16' with an edited badge, instead of eight red lines",
     ],
   });
-  await page.getByRole("button", { name: "7 lines moved to packages/api/src/filters.ts lines 9 to 15" }).click();
+  await page.getByRole("button", { name: "8 lines moved to packages/api/src/filters.ts lines 9 to 16" }).click();
   await settle(page, 800);
   await capture(page, {
     name: "21-move-aware-06-moved-from",
     title: "The destination of a move",
     expectations: [
-      "filters.ts lines 9–15 have a blue left edge and L-numbers from rules.ts in the old-number column",
+      "filters.ts lines 9–16 have a blue left edge and L-numbers from rules.ts in the old-number column",
       "Unchanged moved lines are dimmed, not green; the edited line shows its new words in amber and the old ones struck through after it",
-      "The merged-in labels.ts lines below carry a purple edge, with '← labels.ts merged in at line 18' under the header",
+      "The merged-in labels.ts lines below carry a purple edge, with '← labels.ts merged in at line 17' under the header",
     ],
   });
 });
 
 test("move-aware diff: line history", async ({ page }) => {
-  await openWorkspace(page, ALERTING);
+  await openWorkspace(page, CACHE);
   await openTab(page, "Changes");
+  await workingCopyOnly(page);
   await settle(page, 1500);
   await reveal(page, "filters.ts", "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5");
   await page
@@ -245,6 +260,7 @@ test("move-aware diff: line history", async ({ page }) => {
   await page.keyboard.up("Shift");
   await settle(page, 2500);
   await expect(page.getByRole("region", { name: "Line history" })).toBeVisible();
+  await expect(page.getByText("Step 3 of 3")).toBeVisible();
   await capture(page, {
     name: "21-move-aware-07-history-latest",
     title: "Line history of a picked range, newest step",
@@ -254,8 +270,9 @@ test("move-aware diff: line history", async ({ page }) => {
       "The step list shows the two commits and the working copy, the current one highlighted",
     ],
   });
-  await page.getByRole("button", { name: "Previous step" }).click();
+  await page.getByRole("button", { name: "Previous step", exact: true }).click();
   await settle(page, 500);
+  await expect(page.getByText("Step 2 of 3")).toBeVisible();
   await capture(page, {
     name: "21-move-aware-08-history-edited",
     title: "Line history: the commit that edited the lines",

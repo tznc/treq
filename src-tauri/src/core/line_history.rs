@@ -1,7 +1,8 @@
 //! The history of lines picked in the Changes tab across the workspace's
 //! stack: each commit's tree, oldest first, after the code before it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use treq_hunk_trace::align::AlignOptions;
 use treq_hunk_trace::history::{history, History, Snapshot};
@@ -26,18 +27,15 @@ pub fn line_history(
   let mut stack: Vec<&jj::JjLogCommit> = log
     .commits
     .iter()
-    .filter(|c| !c.on_target_only && !c.is_immutable)
+    .filter(|c| !c.on_target_only && !c.is_immutable && !c.is_working_copy)
     .take(MAX_COMMITS)
     .collect();
   stack.reverse();
-  let Some(oldest) = stack.first() else {
-    return Ok(History {
-      before: None,
-      entries: vec![],
-    });
-  };
-  // Lines move only between files a commit touched, and the picked one.
+  // Lines move only between files a commit or the working copy touched,
+  // and the picked one.
   let mut files: BTreeSet<String> = BTreeSet::from([path.to_string()]);
+  let changed = crate::core::changes::list_changed_files(repo_path, workspace_id)?;
+  files.extend(changed.into_iter().map(|f| f.path));
   for commit in &stack {
     let diff = jj::jj_get_commit_diff(&dir, &commit.commit_id, "git").map_err(|e| e.to_string())?;
     files.extend(diff.hunks_by_file.into_iter().map(|f| f.path));
@@ -46,9 +44,15 @@ pub fn line_history(
   let read = |revision: &str| {
     jj::jj_file_texts_at_revision(&dir, revision, &files).map_err(|e| e.to_string())
   };
+  // The code before the stack: the parent of its oldest commit, or of the
+  // working copy when nothing is committed yet.
+  let base = match stack.first() {
+    Some(oldest) => format!("{}-", oldest.commit_id),
+    None => "@-".to_string(),
+  };
   let mut snapshots = vec![Snapshot {
     title: "Before the stack".into(),
-    tree: read(&format!("{}-", oldest.commit_id))?,
+    tree: read(&base)?,
   }];
   for commit in &stack {
     snapshots.push(Snapshot {
@@ -56,6 +60,11 @@ pub fn line_history(
       tree: read(&commit.commit_id)?,
     });
   }
+  // The working copy as it is on disk, saved or not.
+  snapshots.push(Snapshot {
+    title: "Working copy".into(),
+    tree: read_disk(&dir, &files),
+  });
   Ok(history(
     path,
     start,
@@ -65,11 +74,21 @@ pub fn line_history(
   ))
 }
 
+/// The files that exist on disk under `dir`, by path.
+fn read_disk(dir: &str, files: &[String]) -> BTreeMap<String, Vec<String>> {
+  files
+    .iter()
+    .filter_map(|f| {
+      let text = std::fs::read_to_string(Path::new(dir).join(f)).ok()?;
+      Some((f.clone(), text.lines().map(str::to_string).collect()))
+    })
+    .collect()
+}
+
 /// A commit's first description line, or what stands for it.
 fn title(commit: &jj::JjLogCommit) -> String {
   match commit.description.lines().next().map(str::trim) {
     Some(line) if !line.is_empty() => line.to_string(),
-    _ if commit.is_working_copy => "Working copy".into(),
     _ => format!("{} (no description)", commit.short_id),
   }
 }

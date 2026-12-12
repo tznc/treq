@@ -390,12 +390,12 @@ pub(super) fn line_diff(old: &[String], new: &[String]) -> Vec<(char, String)> {
     if i < n && j < m && old[i] == new[j] {
       out.push((' ', new[j].clone()));
       (i, j) = (i + 1, j + 1);
-    } else if j < m && (i == n || lcs[i][j + 1] >= lcs[i + 1][j]) {
-      out.push(('+', new[j].clone()));
-      j += 1;
-    } else {
+    } else if i < n && (j == m || lcs[i + 1][j] >= lcs[i][j + 1]) {
       out.push(('-', old[i].clone()));
       i += 1;
+    } else {
+      out.push(('+', new[j].clone()));
+      j += 1;
     }
   }
   out
@@ -410,10 +410,10 @@ mod tests {
   }
 
   #[test]
-  fn line_diff_keeps_common_lines_and_marks_the_rest() {
+  fn line_diff_removes_before_it_adds() {
     let diff = line_diff(&v(&["a", "b", "c"]), &v(&["a", "B", "c", "d"]));
     let signs: String = diff.iter().map(|(s, _)| *s).collect();
-    assert_eq!(signs, " +- +");
+    assert_eq!(signs, " -+ +");
   }
 
   #[test]

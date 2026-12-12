@@ -75,6 +75,12 @@ pub fn history(
     .get(start.saturating_sub(1)..end)
     .unwrap_or_default()
     .to_vec();
+  if lines.is_empty() {
+    return History {
+      before: None,
+      entries: vec![],
+    };
+  }
   let current = Place {
     path: path.to_string(),
     start,
@@ -222,6 +228,22 @@ mod tests {
     assert_eq!(
       changes(&h),
       vec![("#1 merge", Change::MergedFrom("labels.rs".into()))]
+    );
+  }
+
+  #[test]
+  fn history_of_lines_past_the_end_is_empty() {
+    let snapshots = [
+      snap("base", &[("lib.rs", "use x;")]),
+      snap("#1", &[("lib.rs", "use x;")]),
+    ];
+    let h = history("lib.rs", 10, 14, &snapshots, &AlignOptions::default());
+    assert_eq!(
+      h,
+      History {
+        before: None,
+        entries: vec![]
+      }
     );
   }
 

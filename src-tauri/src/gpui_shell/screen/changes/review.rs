@@ -1227,7 +1227,7 @@ impl ChangesView {
       .filter(|t| t.path == path)
       .and_then(|t| selected_range(hunks, t.anchor, t.head, (h, l)))
       .filter(|r| !text_row && !r.is_empty());
-    let moved_marks: Vec<Range<usize>> = edit.iter().map(|(r, _)| r.clone()).collect();
+    let moved_mark = edit.as_ref().map(|(r, _)| r.clone());
     let struck = edit.map(|(_, was)| was).filter(|w| !w.trim().is_empty());
     // Lines that arrived unchanged need no reading again.
     let settled = arrival.as_ref().is_some_and(|a| a.was.is_none());
@@ -1235,7 +1235,7 @@ impl ChangesView {
       .map(|r| (r, p.selected()))
       .into_iter()
       .chain(match arrival {
-        Some(_) => moved_marks
+        Some(_) => moved_mark
           .into_iter()
           .map(|r| (r, p.warning.opacity(0.35)))
           .collect::<Vec<_>>(),
@@ -2598,6 +2598,8 @@ pub(super) fn row_fill(
 /// `now` and the text they replaced.
 pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
   let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+  let head = |i: usize| now.get(..i).unwrap_or("");
+  let rest = |i: usize| now.get(i..).unwrap_or("");
   let mut start = was
     .char_indices()
     .zip(now.chars())
@@ -2605,10 +2607,10 @@ pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
     .map_or(was.len().min(now.len()), |((i, _), _)| i);
   // Back to the start of the word the difference is in.
   while start > 0
-    && now[..start].chars().next_back().is_some_and(word)
-    && now[start..].chars().next().is_some_and(word)
+    && head(start).chars().next_back().is_some_and(word)
+    && rest(start).chars().next().is_some_and(word)
   {
-    start -= now[..start].chars().next_back().map_or(1, char::len_utf8);
+    start -= head(start).chars().next_back().map_or(1, char::len_utf8);
   }
   let common_tail = was
     .chars()
@@ -2621,20 +2623,17 @@ pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
   // Forward to the end of the word the difference is in.
   while tail > 0
     && now.len() - tail > start
-    && now[now.len() - tail..].chars().next().is_some_and(word)
-    && now[..now.len() - tail]
-      .chars()
-      .next_back()
-      .is_some_and(word)
+    && rest(now.len() - tail).chars().next().is_some_and(word)
+    && head(now.len() - tail).chars().next_back().is_some_and(word)
   {
-    tail -= now[now.len() - tail..]
+    tail -= rest(now.len() - tail)
       .chars()
       .next()
       .map_or(1, char::len_utf8);
   }
   (
     start..now.len() - tail,
-    was[start..was.len() - tail].to_string(),
+    was.get(start..was.len() - tail).unwrap_or("").to_string(),
   )
 }
 
