@@ -2,3 +2,4 @@
 //! of changes, tolerating small edits on the way.
 
 pub mod align;
+pub mod trace;
