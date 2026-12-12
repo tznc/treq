@@ -60,3 +60,39 @@ export function decideResize(p: {
   if (p.preflight?.requires_ack && !p.ack) return { kind: "needs_ack" };
   return { kind: "migrate" };
 }
+
+/** A user may start one resize per instance this often. */
+export const RESIZE_INTERVAL_MIN = 10;
+/**
+ * Stopped source machines an instance may keep for reverse cutover (24 h,
+ * operator-controls.ts) before another resize is refused: treq pays for them.
+ */
+export const MAX_RETIRING_PLACEMENTS = 2;
+
+/** 429 when the last resize was too recent or too many old machines remain, else null. */
+export function resizeThrottle(p: { lastResizeAt: Date | null; retiring: number; now: Date }): {
+  status: 429;
+  body: { error: string; code: string; retry_after_sec?: number };
+} | null {
+  const waitMs = p.lastResizeAt ? p.lastResizeAt.getTime() + RESIZE_INTERVAL_MIN * 60_000 - p.now.getTime() : 0;
+  if (waitMs > 0) {
+    return {
+      status: 429,
+      body: {
+        error: `You can change the size once every ${RESIZE_INTERVAL_MIN} minutes`,
+        code: "resize_rate_limited",
+        retry_after_sec: Math.ceil(waitMs / 1000),
+      },
+    };
+  }
+  if (p.retiring >= MAX_RETIRING_PLACEMENTS) {
+    return {
+      status: 429,
+      body: {
+        error: "Earlier sizes are still kept for undo. Try again once they are removed, within a day.",
+        code: "resize_limit_reached",
+      },
+    };
+  }
+  return null;
+}
