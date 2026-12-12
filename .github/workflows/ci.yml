@@ -73,6 +73,7 @@ jobs:
               - "scripts/**"
               - "test/**"
               - "supabase/functions/**"
+              - "supabase/cloudflare-sandbox-bridge/**"
               - "package.json"
               - "package-lock.json"
               - "tsconfig.json"
@@ -152,6 +153,14 @@ jobs:
       - name: test:functions
         if: ${{ !cancelled() && env.JS == 'true' }}
         run: npm run test:functions
+
+      # The committed bridge bundle is minified: rebuild it from the reviewed
+      # source and fail if it differs.
+      - name: check:cloudflare-bridge
+        if: ${{ !cancelled() && env.JS == 'true' }}
+        run: |
+          bash scripts/build-cloudflare-bridge.sh
+          git diff --exit-code supabase/functions/_shared/remote/cloudflare-bridge.generated.ts
 
       # The Supabase-side unit tests (billing, Linear proxy).
       # They share this job's npm ci instead of paying for their own runner.

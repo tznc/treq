@@ -46,12 +46,8 @@ src-tauri/gen/
 
 # Code Signing Certificates (for local notarization)
 # Never commit production credentials or certificates
-/certs/*.p12
-/certs/*.cer
-/certs/*.p8
-/certs/.env.prod
-
-!/certs/.env
+/certs/*
+!/certs/.env.example
 
 # Working copies of marketing recaptures. Only the README hero
 # (assets/screenshots/code.png) is committed. The landing images are generated
