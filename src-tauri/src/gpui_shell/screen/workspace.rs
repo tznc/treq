@@ -1938,9 +1938,9 @@ fn archives(action: &ScreenAction) -> bool {
   matches!(action, ScreenAction::Press { id } if id == "workspace.archive")
 }
 
-/// The header's actions the Code tab's stack card presses.
+/// The header's actions the Code tab's stack card and setup alert press.
 fn header_press(action: &ScreenAction) -> bool {
-  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr" | "workspace.push"))
+  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr" | "workspace.push" | "workspace.checksTrust"))
 }
 
 fn launches(action: &ScreenAction) -> bool {

@@ -606,6 +606,32 @@ fn code_tab_offers_no_setup_logs_without_the_logs_preview(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn code_tab_offers_to_trust_the_repo_when_the_setup_script_was_skipped(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    setup_status: Some(setup_status("skipped")),
+    logs_preview: true,
+    ..code_host()
+  };
+  let (mut h, host) = workspace_harness(cx, host, code_route());
+  let screen = h.rendered();
+  let user = screen.user();
+  let regex = gpui_testing_library::TextMatch::regex;
+  user.click(&screen.get_by_role(by::role(Role::Button).name(regex("^Alerts"))));
+  expect(screen.get_by_role(by::role(Role::Alert).name(regex("setup script skipped"))))
+    .to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("View logs"))
+    .is_none());
+  user.click(&screen.get_by_role(by::role(Role::Button).name("Trust repository")));
+  h.cx.run_until_parked();
+  assert!(
+    host.calls().contains(&"trust /repo".to_string()),
+    "{:?}",
+    host.calls()
+  );
+}
+
+#[gpui::test]
 fn code_tab_reruns_the_setup_script(cx: &mut TestAppContext) {
   let host = FakeHost {
     setup_status: Some(setup_status("passed")),

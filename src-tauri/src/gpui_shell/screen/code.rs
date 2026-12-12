@@ -1674,9 +1674,31 @@ impl CodeView {
         "Checks run once it finishes.",
       ),
       "failed" => ("Workspace setup script failed", "Checks can still run."),
+      "skipped" => (
+        "Workspace setup script skipped",
+        "Treq runs it only in a repository you trust. Trust this one, then re-run it.",
+      ),
       _ => ("Workspace setup script passed", "Checks can run."),
     };
-    let logs = (self.logs_enabled && run_id.is_some()).then(|| {
+    let trust = (status == "skipped").then(|| {
+      let react = self.react.clone();
+      Button::new("code-setup-trust", p)
+        .variant(Variant::Outline)
+        .size(Size::Sm)
+        .label("Trust repository")
+        .on_click(move |_, _, cx| {
+          let react = react.clone();
+          cx.defer(move |cx| {
+            react(
+              ScreenAction::Press {
+                id: "workspace.checksTrust".into(),
+              },
+              cx,
+            )
+          });
+        })
+    });
+    let logs = (self.logs_enabled && run_id.is_some() && status != "skipped").then(|| {
       let react = self.react.clone();
       Button::new("code-setup-logs", p)
         .variant(Variant::Ghost)
@@ -1698,6 +1720,7 @@ impl CodeView {
     ui::Alert::new("code-setup", title, p)
       .severity(severity)
       .message(message)
+      .actions(trust)
       .actions(logs)
       .action(
         Button::new("code-setup-rerun", p)
