@@ -251,6 +251,10 @@ jobs:
         working-directory: e2e/desktop
         run: npm run -s typecheck
 
+      - name: Unit-test the demo recorder
+        working-directory: e2e/desktop
+        run: node --test demo/track.test.ts
+
       - name: Run the e2e suite under Xvfb
         working-directory: e2e/desktop
         env:

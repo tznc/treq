@@ -8,32 +8,32 @@ import "./theme.ts";
 import { Agents } from "./scenes/Agents.tsx";
 import { End } from "./scenes/End.tsx";
 import { Facts } from "./scenes/Facts.tsx";
-import { ShotScene, type ShotSceneProps } from "./scenes/ShotScene.tsx";
+import { ClipScene, type ClipSceneProps } from "./scenes/ClipScene.tsx";
 import { Title } from "./scenes/Title.tsx";
 import { SCENES, TRANSITION } from "./timeline.ts";
+import type { Track } from "./track.ts";
 
-// On-screen copy for the screenshot scenes. Claims follow the README's
-// feature list; keep them in step when it changes.
-const COPY: Record<string, Omit<ShotSceneProps, "shots">> = {
-  app: { eyebrow: "stacking agent development environment", title: "Every agent, side by side.", mute: "Each in a real terminal.", layout: "single" },
-  isolation: { eyebrow: "workspaces", title: "One checkout per agent.", mute: "No agent touches another's files.", layout: "pair", hue: 1 },
-  stack: { eyebrow: "stacks", title: "Stack workspaces.", mute: "Treq rebases them when main moves.", layout: "tall", toast: "Rebased 2 workspaces onto main", hue: 2 },
-  spawn: { eyebrow: "treq agent", title: "Agents spawn agents.", mute: "Each into its own workspace.", layout: "tall", hue: 3 },
-  review: { eyebrow: "review", title: "Review diffs locally.", mute: "Send line comments to the agent.", layout: "swap" },
-  conflicts: { eyebrow: "conflicts", title: "Hand conflicts to an agent.", mute: "As a new commit, or in place.", layout: "swap", hue: 1 },
-  reshape: { eyebrow: "move changes", title: "Reshape work with a prompt.", mute: "Move changes. Break up a workspace.", layout: "pair", hue: 2 },
-  github: { eyebrow: "github", title: "Issues and PRs in the app.", mute: "Start an agent from an issue.", layout: "swap", hue: 3 },
-  send: { eyebrow: "treq send", title: "Agents send artifacts back.", mute: "Review them where you work.", layout: "swap" },
+// On-screen copy for the clip scenes. Claims follow the README's feature
+// list; keep them in step when it changes.
+const COPY: Record<string, ClipSceneProps> = {
+  agent: { eyebrow: "any agent cli", title: "Start an agent from a prompt.", mute: "In a real terminal." },
+  isolation: { eyebrow: "workspaces", title: "One checkout per agent.", mute: "Nothing leaks across.", hue: 1 },
+  stack: { eyebrow: "stacks", title: "Stack workspaces.", mute: "Rebased when main moves.", hue: 2 },
+  review: { eyebrow: "review", title: "Review diffs locally.", mute: "Comment for the agent.", hue: 3 },
+  conflicts: { eyebrow: "conflicts", title: "Hand conflicts to an agent.", mute: "As a new commit.", hue: 1 },
+  github: { eyebrow: "github", title: "Issues and PRs in the app.", mute: "No tab switching.", hue: 2 },
+  send: { eyebrow: "treq send", title: "Agents send artifacts back.", mute: "Open them inline." },
 };
 
-function render(id: string, shots: string[]): ReactNode {
+function render(id: string, tracks: Record<string, Track>): ReactNode {
   if (id === "agents") return <Agents />;
   if (id === "title") return <Title />;
   if (id === "facts") return <Facts />;
   if (id === "end") return <End />;
   const copy = COPY[id];
-  if (!copy) throw new Error(`no copy for scene ${id}`);
-  return <ShotScene {...copy} shots={shots} />;
+  const track = tracks[id];
+  if (!copy || !track) throw new Error(`no copy or track for scene ${id}`);
+  return <ClipScene {...copy} clip={id} track={track} />;
 }
 
 // Cuts cycle through fast slides and wipes, eased hard for a whip feel.
@@ -48,7 +48,9 @@ const CUTS: TransitionPresentation<any>[] = [
   fade(),
 ];
 
-export function Demo() {
+export type DemoProps = { tracks: Record<string, Track> };
+
+export function Demo({ tracks }: DemoProps) {
   return (
     <TransitionSeries>
       {SCENES.flatMap((scene, i) => [
@@ -56,7 +58,7 @@ export function Demo() {
           ? [<TransitionSeries.Transition key={`cut-${scene.id}`} presentation={CUTS[i % CUTS.length]!} timing={timing} />]
           : []),
         <TransitionSeries.Sequence key={scene.id} durationInFrames={scene.frames}>
-          {render(scene.id, scene.shots)}
+          {render(scene.id, tracks)}
         </TransitionSeries.Sequence>,
       ])}
     </TransitionSeries>
