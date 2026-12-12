@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, svg, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
   Context, Entity, FocusHandle, Hsla, KeyDownEvent, ListAlignment, ListState, MouseButton,
-  MouseDownEvent, Pixels, Role,
-  SharedString, StyleRefinement, Transformation, Window,
+  MouseDownEvent, Pixels, Role, SharedString, StyleRefinement, Transformation, Window,
 };
 
 use super::{
