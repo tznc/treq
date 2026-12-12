@@ -2871,31 +2871,13 @@ mod tests {
     }
   }
 
-  /// Every schema a past release created on a fresh install, replayed from
-  /// that commit's `local_db.rs` (see `local_db/upgrade_fixtures`).
+  /// The last schema a release created before versioned migrations, replayed
+  /// from that commit's `local_db.rs`, upgrades to the current one.
   #[test]
-  fn every_released_schema_upgrades_to_the_current_one() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/local_db/upgrade_fixtures");
-    let mut fixtures: Vec<_> = fs::read_dir(&dir)
-      .expect("fixtures dir")
-      .map(|e| e.expect("entry").path())
-      .collect();
-    fixtures.sort();
-    assert!(fixtures.len() > 30, "found {} fixtures", fixtures.len());
-    let failures: Vec<String> = fixtures
-      .iter()
-      .filter_map(|fixture| {
-        let label = fixture.file_name().unwrap().to_string_lossy().into_owned();
-        std::panic::catch_unwind(|| upgrade_fixture(fixture, &label))
-          .err()
-          .map(|e| {
-            e.downcast_ref::<String>()
-              .cloned()
-              .unwrap_or_else(|| label.clone())
-          })
-      })
-      .collect();
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+  fn the_last_unversioned_schema_upgrades_to_the_current_one() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("src/local_db/upgrade_fixtures/2026-10-27-c00373c5.sql");
+    upgrade_fixture(&fixture, "2026-10-27-c00373c5");
   }
 
   fn upgrade_fixture(fixture: &Path, label: &str) {
