@@ -1006,3 +1006,59 @@ fn linear_without_pro_offers_manage_account(cx: &mut TestAppContext) {
     }]
   );
 }
+
+/// Heap allocations and time per frame of 1,000 issues (ten pages), in the
+/// list and on the board: `cargo test --lib linear_issues_perf -- --ignored
+/// --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark"]
+fn linear_issues_perf(cx: &mut TestAppContext) {
+  use super::changes_large::{frame, report};
+  let states = [
+    ("Backlog", "backlog"),
+    ("Todo", "unstarted"),
+    ("In Progress", "started"),
+    ("In Review", "started"),
+    ("Done", "completed"),
+  ];
+  let mut host = linear_host();
+  host.linear.issues = (0..1000)
+    .map(|i| {
+      let who = user(&format!("u{}", i % 12), &format!("User {}", i % 12));
+      let mut issue = issue(&i.to_string(), states[i % 5], Some(who));
+      issue.labels = vec![format!("label-{}", i % 9), "bug".into()];
+      issue.priority = (i % 5) as i32;
+      issue
+    })
+    .collect();
+  let (mut h, _) = linear_harness(cx, host);
+  let measure = |h: &mut Harness, label: &str| {
+    let mut samples: Vec<(usize, usize)> = (0..15)
+      .map(|_| {
+        h.cx.run_until_parked();
+        let before = super::allocs::counts();
+        frame(h);
+        let after = super::allocs::counts();
+        (after.0 - before.0, after.1 - before.1)
+      })
+      .collect();
+    samples.sort();
+    let (n, bytes) = samples[7];
+    println!(
+      "{label:<28} allocs/frame={n:>7}  KiB/frame={:>8.1}",
+      bytes as f64 / 1024.
+    );
+    let mut times: Vec<_> = (0..15).map(|_| frame(h)).collect();
+    report(label, &mut times);
+  };
+  measure(&mut h, "1000 issues, list");
+  h.screen.update(&mut h.cx, |screen, cx| {
+    let view = screen.linear.clone().expect("linear view");
+    view.update(cx, |view, cx| {
+      view.mode = crate::gpui_shell::screen::linear::IssueMode::Kanban;
+      cx.notify();
+    });
+  });
+  h.cx.run_until_parked();
+  measure(&mut h, "1000 issues, kanban");
+}
