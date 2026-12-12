@@ -118,7 +118,7 @@ struct FakeHost {
   /// diff (both committed and dirty); others read `working`'s hunks.
   working_hunks: Vec<crate::jj::JjFileDiff>,
   /// What `line_history` returns.
-  history: Option<treq_hunk_trace::history::History>,
+  line_history: Option<treq_hunk_trace::history::History>,
   /// The files kept as viewed, with their diff hashes.
   viewed: Vec<(String, String)>,
   /// The token hunk reads report instead of the diff's: the disk moved on
@@ -1003,7 +1003,10 @@ impl changes_data::ChangesHost for FakeHost {
     end: usize,
   ) -> Result<treq_hunk_trace::history::History, String> {
     self.record(format!("line history {path}:{start}-{end}"));
-    self.history.clone().ok_or_else(|| "no history".to_string())
+    self
+      .line_history
+      .clone()
+      .ok_or_else(|| "no history".to_string())
   }
 
   fn move_aware_diff(&self) -> bool {

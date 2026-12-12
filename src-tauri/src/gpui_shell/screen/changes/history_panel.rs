@@ -2,7 +2,7 @@
 //! diff: pick a line, or shift-click a range, and step through what each
 //! commit of the stack did to those lines.
 
-use gpui_kit::base::TestSupportExt as _;
+use gpui::AnyElement;
 use treq_hunk_trace::history::{Change, History, Place};
 use treq_ui::SelectorExt as _;
 
@@ -249,6 +249,7 @@ impl ChangesView {
           .variant(Variant::Outline)
           .size(Size::Sm)
           .label("Previous step")
+          .aria_label("Compare with the previous step")
           .pressed(!panel.against_base)
           .on_click(cx.listener(|view, _, _, cx| view.compare_base(false, cx))),
       )
@@ -257,6 +258,7 @@ impl ChangesView {
           .variant(Variant::Outline)
           .size(Size::Sm)
           .label("Before the stack")
+          .aria_label("Compare with the code before the stack")
           .pressed(panel.against_base)
           .on_click(cx.listener(|view, _, _, cx| view.compare_base(true, cx))),
       );

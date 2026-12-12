@@ -262,7 +262,7 @@ test("move-aware diff: line history", async ({ page }) => {
       "The diff shows includes → startsWith as one removed and one added line",
     ],
   });
-  await page.getByRole("button", { name: "Before the stack" }).click();
+  await page.getByRole("button", { name: "Compare with the code before the stack" }).click();
   await settle(page, 500);
   await capture(page, {
     name: "21-move-aware-09-history-before-stack",

@@ -172,7 +172,11 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
     gpui::Role::Button,
     "Whole file merged into filters.rs lines 21 to 25"
   ));
-  assert!(h.rendered().query_by_text("merged in at line 21").is_some());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "labels.rs merged in at line 21"
+  ));
   assert!(shows(
     &mut h,
     gpui::Role::Button,
@@ -244,7 +248,7 @@ fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
 #[gpui::test]
 fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
   let mut host = moves_host(true);
-  host.history = Some(history_fixture());
+  host.line_history = Some(history_fixture());
   let (mut h, host) = workspace_harness(cx, host, changes_route());
   assert!(!shows(&mut h, gpui::Role::Region, "Line history"));
   click(
@@ -275,7 +279,7 @@ fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_history_panel_with_the_preview_off(cx: &mut TestAppContext) {
   let mut host = moves_host(false);
-  host.history = Some(history_fixture());
+  host.line_history = Some(history_fixture());
   let (mut h, _) = workspace_harness(cx, host, changes_route());
   click(&mut h, gpui::Role::Button, "Line 3 of filters.rs", false);
   assert!(!shows(&mut h, gpui::Role::Region, "Line history"));

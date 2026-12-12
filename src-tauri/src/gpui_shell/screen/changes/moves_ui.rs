@@ -2,10 +2,10 @@
 //! file's lines went, the files a file was split into, and the files
 //! merged into it.
 
-use gpui_kit::base::TestSupportExt as _;
 use treq_ui::SelectorExt as _;
 
 use super::*;
+use crate::gpui_shell::screen::changes_data::line_counts;
 use crate::gpui_shell::screen::changes_moves::{Departure, How};
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
 
@@ -46,9 +46,15 @@ impl ChangesView {
     }
     for (from, start) in moves.merged_in(&path) {
       let muted = p.muted_foreground;
+      let (merged, to) = (p.pr_merged, path.clone());
       notes.push(
         div()
           .selector(SharedString::from(format!("merged-in-{path}-{from}")))
+          .role(gpui::Role::Button)
+          .aria_label(format!("{from} merged in at line {start}"))
+          .cursor_pointer()
+          .hover(move |s| s.bg(merged.opacity(0.16)))
+          .on_click(cx.listener(move |view, _, _, cx| view.go_to_new_line(&to, start, cx)))
           .flex()
           .items_center()
           .gap_2()
@@ -65,6 +71,7 @@ impl ChangesView {
               .text_color(muted)
               .child(format!("merged in at line {start}")),
           )
+          .test_support()
           .into_any_element(),
       );
     }
@@ -110,7 +117,7 @@ impl ChangesView {
       let items: Vec<gpui::AnyElement> = into
         .iter()
         .map(|(to, n, start)| {
-          let (to, start) = (to.clone(), *start);
+          let (to, start, shown) = (to.clone(), *start, to.clone());
           let lines = if *n == 1 { "line" } else { "lines" };
           div()
             .selector(SharedString::from(format!("split-file-{path}-{to}")))
@@ -128,7 +135,7 @@ impl ChangesView {
               view.split_open = None;
               view.go_to_new_line(&to, start, cx);
             }))
-            .child(div().flex_1().map(ui::mono).child(to.clone()))
+            .child(div().flex_1().map(ui::mono).child(shown))
             .child(
               div()
                 .text_color(p.muted_foreground)

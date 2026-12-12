@@ -57,7 +57,7 @@ pub(super) struct Card {
   /// Hunks of a branch diff already committed, by index.
   settled: HashSet<usize>,
   regions: Vec<Conflict>,
-  prepared: Option<Rc<Prepared>>,
+  pub(super) prepared: Option<Rc<Prepared>>,
 }
 
 /// One row of the list, by card index.
@@ -99,10 +99,10 @@ impl Row {
 }
 
 /// Line numbers and character marks of one file's hunks.
-struct Prepared {
+pub(super) struct Prepared {
   /// The hunks these were derived from; a reload swaps the `Arc`.
   source: Option<Arc<Vec<JjDiffHunk>>>,
-  numbers: Vec<Vec<(Option<u32>, Option<u32>)>>,
+  pub(super) numbers: Vec<Vec<(Option<u32>, Option<u32>)>>,
   changed: Vec<HashMap<usize, Vec<Range<usize>>>>,
   spans: highlight::FileSpans,
 }
