@@ -15,7 +15,7 @@ import {
   SSH_PRINCIPALS_FILE,
 } from "../_shared/remote/ssh-vm-config.ts";
 import { provisionManagedSshd } from "../_shared/remote/managed-sshd.ts";
-import { fakeProvider } from "./helpers/remote_fakes.ts";
+import { defined, fakeProvider } from "./helpers/remote_fakes.ts";
 
 const INSTANCE = "0b9f5a3e-6f2c-4d1e-9a7b-3c2d1e0f9a8b";
 
@@ -39,7 +39,7 @@ async function certificate() {
     validAfter: new Date(0),
     validBefore: new Date(60_000),
   });
-  const reader = new SshReader(base64Decode(issued.certificateLine.split(" ")[1]!));
+  const reader = new SshReader(base64Decode(defined(issued.certificateLine.split(" ")[1])));
   reader.readString(); // type
   reader.readString(); // nonce
   reader.readString(); // pk
@@ -74,7 +74,7 @@ Deno.test("sshd takes only the instance's principal once the principals file is 
 Deno.test("the principals file holds the instance id, passed as an argument", () => {
   const [shell, flag, script, name, principal] = installPrincipalsCommand(INSTANCE);
   assertEquals([shell, flag, name, principal], ["/bin/sh", "-c", "treq-ssh-principals", INSTANCE]);
-  assert(!script!.includes(INSTANCE));
+  assert(!defined(script).includes(INSTANCE));
   assertThrows(() => installPrincipalsCommand("x\nAuthorizedKeysFile /tmp"));
 });
 
