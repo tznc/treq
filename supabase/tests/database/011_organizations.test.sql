@@ -70,6 +70,9 @@ select table_privs_are('public', 'organization_members', 'anon', array[]::text[]
   'anon has no privileges on organization_members');
 
 -- ── Create ────────────────────────────────────────────────────────────────
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 

@@ -54,6 +54,18 @@ export async function createTestUser(opts?: {
   return { user: data.user, email, password };
 }
 
+/** Lets the user create organizations (profiles.can_own_team, 089). */
+export async function allowTeamOwner(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<void> {
+  const { error } = await admin
+    .from("profiles")
+    .update({ can_own_team: true })
+    .eq("id", userId);
+  if (error) throw new Error(`allowTeamOwner failed: ${error.message}`);
+}
+
 /** Hard-delete a user (cascades profile + desktop tokens via FK). */
 export async function deleteTestUser(
   admin: SupabaseClient,

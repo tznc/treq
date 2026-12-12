@@ -51,6 +51,9 @@ select trigger_is('auth', 'users', 'on_auth_user_deleted_organizations',
   'treq_internal', 'organizations_on_account_delete',
   'deleting an account runs the organization hand-over');
 
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 

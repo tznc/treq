@@ -18,6 +18,9 @@ select is(
       or has_function_privilege('authenticated', f, 'execute')),
   0, 'no client role can set a role');
 
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
