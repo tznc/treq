@@ -103,6 +103,53 @@ fn setup_large_log(history: usize, own: usize) -> (TestRepo, i64) {
   (repo, workspace.id)
 }
 
+/// The home checkout on `feature`, which forked from the default branch
+/// after `history` commits; each side has 5 commits since. A workspace with
+/// 5 commits forked there too; returns its directory.
+fn setup_home_diverged(history: usize) -> (TestRepo, String) {
+  let repo = TestRepo::new().expect("failed to init test repo");
+  let default_branch = repo.default_branch().to_string();
+  for index in 0..history {
+    repo
+      .commit_file(
+        &format!("src/history_{}.rs", index % 50),
+        &format!("pub const VALUE: usize = {index};\n"),
+        &format!("History {index}"),
+      )
+      .expect("failed to commit history");
+  }
+  let workspace = repo
+    .create_workspace_simple("feat-bench-fork")
+    .expect("failed to create workspace");
+  let workspace_dir = repo.workspace_full_path(&workspace);
+  for index in 0..5 {
+    TestRepo::write_workspace_file(&workspace_dir, &format!("own_{index}.rs"), "own\n")
+      .expect("failed to edit workspace file");
+    treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Own")
+      .expect("failed to commit workspace edit");
+  }
+  TestRepo::run_git(&repo.repo_path, &["checkout", "-b", "feature"]).expect("branch feature");
+  for index in 0..5 {
+    repo
+      .commit_file(&format!("feature_{index}.rs"), "feature\n", "Feature")
+      .expect("failed to commit feature");
+  }
+  TestRepo::run_git(&repo.repo_path, &["checkout", &default_branch]).expect("checkout main");
+  for index in 0..5 {
+    repo
+      .commit_file(&format!("main_{index}.rs"), "main\n", "Main")
+      .expect("failed to commit main");
+  }
+  TestRepo::run_git(&repo.repo_path, &["checkout", "feature"]).expect("checkout feature");
+  let app_dir: PathBuf = repo.temp_dir.path().join("app-data");
+  fs::create_dir_all(&app_dir).expect("failed to create benchmark app dir");
+  std::env::set_var("TREQ_APP_DATA_DIR", app_dir.to_string_lossy().to_string());
+  let db =
+    treq_lib::db::Database::new(app_dir.join("treq.db")).expect("failed to open benchmark app db");
+  db.init().expect("failed to initialize benchmark app db");
+  (repo, workspace_dir)
+}
+
 fn list(repo: &TestRepo, workspace_id: i64) {
   treq_lib::core::list_commits(
     std::hint::black_box(&repo.repo_path),
@@ -151,5 +198,41 @@ fn bench_commits_log(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_commits_log);
+/// Reads that find where the home checkout's branch forked from the
+/// default branch, over a long shared history.
+fn bench_home_fork_point(c: &mut Criterion) {
+  let mut group = c.benchmark_group("home_fork_point");
+  group.sample_size(10);
+  for history in [2000, 10000] {
+    let (repo, workspace_dir) = setup_home_diverged(history);
+    let default_branch = repo.default_branch().to_string();
+    let log = treq_lib::core::list_commits(&repo.repo_path, None, false, None, Some(20))
+      .expect("list_commits failed");
+    assert!(log.merge_base_id.is_some(), "the fork point is found");
+    let committed = treq_lib::jj::jj_get_committed_files(&workspace_dir, Some(&default_branch))
+      .expect("committed files failed");
+    assert_eq!(committed.len(), 5, "the workspace's own files");
+    group.bench_function(format!("diverged_log_{history}"), |b| {
+      b.iter(|| {
+        treq_lib::core::list_commits(&repo.repo_path, None, false, None, Some(20))
+          .expect("list_commits failed")
+      });
+    });
+    group.bench_function(format!("dry_run_rebase_{history}"), |b| {
+      b.iter(|| {
+        treq_lib::jj::jj_dry_run_home_repo_rebase(&repo.repo_path, "feature", &default_branch)
+          .expect("dry run failed")
+      });
+    });
+    group.bench_function(format!("committed_files_{history}"), |b| {
+      b.iter(|| {
+        treq_lib::jj::jj_get_committed_files(&workspace_dir, Some(&default_branch))
+          .expect("committed files failed")
+      });
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(benches, bench_commits_log, bench_home_fork_point);
 criterion_main!(benches);
