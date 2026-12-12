@@ -335,6 +335,9 @@ pub struct SetupScript {
   pub can_run: bool,
   pub status: String,
   pub status_error: bool,
+  /// The saved script came from another device and waits for approval
+  /// before it runs at startup.
+  pub needs_approval: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -527,6 +530,7 @@ impl Setup {
       can_run,
       status,
       status_error,
+      needs_approval: self.status.as_ref().is_some_and(|s| !s.approved) && !unsaved,
     }
   }
 }
@@ -1575,6 +1579,14 @@ impl SettingsView {
     );
   }
 
+  fn approve_setup(&mut self, cx: &mut Context<Self>) {
+    self.spawn(
+      cx,
+      |host| (host.approve_setup_script(), host.setup_script()),
+      |view, (result, status), cx| view.set_setup_status(result.and(status), cx),
+    );
+  }
+
   fn run_setup(&mut self, cx: &mut Context<Self>) {
     if !self.setup.view().can_run {
       return;
@@ -1635,6 +1647,7 @@ impl SettingsView {
             (self.react)(ScreenAction::Press { id }, cx);
           }
           "app.setupScript.run" => self.run_setup(cx),
+          "app.setupScript.approve" => self.approve_setup(cx),
           "app.addProfile" => self.add_profile(cx),
           "app.saveMode" => self.save_mode(cx),
           "repo.reviewPrompt.tune" => self.tune_review_prompt(cx),
@@ -3086,6 +3099,22 @@ impl SettingsView {
             p,
             4.,
           ))
+          .when(setup.needs_approval, |el| {
+            el.child(
+              div().mt_3().child(
+                ui::Alert::new("settings-setup-approval", "This script came from another device", p)
+                  .severity(ui::Severity::Warning)
+                  .message("It won't run at startup until you approve it here. Read it first.")
+                  .action(
+                    Button::new("settings-setup-approve", p)
+                      .variant(Variant::Outline)
+                      .size(Size::Sm)
+                      .label("Approve script")
+                      .on_click(self.press("app.setupScript.approve")),
+                  ),
+              ),
+            )
+          })
           .child(
             div()
               .flex()

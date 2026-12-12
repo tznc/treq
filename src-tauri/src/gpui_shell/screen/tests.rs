@@ -62,6 +62,8 @@ struct FakeHost {
   /// What `.treq/config.yaml` sets.
   config: crate::repo_config::RepoConfig,
   setup_script: String,
+  /// The setup script came through sync and waits for approval here.
+  setup_unapproved: std::sync::atomic::AtomicBool,
   /// The skill registry, as `skill_catalog` returns it.
   skills: Vec<crate::core::skills::SkillCatalogSkillView>,
   /// Installed skills the registry no longer lists.
@@ -442,6 +444,9 @@ impl settings_data::SettingsHost for FakeHost {
       last_run_at: None,
       last_status: None,
       running: false,
+      approved: !self
+        .setup_unapproved
+        .load(std::sync::atomic::Ordering::SeqCst),
     })
   }
 
@@ -452,6 +457,14 @@ impl settings_data::SettingsHost for FakeHost {
 
   fn run_setup_script(&self) {
     self.record("run setup".into());
+  }
+
+  fn approve_setup_script(&self) -> Result<(), String> {
+    self.record("approve setup".into());
+    self
+      .setup_unapproved
+      .store(false, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<crate::repo_config::RepoConfig, String> {

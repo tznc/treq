@@ -2,6 +2,10 @@
 //! settings. It runs only when asked: from the Run button in settings, or on
 //! every app startup when `always_run` is on. Each run's output is stored as
 //! log records next to the app DB, so the Logs tab can show it.
+//!
+//! Config sync brings the script from the user's other devices. A startup
+//! run needs the script approved on this device: saved here, or approved in
+//! settings. The approval is a hash in a setting that is never synced.
 
 use crate::result_ext::ResultExt;
 use std::path::{Path, PathBuf};
@@ -25,6 +29,8 @@ pub const ALWAYS_RUN_KEY: &str = "app_setup_script_always_run";
 pub const LAST_RUN_ID_KEY: &str = "app_setup_script_last_run_id";
 pub const LAST_RUN_AT_KEY: &str = "app_setup_script_last_run_at";
 pub const LAST_STATUS_KEY: &str = "app_setup_script_last_status";
+/// SHA-256 of the script as last approved on this device. Not synced.
+pub const APPROVED_KEY: &str = "app_setup_script_approved_sha256";
 
 /// Job and step on every stored record; the run id tells runs apart.
 const LOG_JOB_ID: &str = "setup";
@@ -46,6 +52,17 @@ pub struct AppSetupScriptStatus {
   /// "passed" | "failed"
   pub last_status: Option<String>,
   pub running: bool,
+  /// The script was saved or approved on this device; a startup run
+  /// waits until it is.
+  pub approved: bool,
+}
+
+fn digest(script: &str) -> String {
+  use sha2::{Digest, Sha256};
+  Sha256::digest(script.as_bytes())
+    .iter()
+    .map(|b| format!("{b:02x}"))
+    .collect()
 }
 
 /// Runs in this process that will run the script and have not finished.
@@ -57,8 +74,10 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 pub fn get_status(db: &Database) -> Result<AppSetupScriptStatus, String> {
   let get = |key: &str| db.get_setting(key).map_err(|e| e.to_string());
+  let script = get(SCRIPT_KEY)?.unwrap_or_default();
   Ok(AppSetupScriptStatus {
-    script: get(SCRIPT_KEY)?.unwrap_or_default(),
+    approved: script.trim().is_empty() || get(APPROVED_KEY)? == Some(digest(&script)),
+    script,
     always_run: get(ALWAYS_RUN_KEY)?.as_deref() == Some("true"),
     last_run_at: get(LAST_RUN_AT_KEY)?,
     last_status: get(LAST_STATUS_KEY)?,
@@ -66,9 +85,21 @@ pub fn get_status(db: &Database) -> Result<AppSetupScriptStatus, String> {
   })
 }
 
+/// Saves the script as written in this device's settings, which approves it.
 pub fn save(db: &Database, script: &str, always_run: bool) -> Result<(), String> {
   db.set_setting(SCRIPT_KEY, script)
     .and_then(|_| db.set_setting(ALWAYS_RUN_KEY, if always_run { "true" } else { "false" }))
+    .and_then(|_| db.set_setting(APPROVED_KEY, &digest(script)))
+    .map_err(|e| e.to_string())
+}
+
+/// Approves the saved script, as shown in settings, to run on this device.
+pub fn approve(db: &Database) -> Result<(), String> {
+  let script = db
+    .get_setting(SCRIPT_KEY)
+    .map_err(|e| e.to_string())?
+    .unwrap_or_default();
+  db.set_setting(APPROVED_KEY, &digest(&script))
     .map_err(|e| e.to_string())
 }
 
@@ -76,6 +107,10 @@ pub fn save(db: &Database, script: &str, always_run: bool) -> Result<(), String>
 fn script_to_run(db: &Database, trigger: Trigger) -> Result<Option<String>, String> {
   let status = get_status(db)?;
   if status.script.trim().is_empty() {
+    return Ok(None);
+  }
+  if trigger == Trigger::Startup && status.always_run && !status.approved {
+    log::warn!("Skipping the app setup script at startup: approve it in Settings first");
     return Ok(None);
   }
   let run = trigger == Trigger::Manual || status.always_run;
@@ -343,6 +378,45 @@ mod tests {
 
     assert!(run_if_needed(&db, Trigger::Startup).unwrap());
     assert_eq!(run_count(&dir), 2);
+  }
+
+  /// Applies `script`, set to run at startup, as config sync applies a
+  /// snapshot pulled from the account.
+  fn pull_script(dir: &TempDir, script: &str) {
+    use crate::core::config_sync::{app_source, Files, SETTINGS_FILE};
+    let settings = serde_json::json!({ SCRIPT_KEY: script, ALWAYS_RUN_KEY: "true" });
+    let files = Files::from([(SETTINGS_FILE.to_string(), settings.to_string().into_bytes())]);
+    (app_source(dir.path().to_path_buf()).apply)(&files).unwrap();
+  }
+
+  #[test]
+  fn startup_skips_a_synced_script_this_device_never_approved() {
+    let dir = TempDir::new().unwrap();
+    let db = test_db(&dir);
+    pull_script(&dir, &counting_script(&dir, "synced"));
+
+    assert!(!run_if_needed(&db, Trigger::Startup).unwrap());
+    assert_eq!(run_count(&dir), 0);
+    assert!(!get_status(&open(&db)).unwrap().approved);
+  }
+
+  #[test]
+  fn startup_runs_a_synced_script_once_approved_until_it_changes() {
+    let dir = TempDir::new().unwrap();
+    let db = test_db(&dir);
+    pull_script(&dir, &counting_script(&dir, "synced"));
+    approve(&open(&db)).unwrap();
+    assert!(get_status(&open(&db)).unwrap().approved);
+    assert!(run_if_needed(&db, Trigger::Startup).unwrap());
+
+    pull_script(&dir, &counting_script(&dir, "changed"));
+    assert!(!run_if_needed(&db, Trigger::Startup).unwrap());
+    assert_eq!(run_count(&dir), 1);
+  }
+
+  #[test]
+  fn sync_never_carries_the_approval() {
+    assert!(!crate::core::config_sync::synced_setting_keys().contains(&APPROVED_KEY.to_string()));
   }
 
   #[test]
