@@ -3,6 +3,7 @@
 
 import { fetchWithTimeout } from "../http/fetch-with-timeout.ts";
 import type {
+  CreateInstanceParams,
   MachineExecResult,
   ManagedInstanceState,
   ProviderInstance,
@@ -83,6 +84,20 @@ export function providerInstance(
 /** A label or metadata value: lowercase, `[a-z0-9._-]`, at most 63 characters. */
 export function labelValue(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 63);
+}
+
+/**
+ * The Idempotency-Key sent to a vendor. Vendors replay a cached response to
+ * any request on the account with the same key, and one managed account
+ * serves every tenant, so the client's key is hashed with its owner and
+ * placement: two tenants never share a key, and a retry still repeats it.
+ */
+export async function vendorIdempotencyKey(
+  params: Pick<CreateInstanceParams, "ownerUserId" | "placementId" | "idempotencyKey">,
+): Promise<string> {
+  const input = JSON.stringify([params.ownerUserId, params.placementId ?? null, params.idempotencyKey]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input)));
+  return `treq-${[...digest].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** POSIX single-quote each argument so a shell string runs argv as given. */
