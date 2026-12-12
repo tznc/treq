@@ -1,9 +1,5 @@
 //! Code the Changes tab's diff moves between files or merges into another,
 //! line by line, so the diff can show where each line came from or went.
-#![allow(
-  dead_code,
-  reason = "the Changes screen draws these from the next change on"
-)]
 
 use std::collections::HashMap;
 
@@ -59,6 +55,8 @@ pub struct Moves {
   arrivals: HashMap<At, Arrival>,
   departed: HashMap<At, usize>,
   departures: Vec<(String, Departure)>,
+  /// Files whose lines went to several others, with each and how many.
+  splits: HashMap<String, Vec<(String, usize)>>,
 }
 
 impl Moves {
@@ -119,6 +117,11 @@ impl Moves {
       })
     };
     let mut moves = Moves::default();
+    for e in &traced.events {
+      if let FileEvent::Split { from, into } = e {
+        moves.splits.insert(from.clone(), into.clone());
+      }
+    }
     for m in traced.moves {
       let how = if merged(&m.from.path, &m.to.path) {
         How::Merged
@@ -170,6 +173,31 @@ impl Moves {
     Some(&self.departures[*i].1)
   }
 
+  /// Which run of removed lines a removed line went with, if elsewhere in
+  /// the diff: lines of one run share it.
+  pub fn run(&self, path: &str, hunk: usize, line: usize) -> Option<usize> {
+    self.departed.get(&(path.to_string(), hunk, line)).copied()
+  }
+
+  /// The files `path` was split into, with how many lines each took.
+  pub fn split_into(&self, path: &str) -> Option<&[(String, usize)]> {
+    self.splits.get(path).map(Vec::as_slice)
+  }
+
+  /// The files merged into `path`, each with where it starts there.
+  pub fn merged_in(&self, path: &str) -> Vec<(&str, u32)> {
+    let mut sources: Vec<(&str, u32)> = Vec::new();
+    for (from, d) in &self.departures {
+      if d.to == path && d.how == How::Merged {
+        match sources.iter_mut().find(|(f, _)| f == from) {
+          Some((_, start)) => *start = (*start).min(d.start),
+          None => sources.push((from, d.start)),
+        }
+      }
+    }
+    sources
+  }
+
   /// Every run of `path`'s removed lines that went elsewhere.
   pub fn departures_from<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Departure> {
     self
@@ -195,6 +223,71 @@ mod tests {
       conflict_style: Default::default(),
       conflict_regions: vec![],
     }
+  }
+
+  fn lines(prefix: &str, n: usize) -> String {
+    (0..n)
+      .map(|i| format!("pub fn {prefix}_{i}(value: u32) -> u32 {{ value * {i} + {i} }}"))
+      .collect::<Vec<_>>()
+      .join("\n")
+  }
+
+  #[test]
+  fn reads_a_split_into_every_file_that_took_lines() {
+    let (a, b, c) = (lines("alpha", 4), lines("beta", 4), lines("gamma", 4));
+    let old = [hunk("@@ -1,12 +0,0 @@", '-', &format!("{a}\n{b}\n{c}"))];
+    let to_a = [hunk("@@ -0,0 +1,4 @@", '+', &a)];
+    let to_b = [hunk("@@ -0,0 +1,4 @@", '+', &b)];
+    let to_c = [hunk("@@ -0,0 +1,4 @@", '+', &c)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "all.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "a.rs",
+        status: "A",
+        hunks: &to_a,
+      },
+      DiffFile {
+        path: "b.rs",
+        status: "A",
+        hunks: &to_b,
+      },
+      DiffFile {
+        path: "c.rs",
+        status: "A",
+        hunks: &to_c,
+      },
+    ]);
+    let into: Vec<&str> = moves
+      .split_into("all.rs")
+      .expect("split")
+      .iter()
+      .map(|(p, _)| p.as_str())
+      .collect();
+    assert_eq!(into, ["a.rs", "b.rs", "c.rs"]);
+  }
+
+  #[test]
+  fn names_the_files_merged_into_another_and_where() {
+    let body = lines("label", 5);
+    let old = [hunk("@@ -1,5 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -20,0 +21,5 @@", '+', &body)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "labels.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "filters.rs",
+        status: "M",
+        hunks: &new,
+      },
+    ]);
+    assert_eq!(moves.merged_in("filters.rs"), [("labels.rs", 21)]);
   }
 
   #[test]

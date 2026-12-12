@@ -117,6 +117,8 @@ struct FakeHost {
   /// The working copy's own diff of files `working` lists by their branch
   /// diff (both committed and dirty); others read `working`'s hunks.
   working_hunks: Vec<crate::jj::JjFileDiff>,
+  /// What `line_history` returns.
+  history: Option<treq_hunk_trace::history::History>,
   /// The files kept as viewed, with their diff hashes.
   viewed: Vec<(String, String)>,
   /// The token hunk reads report instead of the diff's: the disk moved on
@@ -992,6 +994,24 @@ impl code_data::CodeHost for FakeHost {
 }
 
 impl changes_data::ChangesHost for FakeHost {
+  fn line_history(
+    &self,
+    _: &str,
+    _: Option<i64>,
+    path: &str,
+    start: usize,
+    end: usize,
+  ) -> Result<treq_hunk_trace::history::History, String> {
+    self.record(format!("line history {path}:{start}-{end}"));
+    self.history.clone().ok_or_else(|| "no history".to_string())
+  }
+
+  fn move_aware_diff(&self) -> bool {
+    self
+      .setting(&crate::core::feature_preview::PreviewFeature::MoveAwareDiff.setting_key())
+      .is_some_and(|v| v == "true")
+  }
+
   fn file_list_width(&self) -> Option<f32> {
     self
       .setting(changes_data::FILE_LIST_WIDTH_KEY)?
@@ -3250,6 +3270,7 @@ mod logs_explorer;
 mod logs_screen;
 mod machines_chaos;
 mod merge_screen;
+mod move_aware;
 mod onboarding_screen;
 mod open_workspaces;
 mod pr_review;

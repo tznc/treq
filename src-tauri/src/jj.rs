@@ -3923,6 +3923,43 @@ pub fn jj_list_files_at_revision(
   Ok(files)
 }
 
+/// The text of each of `paths` that `revision`'s tree holds as a file, by
+/// line. Paths it lacks are left out.
+pub fn jj_file_texts_at_revision(
+  workspace_path: &str,
+  revision: &str,
+  paths: &[String],
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, JjError> {
+  let loaded = load_workspace_repo(workspace_path)?;
+  let commit = resolve_commit_by_revision(&loaded, revision)?;
+  let tree = commit.tree();
+  let mut texts = std::collections::BTreeMap::new();
+  for path in paths {
+    let Ok(repo_path) = RepoPathBuf::from_internal_string(path.as_str()) else {
+      continue;
+    };
+    let value = block_on(tree.path_value(&repo_path))
+      .map_err(|e| JjError::IoError(format!("Failed to read {path}: {e}")))?;
+    if value.is_absent() {
+      continue;
+    }
+    let materialized = block_on(jj_lib::conflicts::materialize_tree_value(
+      loaded.repo.store(),
+      &repo_path,
+      value,
+      &ConflictLabels::unlabeled(),
+    ))
+    .map_err(|e| JjError::IoError(format!("Failed to materialize {path}: {e}")))?;
+    if let MaterializedTreeValue::File(mut file) = materialized {
+      let bytes = block_on(file.read_all(&repo_path))
+        .map_err(|e| JjError::IoError(format!("Failed to read {path}: {e}")))?;
+      let text = String::from_utf8_lossy(&bytes);
+      texts.insert(path.clone(), text.lines().map(str::to_string).collect());
+    }
+  }
+  Ok(texts)
+}
+
 /// Get commit IDs matching a revset expression.
 /// Returns short (12-char) commit IDs, one per matching commit.
 /// Returns empty vec if the revset matches nothing (not an error).
@@ -6752,6 +6789,24 @@ mod tests {
 
     let names = list_all_workspace_names(repo_path).expect("list workspace names");
     assert_eq!(names, vec!["default".to_string()]);
+  }
+
+  #[test]
+  fn jj_file_texts_at_revision_reads_the_files_asked_for() {
+    let temp = TempDir::new().expect("tempdir");
+    init_git_repo(&temp);
+    git(temp.path(), &["config", "user.name", "Test User"]);
+    git(temp.path(), &["config", "user.email", "test@example.com"]);
+    fs::write(temp.path().join("a.rs"), "one\ntwo\n").expect("write a");
+    git(temp.path(), &["add", "a.rs"]);
+    git(temp.path(), &["commit", "-m", "base"]);
+    init_jj_repo(&temp);
+    let repo_path = temp.path().to_str().expect("utf8 path");
+
+    let texts = jj_file_texts_at_revision(repo_path, "@-", &["a.rs".into(), "gone.rs".into()])
+      .expect("read files at @-");
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts["a.rs"], vec!["one".to_string(), "two".to_string()]);
   }
 
   #[test]

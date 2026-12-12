@@ -1,0 +1,275 @@
+// The move-aware diff (the "Move-aware diff" preview, on in dev builds):
+// code moved between files collapses to one "moved to" row at its source
+// and shows its origin at its destination; a file merged into another says
+// where it went; a file split into several says "Split into N files", with
+// the files in a popover; and picking lines opens their history across the
+// workspace's commits.
+//
+// The alerting workspace gets two commits (rules, labels and a monitor),
+// then a working copy that moves matchRule() into filters.ts, merges
+// labels.ts into filters.ts and splits monitor.ts into three files.
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { fixture } from "../fixture.ts";
+import { appBinary } from "../env.ts";
+import { appEnv } from "../harness.ts";
+import { ALERTING, workspaceDir, writeInWorkspace } from "../landing/seed.ts";
+import { capture } from "./capture.ts";
+import { openTab, openWorkspace, ready, settle } from "./helpers.ts";
+
+test.describe.configure({ mode: "serial" });
+
+const MATCH_RULE = `export function matchRule(rule: Rule, line: string): boolean {
+  const text = line.toLowerCase();
+  if (rule.level && !text.includes(rule.level)) {
+    return false;
+  }
+  return rule.words.every((word) => text.includes(word.toLowerCase()));
+}
+`;
+
+const SEVERITY = `export function severityOf(line: string): Severity {
+  if (line.includes("panic")) return "critical";
+  if (line.includes("error")) return "high";
+  if (line.includes("warn")) return "medium";
+  return "low";
+}
+`;
+
+const RULES = `export type Rule = { level?: string; words: string[] };
+export type Severity = "critical" | "high" | "medium" | "low";
+
+${MATCH_RULE}
+${SEVERITY}`;
+
+const LABELS = `/** A label's text colour for its background. */
+export function labelText(bg: { r: number; g: number; b: number }): string {
+  const luma = 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b;
+  return luma > 140 ? "#000000" : "#ffffff";
+}
+
+export function labelChip(name: string, color: string): string {
+  return \`<span style="background:\${color}">\${name}</span>\`;
+}
+`;
+
+const FILTERS = `export const FILTERS_VERSION = 1;
+
+export function byProvider(provider: string, line: string): boolean {
+  return line.startsWith(\`[\${provider}]\`);
+}
+`;
+
+const WATCH = `export function watchStream(stream: string[], onLine: (line: string) => void): number {
+  let seen = 0;
+  for (const line of stream) {
+    onLine(line.trimEnd());
+    seen += 1;
+  }
+  return seen;
+}
+`;
+
+const POLL = `export async function pollEndpoint(url: string, every: number): Promise<string[]> {
+  const response = await fetch(url, { headers: { accept: "text/plain" } });
+  const body = await response.text();
+  await new Promise((resolve) => setTimeout(resolve, every));
+  return body.split("\\n").filter((line) => line.length > 0);
+}
+`;
+
+const REPORT = `export function reportCounts(counts: Map<string, number>): string {
+  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const lines = rows.map(([name, n]) => \`\${name.padEnd(20)} \${String(n).padStart(6)}\`);
+  return ["provider             count", ...lines].join("\\n");
+}
+`;
+
+/** Commits the alerting workspace's working copy with the `treq` CLI. */
+function commit(message: string): void {
+  const f = fixture();
+  execFileSync(appBinary, ["commit", ALERTING, "-m", message], {
+    cwd: f.repo,
+    env: {
+      ...appEnv({ ...f, bin: join(f.root, "bin") }),
+      TREQ_APP_DATA_DIR: join(f.home, ".local/share/com.treq"),
+    },
+    stdio: "pipe",
+  });
+}
+
+function write(file: string, text: string): void {
+  writeInWorkspace(fixture().repo, ALERTING, `packages/api/src/${file}`, text);
+}
+
+function remove(file: string): void {
+  rmSync(join(workspaceDir(fixture().repo, ALERTING), "packages/api/src", file));
+}
+
+async function seedStack(): Promise<void> {
+  write("rules.ts", RULES);
+  write("labels.ts", LABELS);
+  write("filters.ts", FILTERS);
+  write("monitor.ts", `${WATCH}\n${POLL}\n${REPORT}`);
+  commit("feat: alerting rules, labels and monitor");
+  write("rules.ts", RULES.replace("text.includes(rule.level)", "text.startsWith(rule.level)"));
+  commit("fix: match a rule's level at the line's start");
+  // The working copy: move, merge, split.
+  const tuned = MATCH_RULE.replace("text.includes(rule.level)", "text.startsWith(rule.level)");
+  write("rules.ts", RULES.replace(`${MATCH_RULE}\n`, ""));
+  write(
+    "filters.ts",
+    `import type { Rule } from "./rules";\n\n${FILTERS}\n${tuned.replace("line.toLowerCase()", "line.trim().toLowerCase()")}\n${LABELS.replace("luma > 140", "luma > 128")}`,
+  );
+  remove("labels.ts");
+  remove("monitor.ts");
+  write("monitor/watch.ts", WATCH);
+  write("monitor/poll.ts", POLL);
+  write("monitor/report.ts", REPORT);
+}
+
+/** Scrolls the diff until `name`'s button shows. */
+async function reveal(page: Page, name: string): Promise<void> {
+  const target = page.getByRole("button", { name, exact: true });
+  for (let i = 0; i < 12 && (await target.count()) === 0; i += 1) {
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(0, 300);
+    await settle(page, 400);
+  }
+  await expect(target.first()).toBeVisible();
+}
+
+test("move-aware diff: the preview switch", async ({ page }) => {
+  await ready(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Feature preview" }).click();
+  await page.mouse.move(1000, 860);
+  await settle(page, 1200);
+  await expect(page.getByRole("button", { name: "Move-aware diff docs" })).toBeVisible();
+  await capture(page, {
+    name: "21-move-aware-01-preview-switch",
+    title: "Settings: the Move-aware diff preview",
+    expectations: [
+      "A 'Move-aware diff' row with a Docs button and a switch",
+      "The switch is on (dev builds turn every preview on; release builds ship it off)",
+    ],
+  });
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await settle(page, 800);
+});
+
+test("move-aware diff: moves, merges and splits", async ({ page }) => {
+  await seedStack();
+  await openWorkspace(page, ALERTING);
+  await openTab(page, "Changes");
+  await settle(page, 2500);
+  await reveal(page, "Whole file merged into packages/api/src/filters.ts lines 18 to 26");
+  await capture(page, {
+    name: "21-move-aware-02-merge-and-split",
+    title: "Deleted files say where their lines went",
+    expectations: [
+      "labels.ts reads 'whole file · 9 lines merged into packages/api/src/filters.ts:18–26' in purple, with a '1 edited' badge, not 'File deleted'",
+      "monitor.ts reads 'Split into 3 files' as a label with a chevron, not 'File deleted'",
+      "No green or red line rows under either deleted file",
+    ],
+  });
+  await page.getByRole("button", { name: "Split into 3 files" }).click();
+  await settle(page, 600);
+  await expect(page.getByRole("dialog", { name: "Split into 3 files" })).toBeVisible();
+  await capture(page, {
+    name: "21-move-aware-03-split-popover",
+    title: "'Split into 3 files' lists the files",
+    expectations: [
+      "A popover under the label lists monitor/watch.ts, monitor/poll.ts and monitor/report.ts",
+      "Each file shows how many lines it took",
+    ],
+  });
+  await page.getByRole("button", { name: "Go to packages/api/src/monitor/poll.ts" }).click();
+  await settle(page, 800);
+  await expect(page.getByRole("dialog", { name: "Split into 3 files" })).toHaveCount(0);
+  await capture(page, {
+    name: "21-move-aware-04-split-go-to",
+    title: "Picking a file scrolls to it",
+    expectations: [
+      "The popover is closed",
+      "monitor/poll.ts's card is at the top, its lines dimmed with L-numbers from monitor.ts in the left column",
+    ],
+  });
+});
+
+test("move-aware diff: a moved function", async ({ page }) => {
+  await openWorkspace(page, ALERTING);
+  await openTab(page, "Changes");
+  await settle(page, 1500);
+  await reveal(page, "7 lines moved to packages/api/src/filters.ts lines 9 to 15");
+  await capture(page, {
+    name: "21-move-aware-05-moved-to",
+    title: "The source of a move collapses to one row",
+    expectations: [
+      "rules.ts shows one blue row '7 lines moved to packages/api/src/filters.ts:9–15' with an edited badge, instead of seven red lines",
+    ],
+  });
+  await page.getByRole("button", { name: "7 lines moved to packages/api/src/filters.ts lines 9 to 15" }).click();
+  await settle(page, 800);
+  await capture(page, {
+    name: "21-move-aware-06-moved-from",
+    title: "The destination of a move",
+    expectations: [
+      "filters.ts lines 9–15 have a blue left edge and L-numbers from rules.ts in the old-number column",
+      "Unchanged moved lines are dimmed, not green; the edited line shows its new words in amber and the old ones struck through after it",
+      "The merged-in labels.ts lines below carry a purple edge, with '← labels.ts merged in at line 18' under the header",
+    ],
+  });
+});
+
+test("move-aware diff: line history", async ({ page }) => {
+  await openWorkspace(page, ALERTING);
+  await openTab(page, "Changes");
+  await settle(page, 1500);
+  await reveal(page, "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5");
+  await page
+    .getByRole("button", {
+      name: "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5",
+    })
+    .click();
+  await page.keyboard.down("Shift");
+  await page
+    .getByRole("button", {
+      name: "Line 14 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 9",
+    })
+    .click();
+  await page.keyboard.up("Shift");
+  await settle(page, 2500);
+  await expect(page.getByRole("region", { name: "Line history" })).toBeVisible();
+  await capture(page, {
+    name: "21-move-aware-07-history-latest",
+    title: "Line history of a picked range, newest step",
+    expectations: [
+      "A docked 'Line history' panel on the right names packages/api/src/filters.ts:10–14",
+      "The stepper reads 'Step 3 of 3' on the working copy, 'Moved from packages/api/src/rules.ts'",
+      "The step list shows the two commits and the working copy, the current one highlighted",
+    ],
+  });
+  await page.getByRole("button", { name: "Previous step" }).click();
+  await settle(page, 500);
+  await capture(page, {
+    name: "21-move-aware-08-history-edited",
+    title: "Line history: the commit that edited the lines",
+    expectations: [
+      "'Step 2 of 3': 'fix: match a rule's level at the line's start', Edited",
+      "The diff shows includes → startsWith as one removed and one added line",
+    ],
+  });
+  await page.getByRole("button", { name: "Before the stack" }).click();
+  await settle(page, 500);
+  await capture(page, {
+    name: "21-move-aware-09-history-before-stack",
+    title: "Line history compared with the code before the stack",
+    expectations: [
+      "'Before the stack' is pressed",
+      "Every line shows as added: the lines did not exist before the stack",
+    ],
+  });
+});

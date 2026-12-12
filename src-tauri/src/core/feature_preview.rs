@@ -12,6 +12,7 @@ pub enum PreviewFeature {
   LinearIntegration,
   Devcontainers,
   CloudSandboxes,
+  MoveAwareDiff,
 }
 
 impl PreviewFeature {
@@ -22,6 +23,7 @@ impl PreviewFeature {
       Self::LinearIntegration => "linearIntegration",
       Self::Devcontainers => "devcontainers",
       Self::CloudSandboxes => "cloudSandboxes",
+      Self::MoveAwareDiff => "moveAwareDiff",
     }
   }
 
@@ -123,6 +125,16 @@ mod tests {
     assert!(!package_json_default(PreviewFeature::RemoteSsh));
     assert!(!package_json_default(PreviewFeature::LinearIntegration));
     assert!(!package_json_default(PreviewFeature::CloudSandboxes));
+    assert!(!package_json_default(PreviewFeature::MoveAwareDiff));
+  }
+
+  #[test]
+  fn move_aware_diff_is_free_and_keyed_by_its_id() {
+    assert!(!PreviewFeature::MoveAwareDiff.pro_only());
+    assert_eq!(
+      PreviewFeature::MoveAwareDiff.setting_key(),
+      "feature_preview.moveAwareDiff"
+    );
   }
 
   #[test]

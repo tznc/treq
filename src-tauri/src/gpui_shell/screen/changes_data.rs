@@ -127,6 +127,19 @@ pub trait ChangesHost: CommitsHost {
   fn clear_review(&self, repo_path: &str, workspace_id: i64) -> Result<(), String>;
   /// The file list's saved width, in the app settings.
   fn file_list_width(&self) -> Option<f32>;
+  /// The `moveAwareDiff` preview is on: moved and merged code is traced
+  /// across files, deleted files included.
+  fn move_aware_diff(&self) -> bool;
+  /// What each commit of the workspace's stack did to lines
+  /// `start..=end` of `path` in the working copy.
+  fn line_history(
+    &self,
+    repo_path: &str,
+    workspace_id: Option<i64>,
+    path: &str,
+    start: usize,
+    end: usize,
+  ) -> Result<treq_hunk_trace::history::History, String>;
   fn save_file_list_width(&self, width: f32) -> Result<(), String>;
   /// The review threads of `branch`'s pull request (`gh_list_pr_review_threads`);
   /// none without a GitHub remote or a pull request.
@@ -169,6 +182,26 @@ pub type Host = std::sync::Arc<dyn ChangesHost>;
 pub const FILE_LIST_WIDTH_KEY: &str = "changes_file_list_width";
 
 impl ChangesHost for Backend {
+  fn line_history(
+    &self,
+    repo_path: &str,
+    workspace_id: Option<i64>,
+    path: &str,
+    start: usize,
+    end: usize,
+  ) -> Result<treq_hunk_trace::history::History, String> {
+    if self.remote_containing(repo_path).is_some() {
+      return Err("Line history reads local repositories only.".into());
+    }
+    core::line_history::line_history(repo_path, workspace_id, path, start, end)
+  }
+
+  fn move_aware_diff(&self) -> bool {
+    self.with_db(|db| {
+      core::feature_preview::is_enabled(db, core::feature_preview::PreviewFeature::MoveAwareDiff)
+    })
+  }
+
   fn file_list_width(&self) -> Option<f32> {
     self
       .with_db(|db| {
@@ -1019,6 +1052,12 @@ pub struct BodyInput<'a> {
 /// working-copy move has no edits to read.
 pub fn draws_hunks(path: &str, status: &str) -> bool {
   !is_binary(path) && status != "D" && status != "R"
+}
+
+/// Whether the tab reads the file's hunks: those it draws, and with the
+/// move-aware diff a deleted file's, to find where its lines went.
+pub fn reads_hunks(path: &str, status: &str, move_aware: bool) -> bool {
+  draws_hunks(path, status) || (move_aware && status == "D" && !is_binary(path))
 }
 
 /// Whether the card is its header alone ([`Body::Bare`]): the diff was read

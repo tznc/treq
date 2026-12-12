@@ -13,6 +13,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::core::review::{selected_range, selected_row, selected_text, word_at, TextPoint};
+use crate::gpui_shell::screen::changes_moves::How;
 use crate::gpui_shell::screen::{
   changes_review::{
     commented_text, comments_under, count_label, is_outdated, line_has_comment, line_location,
@@ -1175,6 +1176,14 @@ impl ChangesView {
       .as_ref()
       .is_some_and(|s| s.path == path && s.head == (h, l));
     let kind = line_kind(line);
+    // An added line that came from elsewhere in the diff reads as moved, not new.
+    let arrival = self
+      .diff
+      .moves
+      .as_ref()
+      .and_then(|m| m.arrival(path, h, l))
+      .filter(|_| kind == LineKind::Added)
+      .cloned();
     let has_comment = line_has_comment(
       &self.review.comments,
       path,
@@ -1189,7 +1198,22 @@ impl ChangesView {
       .as_ref()
       .filter(|t| t.path == path)
       .is_some_and(|t| selected_row(hunks, t.anchor, t.head, (h, l)));
-    let bg = row_fill(selected || text_row, has_comment, kind, p);
+    let bg = match &arrival {
+      Some(a) if !(selected || text_row || has_comment) => {
+        a.was.as_ref().map(|_| p.warning.opacity(0.08))
+      }
+      _ => row_fill(selected || text_row, has_comment, kind, p),
+    };
+    let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
+    // What changed on the way: the new words marked, the old ones struck after.
+    let edit = arrival
+      .as_ref()
+      .and_then(|a| a.was.as_deref())
+      .map(|was| word_change(was, text));
+    let tone = arrival.as_ref().map(|a| match a.how {
+      How::Moved => p.primary,
+      How::Merged => p.pr_merged,
+    });
     // The characters this line changed against its pair.
     let mark = match kind {
       LineKind::Removed => p.diff_removed_mark(),
@@ -1203,12 +1227,23 @@ impl ChangesView {
       .filter(|t| t.path == path)
       .and_then(|t| selected_range(hunks, t.anchor, t.head, (h, l)))
       .filter(|r| !text_row && !r.is_empty());
+    let moved_marks: Vec<Range<usize>> = edit.iter().map(|(r, _)| r.clone()).collect();
+    let struck = edit.map(|(_, was)| was).filter(|w| !w.trim().is_empty());
+    // Lines that arrived unchanged need no reading again.
+    let settled = arrival.as_ref().is_some_and(|a| a.was.is_none());
     let changed: Vec<(Range<usize>, Hsla)> = picked
       .map(|r| (r, p.selected()))
       .into_iter()
-      .chain(changed.iter().map(|r| (r.clone(), mark)))
+      .chain(match arrival {
+        Some(_) => moved_marks
+          .into_iter()
+          .map(|r| (r, p.warning.opacity(0.35)))
+          .collect::<Vec<_>>(),
+        None => changed.iter().map(|r| (r.clone(), mark)).collect(),
+      })
       .collect();
     let marker = match kind {
+      LineKind::Added if arrival.is_some() => " ",
       LineKind::Added => "+",
       LineKind::Removed => "-",
       LineKind::Context => " ",
@@ -1219,7 +1254,6 @@ impl ChangesView {
       .as_ref()
       .is_some_and(|s| s.lines.len() > 1);
     let border = p.border.opacity(0.4);
-    let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
     let at = (h, l);
     let (press, drag, add) = (path.to_string(), path.to_string(), path.to_string());
     let (code_path, layout_path) = (path.to_string(), path.to_string());
@@ -1247,6 +1281,7 @@ impl ChangesView {
         )
       })
       .when_some(bg, |this, bg| this.bg(bg))
+      .when_some(tone, |this, tone| this.border_l_2().border_color(tone))
       .when(!conflicted, |this| {
         this.on_mouse_move(cx.listener(move |view, e: &MouseMoveEvent, _, cx| {
           view.drag_line(&drag, at, cx);
@@ -1257,9 +1292,18 @@ impl ChangesView {
         div()
           .selector(SharedString::from(format!("gutter-{path}-{h}-{l}")))
           .role(gpui::Role::Button)
-          .aria_label(match new {
-            Some(n) => format!("Line {n} of {path}"),
-            None => format!("Removed line {} of {path}", old.unwrap_or_default()),
+          .aria_label(match (new, &arrival) {
+            (Some(n), Some(a)) => format!(
+              "Line {n} of {path}, {} {} line {}",
+              match a.how {
+                How::Moved => "moved from",
+                How::Merged => "merged in from",
+              },
+              a.from,
+              a.line
+            ),
+            (Some(n), None) => format!("Line {n} of {path}"),
+            (None, _) => format!("Removed line {} of {path}", old.unwrap_or_default()),
           })
           .w(zpx(112.))
           .flex_none()
@@ -1290,7 +1334,12 @@ impl ChangesView {
               .mr_1()
               .flex()
               .justify_end()
-              .child(old.map(|n| n.to_string()).unwrap_or_default()),
+              .when_some(tone, |this, tone| this.text_color(tone))
+              .child(match &arrival {
+                // Its number in the file it came from.
+                Some(a) => format!("L{}", a.line),
+                None => old.map(|n| n.to_string()).unwrap_or_default(),
+              }),
           )
           .child(
             div()
@@ -1364,6 +1413,7 @@ impl ChangesView {
           .min_w_0()
           .px_2()
           .py_0p5()
+          .when(settled, |this| this.opacity(0.6))
           .cursor_text()
           .when(!conflicted, |this| {
             this.on_mouse_down(
@@ -1386,6 +1436,19 @@ impl ChangesView {
             })),
           )),
       )
+      .when_some(struck, |this, was| {
+        this.child(
+          div()
+            .selector(SharedString::from(format!("moved-was-{path}-{h}-{l}")))
+            .aria_label(format!("Was {was}"))
+            .flex_none()
+            .px_2()
+            .py_0p5()
+            .line_through()
+            .text_color(p.destructive)
+            .child(was),
+        )
+      })
   }
 
   /// What follows a diff line: its comments and the comment box.
@@ -2531,6 +2594,50 @@ pub(super) fn row_fill(
   }
 }
 
+/// Where `now` differs from `was`, by whole words: the changed bytes of
+/// `now` and the text they replaced.
+pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
+  let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+  let mut start = was
+    .char_indices()
+    .zip(now.chars())
+    .find(|((_, a), b)| a != b)
+    .map_or(was.len().min(now.len()), |((i, _), _)| i);
+  // Back to the start of the word the difference is in.
+  while start > 0
+    && now[..start].chars().next_back().is_some_and(word)
+    && now[start..].chars().next().is_some_and(word)
+  {
+    start -= now[..start].chars().next_back().map_or(1, char::len_utf8);
+  }
+  let common_tail = was
+    .chars()
+    .rev()
+    .zip(now.chars().rev())
+    .take_while(|(a, b)| a == b)
+    .map(|(a, _)| a.len_utf8())
+    .sum::<usize>();
+  let mut tail = common_tail.min(was.len() - start).min(now.len() - start);
+  // Forward to the end of the word the difference is in.
+  while tail > 0
+    && now.len() - tail > start
+    && now[now.len() - tail..].chars().next().is_some_and(word)
+    && now[..now.len() - tail]
+      .chars()
+      .next_back()
+      .is_some_and(word)
+  {
+    tail -= now[now.len() - tail..]
+      .chars()
+      .next()
+      .map_or(1, char::len_utf8);
+  }
+  (
+    start..now.len() - tail,
+    was[start..was.len() - tail].to_string(),
+  )
+}
+
 /// Behind the comments under a line: the plain background, so the row's
 /// highlight stops at the row and does not wash over the comments.
 pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
@@ -2570,6 +2677,23 @@ fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
 #[cfg(test)]
 mod row_paint_tests {
   use super::*;
+
+  #[test]
+  fn word_change_marks_whole_words() {
+    let (range, was) = word_change(
+      "  if luma > 140.0 { Rgb::BLACK } else { Rgb::WHITE }",
+      "  if luma > 128.0 { Rgb::BLACK } else { Rgb::WHITE }",
+    );
+    assert_eq!(range, 12..17);
+    assert_eq!(was, "140.0");
+  }
+
+  #[test]
+  fn word_change_of_a_dropped_qualifier() {
+    let (range, was) = word_change("pub(crate) fn pr(n: u32) {", "fn pr(n: u32) {");
+    assert_eq!(range, 0..0);
+    assert_eq!(was, "pub(crate) ");
+  }
 
   #[test]
   fn selection_beats_diff_tint_on_every_kind() {

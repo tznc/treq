@@ -12,6 +12,7 @@
     "devcontainers": false,
     "linearIntegration": false,
     "cloudSandboxes": false,
+    "moveAwareDiff": false,
     "teams": false
   },
   "env": {
