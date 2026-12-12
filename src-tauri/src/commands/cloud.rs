@@ -281,7 +281,7 @@ pub fn handle_auth_callback(app: &AppHandle, url: &str) {
 )]
 pub fn window_focused(app: &AppHandle) {
   if let Some(cloud) = owned_cloud(app) {
-    tauri::async_runtime::spawn(async move { cloud.refresh_subscription().await });
+    tauri::async_runtime::spawn(async move { cloud.window_focused().await });
   }
 }
 

@@ -49,6 +49,17 @@ const MIGRATION_POLL_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 /// The comment the desktop app registers its SSH key with.
 const KEY_COMMENT: &str = "treq-managed-vm";
 
+/// How long a plan read answers a window coming to the front. The plan is
+/// read only at sign-in and on focus, so the last read is no newer than the
+/// moment the user left Treq; a purchase on the website takes longer than
+/// this, so the focus after it still reads the new plan.
+const FOCUS_READ_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether a focus should read the plan, given when it was last read.
+fn focus_read_due(last_read: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+  last_read.is_none_or(|at| now.saturating_duration_since(at) >= FOCUS_READ_INTERVAL)
+}
+
 /// The cloud workspace card's state (`CloudWorkspaceCardProps`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -220,6 +231,8 @@ pub struct Cloud {
   managed: Mutex<Managed>,
   /// The user the subscription was read for.
   subscribed_user: Mutex<Option<String>>,
+  /// When the subscription was last read, for [`Cloud::window_focused`].
+  subscription_read_at: Mutex<Option<std::time::Instant>>,
   last_token: Mutex<Option<Option<String>>>,
   /// [`Cloud::sign_out`] runs, and cuts managed access off itself.
   signing_out: std::sync::atomic::AtomicBool,
@@ -256,6 +269,7 @@ impl Cloud {
       workspace: Mutex::new(CloudWorkspace::default()),
       managed: Mutex::new(Managed::default()),
       subscribed_user: Mutex::new(None),
+      subscription_read_at: Mutex::new(None),
       last_token: Mutex::new(Some(None)),
       signing_out: Default::default(),
       provisioning: Default::default(),
@@ -409,6 +423,7 @@ impl Cloud {
     if self.supabase.auth.session().is_none() {
       return;
     }
+    *self.subscription_read_at.lock_or_recover() = Some(std::time::Instant::now());
     match account::subscription(&self.supabase).await {
       Ok(subscription) => {
         *self.subscription.lock_or_recover() = subscription;
@@ -416,6 +431,21 @@ impl Cloud {
       }
       Err(error) => log::warn!("reading the subscription failed: {error}"),
     }
+  }
+
+  /// A window came to the front: rereads the subscription, as a purchase
+  /// on the website may have changed it, unless the last read is recent.
+  pub async fn window_focused(&self) {
+    let now = std::time::Instant::now();
+    {
+      // Checked and set together, so focus events at once read only once.
+      let mut read_at = self.subscription_read_at.lock_or_recover();
+      if !focus_read_due(*read_at, now) {
+        return;
+      }
+      *read_at = Some(now);
+    }
+    self.refresh_subscription().await;
   }
 
   // -- The cloud workspace ------------------------------------------------
@@ -1386,6 +1416,37 @@ mod tests {
       last.auth.session.unwrap().user.email.as_deref(),
       Some("ada@example.com")
     );
+  }
+
+  /// Switching between windows and other apps focuses a window again and
+  /// again; a plan read this recent answers each of those.
+  #[tokio::test]
+  async fn focusing_windows_soon_after_a_read_reads_the_plan_no_more() {
+    let server = MockServer::start().await;
+    let (cloud, _) = signed_in(&server).await;
+    for _ in 0..5 {
+      cloud.window_focused().await;
+    }
+    let reads = server
+      .received_requests()
+      .await
+      .unwrap()
+      .iter()
+      .filter(|r| r.url.path() == "/rest/v1/subscriptions")
+      .count();
+    assert_eq!(reads, 1, "only the read at sign-in");
+  }
+
+  #[test]
+  fn a_focus_reads_the_plan_once_the_last_read_is_old_enough() {
+    let now = std::time::Instant::now();
+    assert!(focus_read_due(None, now));
+    assert!(!focus_read_due(Some(now), now));
+    assert!(!focus_read_due(
+      Some(now - FOCUS_READ_INTERVAL + std::time::Duration::from_secs(1)),
+      now
+    ));
+    assert!(focus_read_due(Some(now - FOCUS_READ_INTERVAL), now));
   }
 
   #[tokio::test]
