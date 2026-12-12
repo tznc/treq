@@ -10,10 +10,7 @@ use std::{
 
 use tauri::AppHandle;
 
-use super::{
-  native::ToastTone,
-  popup::{Toast, ToastKind},
-};
+use super::native::ToastTone;
 use crate::{
   core::toast_queue::{self, QueuedToast, ToastQueue},
   lock_ext::LockExt,
@@ -38,21 +35,6 @@ fn kind_of(tone: ToastTone) -> toast_queue::ToastKind {
     ToastTone::Success => toast_queue::ToastKind::Success,
     ToastTone::Warning => toast_queue::ToastKind::Warning,
     ToastTone::Error => toast_queue::ToastKind::Error,
-  }
-}
-
-fn to_popup(toast: QueuedToast) -> Toast {
-  Toast {
-    id: toast.id,
-    title: toast.title,
-    description: toast.description,
-    kind: match toast.kind {
-      toast_queue::ToastKind::Success => ToastKind::Success,
-      toast_queue::ToastKind::Error => ToastKind::Error,
-      toast_queue::ToastKind::Info => ToastKind::Info,
-      toast_queue::ToastKind::Warning => ToastKind::Warning,
-    },
-    action: toast.action,
   }
 }
 
@@ -134,7 +116,7 @@ fn redraw(app: &AppHandle, label: &str) {
     .get(label)
     .map(|w| w.queue.list())
     .unwrap_or_default();
-  super::draw_toasts(app, label, toasts.into_iter().map(to_popup).collect());
+  super::draw_toasts(app, label, toasts);
 }
 
 /// Forgets a destroyed window's toasts.

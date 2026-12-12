@@ -24,6 +24,7 @@ use tauri_plugin_gpui::gpui::{
 };
 
 use super::{help, SettingsView, Tab};
+use crate::gpui_shell::screen::plural;
 use crate::gpui_shell::{
   form,
   native::{self, NativeEvent},
@@ -754,10 +755,6 @@ fn format_bytes(bytes: f64) -> String {
   } else {
     format!("{} MB", (bytes / MIB).round())
   }
-}
-
-fn plural(count: u64, singular: &str, plural: &str) -> String {
-  format!("{count} {}", if count == 1 { singular } else { plural })
 }
 
 /// A JS number as `${n}` prints it.

@@ -44,7 +44,7 @@ use super::{
     Overview, StackChange, TaskSettings, REMOTE_FILE_TREE_REASON,
   },
   merge::full_path,
-  prefetch, ActionSink, ScreenAction,
+  prefetch, ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   core::{
@@ -472,6 +472,12 @@ impl HasTooltips for CodeView {
   }
 }
 
+impl SendsActions for CodeView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
+  }
+}
+
 impl CodeView {
   pub fn new(
     parent: Parent,
@@ -849,22 +855,6 @@ impl CodeView {
         }
       }
     }
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    // Never inside this view's own update: React's sink may route back here.
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Reports a save: `Ok(Some(err))` saved it here but not to the PR, so it
