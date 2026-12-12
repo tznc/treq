@@ -110,6 +110,8 @@ jobs:
     if: needs.prepare.outputs.should_run == 'true'
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -175,6 +177,7 @@ jobs:
           rm src-tauri/Cargo.toml.bak
 
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -190,6 +193,13 @@ jobs:
           prerelease: false
           releaseAssetNamePattern: "[name]-[version]-[platform]-[arch][ext]"
           args: ${{ matrix.args }}
+
+      # Lets anyone check an installer came from this workflow:
+      # gh attestation verify <file> --repo <owner>/treq
+      - name: Attest the installers
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ join(fromJSON(steps.tauri.outputs.artifactPaths), ',') }}
 
       - name: Verify packaged macOS bundle
         if: runner.os == 'macOS'
@@ -210,6 +220,10 @@ jobs:
     if: needs.prepare.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     # The signing secrets live in the prod environment, as for the desktop
     # release job.
     environment: prod
@@ -300,6 +314,8 @@ jobs:
             cp "$aab" "$GITHUB_WORKSPACE/treq-${VERSION}-android.aab"
             curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" \
               https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+            # It handles the upload key, so it must be the jar we pinned.
+            echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
             # bundletool takes only `pass:` or `file:` passwords; a file keeps
             # the secret out of the process arguments.
             ks_pass=$RUNNER_TEMP/ks-pass
@@ -319,6 +335,11 @@ jobs:
           test -n "$apk"
           ls -la "$apk"
           cp "$apk" "$GITHUB_WORKSPACE/treq-${VERSION}-android-arm64.apk"
+
+      - name: Attest the APK
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: treq-${{ env.VERSION }}-android*
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
@@ -483,6 +504,8 @@ jobs:
         run: |
           files=$(ls "treq-${VERSION}-android-arm64.apk" "treq-${VERSION}-ios-simulator-arm64.zip" 2>/dev/null || true)
           test -n "$files" || { echo "no mobile builds to attach"; exit 0; }
+          # --clobber lets a re-run replace its own uploads, never a published release's.
+          test "$(gh release view "v${VERSION}" --json isDraft -q .isDraft --repo "${{ github.repository }}")" = true
           gh release upload "v${VERSION}" $files --clobber --repo "${{ github.repository }}"
 
   # Headless `treq` CLI for Linux hosts without a desktop (devcontainers,
@@ -494,6 +517,8 @@ jobs:
     if: ${{ !cancelled() && needs.prepare.outputs.should_run == 'true' }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -548,7 +573,14 @@ jobs:
           tar -czf "$ASSET" -C "$(dirname "$BIN")" treq
           # Devcontainers verify the archive against this before installing it.
           sha256sum "$ASSET" > "$ASSET.sha256"
+          # --clobber lets a re-run replace its own uploads, never a published release's.
+          test "$(gh release view "v${VERSION}" --json isDraft -q .isDraft)" = true
           gh release upload "v${VERSION}" "$ASSET" "$ASSET.sha256" --clobber
+
+      - name: Attest the CLI archive
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: treq-cli-*-linux-${{ matrix.arch }}.tar.gz
 
   # Fails the run and deletes the draft when any asset is missing, so an
   # incomplete draft is never mistaken for one ready to publish. Runs even
@@ -586,14 +618,3 @@ jobs:
             echo "Deleting tag ${TAG}"
             gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${TAG}"
           fi
-
-  # Base sandbox image for this version (sandbox-image/), on GHCR.
-  sandbox-image:
-    needs: [prepare, release]
-    if: ${{ !cancelled() && needs.prepare.outputs.should_run == 'true' }}
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/sandbox-image.yml
-    with:
-      channel: release

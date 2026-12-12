@@ -1,7 +1,8 @@
 name: Sandbox Image
 
 # Builds and publishes the base sandbox image (sandbox-image/) to GHCR.
-# Called by release.yml (tag v<version>); dispatch it by hand for tag nightly.
+# Runs when a release is published (tag v<version>, never replaced once
+# pushed); dispatch it by hand for tag nightly.
 #
 # Each arch builds the musl treq CLI from the same commit and bakes it into
 # the image, with bootstrap rendered for that version, so the image never
@@ -15,12 +16,8 @@ defaults:
     shell: bash
 
 on:
-  workflow_call:
-    inputs:
-      channel:
-        description: "release or nightly"
-        required: true
-        type: string
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       channel:
@@ -30,7 +27,7 @@ on:
         options: [nightly, release]
 
 env:
-  CLOUDFLARE_BASE: docker.io/cloudflare/sandbox:0.4.18
+  CLOUDFLARE_BASE: docker.io/cloudflare/sandbox:0.4.18@sha256:e7c3f55433e21be9d881c226da5b2ef1f59e72bae93aed6a99d94e95274e6ccc
 
 # Jobs that need more ask for it.
 permissions:
@@ -38,8 +35,8 @@ permissions:
 
 jobs:
   build:
-    # Publishes images people run: main only.
-    if: github.ref == 'refs/heads/main'
+    # Publishes images people run: main, or the tag of a published release.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'release'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +52,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       image: ${{ steps.meta.outputs.image }}
@@ -64,13 +63,24 @@ jobs:
       - name: Image name and tag
         id: meta
         env:
-          CHANNEL: ${{ inputs.channel }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           case "$CHANNEL" in
             release) TAG="v$(jq -r '.version' src-tauri/tauri.conf.json)" ;;
             nightly) TAG=nightly ;;
             *) echo "unknown channel: $CHANNEL" >&2; exit 1 ;;
           esac
+          # v<version> ships only once its release is published (drafts get
+          # no tag), and only from that release's commit.
+          if [ "$CHANNEL" = release ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > /dev/null \
+              || { echo "::error::$TAG is not a published release" >&2; exit 1; }
+            [ -z "$RELEASE_TAG" ] || [ "$RELEASE_TAG" = "$TAG" ] \
+              || { echo "::error::release $RELEASE_TAG builds version $TAG" >&2; exit 1; }
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/treq-sandbox" >> "$GITHUB_OUTPUT"
 
@@ -116,7 +126,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      # Release tags are immutable: the manifest job writes <tag> last, so a
+      # partly pushed release can still be re-run.
+      - name: Refuse to replace a released image
+        if: steps.meta.outputs.channel == 'release'
+        env:
+          REF: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+        run: |
+          if out=$(docker buildx imagetools inspect "$REF" 2>&1); then
+            echo "::error::$REF already exists; bump the version to publish a new image"; exit 1
+          fi
+          grep -qi 'not found' <<< "$out" || { echo "$out"; exit 1; }
+
       - name: Build, smoke-test and push
+        id: push
         env:
           IMAGE: ${{ steps.meta.outputs.image }}
           TAG: ${{ steps.meta.outputs.tag }}
@@ -134,7 +157,17 @@ jobs:
           build "$IMAGE:$TAG-$ARCH"
           if [ "$ARCH" = amd64 ]; then
             build "$IMAGE:$TAG-cloudflare" --build-arg BASE_IMAGE="$CLOUDFLARE_BASE"
+            digest=$(docker buildx imagetools inspect "$IMAGE:$TAG-cloudflare" --format '{{json .Manifest}}' | jq -r .digest)
+            echo "cloudflare-digest=$digest" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Attest the Cloudflare image
+        if: steps.push.outputs.cloudflare-digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.cloudflare-digest }}
+          push-to-registry: true
 
   manifest:
     needs: build
@@ -142,8 +175,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - name: Publish the multi-arch tag
+        id: publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ${{ needs.build.outputs.image }}
@@ -151,3 +187,12 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.build.outputs.image }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
