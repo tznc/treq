@@ -246,6 +246,7 @@ urlencoding = "2"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 imara-diff = "0.1.8"
+treq-hunk-trace = { path = "../crates/treq-hunk-trace" }
 gix = { version = "0.81.0", features = ["blocking-http-transport-reqwest-rust-tls"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"

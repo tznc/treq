@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::align::{align, is_trivial, normalize, AlignOptions};
+use crate::align::{align, is_trivial, normalize, AlignOptions, Pair};
 
 /// Whether a file exists on each side of the diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,8 @@ pub struct Move {
   pub same: usize,
   pub edited: usize,
   pub similarity: f32,
+  /// Matched lines in order: (old line number, new line number, how).
+  pub pairs: Vec<(usize, usize, Pair)>,
 }
 
 /// What happened to whole files.
@@ -146,6 +148,11 @@ pub fn trace(diff: &[FileDiff], opts: &AlignOptions) -> Trace {
       same: region.same(),
       edited: region.edited(),
       similarity: region.similarity(),
+      pairs: region
+        .pairs
+        .iter()
+        .map(|&(i, j, how)| (src.start + i, dst.start + j, how))
+        .collect(),
     });
   }
   let events = events(diff, &moves);
@@ -215,7 +222,7 @@ fn events(diff: &[FileDiff], moves: &[Move]) -> Vec<FileEvent> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::align::Normalize;
+  use crate::align::{Normalize, Pair};
 
   fn run(start: usize, text: &str) -> Run {
     Run {
@@ -263,6 +270,19 @@ mod tests {
       }
     );
     assert_eq!((m.same, m.edited), (6, 1));
+  }
+
+  #[test]
+  fn trace_pairs_each_moved_line_with_its_line_numbers() {
+    let edited = PARSE.replace("input: &str", "input: &String");
+    let diff = vec![
+      file("src/lib.rs", Status::Modified, vec![run(10, PARSE)], vec![]),
+      file("src/parse.rs", Status::Added, vec![], vec![run(3, &edited)]),
+    ];
+    let pairs = &trace(&diff, &AlignOptions::default()).moves[0].pairs;
+    assert_eq!(pairs.len(), 7);
+    assert_eq!(pairs[0], (10, 3, Pair::Edited));
+    assert_eq!(pairs[6], (16, 9, Pair::Same));
   }
 
   #[test]

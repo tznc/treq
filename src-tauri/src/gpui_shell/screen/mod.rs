@@ -32,6 +32,7 @@ pub mod bench;
 mod change_move;
 mod changes;
 mod changes_data;
+mod changes_moves;
 mod changes_review;
 mod changes_threads;
 pub(super) mod checklist;
