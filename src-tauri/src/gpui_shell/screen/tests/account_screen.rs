@@ -1247,7 +1247,13 @@ fn the_spend_cap_is_changed_in_the_app(cx: &mut TestAppContext) {
     cloud(serde_json::json!({ "spend": spend(50., 10., "ok") })),
   );
   let editor = signed_in_tab(&mut h).spend_cap.expect("cap editor");
-  assert_eq!(editor.label, "Monthly spend cap: $50.00");
+  assert_eq!(editor.cap, "Cap $50.00");
+  assert_eq!(editor.meter.amount, "$10.00 of $50.00");
+  assert_eq!(editor.meter.allowance, None);
+  assert!(h.shows(
+    gpui::Role::ProgressIndicator,
+    "Cloud spend: $10.00 of $50.00"
+  ));
   assert!(!editor.editing);
   h.click("cloud-spend-cap-edit");
   settings_act(&mut h, field("cloud.spendCap", "4".into()));
