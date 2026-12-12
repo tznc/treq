@@ -7,7 +7,10 @@
 // redirects to the App's callback URL with a `code`. POST
 // /login/oauth/access_token turns it into a user access token, and
 // GET /user/installations lists the installations of this App that the user
-// can access. The grant (access and refresh token) is then kept in Vault
+// can access. Taking over another user's link also needs GET /user (a User
+// account) or GET /user/memberships/orgs/{org} (an Organization, which needs
+// the App's "Members: read" organization permission; without it relinking
+// fails closed). The grant (access and refresh token) is then kept in Vault
 // (github_user_tokens) so treq can call GitHub as the user later.
 
 import { getInstallation } from "../_shared/github/app.ts";
@@ -92,5 +95,37 @@ export function githubInstallationAccess(
     },
 
     getInstallation,
+
+    async userAdministersAccount(userToken, account) {
+      const url =
+        account.type === "Organization"
+          ? `https://api.github.com/user/memberships/orgs/${encodeURIComponent(account.login)}`
+          : "https://api.github.com/user";
+      const res = await fetchImpl(url, {
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": USER_AGENT,
+        },
+      });
+      // 404: not a member; 403: the App cannot read memberships.
+      if (res.status === 403 || res.status === 404) {
+        await res.body?.cancel();
+        return false;
+      }
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new Error(`GitHub GET ${new URL(url).pathname} → ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        id?: number;
+        state?: string;
+        role?: string;
+      };
+      return account.type === "Organization"
+        ? data.state === "active" && data.role === "admin"
+        : data.id === account.id;
+    },
   };
 }

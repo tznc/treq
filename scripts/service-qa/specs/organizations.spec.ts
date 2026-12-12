@@ -275,6 +275,7 @@ it("lets only an organization's owners relink its GitHub App installation", asyn
     github: stubGitHubInstallationAccess(
       { "github-admin": [installationId] },
       () => ({
+        id: installationId,
         login,
         type: "Organization",
         avatar_url: null,
