@@ -361,6 +361,10 @@ name = "workspace_ops"
 harness = false
 
 [[bench]]
+name = "reconcile_workspaces"
+harness = false
+
+[[bench]]
 name = "code_files"
 harness = false
 

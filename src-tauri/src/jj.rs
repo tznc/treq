@@ -2526,18 +2526,27 @@ pub fn jj_diff_summary(workspace_path: &str, change_id: &str) -> Result<Vec<Stri
   Ok(files)
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Calls to [`reconcile_single_workspace`] that loaded a repo on this thread.
+  static SINGLE_WORKSPACE_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Core staleness reconciliation for a single workspace path.
 ///
 /// Loads the workspace at `workspace_path` fresh from disk (so it always sees the latest
 /// committed operation), checks whether its on-disk tree matches its recorded WC commit,
 /// and checks out the WC commit if not fresh.  This is the single authoritative
-/// recovery path — both `update_stale_workspace` and `reconcile_all_workspaces_after_rewrite`
-/// delegate here.
+/// recovery path: `update_stale_workspace` delegates here, and
+/// `reconcile_all_workspaces_after_rewrite` runs the same check through
+/// [`reconcile_workspace_with_repo`].
 fn reconcile_single_workspace(workspace_path: &str) -> Result<(), JjError> {
   let path = Path::new(workspace_path);
   if !path.join(".jj").exists() {
     return Ok(());
   }
+  #[cfg(test)]
+  SINGLE_WORKSPACE_LOADS.with(|loads| loads.set(loads.get() + 1));
 
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
@@ -2555,6 +2564,46 @@ fn reconcile_single_workspace(workspace_path: &str) -> Result<(), JjError> {
     .map_err(|e| JjError::InitFailed(format!("Failed to load repo: {}", e)))?;
 
   reconcile_loaded_workspace(&mut workspace, &repo)
+}
+
+/// [`reconcile_single_workspace`] against an already loaded `repo`: the
+/// workspaces of a repo share its stores, so only the working copy at
+/// `workspace_path` is read. A workspace of another repo is loaded in full.
+/// `repo_dir` is the canonical path of `repo`'s `.jj/repo`.
+fn reconcile_workspace_with_repo(
+  workspace_path: &str,
+  repo: &Arc<ReadonlyRepo>,
+  repo_dir: &Path,
+) -> Result<(), JjError> {
+  use jj_lib::workspace::{get_working_copy_factory, WorkspaceLoaderFactory as _};
+  let path = Path::new(workspace_path);
+  if !path.join(".jj").exists() {
+    return Ok(());
+  }
+  let loader = jj_lib::workspace::DefaultWorkspaceLoaderFactory
+    .create(path)
+    .map_err(|e| JjError::InitFailed(format!("Failed to load workspace: {}", e)))?;
+  if fs::canonicalize(loader.repo_path()).ok().as_deref() != Some(repo_dir) {
+    return reconcile_single_workspace(workspace_path);
+  }
+  let factories = default_working_copy_factories();
+  let working_copy = get_working_copy_factory(loader.as_ref(), &factories)
+    .map_err(|e| JjError::InitFailed(format!("Failed to load workspace: {}", e)))?
+    .load_working_copy(
+      repo.store().clone(),
+      path.to_path_buf(),
+      path.join(".jj").join("working_copy"),
+      repo.settings(),
+    )
+    .map_err(|e| JjError::InitFailed(format!("Failed to load working copy: {}", e)))?;
+  let mut workspace = Workspace::new(
+    path,
+    loader.repo_path().to_path_buf(),
+    working_copy,
+    repo.loader().clone(),
+  )
+  .map_err(|e| JjError::InitFailed(format!("Failed to load workspace: {}", e)))?;
+  reconcile_loaded_workspace(&mut workspace, repo)
 }
 
 /// Checks out `repo`'s WC commit if the working copy is behind it.
@@ -2634,6 +2683,8 @@ pub fn reconcile_all_workspaces_after_rewrite(
     return Ok(());
   };
 
+  let repo_dir = fs::canonicalize(home_workspace.repo_path())
+    .unwrap_or_else(|_| home_workspace.repo_path().to_path_buf());
   let home_ws_name = home_workspace.workspace_name().as_str().to_string();
   let home_ws_path = home_workspace
     .workspace_root()
@@ -2679,7 +2730,7 @@ pub fn reconcile_all_workspaces_after_rewrite(
       }
     };
 
-    let result = reconcile_single_workspace(&ws_path);
+    let result = reconcile_workspace_with_repo(&ws_path, &repo, &repo_dir);
     if ws_name_str == home_ws_name {
       sync_home_git_head_to_wc_parent(&ws_path, None);
     }
@@ -6447,6 +6498,62 @@ mod tests {
       "change id should be reverse hex, got {}",
       change_id
     );
+  }
+
+  #[test]
+  fn reconcile_all_checks_out_rewritten_workspaces_without_loading_each() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    let mut child_paths = Vec::new();
+    for index in 0..3 {
+      let name = create_workspace(
+        repo_path,
+        &format!("child-{index}"),
+        &format!("child-{index}"),
+        true,
+        None,
+        Some("branch-a"),
+        None,
+      )
+      .expect("create child workspace");
+      child_paths.push(temp.path().join(".treq/workspaces").join(name));
+    }
+    let author = child_paths[0].to_str().expect("utf8 path");
+    fs::write(child_paths[0].join("shared.txt"), "shared\n").expect("write file");
+    jj_get_changed_files(author).expect("snapshot the file");
+    // Give the other children the author's tree, as a rewrite of their base would.
+    let loaded = load_workspace_repo(author).expect("load author");
+    let view = loaded.repo.view();
+    let wc_of = |name: &str| {
+      let id = view
+        .get_wc_commit_id(jj_lib::ref_name::WorkspaceName::new(name))
+        .expect("wc id");
+      loaded.repo.store().get_commit(id).expect("wc commit")
+    };
+    let tree = wc_of("child-0").tree();
+    let mut tx = loaded.repo.start_transaction();
+    for name in ["child-1", "child-2"] {
+      block_on(
+        tx.repo_mut()
+          .rewrite_commit(&wc_of(name))
+          .set_tree(tree.clone())
+          .write(),
+      )
+      .expect("rewrite wc");
+    }
+    block_on(tx.repo_mut().rebase_descendants()).expect("rebase");
+    block_on(tx.commit("rewrite children")).expect("commit");
+
+    let loads = SINGLE_WORKSPACE_LOADS.with(std::cell::Cell::get);
+    reconcile_all_workspaces_after_rewrite(repo_path, None).expect("reconcile all");
+
+    assert_eq!(SINGLE_WORKSPACE_LOADS.with(std::cell::Cell::get) - loads, 0);
+    for child in &child_paths[1..] {
+      assert_eq!(
+        fs::read_to_string(child.join("shared.txt")).expect("checked-out file"),
+        "shared\n"
+      );
+    }
   }
 
   #[test]
