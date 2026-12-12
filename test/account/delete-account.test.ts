@@ -135,13 +135,29 @@ function fakeProvider(failDelete = false) {
   return { provider, deleted };
 }
 
+// A Supabase access token's shape: amr holds when the session signed in.
+// deleteAccount reads it only after verifyUser has checked the token.
+function accessToken(claims: Record<string, unknown>): string {
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: ME, ...claims })}.sig`;
+}
+
+function signedInSecondsAgo(seconds: number): string {
+  const now = Math.floor(Date.now() / 1000);
+  return accessToken({
+    iat: now,
+    amr: [{ method: "password", timestamp: now - seconds }],
+  });
+}
+
 function deps(
   overrides: Partial<DeleteAccountDeps> & { store: DeleteAccountStore },
 ): DeleteAccountDeps {
   return {
     method: "POST",
-    authorization: "Bearer valid-token",
-    verifyUser: async (token) => (token === "valid-token" ? { id: ME } : null),
+    authorization: `Bearer ${signedInSecondsAgo(60)}`,
+    verifyUser: async (token) => (token === "forged" ? null : { id: ME }),
     storeFor: () => overrides.store,
     stripe: fakeStripe({}).stripe,
     provider: () => fakeProvider().provider,
@@ -199,6 +215,38 @@ describe("deleteAccount authorization", () => {
       deps({ store, authorization: "Bearer forged" }),
     );
     expect(result.status).toBe(401);
+    expect(log).toEqual([]);
+  });
+
+  it.each([
+    ["signed in 11 minutes ago", signedInSecondsAgo(11 * 60)],
+    [
+      "refreshed just now, but signed in a day ago",
+      accessToken({
+        iat: Math.floor(Date.now() / 1000),
+        amr: [
+          { method: "otp", timestamp: Math.floor(Date.now() / 1000) - 86_400 },
+        ],
+      }),
+    ],
+    [
+      "without a sign-in time",
+      accessToken({ iat: Math.floor(Date.now() / 1000) }),
+    ],
+  ])("asks for a fresh sign-in for a session %s", async (_case, token) => {
+    const { store, log } = fakeStore({ subscriptions: ["sub_a"] });
+    const { stripe, calls } = fakeStripe({ sub_a: { status: "active" } });
+    const result = await deleteAccount(
+      deps({ store, stripe, authorization: `Bearer ${token}` }),
+    );
+    expect(result).toEqual({
+      status: 403,
+      body: {
+        error: expect.stringContaining("sign in again"),
+        code: "reauthentication_required",
+      },
+    });
+    expect(calls).toEqual([]);
     expect(log).toEqual([]);
   });
 
