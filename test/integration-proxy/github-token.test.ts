@@ -195,8 +195,12 @@ describe("sandboxGithubTokens", () => {
 
 describe("githubRepository", () => {
   it("reads owner/name, lowercase, from an https github.com URL", () => {
-    expect(githubRepository("https://github.com/Tznc/Treq.git")).toBe("tznc/treq");
-    expect(githubRepository("https://github.com/tznc/biz-tools")).toBe("tznc/biz-tools");
+    expect(githubRepository("https://github.com/Tznc/Treq.git")).toBe(
+      "tznc/treq",
+    );
+    expect(githubRepository("https://github.com/tznc/biz-tools")).toBe(
+      "tznc/biz-tools",
+    );
   });
 
   it("rejects anything else", () => {
