@@ -60,6 +60,8 @@ assets/screenshots/*
 !assets/screenshots/code.png
 web/static/img/code.png
 web/static/img/landing/
+# The demo video, rendered from those images by web/demo (`npm run build`).
+web/static/video/
 
 # service-qa harness output (outcome manifests)
 scripts/service-qa/.generated/
