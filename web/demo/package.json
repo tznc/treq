@@ -6,7 +6,7 @@
   "scripts": {
     "studio": "remotion studio",
     "render": "remotion render Demo ../static/video/demo.mp4",
-    "poster": "remotion still Demo ../static/video/demo-poster.jpg --frame=200 --image-format=jpeg",
+    "poster": "remotion still Demo ../static/video/demo-poster.jpg --frame=200 --image-format=jpeg --scale=1",
     "build": "node scripts/check-assets.ts && npm run render && npm run poster",
     "test": "node --test src/*.test.ts",
     "typecheck": "tsc -p ."
