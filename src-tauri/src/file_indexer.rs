@@ -1,8 +1,10 @@
 use crate::jj;
 use crate::local_db::{self, CachedWorkspaceFile};
+use crate::lock_ext::LockExt;
 use chrono::Utc;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Get list of all tracked files in a workspace using jj-lib
 pub fn get_jj_tracked_files(workspace_path: &str) -> Result<Vec<String>, String> {
@@ -127,6 +129,10 @@ pub fn index_workspace_files(
 /// connection and walked every row.
 pub struct FileIndex {
   files: Vec<IndexedFile>,
+  /// The last query's needle and every file it matched, by index. A file
+  /// that misses a needle misses every longer one, so the next keystroke
+  /// searches only these.
+  last: Mutex<Option<(String, Vec<usize>)>>,
 }
 
 struct IndexedFile {
@@ -148,6 +154,7 @@ impl FileIndex {
           path,
         })
         .collect(),
+      last: Mutex::new(None),
     }
   }
 
@@ -186,18 +193,25 @@ impl FileIndex {
         .collect();
       let component = format!("/{needle}");
       let ascii = needle.is_ascii();
-      self
-        .files
+      let matches = |index: &usize| {
+        let file = &self.files[*index];
+        if ascii {
+          is_subsequence(needle.as_bytes(), file.lower.as_bytes())
+        } else {
+          is_char_subsequence(&needle, &file.lower)
+        }
+      };
+      let previous = self.last.lock_or_recover().take();
+      let found: Vec<usize> = match previous {
+        Some((last, found)) if needle.starts_with(&last) => {
+          found.into_iter().filter(matches).collect()
+        }
+        _ => (0..self.files.len()).filter(matches).collect(),
+      };
+      let ranked = found
         .iter()
-        .enumerate()
-        .filter(|(_, file)| {
-          if ascii {
-            is_subsequence(needle.as_bytes(), file.lower.as_bytes())
-          } else {
-            is_char_subsequence(&needle, &file.lower)
-          }
-        })
-        .map(|(index, file)| {
+        .map(|&index| {
+          let file = &self.files[index];
           let tier = if file.lower == unicode_lower || file.lower.contains(&component) {
             0
           } else if file.lower.contains(&needle) {
@@ -207,7 +221,9 @@ impl FileIndex {
           };
           (tier, file.chars, index)
         })
-        .collect()
+        .collect();
+      *self.last.lock_or_recover() = Some((needle.clone(), found));
+      ranked
     };
     // Ties keep index order, as the table's rowid order did.
     if ranked.len() > limit {
