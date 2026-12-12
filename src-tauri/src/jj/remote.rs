@@ -88,6 +88,11 @@ pub fn jj_push_bookmark(workspace_path: &str, branch_name: &str) -> Result<Strin
     .lock()
     .unwrap_or_else(|poisoned| poisoned.into_inner());
   let loaded = load_workspace_repo(workspace_path)?;
+  if let Some(remote) = fork_remote_of(loaded.repo.view(), &branch_name) {
+    return Err(JjError::IoError(format!(
+      "Cannot push: '{branch_name}' is from the {remote} fork, and pushing to forks isn't supported yet"
+    )));
+  }
   let mut tx = loaded.repo.start_transaction();
   let subprocess_options = git_subprocess_options(&loaded.settings)?;
   let local_target = tx
@@ -484,7 +489,92 @@ fn follow_fetched_home_branch(repo_path: &str, branch: &str) {
   jj_sync_working_copy_if_safe(repo_path, branch).warn_on_err("follow fetched home branch");
 }
 
+/// Fetches `branch` of a pull request's fork into `repo_path` from `url`, as
+/// the `remote` it adds when missing, and tracks it, so the local bookmark
+/// follows the fork. Only that branch is fetched: a fork's others are noise.
+pub fn jj_fetch_fork_branch(
+  repo_path: &str,
+  remote: &str,
+  url: &str,
+  branch: &str,
+) -> Result<(), JjError> {
+  if !get_git_remotes(repo_path).contains(remote) {
+    let repo_lock = repo_op_lock(repo_path);
+    let _guard = repo_lock
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let loaded = load_workspace_repo(repo_path)?;
+    let mut tx = loaded.repo.start_transaction();
+    git::add_remote(
+      tx.repo_mut(),
+      RemoteName::new(remote),
+      url,
+      None,
+      gix::remote::fetch::Tags::None,
+      &StringExpression::all(),
+    )
+    .map_err(|e| JjError::IoError(format!("Failed to add remote '{remote}': {e}")))?;
+    block_on(tx.commit("add fork remote"))
+      .map_err(|e| JjError::IoError(format!("Failed to commit remote '{remote}': {e}")))?;
+  }
+  fetch_remote_bookmarks(repo_path, remote, StringExpression::exact(branch))?;
+  let repo_lock = repo_op_lock(repo_path);
+  let _guard = repo_lock
+    .lock()
+    .unwrap_or_else(|poisoned| poisoned.into_inner());
+  let loaded = load_workspace_repo(repo_path)?;
+  let symbol = RemoteRefSymbol {
+    name: RefName::new(branch),
+    remote: RemoteName::new(remote),
+  };
+  if !loaded.repo.view().get_remote_bookmark(symbol).is_present() {
+    return Err(JjError::IoError(format!(
+      "No branch '{branch}' in the {remote} fork"
+    )));
+  }
+  let mut tx = loaded.repo.start_transaction();
+  tx.repo_mut()
+    .track_remote_bookmark(symbol)
+    .map_err(|e| JjError::IoError(format!("Failed to track '{branch}@{remote}': {e}")))?;
+  git::export_refs(tx.repo_mut()).warn_on_err("export refs after fork fetch");
+  block_on(tx.commit("fetch fork branch"))
+    .map_err(|e| JjError::IoError(format!("Failed to commit fork fetch: {e}")))?;
+  Ok(())
+}
+
+/// The fork remote `branch` was fetched from and tracks, when origin has no
+/// branch of that name: pushes go to origin only, so such a branch stays put.
+fn fork_remote_of(view: &jj_lib::view::View, branch: &str) -> Option<String> {
+  let on = |remote: &str| {
+    view
+      .get_remote_bookmark(RemoteRefSymbol {
+        name: RefName::new(branch),
+        remote: RemoteName::new(remote),
+      })
+      .is_present()
+  };
+  if on("origin") {
+    return None;
+  }
+  view
+    .all_remote_bookmarks()
+    .find(|(symbol, remote_ref)| {
+      symbol.name.as_str() == branch
+        && !matches!(symbol.remote.as_str(), "origin" | "upstream" | "git")
+        && remote_ref.is_tracked()
+    })
+    .map(|(symbol, _)| symbol.remote.as_str().to_string())
+}
+
 fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
+  fetch_remote_bookmarks(repo_path, remote_name, StringExpression::all())
+}
+
+fn fetch_remote_bookmarks(
+  repo_path: &str,
+  remote_name: &str,
+  bookmarks: StringExpression,
+) -> Result<String, JjError> {
   if !get_git_remotes(repo_path).contains(remote_name) {
     return Ok(String::new());
   }
@@ -503,7 +593,7 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
   let refspecs = git::expand_fetch_refspecs(
     remote,
     git::GitFetchRefExpression {
-      bookmark: StringExpression::all(),
+      bookmark: bookmarks,
       tag: StringExpression::none(),
     },
   )

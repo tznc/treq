@@ -601,6 +601,7 @@ pub fn open_or_create_workspace_from_pr(
     title: title.map(str::to_string),
     description: description.map(str::to_string),
     pr_number,
+    fork: None,
   };
   request.validate()?;
 
@@ -634,6 +635,25 @@ pub struct BranchWorkspaceRequest {
   /// The pull request the branch is the head of; the new workspace's title
   /// and description then follow it (`pr_sync`).
   pub pr_number: Option<u64>,
+  /// The fork the branch is fetched from, for a fork's pull request.
+  pub fork: Option<ForkHead>,
+}
+
+/// A fork's pull request head: the remote its branch is fetched from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForkHead {
+  /// The remote's name: the fork owner's login, lowercased.
+  pub remote: String,
+  pub url: String,
+}
+
+impl ForkHead {
+  pub fn new(owner: &str, name: &str) -> Self {
+    Self {
+      remote: owner.to_lowercase(),
+      url: format!("https://github.com/{owner}/{name}.git"),
+    }
+  }
 }
 
 impl BranchWorkspaceRequest {
@@ -702,6 +722,10 @@ pub(crate) fn open_or_create_synced(
     return Ok((existing, false));
   }
 
+  if let Some(fork) = &request.fork {
+    jj::jj_fetch_fork_branch(repo_path, &fork.remote, &fork.url, head_branch)
+      .map_err(|e| format!("Failed to fetch '{head_branch}' from {}: {e}", fork.url))?;
+  }
   let remote_ref = format!("{head_branch}@origin");
   let branch_status = jj::check_branch_exists(repo_path, head_branch)
     .map_err(|e| format!("Failed to check PR head branch '{head_branch}': {e}"))?;
@@ -2901,6 +2925,7 @@ mod tests {
       title: title.map(str::to_string),
       description: None,
       pr_number: None,
+      fork: None,
     };
 
     let results = super::open_or_create_workspaces(

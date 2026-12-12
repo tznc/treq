@@ -92,6 +92,9 @@ pub(super) fn pr(number: u64, head: &str, base: &str) -> GhPullRequest {
     review_decision: None,
     latest_reviews: vec![],
     reviews: vec![],
+    is_cross_repository: false,
+    head_repository_owner: None,
+    head_repository: None,
   }
 }
 
