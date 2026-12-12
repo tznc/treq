@@ -881,3 +881,23 @@ fn the_home_code_view_still_draws_the_readme(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, host, home_code_route());
   assert!(h.shows(gpui::Role::Group, "README"));
 }
+
+#[test]
+fn prepared_markdown_keeps_every_text_of_a_long_thread() {
+  // A pull request's expanded thread draws each comment on every frame.
+  // Each text is longer than a `SharedString` holds inline, so a kept one
+  // is the same allocation.
+  let texts: Vec<String> = (0..300)
+    .map(|i| format!("Comment {i}: please check the empty case :rocket:"))
+    .collect();
+  let first: Vec<_> = texts
+    .iter()
+    .map(|t| crate::gpui_shell::screen::code::prepared_markdown(t))
+    .collect();
+  for (text, prepared) in texts.iter().zip(&first) {
+    assert_eq!(
+      crate::gpui_shell::screen::code::prepared_markdown(text).as_ptr(),
+      prepared.as_ptr()
+    );
+  }
+}
