@@ -10,6 +10,8 @@
 // placement's owner, lives at most five minutes, and stops working when the
 // placement dies. The treq CLI mints the same token (src-tauri/src/integration.rs).
 
+import { hmacSha256Hex, timingSafeEqual } from "../_shared/crypto.ts";
+
 export const SANDBOX_TOKEN_PREFIX = "it1";
 export const SANDBOX_TOKEN_MAX_TTL_SEC = 300;
 
@@ -27,32 +29,8 @@ export interface AuthDeps {
   nowSec?: () => number;
 }
 
-function hex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function macHex(secret: string, placementId: string, expiry: number): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    enc.encode(`${SANDBOX_TOKEN_PREFIX}.${placementId}.${expiry}`),
-  );
-  return hex(new Uint8Array(sig));
-}
-
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+function macHex(secret: string, placementId: string, expiry: number): Promise<string> {
+  return hmacSha256Hex(secret, `${SANDBOX_TOKEN_PREFIX}.${placementId}.${expiry}`);
 }
 
 /** A sandbox token, as the treq CLI mints it. */
@@ -77,7 +55,7 @@ async function verifySandboxToken(token: string, deps: AuthDeps): Promise<Caller
 
   const placement = await deps.placementSecret(placementId);
   if (!placement) return null;
-  if (!constantTimeEqual(await macHex(placement.secret, placementId, expiry), mac)) return null;
+  if (!timingSafeEqual(await macHex(placement.secret, placementId, expiry), mac)) return null;
   return { kind: "sandbox", userId: placement.ownerUserId, placementId };
 }
 
