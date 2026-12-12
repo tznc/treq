@@ -288,6 +288,56 @@ mod tests {
   }
 
   #[test]
+  fn search_needs_each_repeated_query_character_in_order() {
+    let index = index(&["a.rs", "b/a", "ba/a", "a/b"]);
+    assert_eq!(index.search("aa", 10), ["ba/a"]);
+    assert_eq!(index.search("ba", 10), ["ba/a", "b/a"]);
+  }
+
+  /// Each keystroke searches the same index: typing, deleting and replacing
+  /// the query must find what a fresh index finds, beyond `limit` too.
+  #[test]
+  fn search_while_typing_finds_what_a_fresh_index_finds() {
+    let paths: Vec<String> = [
+      "src/components/main.rs",
+      "src/compiler/domain.rs",
+      "docs/compmain.md",
+      "SRC/COMP/MAIN.RS",
+      "lib/s_r_c_c_o_m_p_m_a_i_n.rs",
+      "docs/résumé.md",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .chain((0..40).map(|i| format!("src/comp_{i}/main.rs")))
+    .collect();
+    let typed = FileIndex::new(paths.clone());
+    for query in [
+      "s",
+      "sr",
+      "src",
+      "src/",
+      "src/c",
+      "src /comp",
+      "src/compm",
+      "src/compmain",
+      "src/comp",
+      "SRC/COMPMAIN",
+      "main",
+      "doc",
+      "docré",
+      "x",
+      "",
+      "src/compmain",
+    ] {
+      assert_eq!(
+        typed.search(query, 5),
+        FileIndex::new(paths.clone()).search(query, 5),
+        "{query:?}"
+      );
+    }
+  }
+
+  #[test]
   fn search_matches_non_ascii_names() {
     let index = index(&["docs/résumé.md", "docs/readme.md"]);
     assert_eq!(index.search("résu", 10), ["docs/résumé.md"]);
