@@ -22,8 +22,10 @@ npm ci
 npm run build
 ```
 
-`npm run build` checks every asset is present, then writes
-`web/static/video/demo.mp4` and `demo-poster.jpg` (both gitignored). The
+`npm run build` checks every asset is present, renders a 4K master
+(`out/demo-4k.mp4`, so the 2x screenshots stay sharp), then writes the 1440p
+`web/static/video/demo.mp4` the site serves and `demo-poster.jpg` (both
+gitignored). The
 Deploy Web workflow runs it after the landing capture and ships the files with
 the screenshots.
 
