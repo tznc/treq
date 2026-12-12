@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import Layout from "@theme/Layout";
 import BrowserOnly from "@docusaurus/BrowserOnly";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import { authStyles } from "../lib/pageStyles";
 import { supabase } from "../lib/supabase";
 import { getAuthCallbackUrl, safeRedirectPath, signInCallbackQuery } from "../lib/utils";
 
@@ -284,52 +285,22 @@ function LoginContent() {
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    minHeight: "60vh",
-    padding: "2rem",
-  },
-  card: {
-    width: "100%",
-    maxWidth: "400px",
-    padding: "2rem",
-    borderRadius: "12px",
-    border: "1px solid var(--ifm-color-emphasis-200)",
-    backgroundColor: "var(--ifm-background-color)",
-  },
-  title: {
-    fontSize: "1.5rem",
-    fontWeight: 500,
-    marginBottom: "0.5rem",
-    textAlign: "center" as const,
-  },
-  subtitle: {
-    fontSize: "0.9rem",
-    color: "var(--ifm-color-emphasis-600)",
-    textAlign: "center" as const,
-    marginBottom: "1.5rem",
-  },
-  error: {
-    padding: "0.75rem",
-    borderRadius: "8px",
-    backgroundColor: "rgba(239, 68, 68, 0.1)",
-    color: "var(--treq-danger)",
-    fontSize: "0.85rem",
-    marginBottom: "1rem",
-    textAlign: "center" as const,
-  },
+const centered = { textAlign: "center" } as const;
+
+const styles = {
+  container: authStyles.container,
+  card: authStyles.card,
+  title: { ...authStyles.title, ...centered },
+  subtitle: { ...authStyles.subtitle, ...centered },
+  error: { ...authStyles.error, ...centered },
   success: {
-    padding: "0.75rem",
-    borderRadius: "8px",
+    ...authStyles.error,
+    ...centered,
     backgroundColor: "rgba(16, 185, 129, 0.1)",
     color: "var(--treq-ok)",
-    fontSize: "0.85rem",
-    marginBottom: "1rem",
-    textAlign: "center" as const,
   },
+  input: authStyles.input,
+  submitButton: authStyles.submitButton,
   oauthButtons: {
     display: "flex",
     flexDirection: "column" as const,
@@ -366,29 +337,6 @@ const styles: Record<string, React.CSSProperties> = {
     lineHeight: "0",
     paddingTop: "0.5rem",
   },
-  input: {
-    width: "100%",
-    padding: "0.75rem 1rem",
-    borderRadius: "8px",
-    border: "1px solid var(--ifm-color-emphasis-300)",
-    backgroundColor: "var(--ifm-background-color)",
-    color: "var(--ifm-font-color-base)",
-    fontSize: "0.9rem",
-    marginBottom: "0.75rem",
-    boxSizing: "border-box" as const,
-  },
-  submitButton: {
-    width: "100%",
-    padding: "0.75rem 1rem",
-    borderRadius: "8px",
-    border: "none",
-    background: "var(--treq-brand)",
-    color: "var(--treq-on-brand)",
-    fontSize: "0.9rem",
-    fontWeight: 500,
-    cursor: "pointer",
-    transition: "all 0.2s",
-  },
   forgotContainer: {
     display: "flex",
     justifyContent: "center",
@@ -414,7 +362,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 500,
     padding: 0,
   },
-};
+} satisfies Record<string, React.CSSProperties>;
 
 export default function LoginPage(): React.ReactNode {
   const { siteConfig } = useDocusaurusContext();
