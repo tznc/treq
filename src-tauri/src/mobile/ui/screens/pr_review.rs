@@ -11,7 +11,7 @@ use std::{collections::HashSet, rc::Rc};
 use crate::{
   core::{
     remote::{GithubAction, GithubContext, GithubQuery, TreqCommandRequest},
-    review::{line_at, line_label, LineRef},
+    review::{line_label, lines_at, LineRef},
   },
   github::{GhReviewComment, GhReviewThread},
 };
@@ -825,9 +825,8 @@ impl PrReviewScreen {
           .bg(theme.secondary)
           .into_any_element(),
       );
-      for (l, line) in hunk.lines.iter().enumerate() {
+      for (l, (line, (number, side))) in hunk.lines.iter().zip(lines_at(hunk)).enumerate() {
         let on = picked.contains(&(h, l));
-        let (number, side) = line_at(hunk, l);
         rows.push(
           h_flex()
             .id(SharedString::from(format!("line-{h}-{l}")))

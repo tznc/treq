@@ -316,6 +316,15 @@ pub fn line_at(hunk: &JjDiffHunk, l: usize) -> (u32, Side) {
   number_and_side(line_number(hunk, l), l)
 }
 
+/// [`line_at`] of every line of `hunk`, in order, from one pass over it:
+/// what a render walking the lines uses, where `line_at` per line would
+/// re-read the lines before it.
+pub fn lines_at(hunk: &JjDiffHunk) -> impl Iterator<Item = (u32, Side)> + '_ {
+  numbered(hunk)
+    .enumerate()
+    .map(|(l, number)| number_and_side(number, l))
+}
+
 /// `line_at` from line `l`'s `(old, new)` number.
 pub fn number_and_side((old, new): (Option<u32>, Option<u32>), l: usize) -> (u32, Side) {
   let side = if old.is_some() && new.is_none() {
@@ -812,6 +821,17 @@ mod tests {
       pending_for_selection("a.rs", &hunks, &[(0, 2), (0, 3)]),
       None
     );
+  }
+
+  #[test]
+  fn lines_at_numbers_every_line_as_line_at_does() {
+    let hunks = [hunk(
+      "h",
+      "@@ -7,3 +9,4 @@ fn main()",
+      &[" a", "-b", "+c", "+d", " e", "-f"],
+    )];
+    let each: Vec<(u32, Side)> = (0..6).map(|l| line_at(&hunks[0], l)).collect();
+    assert_eq!(lines_at(&hunks[0]).collect::<Vec<_>>(), each);
   }
 
   #[test]

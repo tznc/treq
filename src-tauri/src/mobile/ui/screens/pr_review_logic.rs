@@ -5,7 +5,7 @@
 use crate::{
   core::{
     remote::GithubAction,
-    review::{line_at, pending_for_selection, LineRef, Side},
+    review::{line_at, lines_at, pending_for_selection, LineRef, Side},
   },
   github::{GhDraftReviewComment, GhReviewThread},
   jj::JjDiffHunk,
@@ -221,12 +221,9 @@ pub fn detached_threads<'a>(
   hunks: &[JjDiffHunk],
 ) -> Vec<&'a GhReviewThread> {
   let placed = |t: &GhReviewThread| {
-    hunks.iter().any(|h| {
-      (0..h.lines.len()).any(|l| {
-        let (number, side) = line_at(h, l);
-        at_line(t, number, side)
-      })
-    })
+    hunks
+      .iter()
+      .any(|h| lines_at(h).any(|(number, side)| at_line(t, number, side)))
   };
   threads
     .iter()
