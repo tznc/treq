@@ -21,7 +21,6 @@ export type RemoteAuditEventType =
   | "instance_delete_failed"
   | "host_key_registered"
   | "host_key_rotated"
-  | "host_keyscan_failed"
   | "readiness_stage_failed"
   | "client_key_registered"
   | "client_key_revoked"
@@ -38,8 +37,6 @@ export type RemoteAuditEventType =
   // correlatable in the same audit trail as the revocation or lapse that
   // caused it, even though the cutoff itself happens client-side.
   | "certificate_cutoff_forced"
-  | "authorized_key_installed"
-  | "authorized_key_removed"
   | "ca_trust_installed"
   | "ca_trust_install_failed"
   | "admin_client_key_revoked"
