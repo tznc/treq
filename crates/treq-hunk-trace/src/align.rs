@@ -227,7 +227,11 @@ pub fn align(a: &[String], b: &[String], opts: &AlignOptions) -> Vec<Region> {
       let trivial = is_trivial(&na[i]) || is_trivial(&nb[j]);
       cell[i * m + j] = if na[i] == nb[j] {
         (Some(Pair::Same), if trivial { 1 } else { 4 })
-      } else if !trivial && line_similarity(&na[i], &nb[j]) >= opts.edit_threshold {
+      } else if !trivial
+        // Dice can reach at most 2·short/(short+long): skip pairs too unequal in length.
+        && 2 * na[i].len().min(nb[j].len()) >= (opts.edit_threshold * (na[i].len() + nb[j].len()) as f32) as usize
+        && line_similarity(&na[i], &nb[j]) >= opts.edit_threshold
+      {
         (Some(Pair::Edited), 2)
       } else {
         (None, -4)
@@ -255,7 +259,9 @@ pub fn align(a: &[String], b: &[String], opts: &AlignOptions) -> Vec<Region> {
         }
       }
     }
-    if best.0 == 0 {
+    // `min_lines` edited lines score 2 each: anything lower is noise, and
+    // stopping here saves a pass per stray matching line.
+    if best.0 < 2 * opts.min_lines.max(1) as i32 {
       break;
     }
     let (_, mut i, mut j) = best;

@@ -2,5 +2,6 @@
 //! of changes, tolerating small edits on the way.
 
 pub mod align;
+pub mod lineage;
 pub mod trace;
 pub mod unified;
