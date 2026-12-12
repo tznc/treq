@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const {execFileSync} = require('child_process');
-const matter = require('gray-matter');
+const {parseFrontMatter} = require('../plugins/frontMatter');
 
 const INDEXNOW_KEY = 'f6ee22809e68ec0624a54c72dee8d1ff';
 const ENDPOINT = 'https://api.indexnow.org/indexnow';
@@ -37,7 +37,7 @@ function routeForFile(siteDir, file) {
     const dir = rest.join('/');
     const isIndex = /^(index|readme)$/i.test(parsed.name) || parsed.name === path.posix.basename(dir);
     const fullPath = path.join(siteDir, file);
-    const slug = fs.existsSync(fullPath) ? matter(fs.readFileSync(fullPath, 'utf8')).data.slug : undefined;
+    const slug = fs.existsSync(fullPath) ? parseFrontMatter(fs.readFileSync(fullPath, 'utf8')).data.slug : undefined;
     let route;
     if (typeof slug === 'string' && slug.startsWith('/')) route = slug;
     else if (typeof slug === 'string') route = path.posix.join('/', dir, slug);

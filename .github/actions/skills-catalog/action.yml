@@ -19,7 +19,7 @@ runs:
   steps:
     - id: key
       shell: bash
-      run: echo "key=skills-catalog-${{ hashFiles('web/skills.lock.json', 'web/scripts/fetch-skills-catalog.mjs', 'web/plugins/skillDiscovery.js', 'web/plugins/skillPageContent.js', 'web/plugins/skillsLock.js') }}" >> "$GITHUB_OUTPUT"
+      run: echo "key=skills-catalog-${{ hashFiles('web/skills.lock.json', 'web/scripts/fetch-skills-catalog.mjs', 'web/plugins/skillDiscovery.js', 'web/plugins/skillPageContent.js', 'web/plugins/skillsLock.js', 'web/plugins/frontMatter.js') }}" >> "$GITHUB_OUTPUT"
     # Only artifacts from main in this repo, so a branch or fork cannot supply
     # the catalog main deploys. --update changes the lock, so it skips this.
     - id: artifact
@@ -57,7 +57,7 @@ runs:
     - id: built
       if: steps.artifact.outputs.run-id == ''
       shell: bash
-      run: echo "key=skills-catalog-${{ hashFiles('web/skills.lock.json', 'web/scripts/fetch-skills-catalog.mjs', 'web/plugins/skillDiscovery.js', 'web/plugins/skillPageContent.js', 'web/plugins/skillsLock.js') }}" >> "$GITHUB_OUTPUT"
+      run: echo "key=skills-catalog-${{ hashFiles('web/skills.lock.json', 'web/scripts/fetch-skills-catalog.mjs', 'web/plugins/skillDiscovery.js', 'web/plugins/skillPageContent.js', 'web/plugins/skillsLock.js', 'web/plugins/frontMatter.js') }}" >> "$GITHUB_OUTPUT"
     - if: steps.built.outputs.key != '' && steps.built.outputs.key != steps.restore.outputs.cache-matched-key
       uses: actions/cache/save@v6
       with:

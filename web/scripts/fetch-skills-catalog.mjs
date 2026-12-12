@@ -21,7 +21,7 @@ import { join, relative, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
-import matter from 'gray-matter';
+import frontMatter from '../plugins/frontMatter.js';
 import skillPageContent from '../plugins/skillPageContent.js';
 import skillDiscovery from '../plugins/skillDiscovery.js';
 import skillsLock from '../plugins/skillsLock.js';
@@ -29,6 +29,7 @@ import skillsLock from '../plugins/skillsLock.js';
 const { canRedistribute } = skillPageContent;
 const { sourceRoots, discoverSkills, licenseDirs, detectLicense } = skillDiscovery;
 const { lockProblems, nextLock, sourceCacheKey } = skillsLock;
+const { parseFrontMatter } = frontMatter;
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const webRoot = join(__dirname, '..');
@@ -44,6 +45,7 @@ const codeFiles = [
   join(webRoot, 'plugins', 'skillDiscovery.js'),
   join(webRoot, 'plugins', 'skillPageContent.js'),
   join(webRoot, 'plugins', 'skillsLock.js'),
+  join(webRoot, 'plugins', 'frontMatter.js'),
 ];
 
 const sha256 = (...parts) => {
@@ -630,7 +632,7 @@ function extractSkills(source, cloneDir, pages) {
     const raw = readFileSync(skillFile, 'utf8');
     let parsed;
     try {
-      parsed = matter(raw);
+      parsed = parseFrontMatter(raw);
     } catch (e) {
       // One malformed SKILL.md upstream shouldn't fail the whole catalog.
       console.warn(`  skipping ${relDir}: invalid frontmatter (${e.reason ?? e.message})`);

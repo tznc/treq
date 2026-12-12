@@ -1,7 +1,7 @@
 // @ts-check
 const fs = require('fs');
 const path = require('path');
-const matter = require('gray-matter');
+const {parseFrontMatter} = require('./frontMatter');
 const {canRedistribute, truncateDescription, relatedSkills, installCommands, skillsAddCommand, triggerClause} = require('./skillPageContent');
 
 // Registers one static route per catalogued skill (e.g. /skills/anthropic/pdf),
@@ -26,7 +26,7 @@ function loadAuthorWriteups(dir) {
   /** @type {AuthorWriteups} */
   const writeups = {};
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.md'))) {
-    const {data, content} = matter(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const {data, content} = parseFrontMatter(fs.readFileSync(path.join(dir, file), 'utf8'));
     writeups[path.basename(file, '.md')] = {description: data.description, body: content.trim()};
   }
   return writeups;
