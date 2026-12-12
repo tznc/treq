@@ -20,13 +20,11 @@ exec npm run landing
 """
 
 [tasks.demo]
-description = "Capture the landing screenshots, then render the demo video into web/static/video/"
-depends = ["landing"]
+description = "Render the demo video into web/static/video/ from the clips in web/demo/public/clips/"
 dir = "{{config_root}}/web/demo"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
-node ../scripts/stage-landing-screenshots.mjs
 [ -d node_modules ] || npm ci
 npm run build
 """

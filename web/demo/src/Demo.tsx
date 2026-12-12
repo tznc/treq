@@ -8,9 +8,9 @@ import "./theme.ts";
 import { Title } from "./scenes/Title.tsx";
 import { SCENES, TRANSITION } from "./timeline.ts";
 
-function render(id: string, shots: string[]): ReactNode {
+function render(id: string): ReactNode {
   if (id === "title") return <Title />;
-  throw new Error(`no scene ${id} (${shots.length} shots)`);
+  throw new Error(`no scene ${id}`);
 }
 
 // Cuts cycle through fast slides and wipes, eased hard for a whip feel.
@@ -33,7 +33,7 @@ export function Demo() {
           ? [<TransitionSeries.Transition key={`cut-${scene.id}`} presentation={CUTS[i % CUTS.length]!} timing={timing} />]
           : []),
         <TransitionSeries.Sequence key={scene.id} durationInFrames={scene.frames}>
-          {render(scene.id, scene.shots)}
+          {render(scene.id)}
         </TransitionSeries.Sequence>,
       ])}
     </TransitionSeries>

@@ -1,8 +1,7 @@
-// The demo's script: scene order, length and the screenshots each one shows.
-// Plain data (no JSX) so the tests and the asset check read it with node.
-// Screenshots are paths under web/static, the Remotion public dir: the
-// landing capture (`npm run landing` in e2e/desktop) writes img/landing/*,
-// and img/code.png is the committed hero.
+// The demo's script: scene order and length, and which scenes play a clip of
+// the app recorded by `npm run demo` in e2e/desktop (public/clips/<id>.mp4,
+// with its pointer and zoom track in <id>.json). Plain data (no JSX) so the
+// tests and the asset check read it with node.
 
 export const FPS = 30;
 export const WIDTH = 1920;
@@ -13,18 +12,19 @@ export const TRANSITION = 10;
 export type Scene = {
   id: string;
   frames: number;
-  shots: string[];
+  /** Plays the clip of the same id, recorded by e2e/desktop/demo/record.ts. */
+  clip?: true;
 };
 
 export const SCENES: Scene[] = [
-  { id: "title", frames: 66, shots: [] },
+  { id: "title", frames: 66 },
 ];
 
 export const DURATION =
   SCENES.reduce((total, scene) => total + scene.frames, 0) -
   TRANSITION * (SCENES.length - 1);
 
-/** Every screenshot the video shows, once each, in order. */
-export function shotsUsed(): string[] {
-  return [...new Set(SCENES.flatMap((s) => s.shots))];
+/** The recorded clips the video plays, in order. */
+export function clipsUsed(): string[] {
+  return SCENES.filter((s) => s.clip).map((s) => s.id);
 }
