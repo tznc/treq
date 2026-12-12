@@ -9,6 +9,7 @@ import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224
 import { parseOpenSshPublicKey, UnsupportedKeyError } from "../_shared/remote/ssh-keys.ts";
 import { base64Encode } from "../_shared/remote/ssh-wire.ts";
 import { installAuthorizedKeyCommand } from "../_shared/remote/ssh-vm-config.ts";
+import { defined } from "./helpers/remote_fakes.ts";
 
 // A well-formed ed25519 blob: string "ssh-ed25519", string <32 zero bytes>.
 const BLOB = base64Encode(
@@ -17,7 +18,7 @@ const BLOB = base64Encode(
 
 async function runInstall(command: string[], dir: string) {
   const [, , script, ...args] = command;
-  const local = script!.replaceAll("/home/treq", `${dir}/home`);
+  const local = defined(script).replaceAll("/home/treq", `${dir}/home`);
   const out = await new Deno.Command("bash", { args: ["-c", local, ...args] }).output();
   assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
   return await Deno.readTextFile(`${dir}/home/.ssh/authorized_keys`);
