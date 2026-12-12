@@ -393,8 +393,7 @@ impl ProjectHomeView {
   }
 
   fn code_tab(&self, p: &theme::Palette) -> AnyElement {
-    // A grid of `1fr` rows sizes every row to the tallest card, so all cards
-    // are the same size.
+    // A grid of `1fr` rows sizes every row to the tallest card, so all cards match.
     let repos = &self.route.repos;
     div()
       .grid()

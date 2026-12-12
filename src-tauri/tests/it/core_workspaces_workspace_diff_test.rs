@@ -283,7 +283,6 @@ fn test_workspace_diff_includes_uncommitted_changes_and_conflicts() {
 #[cfg(unix)]
 #[test]
 fn test_workspace_diff_reports_file_mode_changes() {
-  use std::os::unix::fs::PermissionsExt as _;
   let repo = TestRepo::new().unwrap();
   repo
     .commit_file("run.sh", "echo run\n", "add run.sh")
@@ -295,9 +294,7 @@ fn test_workspace_diff_reports_file_mode_changes() {
     treq_lib::core::create_workspace(&repo.repo_path, "feat/chmod", None, None, None, None, None)
       .unwrap();
   let dir = repo.workspaces_dir().join(&ws.workspace_path);
-  let chmod = |name: &str| {
-    std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap()
-  };
+  let chmod = |name: &str| TestRepo::set_mode(dir.join(name), 0o755).unwrap();
   chmod("tool.sh");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "make tool executable").unwrap();
   chmod("run.sh");

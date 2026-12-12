@@ -1139,8 +1139,7 @@ impl SettingsView {
     };
     let subscription = account.subscription.as_ref();
     let pro = is_pro(subscription);
-    // Cloud sandboxes, and the billing and keys that serve them, sit behind
-    // the `cloudSandboxes` preview.
+    // Cloud sandboxes, and their billing and keys, sit behind the `cloudSandboxes` preview.
     let sandboxes = self.preview_on(crate::core::feature_preview::PreviewFeature::CloudSandboxes);
     // Bring your own sandbox shows only for Pro.
     let byos = pro && sandboxes;
