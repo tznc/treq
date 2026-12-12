@@ -32,6 +32,24 @@ test.describe('Landing demo video', () => {
     }).toPass();
   });
 
+  test('leaves the hero git line showing above it', async ({ page }) => {
+    await page.goto('/');
+    const rail = page.locator('section[aria-label="Hero"] svg line');
+    const video = page.getByLabel(/^Treq demo/);
+    await expect(rail).toHaveCount(1);
+    // The line is measured from the layout after load.
+    await expect(async () => {
+      const [line, frame] = [await rail.boundingBox(), await video.boundingBox()];
+      expect(line && frame && line.y + line.height + 9 < frame.y).toBe(true);
+    }).toPass();
+  });
+
+  test('is a 576px thumbnail at 1440px wide', async ({ page }) => {
+    await page.goto('/');
+    const box = await page.getByLabel(/^Treq demo/).boundingBox();
+    expect(Math.round(box?.width ?? 0)).toBe(576);
+  });
+
   test('stays paused for reduced motion', async ({ browser }) => {
     const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();

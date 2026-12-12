@@ -21,16 +21,20 @@ const TOP_RADIUS = 120;
  * The hero's branch lines: the main line runs along the foot of the hero, and
  * the logo's three strokes leave it at one tip, rise up the empty column and
  * turn right over the product frame. Measured from the layout, so the strokes
- * always sit in the gap between the copy and the frame. Hidden below 1000px.
+ * always sit in the gap between the copy and the frame. When the demo video
+ * overlaps the foot of the hero, the main line runs just above it instead.
+ * Hidden below 1000px.
  */
 export function HeroLines({
   heroRef,
   textRef,
   frameRef,
+  demoRef,
 }: {
   heroRef: RefObject<HTMLElement | null>;
   textRef: RefObject<HTMLElement | null>;
   frameRef: RefObject<HTMLElement | null>;
+  demoRef?: RefObject<HTMLElement | null>;
 }): ReactNode {
   const [shape, setShape] = useState<HeroShape | null>(null);
 
@@ -53,7 +57,8 @@ export function HeroLines({
     const gutterLeft = t.right - h.left;
     const gutterRight = f.left - h.left;
     const x = Math.max(gutterLeft + 24, (gutterLeft + gutterRight) / 2 - GAP);
-    const y0 = h.height - 36;
+    const demo = demoRef?.current?.getBoundingClientRect();
+    const y0 = Math.min(h.height, demo ? demo.top - h.top : h.height) - 36;
     const ytop = Math.max(40, f.top - h.top - 140);
     setShape({
       width: h.width,
@@ -64,7 +69,7 @@ export function HeroLines({
       tipX: x - BOTTOM_RADIUS,
       strokes: branchStrokes({x, y0, ytop, gap: GAP, bottomRadius: BOTTOM_RADIUS, topRadius: TOP_RADIUS, xEnd: right - 12}),
     });
-  }, [heroRef, textRef, frameRef]);
+  }, [heroRef, textRef, frameRef, demoRef]);
 
   useEffect(() => {
     measure();

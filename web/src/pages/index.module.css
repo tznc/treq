@@ -198,7 +198,8 @@
 }
 
 /* Demo video: overlaps the foot of the hero so it starts above the fold. The
-   hero text keeps clear of it (.heroText padding below). */
+   hero's main git line runs just above it, and the hero text keeps clear of
+   both (.heroText padding below). */
 .demo {
   --demo-overlap: clamp(120px, 20svh, 220px);
   position: relative;
@@ -210,7 +211,7 @@
 }
 
 .demoFrame {
-  width: min(1120px, 60vw);
+  width: min(747px, 40vw);
   border-radius: 12px;
   overflow: hidden;
   background: #0b0c0e;
@@ -245,7 +246,7 @@
   grid-column: 1 / span 5;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(24px + clamp(120px, 20svh, 220px));
+  padding-bottom: calc(72px + clamp(120px, 20svh, 220px));
 }
 
 @media (max-width: 999px), (max-height: 719px) {

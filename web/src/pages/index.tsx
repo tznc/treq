@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import Head from '@docusaurus/Head';
@@ -43,7 +43,7 @@ function ArrowIcon(): ReactNode {
   );
 }
 
-function Hero(): ReactNode {
+function Hero({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
   const codeScreenshot = useBaseUrl('/img/code.png');
   const heroRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ function Hero(): ReactNode {
       <Head>
         <link rel="preload" as="image" href={codeScreenshot} fetchPriority="high" />
       </Head>
-      <HeroLines heroRef={heroRef} textRef={textRef} frameRef={frameRef} />
+      <HeroLines heroRef={heroRef} textRef={textRef} frameRef={frameRef} demoRef={demoRef} />
       <div className={styles.wrap}>
         <div className={clsx(styles.grid, styles.heroGrid)}>
           <div ref={textRef} className={clsx(styles.heroText, styles.enter)}>
@@ -120,10 +120,11 @@ function Hero(): ReactNode {
 
 /**
  * The demo video (web/demo), rendered in Deploy Web from the landing
- * screenshots. It overlaps the foot of the hero so it starts above the fold.
+ * screenshots. It overlaps the foot of the hero so it starts above the fold,
+ * just under the hero's main git line (HeroLines measures it).
  * With reduced motion it stays paused on its poster, with controls.
  */
-function DemoVideo(): ReactNode {
+function DemoVideo({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
   const src = useBaseUrl('/video/demo.mp4');
   const poster = useBaseUrl('/video/demo-poster.jpg');
   const [still, setStill] = useState(false);
@@ -131,7 +132,7 @@ function DemoVideo(): ReactNode {
     setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, []);
   return (
-    <section className={styles.demo} aria-label="Demo">
+    <section ref={demoRef} className={styles.demo} aria-label="Demo">
       <div className={styles.demoFrame}>
         <video
           key={still ? 'still' : 'auto'}
@@ -553,6 +554,7 @@ function ClosingCTA(): ReactNode {
 
 export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
+  const demoRef = useRef<HTMLElement>(null);
   return (
     <Layout
       title="Isolated workspaces and stacked PRs for coding agents"
@@ -562,8 +564,8 @@ export default function Home(): ReactNode {
         <title>Treq: run AI agents in isolated workspaces, with stacked PRs</title>
         <script type="application/ld+json">{JSON.stringify(SOFTWARE_APP_SCHEMA)}</script>
       </Head>
-      <Hero />
-      <DemoVideo />
+      <Hero demoRef={demoRef} />
+      <DemoVideo demoRef={demoRef} />
       <main>
         <GlanceSection />
         <ReviewSection />
