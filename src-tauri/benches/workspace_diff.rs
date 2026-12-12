@@ -141,6 +141,31 @@ fn setup_workspace_diff_2000_files_500_edits() -> (TestRepo, i64) {
   (repo, workspace_id)
 }
 
+/// A workspace ten commits ahead of its target, diffed once already: the
+/// steady state of a Changes reload, with every commit's stat cached.
+fn setup_workspace_diff_ten_commits_warm() -> (TestRepo, i64) {
+  let repo = TestRepo::new().expect("failed to init test repo");
+  let workspace = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat-bench-diff-10-commits",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("failed to create workspace");
+  for index in 1..=10 {
+    write_workspace_file(&repo, &workspace, &format!("commit-{index}.txt"), "line\n");
+    treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, &format!("Add {index}"))
+      .expect("failed to commit");
+  }
+  write_workspace_file(&repo, &workspace, "uncommitted.txt", "working copy only\n");
+  init_bench_app_db(&repo);
+  treq_lib::core::workspace_diff(&repo.repo_path, workspace.id).expect("warm workspace_diff");
+  (repo, workspace.id)
+}
+
 fn init_bench_app_db(repo: &TestRepo) {
   let app_dir: PathBuf = repo.temp_dir.path().join("app-data");
   fs::create_dir_all(&app_dir).expect("failed to create benchmark app dir");
@@ -176,6 +201,21 @@ fn bench_workspace_diff(c: &mut Criterion) {
     // By reference, so deleting the temp repo stays out of the timing.
     b.iter_batched_ref(
       setup_workspace_diff_ten_files_fifty_added_lines,
+      |(repo, workspace_id)| {
+        treq_lib::core::workspace_diff(
+          std::hint::black_box(&repo.repo_path),
+          std::hint::black_box(*workspace_id),
+        )
+        .expect("workspace_diff failed");
+      },
+      BatchSize::PerIteration,
+    );
+  });
+
+  group.bench_function("10_commits_ahead_warm", |b| {
+    // By reference, so deleting the temp repo stays out of the timing.
+    b.iter_batched_ref(
+      setup_workspace_diff_ten_commits_warm,
       |(repo, workspace_id)| {
         treq_lib::core::workspace_diff(
           std::hint::black_box(&repo.repo_path),
