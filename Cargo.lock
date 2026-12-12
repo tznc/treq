@@ -12730,6 +12730,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "treq-hunk-trace"
+version = "0.1.0"
+
+[[package]]
 name = "treq-ui"
 version = "0.1.0"
 dependencies = [
