@@ -16,11 +16,13 @@
 // redacted before storage in case a result itself echoes sensitive input
 // (e.g. `AgentStart`'s result includes the prompt it was given).
 
+use crate::lock_ext::LockExt;
 use crate::result_ext::ResultExt;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// How long a `pending` claim is treated as still in-flight (worth polling)
@@ -89,7 +91,9 @@ pub enum RecoveryDecision {
 }
 
 pub struct IdempotencyStore {
-  db_path: PathBuf,
+  /// Held for the store's life: a keyed mutation uses it four times, and a
+  /// connection per use cost an open and, at each close, a checkpoint.
+  conn: Mutex<Connection>,
 }
 
 /// The idempotency key alone is the record's identity — not
@@ -171,29 +175,31 @@ impl IdempotencyStore {
       std::fs::create_dir_all(parent)
         .map_err(|e| format!("filesystem_error: Failed to create .treq directory: {e}"))?;
     }
-    let store = Self {
-      db_path: db_path.to_path_buf(),
-    };
-    store.with_connection(|conn| store.init_schema(conn))?;
-    Ok(store)
-  }
-
-  fn connection(&self) -> Result<Connection, String> {
-    let conn = Connection::open(&self.db_path)
+    let conn = Connection::open(db_path)
       .map_err(|e| format!("filesystem_error: Failed to open idempotency store: {e}"))?;
     // Two `treq` processes may open this at once, so a busy timeout serializes them on SQLITE_BUSY.
     conn
       .busy_timeout(Duration::from_secs(5))
       .map_err(|e| format!("filesystem_error: Failed to set busy timeout: {e}"))?;
-    Ok(conn)
+    // As `local_db`: WAL lets readers run beside a writer, and NORMAL skips an fsync per commit.
+    conn
+      .pragma_update(None, "journal_mode", "WAL")
+      .map_err(|e| format!("filesystem_error: Failed to enable WAL mode: {e}"))?;
+    conn
+      .pragma_update(None, "synchronous", "NORMAL")
+      .map_err(|e| format!("filesystem_error: Failed to set synchronous mode: {e}"))?;
+    let store = Self {
+      conn: Mutex::new(conn),
+    };
+    store.with_connection(|conn| store.init_schema(conn))?;
+    Ok(store)
   }
 
   fn with_connection<T>(
     &self,
     f: impl FnOnce(&Connection) -> Result<T, String>,
   ) -> Result<T, String> {
-    let conn = self.connection()?;
-    f(&conn)
+    f(&self.conn.lock_or_recover())
   }
 
   fn init_schema(&self, conn: &Connection) -> Result<(), String> {
@@ -495,10 +501,42 @@ impl IdempotencyStore {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::path::PathBuf;
   use tempfile::TempDir;
 
   fn temp_db_path(dir: &TempDir) -> PathBuf {
     dir.path().join(".treq").join("local.db")
+  }
+
+  #[test]
+  fn store_keeps_one_connection_set_up_like_local_db() {
+    let dir = TempDir::new().unwrap();
+    let store = IdempotencyStore::open_at(&temp_db_path(&dir)).unwrap();
+    let sql = |e: rusqlite::Error| e.to_string();
+    // A temp table lives only as long as the connection that made it.
+    store
+      .with_connection(|conn| {
+        conn
+          .execute_batch("CREATE TEMP TABLE probe (x)")
+          .map_err(sql)
+      })
+      .unwrap();
+    let (journal_mode, synchronous) = store
+      .with_connection(|conn| {
+        conn
+          .query_row("SELECT COUNT(*) FROM temp.probe", [], |_| Ok(()))
+          .map_err(sql)?;
+        let journal_mode: String = conn
+          .pragma_query_value(None, "journal_mode", |row| row.get(0))
+          .map_err(sql)?;
+        let synchronous: i64 = conn
+          .pragma_query_value(None, "synchronous", |row| row.get(0))
+          .map_err(sql)?;
+        Ok((journal_mode, synchronous))
+      })
+      .unwrap();
+    // WAL and NORMAL (1), as `local_db`: no fsync per commit.
+    assert_eq!((journal_mode.as_str(), synchronous), ("wal", 1));
   }
 
   #[test]
