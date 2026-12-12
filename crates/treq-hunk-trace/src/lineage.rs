@@ -242,7 +242,7 @@ mod tests {
   }
 
   #[test]
-  fn follow_reports_a_merge_when_its_file_is_folded_into_another() {
+  fn follow_reports_a_merge_when_its_file_is_merged_into_another() {
     let (hunk, text, before) = start();
     let mut before = before;
     before.insert("text.rs".into(), lines("fn other() {}"));
