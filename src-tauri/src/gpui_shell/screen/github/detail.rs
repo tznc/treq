@@ -1653,28 +1653,21 @@ impl GithubView {
           .text_color(p.destructive)
           .child(err.clone())
           .into_any_element(),
-        Some(Ok(lines)) => {
-          let text = if lines.is_empty() {
-            "(empty)".to_string()
-          } else {
-            log_text(lines)
-          };
-          ui::text(
-            div().id(SharedString::from(format!(
-              "github-logs-{run_id}-{}",
-              job.job_id
-            ))),
-            TextSize::Sm,
-          )
-          .max_h(zpx(256.))
-          .overflow_y_scroll()
-          .rounded(radius::SM)
-          .bg(p.muted)
-          .p_2()
-          .map(ui::mono)
-          .child(text)
-          .into_any_element()
-        }
+        Some(Ok(text)) => ui::text(
+          div().id(SharedString::from(format!(
+            "github-logs-{run_id}-{}",
+            job.job_id
+          ))),
+          TextSize::Sm,
+        )
+        .max_h(zpx(256.))
+        .overflow_y_scroll()
+        .rounded(radius::SM)
+        .bg(p.muted)
+        .p_2()
+        .map(ui::mono)
+        .child(text.clone())
+        .into_any_element(),
       }
     };
     named(div(), format!("run-job-logs-{run_id}-{}", job.job_id))
@@ -1698,21 +1691,6 @@ impl GithubView {
       .child(body)
       .test_support()
   }
-}
-
-/// A job log as text, stderr lines marked.
-fn log_text(lines: &[data::LogLine]) -> String {
-  lines
-    .iter()
-    .map(|l| {
-      if l.stream == "stderr" {
-        format!("[stderr] {}", l.body)
-      } else {
-        l.body.clone()
-      }
-    })
-    .collect::<Vec<_>>()
-    .join("\n")
 }
 
 fn chevron(open: bool, p: &Palette) -> impl IntoElement {
