@@ -123,7 +123,7 @@ impl SettingsHost for Backend {
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {
-    let config = repo_config::parse_config(repo_path)?;
+    let config = repo_config::parse_config(repo_path)?.trusted_only(repo_path);
     self.with_db(|db| repo_config::sync_to_settings(db, repo_path, &config))?;
     Ok(config)
   }
