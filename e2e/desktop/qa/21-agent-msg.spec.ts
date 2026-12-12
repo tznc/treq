@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
@@ -30,11 +30,13 @@ function repoDir(): string {
 
 type Agent = { handle: string; pty_id: string; workspace: string | null };
 
-/** Runs `treq agent msg` in the repo, as the terminal `pty` when given. */
+/** Runs `treq agent msg` in the repo, as the terminal `pty` when given. It
+ * shares the app's HOME, where the app keeps its IPC token. */
 function msg(repo: string, args: string[], pty?: string): string {
+  const home = join(dirname(repo), "home");
   return execFileSync(appBinary, ["agent", "msg", ...args], {
     cwd: repo,
-    env: { ...process.env, ...(pty ? { TREQ_PTY_SESSION_ID: pty } : {}) },
+    env: { ...process.env, HOME: home, ...(pty ? { TREQ_PTY_SESSION_ID: pty } : {}) },
   }).toString();
 }
 
