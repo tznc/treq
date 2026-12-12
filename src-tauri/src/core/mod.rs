@@ -56,7 +56,6 @@ pub mod remote_control_plane;
 pub mod remote_device_key;
 pub mod remote_idempotency;
 pub mod remote_local_keys;
-pub mod remote_provider;
 pub mod remote_pty;
 pub mod remote_records;
 pub mod remote_ssh_config;

@@ -1,7 +1,6 @@
 // Command modules
 pub mod binary;
 pub mod cloud;
-pub mod github;
 pub mod linear;
 pub mod pty_commands;
 pub mod remote_control;
