@@ -152,6 +152,16 @@ mod tests {
     assert!(mention_candidates(people, "x", 5).is_empty());
   }
 
+  #[test]
+  fn mention_candidates_keep_the_given_order_within_each_rank() {
+    let people = ["xab", "", "abz", "yAB", "AB", "ab", "Émile"];
+    assert_eq!(
+      mention_candidates(people, "ab", 10),
+      vec!["abz", "AB", "xab", "yAB"]
+    );
+    assert_eq!(mention_candidates(people, "É", 10), vec!["Émile"]);
+  }
+
   fn reviewed(draft: bool, decision: Option<&str>, reviews: &[&str]) -> GhPullRequest {
     serde_json::from_value(serde_json::json!({
       "number": 1, "title": "t", "state": "OPEN", "url": "", "body": null,
