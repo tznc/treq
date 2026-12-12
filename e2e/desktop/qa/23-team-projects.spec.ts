@@ -226,3 +226,63 @@ test("team projects: welcome page switcher with a teammate's synced project", as
     await stop(run);
   }
 });
+
+test("team owner flag: an existing team keeps its invites when the owner is not flagged", async () => {
+  test.skip(process.env.QA_TEAM_PROJECTS !== "1", "needs QA_TEAM_PROJECTS=1 and the local Supabase stack");
+  const session = await signUp();
+  const org = seedTeam(session.user.id);
+  psql(`insert into public.organization_invites (org_id, email, token_hash, expires_at)
+    values ('${org}', 'cy@example.com', '${randomBytes(32).toString("hex")}', now() + interval '1 day');`);
+  const run = await launch(session, true);
+  const { page } = run;
+  try {
+    await expect(page.getByRole("button", { name: /^Project: / })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
+    const acme = page.getByRole("group", { name: "Acme" });
+    await expect(acme).toBeVisible({ timeout: 30_000 });
+    await expect(acme.getByText("cy@example.com")).toBeVisible();
+    await acme.scrollIntoViewIfNeeded();
+    await page.mouse.move(1000, 900);
+    await settle(page, 1500);
+    await capture(page, {
+      name: "23-team-projects-07-existing-team-invites",
+      title: "Settings > Account: existing team, owner not flagged",
+      expectations: [
+        "The Acme card lists the pending invite for cy@example.com",
+        "An invite email field and a 'Generate invite link' button show",
+      ],
+    });
+  } finally {
+    await stop(run);
+  }
+});
+
+test("team owner flag: an account without it is asked to contact us", async () => {
+  test.skip(process.env.QA_TEAM_PROJECTS !== "1", "needs QA_TEAM_PROJECTS=1 and the local Supabase stack");
+  const session = await signUp();
+  const run = await launch(session, true);
+  const { page } = run;
+  try {
+    await expect(page.getByRole("button", { name: /^Project: / })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
+    const card = page.getByRole("group", { name: "Need team features?" });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByRole("button", { name: "Contact us" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Team plan" })).toHaveCount(0);
+    await card.scrollIntoViewIfNeeded();
+    await page.mouse.move(1000, 900);
+    await settle(page, 1500);
+    await capture(page, {
+      name: "23-team-projects-08-contact-card",
+      title: "Settings > Account: account not flagged to own a team",
+      expectations: [
+        "A 'Need team features?' card with a 'Contact us' button replaces the Team plan offer",
+        "The card says to email support@treq.dev",
+      ],
+    });
+  } finally {
+    await stop(run);
+  }
+});

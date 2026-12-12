@@ -32,6 +32,7 @@ fn acme(role: &str) -> TeamData {
       { "owner_id": "o1", "status": "active", "current_period_end": null, "cancel_at_period_end": false },
     ]))
     .unwrap(),
+    can_own_team: true,
   }
 }
 
@@ -146,7 +147,14 @@ fn signed_in(h: &mut Harness) -> settings::SignedIn {
 /// website creates the team and takes the payment.
 #[gpui::test]
 fn a_user_without_team_is_offered_it(cx: &mut TestAppContext) {
-  let host = Arc::new(FakeHost::default());
+  let host = Arc::new(FakeHost {
+    team: Some(Ok(TeamData {
+      user_id: "u1".into(),
+      can_own_team: true,
+      ..TeamData::default()
+    })),
+    ..FakeHost::default()
+  });
   let mut h = signed_in_as_ada(cx, host.clone());
   assert!(signed_in(&mut h).team_upsell);
   h.click("team-start");
@@ -330,4 +338,44 @@ fn a_refused_action_shows_why_on_its_team(cx: &mut TestAppContext) {
     Some("That email is already a member.")
   );
   assert_eq!(card.invite_draft.as_deref(), Some("bob@example.com"));
+}
+
+/// An account an admin has not flagged to own a team is asked to get in
+/// touch instead of being sold Team.
+#[gpui::test]
+fn an_account_that_cannot_own_a_team_is_asked_to_contact_us(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let mut h = signed_in_as_ada(cx, host.clone());
+  let account = signed_in(&mut h);
+  assert!(account.team_contact);
+  assert!(!account.team_upsell);
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(gpui::Role::Group).name("Team plan"))
+    .is_none());
+  let card = screen.get_by_role(by::role(gpui::Role::Group).name("Need team features?"));
+  let contact = within(&card).get_by_role(by::role(gpui::Role::Button).name("Contact us"));
+  screen.user().click(&contact);
+  h.cx.run_until_parked();
+  assert_eq!(host.writes(), ["open mailto:support@treq.dev"]);
+}
+
+#[gpui::test]
+fn a_member_who_cannot_own_a_team_is_asked_to_contact_us(cx: &mut TestAppContext) {
+  let mut team = acme("member");
+  team.can_own_team = false;
+  let (mut h, _) = team_section(cx, Ok(team));
+  assert!(signed_in(&mut h).team_contact);
+}
+
+#[gpui::test]
+fn an_existing_team_keeps_invites_when_its_owner_cannot_own_a_team(cx: &mut TestAppContext) {
+  let mut team = acme("owner");
+  team.can_own_team = false;
+  let (_, section) = team_section(cx, Ok(team));
+  let TeamSection::Loaded(orgs) = section else {
+    panic!("loaded: {section:?}");
+  };
+  assert_eq!(orgs[0].invites.as_ref().map(Vec::len), Some(1));
+  assert_eq!(orgs[0].invite_draft.as_deref(), Some(""));
 }
