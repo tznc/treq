@@ -40,7 +40,7 @@ export async function handleRegisterRepository(
 ): Promise<{ status: number; body: unknown }> {
   const { instance_id: instanceId, remote_path: path, remote_url: url } = body;
   if (typeof path !== "string" || !path || path.length > MAX_PATH || path.startsWith("-") ||
-      /[\u0000-\u001f\u007f]/.test(path)) {
+      [...path].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) {
     return invalid("remote_path must be a path on the machine");
   }
   const name = typeof url === "string" ? githubRepository(url) : null;

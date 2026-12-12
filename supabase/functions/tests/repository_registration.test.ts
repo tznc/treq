@@ -12,7 +12,10 @@ import {
 
 function deps(instance: { id: string; endpoint_id: string | null } | null = { id: "inst", endpoint_id: "ep" }) {
   const saved: RepositoryRegistration[] = [];
-  return { saved, deps: { instance: () => Promise.resolve(instance), save: (r: RepositoryRegistration) => (saved.push(r), Promise.resolve()) } };
+  return { saved, deps: { instance: () => Promise.resolve(instance), save: (r: RepositoryRegistration) => {
+    saved.push(r);
+    return Promise.resolve();
+  } } };
 }
 
 const body = { instance_id: "inst", remote_path: "~/treq", remote_url: "https://github.com/Tznc/Treq" };
