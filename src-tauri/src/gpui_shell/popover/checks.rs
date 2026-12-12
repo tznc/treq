@@ -101,6 +101,28 @@ fn ci_color(state: &str, p: &Palette) -> Hsla {
   .text(p)
 }
 
+/// The agent's prompt for the failed and cancelled checks; `None` when
+/// none fail.
+pub fn fix_prompt(ci: &PrCiStatus) -> Option<String> {
+  let failing: Vec<String> = ci
+    .checks
+    .iter()
+    .filter(|c| ci_state(&c.bucket) == "failure")
+    .map(|c| match c.link.as_str() {
+      "" => format!("- {}", c.name),
+      link => format!("- {}: {link}", c.name),
+    })
+    .collect();
+  (!failing.is_empty()).then(|| {
+    format!(
+      "These GitHub checks fail on this branch's pull request:\n{}\n\n\
+       Read each failing run's logs (`gh run view <run-id> --log-failed`), \
+       fix the cause, and run the same check locally to confirm before pushing.",
+      failing.join("\n")
+    )
+  })
+}
+
 /// `ChecksStatusIcon`: one icon per run or summary status.
 fn status_icon(
   id: impl Into<gpui::ElementId>,
@@ -137,6 +159,13 @@ impl Popover {
 
   fn run_workflow(&mut self, filename: String, cx: &mut Context<Self>) {
     self.field("workspace.checksRun", filename.into(), cx);
+  }
+
+  /// "Fix failing checks": the popover closes and a new terminal agent
+  /// fixes the pull request's failing checks.
+  fn fix_checks(&mut self, prompt: String, cx: &mut Context<Self>) {
+    self.close(cx);
+    self.field("workspace.fixChecks", prompt.into(), cx);
   }
 
   /// "View logs": the popover closes and React opens the Logs tab.
@@ -403,17 +432,27 @@ impl Popover {
         this.mt_2().border_t_1().border_color(p.border).pt_2()
       })
       .child(
-        // Short label (section heading with count). ast-grep-ignore: gpui-text-xs-short-label-only
-        ui::text(div(), TextSize::Xs)
-          .id("checks-github-heading")
-          .role(gpui::Role::Heading)
-          .aria_label(format!("GitHub checks · {}/{}", ci.passed, ci.total))
-          .px_2()
-          .pb_1()
-          .font_weight(FontWeight::MEDIUM)
-          .text_color(p.muted_foreground)
-          .child(format!("GitHub checks · {}/{}", ci.passed, ci.total))
-          .test_support(),
+        div()
+          .flex()
+          .items_center()
+          .justify_between()
+          .child(
+            // Short label (section heading with count). ast-grep-ignore: gpui-text-xs-short-label-only
+            ui::text(div(), TextSize::Xs)
+              .id("checks-github-heading")
+              .role(gpui::Role::Heading)
+              .aria_label(format!("GitHub checks · {}/{}", ci.passed, ci.total))
+              .px_2()
+              .pb_1()
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(p.muted_foreground)
+              .child(format!("GitHub checks · {}/{}", ci.passed, ci.total))
+              .test_support(),
+          )
+          .children(fix_prompt(ci).map(|prompt| {
+            ui::IconButton::new("checks-fix", theme::ICON_SEND, "Fix failing checks", &p)
+              .on_click(cx.listener(move |this, _, _, cx| this.fix_checks(prompt.clone(), cx)))
+          })),
       )
       .child(
         div()
