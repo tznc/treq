@@ -4,7 +4,7 @@ export type ReleaseAsset = {name: string; url: string};
 
 const ARM = /aarch64|arm64/i;
 
-export type PlatformId = 'macos' | 'windows' | 'linux' | 'android';
+type PlatformId = 'macos' | 'windows' | 'linux' | 'android';
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
   macos: 'macOS',
