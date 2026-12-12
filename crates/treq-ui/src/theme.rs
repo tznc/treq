@@ -65,6 +65,7 @@ icons! {
   ICON_COMMIT => "git-commit-horizontal",
   ICON_COMPARE => "git-compare-arrows",
   ICON_COPY => "copy",
+  ICON_CROSSHAIR => "crosshair",
   ICON_DATABASE => "database",
   ICON_EXTERNAL_LINK => "external-link",
   ICON_FILE => "file",

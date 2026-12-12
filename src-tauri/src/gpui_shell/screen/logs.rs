@@ -745,6 +745,7 @@ fn cell(width: Option<f32>) -> Div {
 
 /// A checkbox row of a filter's list (`DropdownMenuCheckboxItem`).
 fn check_row(id: SharedString, label: String, checked: bool, p: &Palette) -> ui::Row {
+  let checkbox = ui::Checkbox::new(format!("{id}-box"), p).checked(checked);
   ui::Row::new(id, p)
     .role(gpui::Role::MenuItemCheckBox)
     .aria_toggled(if checked {
@@ -752,21 +753,7 @@ fn check_row(id: SharedString, label: String, checked: bool, p: &Palette) -> ui:
     } else {
       gpui::accesskit::Toggled::False
     })
-    .relative()
-    .pl_8()
-    .pr_2()
-    .when(checked, |this| {
-      this.leading(
-        div()
-          .absolute()
-          .left_2()
-          .size(zpx(14.))
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(ui::icon(theme::ICON_CHECK, 16., p.foreground)),
-      )
-    })
+    .leading(checkbox)
     .title(label)
 }
 
@@ -1831,7 +1818,7 @@ impl LogsView {
   fn popover(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let open = self.open?;
     let (key, width) = match open {
-      Open::Levels => ("log-level-filter", 160.),
+      Open::Levels => ("log-level-filter", 200.),
       Open::Workflows => ("check-workflow-filter", 192.),
       Open::Templates => ("template-menu", 288.),
     };
@@ -1874,6 +1861,27 @@ impl LogsView {
               capitalize(level),
               checked,
               p,
+            )
+            .group("log-level-row")
+            .actions(
+              div()
+                .opacity(0.)
+                .group_hover("log-level-row", |s| s.opacity(1.))
+                .child(
+                  Button::new(format!("log-level-only-{level}"), p)
+                    .variant(Variant::Ghost)
+                    .size(Size::Xs)
+                    .gap_1()
+                    .icon(theme::ICON_CROSSHAIR, 11.)
+                    .label("Only")
+                    .aria_label(format!("Only {}", capitalize(level)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                      cx.stop_propagation();
+                      view.levels = vec![level.to_string()];
+                      view.load(cx);
+                    })),
+                ),
+              56.,
             )
             .on_click(cx.listener(move |view, _, _, cx| {
               toggle(&mut view.levels, level);

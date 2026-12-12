@@ -36,7 +36,35 @@ test("logs: empty state, filters, query and explorer", async ({ page }) => {
     title: "Logs: level filter open",
     screen: true,
     rest: false,
-    expectations: ["Levels listed and aligned, including a way back to All Levels"],
+    expectations: [
+      "Levels listed and aligned, including a way back to All Levels",
+      "Each row leads with a checkbox; All levels is checked",
+      "No Only buttons show while no level row is hovered",
+    ],
+  });
+  await page.getByRole("menuitemcheckbox", { name: "Warning" }).hover();
+  await settle(page, 600);
+  await capture(page, {
+    name: "06-logs-level-hover",
+    title: "Logs: hovering a level shows its Only button",
+    screen: true,
+    rest: false,
+    expectations: [
+      "Only the hovered Warning row shows an Only button, pulled right",
+      "The button's crosshair icon is the same color as its Only text",
+    ],
+  });
+  await page.getByRole("button", { name: "Only Warning" }).click();
+  await settle(page, 900);
+  await capture(page, {
+    name: "06-logs-level-only",
+    title: "Logs: level filtered to Warning only",
+    screen: true,
+    rest: false,
+    expectations: [
+      "Only the Warning checkbox is checked; All levels is unchecked",
+      "The filter trigger reads Warning",
+    ],
   });
   await page.keyboard.press("Escape");
   await settle(page, 400);
