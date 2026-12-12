@@ -277,5 +277,43 @@ fn bench_file_hunks_batch(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_workspace_diff, bench_file_hunks_batch);
+/// The committed-changes diff in a repo whose database lists 150 other
+/// workspaces, each with rebase metadata.
+fn bench_workspace_diff_150_workspace_rows(c: &mut Criterion) {
+  let (repo, workspace_id) = setup_workspace_diff();
+  for index in 0..150 {
+    let id = treq_lib::local_db::add_workspace(
+      &repo.repo_path,
+      format!("ws-{index}"),
+      format!("ws-{index}"),
+      format!("feat/ws-{index}"),
+      None,
+      None,
+      None,
+    )
+    .expect("failed to add workspace row");
+    treq_lib::local_db::update_workspace_last_rebased_commit(&repo.repo_path, id, &"0".repeat(40))
+      .expect("failed to record rebase");
+  }
+
+  let mut group = c.benchmark_group("workspace_diff_150_workspace_rows");
+  group.sample_size(20);
+  group.bench_function("committed_changes", |b| {
+    b.iter(|| {
+      treq_lib::core::workspace_diff(
+        std::hint::black_box(&repo.repo_path),
+        std::hint::black_box(workspace_id),
+      )
+      .expect("workspace_diff failed")
+    });
+  });
+  group.finish();
+}
+
+criterion_group!(
+  benches,
+  bench_workspace_diff,
+  bench_file_hunks_batch,
+  bench_workspace_diff_150_workspace_rows
+);
 criterion_main!(benches);

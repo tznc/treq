@@ -5212,7 +5212,7 @@ fn load_workspace_diff_range(
   // One load, lock and snapshot: the revision queries below see what the uncommitted files saw.
   let (repo, working_copy) = jj::WorkspaceRepo::load_working_copy(workspace_dir_str)
     .map_err(|e| format!("Failed to load workspace repo: {}", e))?;
-  let base_revision = resolve_workspace_diff_base_revision(repo_path, &workspace, &repo)?;
+  let base_revision = resolve_workspace_diff_base_revision(&workspace, &repo)?;
   let tip_revision = resolve_workspace_diff_tip_revision(&workspace, &repo)?;
   // Fork point, not base tip: a target that moved ahead would show its commits as reverted.
   let base_revision = if base_revision == "@" {
@@ -5371,7 +5371,6 @@ fn branch_exists(repo: &jj::WorkspaceRepo, branch_name: &str) -> bool {
 }
 
 fn resolve_workspace_diff_base_revision(
-  repo_path: &str,
   workspace: &local_db::Workspace,
   repo: &jj::WorkspaceRepo,
 ) -> Result<String, String> {
@@ -5381,10 +5380,8 @@ fn resolve_workspace_diff_base_revision(
     |name| repo.bookmark_presence(name, "origin").1,
   );
   let target_branch = target_branch.as_str();
-  let last_rebased_target_commit =
-    local_db::get_workspace_last_rebased_commit(repo_path, workspace.id)?;
   let base_revision = resolve_workspace_diff_base_revision_from_last_rebased(
-    last_rebased_target_commit,
+    local_db::last_rebased_commit_of(workspace),
     target_branch,
   );
   // A deleted branch has no tip to compare; the diff runs to `@`.
