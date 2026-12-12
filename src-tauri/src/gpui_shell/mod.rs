@@ -812,8 +812,9 @@ pub fn agent_link(
   app: &AppHandle,
   label: &str,
   request: crate::core::agent_launch::AgentDeepLinkRequest,
+  origin: crate::core::agent_launch::AgentStartOrigin,
 ) {
-  window::agent_link(app, label, request);
+  window::agent_link(app, label, request, origin);
 }
 
 /// A `treq://pr/open` link for window `label`: it shows PR `number`. Any thread.

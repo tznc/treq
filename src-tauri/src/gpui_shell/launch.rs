@@ -16,8 +16,8 @@ use super::screen::launch_data::LaunchHost;
 use super::window::WindowHost;
 use crate::{
   core::agent_launch::{
-    self as launch, AgentDeepLinkRequest, DeepLinkRoute, IssueSource, LaunchRequest, LaunchStore,
-    PendingSession, SendAsset, SessionStart, TaskRequest,
+    self as launch, AgentDeepLinkRequest, IssueSource, LaunchRequest, LaunchStore, PendingSession,
+    SendAsset, SessionStart, TaskRequest,
   },
   lock_ext::LockExt,
   AppState,
@@ -218,27 +218,6 @@ impl LaunchHost for Backend {
   }
 }
 
-/// The repositories window `label` shows: its main one, then supporting.
-fn window_repos(app: &AppHandle, label: &str) -> Vec<String> {
-  let state = app.state::<AppState>();
-  let mut repos: Vec<String> = state
-    .window_repo_paths
-    .lock_or_recover()
-    .get(label)
-    .cloned()
-    .into_iter()
-    .collect();
-  repos.extend(
-    state
-      .window_supporting_repo_paths
-      .lock_or_recover()
-      .get(label)
-      .cloned()
-      .unwrap_or_default(),
-  );
-  repos
-}
-
 /// `handleAutoReviewEvent`: starts the review the backend found due, in
 /// one window showing its repository (the focused one, as for deep links), so
 /// a repo open in several windows gets one review per operation.
@@ -313,38 +292,6 @@ pub(super) fn start_deep_link(host: &dyn WindowHost, request: &AgentDeepLinkRequ
       .mark_processed(&request.request_id),
     Err(err) => host.show_toast(Toast::error("Failed to start agent").description(&err)),
   }
-}
-
-/// `processAgentDeepLinkRequests` for a `treq://agent/start` link meant for
-/// window `label` (`None`: no window shows its repository, so one opens
-/// and starts it once it shows the repository).
-pub fn agent_deep_link(app: &AppHandle, label: Option<String>, url: &str) {
-  let Some(request) = launch::parse_agent_deep_link_url(url) else {
-    log::info!("agent deep link ignored (malformed)");
-    return;
-  };
-  let repos = label.as_deref().map(|label| window_repos(app, label));
-  let route = launch::deep_links()
-    .lock_or_recover()
-    .route(&request, repos.as_deref());
-  match (route, label) {
-    (DeepLinkRoute::Start, Some(label)) => start_request(app, label, request),
-    (DeepLinkRoute::OpenWindow, _) => open_window_for(app, &request.repo),
-    _ => {}
-  }
-}
-
-fn open_window_for(app: &AppHandle, repo: &str) {
-  let label = crate::open_new_window::new_repo_window_label();
-  let title = crate::open_new_window::new_repo_window_title(repo);
-  let (app_for_window, repo) = (app.clone(), repo.to_string());
-  app
-    .run_on_main_thread(move || {
-      if let Err(err) = super::open_window(&app_for_window, &label, Some(repo), &title) {
-        log::error!("failed to open a window for an agent deep link: {err}");
-      }
-    })
-    .ignore_closed();
 }
 
 /// Starts the deep links queued for `repo` once window `label` shows it.

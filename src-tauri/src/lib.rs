@@ -338,15 +338,8 @@ fn agent_deep_link(app: &AppHandle, url: &str) {
     log::info!("agent deep link ignored (no window shows its repository)");
     return;
   };
-  if let Some(window) = app.get_window(&label) {
-    window.unminimize().ignore_closed();
-    window.show().ignore_closed();
-    window.set_focus().ignore_closed();
-  }
-  #[cfg(feature = "gpui-shell")]
-  gpui_shell::agent_link(app, &label, request);
-  #[cfg(not(feature = "gpui-shell"))]
-  let _ = (label, request);
+  let origin = crate::core::agent_launch::AgentStartOrigin::Link;
+  agent_runtime::ask_to_start_agent(app, &label, request, origin);
 }
 
 /// `treq://pr/open?repo=owner/repo&number=N`: the window open on that GitHub

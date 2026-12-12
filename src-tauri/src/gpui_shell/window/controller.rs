@@ -279,9 +279,10 @@ impl WindowController {
   pub fn ask_agent_link(
     &mut self,
     request: crate::core::agent_launch::AgentDeepLinkRequest,
+    origin: crate::core::agent_launch::AgentStartOrigin,
     cx: &mut Context<Self>,
   ) {
-    self.model.ask(Confirm::agent_link(&request));
+    self.model.ask(Confirm::agent_link(&request, origin));
     self.run(Vec::new(), cx);
   }
 

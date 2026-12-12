@@ -121,7 +121,7 @@ treq mv <source> <destination> -c <commit> [-c <commit> ...]
 
 ### `treq agent start`
 
-Start an agent session in a workspace.
+Start an agent session in a workspace. The Treq window that shows the repository asks first, with the agent, branch and whole prompt, and starts the agent in plan mode. An agent in a terminal can run this command too, so Treq never starts it without asking.
 
 ```bash
 treq agent start <branch> <prompt> [-r <repo>] [-m <edit|plan>]
@@ -130,8 +130,8 @@ treq agent start <branch> <prompt> [-r <repo>] [-m <edit|plan>]
 - `branch`: workspace branch name. Agents always start in a workspace, so `.` (the home repository) is rejected.
 - `prompt`: prompt to send to the agent.
 - `-r, --repo`: start the agent in a workspace of a [supporting repository](#supporting-repositories).
-- `-m, --mode`: [permission mode](/docs/concepts/agent-sessions). Use `edit` or `plan`.
-- `-a, --agent`: the agent to start: `claude`, `codex`, `cursor`, `copilot`, `devin` or `gemini`. The default is the repository's default agent.
+- `-m, --mode`: [permission mode](/docs/concepts/agent-sessions). Use `edit` or `plan`. The agent starts in plan mode either way.
+- `-a, --agent`: the agent to start: `claude`, `codex`, `cursor`, `devin` or `gemini`. The default is the repository's default agent. Copilot can't start this way, because it runs every tool without asking.
 
 ### `treq agent msg`
 

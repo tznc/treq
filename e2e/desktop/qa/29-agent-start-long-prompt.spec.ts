@@ -62,7 +62,9 @@ test("agent start: a long prompt reaches the agent without an Enter", async ({ p
         { timeout: 20_000, intervals: [1000] },
       )
       .toBe(true);
-    // Nothing is pressed: the agent has to start by itself.
+    // The window asks first (54-agent-command-confirm).
+    await page.getByRole("button", { name: "Start agent", exact: true }).click();
+    // Nothing else is pressed: the agent has to start by itself.
     await expect
       .poll(() => (existsSync(log) ? readFileSync(log, "utf8").slice(before.length) : ""), {
         timeout: 20_000,

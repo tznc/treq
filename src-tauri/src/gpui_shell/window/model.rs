@@ -16,7 +16,7 @@ use super::{
   remote::{Remote, RemoteEffect},
 };
 use crate::{
-  core::agent_launch::AgentDeepLinkRequest,
+  core::agent_launch::{AgentDeepLinkRequest, AgentStartOrigin},
   gpui_shell::{confirm::Question, native::ToastTone},
   local_db::Workspace,
 };
@@ -445,15 +445,23 @@ impl Confirm {
     }
   }
 
-  /// A `treq://agent/start` link from outside Treq: the agent, mode,
-  /// branch, repository and the whole prompt it would start with.
-  pub fn agent_link(request: &AgentDeepLinkRequest) -> Self {
+  /// A `treq://agent/start` link from outside Treq, or a `treq agent start`
+  /// command: the agent, mode, branch, repository and the whole prompt it
+  /// would start with.
+  pub fn agent_link(request: &AgentDeepLinkRequest, origin: AgentStartOrigin) -> Self {
     let agent = crate::core::agent_launch::agent_label(Some(&request.agent));
+    let (from, asker) = match origin {
+      AgentStartOrigin::Link => ("a link", "A link"),
+      AgentStartOrigin::Command => (
+        "a command",
+        "A treq agent start command, which an agent can run too,",
+      ),
+    };
     Self {
       question: Question::new(
-        format!("Start {agent} from a link?"),
+        format!("Start {agent} from {from}?"),
         format!(
-          "A link asks to start {agent} in {} mode on {} in {}, with this prompt:\n\n{}",
+          "{asker} asks to start {agent} in {} mode on {} in {}, with this prompt:\n\n{}",
           request.mode, request.branch, request.repo, request.prompt
         ),
         "Start agent",

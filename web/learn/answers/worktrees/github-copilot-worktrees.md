@@ -41,7 +41,7 @@ A new worktree has tracked files only. Install dependencies and copy files like 
 
 ## How Treq Handles It
 
-Treq starts GitHub Copilot CLI as one of its supported agents, in edit mode only. Each agent runs in its own [Treq workspace](/docs/concepts/workspaces), a separate working copy and branch under `.treq/workspaces/`, so you do not need `--worktree` there. `treq agent start <branch> "<prompt>" -a copilot` does the same from the [CLI](/docs/reference/cli). Treq runs it as `copilot --allow-all-tools`, so read [Agent Sessions](/docs/concepts/agent-sessions) for what that permits.
+Treq starts GitHub Copilot CLI as one of its supported agents, in edit mode only. Each agent runs in its own [Treq workspace](/docs/concepts/workspaces), a separate working copy and branch under `.treq/workspaces/`, so you do not need `--worktree` there. Start it from the task input. The [CLI](/docs/reference/cli) command `treq agent start` refuses Copilot. Treq runs it as `copilot --allow-all-tools`, so read [Agent Sessions](/docs/concepts/agent-sessions) for what that permits.
 
 ## Sources
 

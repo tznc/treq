@@ -283,9 +283,12 @@ pub fn agent_link(
   app: &AppHandle,
   label: &str,
   request: crate::core::agent_launch::AgentDeepLinkRequest,
+  origin: crate::core::agent_launch::AgentStartOrigin,
 ) {
   if drives(label) {
-    with_controller(app, label, move |c, cx| c.ask_agent_link(request, cx));
+    with_controller(app, label, move |c, cx| {
+      c.ask_agent_link(request, origin, cx)
+    });
   }
 }
 
