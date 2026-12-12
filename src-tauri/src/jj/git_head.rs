@@ -80,8 +80,8 @@ pub(super) fn sync_home_git_head_to_wc_parent_inner(
     .ok()
     .filter(|branch| branch != "HEAD");
 
-  let loaded = load_workspace_repo(repo_path).map_err(|e| e.to_string())?;
-  let _git_lock = FileLock::lock(loaded.workspace.repo_path().join("git_import_export.lock"))
+  let repo_dir = workspace_repo_dir(repo_path).map_err(|e| e.to_string())?;
+  let _git_lock = FileLock::lock(repo_dir.join("git_import_export.lock"))
     .map_err(|e| format!("Failed to lock Git import/export: {e}"))?;
   let loaded = load_workspace_repo(repo_path).map_err(|e| e.to_string())?;
   let Some(wc_commit) = get_workspace_wc_commit(&loaded).map_err(|e| e.to_string())? else {

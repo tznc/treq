@@ -345,6 +345,10 @@ name = "window_poll"
 harness = false
 
 [[bench]]
+name = "change_marker"
+harness = false
+
+[[bench]]
 name = "file_search"
 harness = false
 
