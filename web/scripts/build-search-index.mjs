@@ -2,10 +2,12 @@ import { readFileSync, readdirSync, statSync, existsSync, unlinkSync, copyFileSy
 import { join, relative, extname } from 'path';
 import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
-import matter from 'gray-matter';
+import frontMatter from '../plugins/frontMatter.js';
 import { remark } from 'remark';
 import stripMarkdown from 'strip-markdown';
 import initSqlJs from 'sql.js';
+
+const { parseFrontMatter } = frontMatter;
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const webRoot = join(__dirname, '..');
@@ -54,7 +56,7 @@ async function main() {
   const stmt = db.prepare('INSERT INTO docs_fts(title, body, url) VALUES (?, ?, ?)');
   for (const { file, base, route } of files) {
     const raw = readFileSync(file, 'utf8');
-    const { data: frontmatter, content } = matter(raw);
+    const { data: frontmatter, content } = parseFrontMatter(raw);
     const title = frontmatter.title || content.match(/^#\s+(.+)/m)?.[1] || '';
     const body = await stripMd(content);
     const url = fileToUrl(file, base, route);
