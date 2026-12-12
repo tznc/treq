@@ -15,6 +15,7 @@ import {
 } from "../_shared/remote/cloudflare-adapter.ts";
 import { ProviderError } from "../_shared/remote/provider.ts";
 import { FakeCloudflareApi } from "./helpers/fake_cloudflare_api.ts";
+import { BRIDGE_SCRIPT } from "../_shared/remote/cloudflare-bridge.generated.ts";
 
 const API = "https://api.cloudflare.example.invalid/client/v4";
 
@@ -38,7 +39,8 @@ Deno.test("a pasted key is <account id>:<api token>; a stored key adds |<bridge 
 Deno.test("provisioning creates KV, uploads the bridge, enables workers.dev and links a container app per size", async () => {
   const { fake, deps } = setup();
   const stored = await provisionBridge({ accountId: "acct1", apiToken: "cf_api" }, deps);
-  assertEquals(stored, "acct1:cf_api|https://treq-sandbox.acme.workers.dev#bridge-secret");
+  // The account token is not needed after this, so it is not stored.
+  assertEquals(stored, "https://treq-sandbox.acme.workers.dev#bridge-secret");
 
   assertEquals([...fake.kv.values()], ["treq-sandbox-types"]);
   const script = defined(fake.script);
@@ -85,8 +87,15 @@ Deno.test("the adapter provisions from a pasted key and needs a bridge for every
   const pasted = cloudflareConfigFromEnv(() => undefined, { apiKey: "acct1:cf_api" });
   const provider = new CloudflareProvider(pasted, deps);
   await provider.validateCredentials();
-  assertEquals(await provider.provisionCredential(), "acct1:cf_api|https://treq-sandbox.acme.workers.dev#bridge-secret");
+  assertEquals(await provider.provisionCredential(), "https://treq-sandbox.acme.workers.dev#bridge-secret");
   assert(fake.script);
   const err = await assertRejects(() => provider.getInstance("x"), ProviderError);
   assertEquals(err.kind, "invalid_request");
+});
+
+Deno.test("the bridge opens only the gateway port", async () => {
+  const source = await Deno.readTextFile(new URL("../../cloudflare-sandbox-bridge/src/index.ts", import.meta.url));
+  assertMatch(source, /port === String\(GATEWAY_PORT\)/);
+  assertMatch(source, /const GATEWAY_PORT = 8022;/);
+  assert(BRIDGE_SCRIPT.includes("8022"), "the bundle is rebuilt");
 });
