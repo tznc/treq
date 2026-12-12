@@ -122,3 +122,12 @@ test.each(['pointerdown', 'keydown', 'scroll', 'touchstart'])('sends one page_vi
   ]);
   expect(page.treqEngaged).toBe(true);
 });
+
+test('the page_view leaves out the URL fragment, where auth tokens arrive', () => {
+  const page = runHeadScript();
+  page.location.href = 'https://treq.dev/auth/callback/?next=x#access_token=secret&refresh_token=secret';
+  for (const fn of page.listeners.pointerdown) fn();
+  expect(pageViews(page)).toEqual([
+    ['event', 'page_view', {page_location: 'https://treq.dev/auth/callback/?next=x', page_title: 'Learn | Treq'}],
+  ]);
+});
