@@ -3507,6 +3507,42 @@ fn keeps_history(
   Ok(false)
 }
 
+/// Merges the target into `branch` when its history must be kept (see
+/// `keeps_history`). Returns `None` when a rebase is safe.
+pub fn jj_merge_target_if_history_kept(
+  working_dir: &str,
+  branch: &str,
+  target_branch: &str,
+) -> Result<Option<JjRebaseResult>, JjError> {
+  let loaded = load_workspace_repo_for_history_edit(working_dir)?;
+  let branch_revision = resolve_local_target_branch_revision(&loaded, working_dir, branch)?;
+  let target_revision = resolve_local_target_branch_revision(&loaded, working_dir, target_branch)?;
+  let tip = resolve_commit_by_revision(&loaded, &branch_revision)?;
+  let target = resolve_commit_by_revision(&loaded, &target_revision)?;
+  let branch_only_commits = evaluate_revset(
+    &loaded,
+    &format!("{}..{}", target.id().hex(), tip.id().hex()),
+  )?
+  .iter()
+  .commits(loaded.repo.store())
+  .collect::<Result<Vec<_>, _>>()
+  .map_err(|e| JjError::IoError(format!("Failed to collect branch commits: {}", e)))?;
+  if !keeps_history(&loaded, branch, &branch_only_commits, &target)? {
+    return Ok(None);
+  }
+  let old_wc_commit = get_workspace_wc_commit(&loaded)?;
+  merge_target_into_bookmark(
+    loaded,
+    branch,
+    target_branch,
+    &tip,
+    &target,
+    old_wc_commit,
+    CheckoutMode::Immediate,
+  )
+  .map(Some)
+}
+
 /// Brings the target into the branch with a merge commit on its tip, so no
 /// commit of the branch is rewritten. Commits above the tip move onto it.
 // home-head-test: workspace_bookmark_update_merges_target
