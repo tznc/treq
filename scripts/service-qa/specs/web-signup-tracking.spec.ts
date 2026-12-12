@@ -60,7 +60,7 @@ async function pastWindow(...since: (string | undefined)[]): Promise<void> {
 it("counts a first sign-in once, ignores a later one, and measures from email confirmation", async () => {
   const admin = getServiceClient();
 
-  // Fresh signup: local Auth confirms immediately (enable_confirmations = false).
+  // Fresh account: createTestUser confirms the email when it creates the user.
   const fresh = await createTestUser();
   created.push(fresh.user.id);
   const first = await signInWithEmailPassword(fresh.email, fresh.password);

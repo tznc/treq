@@ -76,14 +76,19 @@ async function stackUp(): Promise<boolean> {
 }
 
 async function signUp(): Promise<Session> {
-  const res = await fetch(`${SUPABASE}/auth/v1/signup`, {
-    method: "POST",
-    headers: { apikey: ANON, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `qa-byos-${randomBytes(4).toString("hex")}@example.com`,
-      password: `Pw-${randomBytes(9).toString("base64url")}!a1`,
-    }),
-  });
+  const email = `qa-byos-${randomBytes(4).toString("hex")}@example.com`;
+  const password = `Pw-${randomBytes(9).toString("base64url")}!a1`;
+  const auth = (path: string) =>
+    fetch(`${SUPABASE}/auth/v1/${path}`, {
+      method: "POST",
+      headers: { apikey: ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+  expect((await auth("signup")).status).toBe(200);
+  // Email confirmations are on: confirm the address as its emailed link would.
+  const confirm = `update auth.users set email_confirmed_at = now() where email = '${email}'`;
+  execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-c", confirm]);
+  const res = await auth("token?grant_type=password");
   expect(res.status).toBe(200);
   return (await res.json()) as Session;
 }

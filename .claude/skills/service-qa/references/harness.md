@@ -13,7 +13,7 @@ Part of the `service-qa` skill.
 3. **Clients** — `getAnonClient()` / `getServiceClient()` read keys from
    `supabase status -o env` when available, falling back to the standard local
    demo JWTs (same anon key as `package.json` → `env.dev.supabase`).
-4. **Seed helpers** — `createTestUser` (email/password `signUp`),
+4. **Seed helpers** — `createTestUser` (confirmed email/password user via Admin `createUser`),
    `signInWithEmailPassword`, `linkGithubRepo`. Profile rows are auto-created by `handle_new_user`.
    Edge Functions import `@supabase/supabase-js` from
    `supabase/functions/node_modules` (see `deno.json` import map); `service-qa:up`

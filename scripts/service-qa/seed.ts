@@ -2,9 +2,9 @@
  * Seed helpers for service-qa specs. Prefer these over hand-rolled inserts so
  * specs stay consistent with the migration schema and RLS expectations.
  *
- * Auth: email/password only. `createTestUser` uses the public `signUp` API
- * (same path the web UI uses when `emailSignup` is on). The service-qa
- * feature override forces that flag on — see `features.ts`.
+ * Auth: email/password only. `createTestUser` creates a confirmed user with
+ * the Admin API, and specs sign in with the password. The service-qa feature
+ * override forces `emailSignup` on — see `features.ts`.
  */
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
@@ -26,8 +26,9 @@ function randomPassword(): string {
 }
 
 /**
- * Sign up a new user via Auth email/password (`signUp`), not the Admin API.
- * Local config has `enable_confirmations = false`, so signUp returns a session.
+ * Create a user with a confirmed email via the Admin API (`email_confirm`).
+ * Local config has `enable_confirmations = true`, so a public `signUp` would
+ * leave the user unconfirmed and unable to sign in.
  */
 export async function createTestUser(opts?: {
   email?: string;
@@ -41,15 +42,14 @@ export async function createTestUser(opts?: {
 
   const email = opts?.email ?? uniqueEmail();
   const password = opts?.password ?? randomPassword();
-  const anon = getAnonClient();
-
-  const { data, error } = await anon.auth.signUp({ email, password });
+  const { data, error } = await getServiceClient().auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
   if (error || !data.user) {
-    throw new Error(`signUp failed: ${error?.message ?? "no user"}`);
+    throw new Error(`createUser failed: ${error?.message ?? "no user"}`);
   }
-
-  // Drop the signup session so each spec signs in explicitly with password.
-  await anon.auth.signOut();
 
   return { user: data.user, email, password };
 }
