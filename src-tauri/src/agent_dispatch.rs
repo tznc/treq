@@ -1,8 +1,11 @@
+use crate::result_ext::ResultExt;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const HEARTBEAT_INTERVAL_MS: u64 = 2_000;
 pub const HEARTBEAT_TIMEOUT_MS: u64 = 15_000;
@@ -195,6 +198,92 @@ pub fn bind_ephemeral_listener() -> Result<(TcpListener, String), String> {
   Ok((listener, endpoint))
 }
 
+/// The largest request the IPC listener reads.
+pub const IPC_MAX_PAYLOAD: u64 = 1024 * 1024;
+
+/// How long a client has to send its whole request.
+const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connections answered at once; the listener closes any past this.
+const IPC_MAX_CONNECTIONS: usize = 64;
+
+/// Answers each connection to `listener` on its own thread with what
+/// `answer` returns for the request it sent. A request must arrive within
+/// [`IPC_READ_TIMEOUT`] and hold at most [`IPC_MAX_PAYLOAD`] bytes, so a
+/// slow or idle client holds up only its own connection.
+pub fn serve(listener: TcpListener, answer: impl Fn(&str) -> String + Send + Sync + 'static) {
+  let answer = Arc::new(answer);
+  let active = Arc::new(AtomicUsize::new(0));
+  for stream in listener.incoming() {
+    let Ok(stream) = stream else {
+      continue;
+    };
+    if active.fetch_add(1, Ordering::SeqCst) >= IPC_MAX_CONNECTIONS {
+      active.fetch_sub(1, Ordering::SeqCst);
+      continue;
+    }
+    let slot = Slot(active.clone());
+    let answer = answer.clone();
+    std::thread::Builder::new()
+      .name("treq-ipc".into())
+      .spawn(move || {
+        let _slot = slot;
+        answer_connection(stream, answer.as_ref());
+      })
+      .warn_on_err("start an ipc connection thread");
+  }
+}
+
+/// One connection's place in the count; given back when dropped.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::SeqCst);
+  }
+}
+
+fn answer_connection(mut stream: TcpStream, answer: &dyn Fn(&str) -> String) {
+  let reply = match read_request(&mut stream) {
+    Ok(payload) => answer(&payload),
+    Err(reason) => error_json(reason),
+  };
+  stream
+    .set_write_timeout(Some(IPC_READ_TIMEOUT))
+    .and_then(|()| stream.write_all(reply.as_bytes()))
+    .best_effort();
+}
+
+/// Everything the client writes before it shuts its side down.
+fn read_request(stream: &mut TcpStream) -> Result<String, &'static str> {
+  let deadline = Instant::now() + IPC_READ_TIMEOUT;
+  let mut payload = Vec::new();
+  let mut chunk = [0u8; 8192];
+  loop {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+      return Err("request timed out");
+    }
+    match stream.read(&mut chunk) {
+      Ok(0) => break,
+      Ok(read) => payload.extend_from_slice(&chunk[..read]),
+      Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+      Err(_) => return Err("invalid request payload"),
+    }
+    if payload.len() as u64 > IPC_MAX_PAYLOAD {
+      return Err("request payload is too large");
+    }
+  }
+  String::from_utf8(payload).map_err(|_| "invalid request payload")
+}
+
+fn error_json(reason: &str) -> String {
+  serde_json::to_string(&AgentDispatchResponse::error(reason)).unwrap_or_else(|e| {
+    log::error!("Failed to serialize the ipc error reply: {e}");
+    format!("{{\"status\":\"error\",\"reason\":\"{reason}\"}}")
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -326,6 +415,47 @@ mod tests {
     prune_stale_instances(&mut instances, 100, 10);
     assert_eq!(instances.len(), 1);
     assert_eq!(instances[0].instance_id, "alive");
+  }
+
+  /// Serves `listener` with an answer that echoes the request, counting
+  /// the requests it answered.
+  fn echo_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let (listener, endpoint) = bind_ephemeral_listener().unwrap();
+    let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = answered.clone();
+    std::thread::spawn(move || {
+      serve(listener, move |payload| {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        format!("echo:{payload}")
+      })
+    });
+    (endpoint, answered)
+  }
+
+  fn exchange(endpoint: &str, payload: &[u8]) -> std::io::Result<String> {
+    let mut stream = TcpStream::connect(endpoint)?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.write_all(payload)?;
+    stream.shutdown(Shutdown::Write)?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer)?;
+    Ok(answer)
+  }
+
+  #[test]
+  fn an_idle_connection_does_not_block_the_next_client() {
+    let (endpoint, _) = echo_server();
+    let _idle = TcpStream::connect(&endpoint).unwrap();
+    assert_eq!(exchange(&endpoint, b"hi").unwrap(), "echo:hi");
+  }
+
+  #[test]
+  fn an_oversize_payload_is_refused_unread() {
+    let (endpoint, answered) = echo_server();
+    let payload = vec![b'x'; IPC_MAX_PAYLOAD as usize + 1];
+    let answer = exchange(&endpoint, &payload).unwrap();
+    assert!(answer.contains("too large"), "{answer}");
+    assert_eq!(answered.load(std::sync::atomic::Ordering::SeqCst), 0);
   }
 
   #[test]
