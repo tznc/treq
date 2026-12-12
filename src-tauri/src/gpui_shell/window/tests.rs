@@ -81,6 +81,11 @@ struct FakeHost {
   watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
   /// The watched workspace databases, each with the sender that reports a write.
   db_watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
+  /// How long each workspaces read takes, as a remote round trip does.
+  read_delay: Mutex<Option<std::time::Duration>>,
+  /// Workspaces reads running now, and the most that ever ran at once.
+  reading: std::sync::atomic::AtomicUsize,
+  most_reading: std::sync::atomic::AtomicUsize,
 }
 
 impl FakeHost {
@@ -115,6 +120,14 @@ impl WindowHost for FakeHost {
       .swap(false, std::sync::atomic::Ordering::SeqCst)
     {
       panic!("state() called before manage()");
+    }
+    let delay = *self.read_delay.lock().unwrap();
+    if let Some(delay) = delay {
+      use std::sync::atomic::Ordering::SeqCst;
+      let now = self.reading.fetch_add(1, SeqCst) + 1;
+      self.most_reading.fetch_max(now, SeqCst);
+      std::thread::sleep(delay);
+      self.reading.fetch_sub(1, SeqCst);
     }
     Ok(
       self
@@ -2238,6 +2251,38 @@ fn archiving_drops_the_removed_rows_from_the_multi_selection(cx: &mut TestAppCon
   archived(&window, cx, vec![1]);
   assert!(window.sidebar_ids().contains(&2));
   assert_eq!(window.last().sidebar.unwrap().bulk_archive, Some(1));
+}
+
+/// A poll reads the main repository and each supporting one side by side,
+/// not one after another: for a remote repository each is a round trip.
+#[gpui::test]
+fn polls_the_supporting_repositories_side_by_side(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::on(
+    "/code/main",
+    vec![workspace(1, "feat/main-work", Some("main"))],
+  ));
+  for repo in ["/code/svc", "/code/lib"] {
+    let mut theirs = workspace(7, "feat/supporting-work", Some("main"));
+    theirs.repo_path = repo.into();
+    host
+      .workspaces
+      .lock()
+      .unwrap()
+      .insert(repo.into(), vec![theirs]);
+    host.supporting.lock().unwrap().push(SupportingRepo {
+      path: repo.into(),
+      exists: true,
+    });
+  }
+  let _window = Window::open(cx, host.clone(), Some("/code/main"));
+  cx.run_until_parked();
+
+  *host.read_delay.lock().unwrap() = Some(std::time::Duration::from_millis(50));
+  cx.executor().advance_clock(POLL);
+  cx.run_until_parked();
+
+  let most = host.most_reading.load(std::sync::atomic::Ordering::SeqCst);
+  assert!(most >= 2, "at most {most} read at once");
 }
 
 /// `supporting-repos.test.tsx`: a home row and a labelled group per
