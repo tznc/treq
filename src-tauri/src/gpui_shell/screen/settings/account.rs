@@ -37,7 +37,9 @@ use crate::gpui_shell::{
   ui::{self, Button, Size, TextSize, Tone, Variant},
 };
 
+mod spend_meter;
 mod team;
+pub use spend_meter::SpendMeter;
 pub use team::{InviteRow, MemberRow, OrgCard, TeamSection};
 
 /// The repository setting the Linear API key is stored under.
@@ -457,8 +459,9 @@ pub struct ProcessRow {
 /// The monthly spend cap row in Account settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpendCapEditor {
-  /// "Monthly spend cap: $50.00".
-  pub label: String,
+  /// "Cap $50.00".
+  pub cap: String,
+  pub meter: SpendMeter,
   pub editing: bool,
   pub draft: String,
   /// The local validation error, or the server's refusal.
@@ -1243,7 +1246,9 @@ impl SettingsView {
         .as_ref()
         .and_then(|cloud| cloud.spend.as_ref().map(|s| (cloud, s)))
         .map(|(cloud, s)| SpendCapEditor {
-          label: format!("Monthly spend cap: ${:.2}", s.cap_usd),
+          cap: format!("Cap ${:.2}", s.cap_usd),
+          // Treq's plans include no free cloud allowance yet.
+          meter: spend_meter::spend_meter(s, None, chrono::Local::now()),
           editing: state.spend_cap_editing,
           draft: state.spend_cap_draft.clone(),
           error: state
@@ -3093,17 +3098,50 @@ impl SettingsView {
         .on_click(self.press("cloud.spendCap.edit"))
         .into_any_element()
     };
+    let m = &editor.meter;
+    let header = div()
+      .flex()
+      .items_center()
+      .justify_between()
+      .gap_4()
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .flex()
+          .items_baseline()
+          .gap_3()
+          .child(
+            ui::text(div(), TextSize::Lg)
+              .font_weight(FontWeight::MEDIUM)
+              .child("Cloud spend"),
+          )
+          .child(
+            div()
+              .text_color(p.muted_foreground)
+              .child(editor.cap.clone()),
+          ),
+      )
+      .child(div().flex().flex_none().items_center().child(control));
     div()
       .selector("cloud-spend-cap")
       .flex()
       .flex_col()
-      .gap_1()
-      .child(setting_row(
-        &editor.label,
-        "Cloud workspaces stop when this month's spend reaches the cap. Minimum $5.",
-        control,
-        p,
-      ))
+      .gap_3()
+      .border_1()
+      .border_color(p.border)
+      .rounded(radius::MD)
+      .p_4()
+      .child(header)
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .font_weight(FontWeight::MEDIUM)
+          .child(m.headline.clone()),
+      )
+      .child(spend_meter_row(m, p))
+      .child(
+        ui::text(div(), TextSize::Sm)
+          .text_color(p.muted_foreground)
+          .child("Cloud workspaces stop when this month's spend reaches the cap. Minimum $5."),
+      )
       .when_some(editor.error.clone(), |this, error| {
         this.child(
           ui::text(div(), TextSize::Sm)
@@ -3787,6 +3825,97 @@ fn linear_paywall(p: &Palette, upgrade: Button) -> AnyElement {
     )
     .child(div().flex().justify_end().child(upgrade))
     .into_any_element()
+}
+
+/// "This month" and the reset on the left, the bar with spend filled and a
+/// tick at now in the middle, the amount on the right.
+fn spend_meter_row(m: &SpendMeter, p: &Palette) -> gpui::Div {
+  let fill = match m.state {
+    SpendState::Capped => p.destructive,
+    SpendState::Warning => Tone::Warning.color(p),
+    SpendState::Ok => p.primary,
+  };
+  let tick = |at: f32, color| {
+    div()
+      .absolute()
+      .top(zpx(-4.))
+      .left(gpui::relative(at))
+      .w(zpx(2.))
+      .h(zpx(16.))
+      .rounded_sm()
+      .bg(color)
+  };
+  let bar = div()
+    .selector("cloud-spend-meter")
+    .role(tauri_plugin_gpui::gpui::Role::ProgressIndicator)
+    .aria_label(format!("Cloud spend: {}", m.amount))
+    .test_support()
+    .relative()
+    .w_full()
+    .h(zpx(8.))
+    .rounded_full()
+    .bg(p.muted)
+    .child(
+      div()
+        .h_full()
+        .w(gpui::relative(m.fill))
+        .rounded_full()
+        .bg(fill),
+    )
+    .children(m.allowance.map(|at| tick(at, p.muted_foreground)))
+    .child(tick(m.elapsed, p.foreground));
+  // The day label hangs from the tick: left of it past halfway, else right.
+  let late = m.elapsed > 0.5;
+  let day = ui::text(div(), TextSize::Sm)
+    .flex()
+    .text_color(p.muted_foreground)
+    .when(late, |this| {
+      this.justify_end().pr(gpui::relative(1. - m.elapsed))
+    })
+    .when(!late, |this| this.pl(gpui::relative(m.elapsed)))
+    .child(m.day.clone());
+  ui::text(div(), TextSize::Sm)
+    .flex()
+    .items_start()
+    .gap_6()
+    .pt_3()
+    .border_t_1()
+    .border_color(p.border)
+    .child(
+      div()
+        .flex_none()
+        .w(zpx(220.))
+        .child(div().font_weight(FontWeight::MEDIUM).child("This month"))
+        .child(div().text_color(p.muted_foreground).child(m.resets.clone())),
+    )
+    .child(
+      div()
+        .flex_1()
+        .min_w_0()
+        .pt_2()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(bar)
+        .child(day),
+    )
+    .child(
+      div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_end()
+        .child(
+          div()
+            .font_weight(FontWeight::MEDIUM)
+            .child(m.amount.clone()),
+        )
+        .child(
+          div()
+            .text_color(p.muted_foreground)
+            .child(m.percent.clone()),
+        ),
+    )
 }
 
 #[cfg(test)]
