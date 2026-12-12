@@ -6,7 +6,7 @@ use gix::refs::Target;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::atomic::AtomicBool;
 
 /// Readonly checkout state of a Git submodule in a superproject working copy.
@@ -262,26 +262,80 @@ fn ids_match(left: &str, right: &str) -> bool {
   a == b || a.starts_with(&b) || b.starts_with(&a)
 }
 
+/// Refuses a `.gitmodules` entry (PR content) git would not act on: a name or
+/// path that is empty, absolute, or has a `..`, `.git` or `\` part, or a URL
+/// that could pass for a command-line option or names a remote helper
+/// (`ext::`).
+fn check_submodule(submodule: &GitSubmodule) -> Result<(), String> {
+  if !is_plain_relative(&submodule.name) {
+    return Err(format!("Unsafe submodule name '{}'", submodule.name));
+  }
+  if !is_plain_relative(&submodule.path) {
+    return Err(format!("Unsafe submodule path '{}'", submodule.path));
+  }
+  if !is_safe_url(&submodule.url) {
+    return Err(format!(
+      "Unsafe URL for submodule '{}': {}",
+      submodule.path, submodule.url
+    ));
+  }
+  Ok(())
+}
+
+fn is_plain_relative(value: &str) -> bool {
+  !value.is_empty()
+    && !value.contains('\\')
+    && Path::new(value)
+      .components()
+      .all(|part| matches!(part, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")))
+}
+
+fn is_safe_url(url: &str) -> bool {
+  use gix::url::ArgumentSafety::Dangerous;
+  let helper = url.split_once("::").is_some_and(|(transport, _)| {
+    transport
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+  });
+  !url.starts_with('-')
+    && !helper
+    && !url.chars().any(char::is_control)
+    && gix::url::parse(url.into()).is_ok_and(|parsed| {
+      !matches!(parsed.host_as_argument(), Dangerous(_))
+        && !matches!(parsed.user_as_argument(), Dangerous(_))
+    })
+}
+
+/// Fails unless `dir`, symlinks resolved, is inside `root`.
+fn ensure_inside(root: &Path, dir: &Path) -> Result<(), String> {
+  let resolve = |path: &Path| {
+    path
+      .canonicalize()
+      .map_err(|e| format!("Failed to resolve {}: {e}", path.display()))
+  };
+  if resolve(dir)?.starts_with(resolve(root)?) {
+    Ok(())
+  } else {
+    Err(format!("{} is outside {}", dir.display(), root.display()))
+  }
+}
+
 fn populate_submodule(
   git_repo_path: &str,
   workspace_path: &str,
   submodule: &GitSubmodule,
 ) -> Result<(), String> {
-  let modules_dir = Path::new(git_repo_path)
-    .join(".git")
-    .join("modules")
-    .join(&submodule.name);
-  if let Some(parent) = modules_dir.parent() {
-    fs::create_dir_all(parent).map_err(|e| format!("Failed to create modules dir: {e}"))?;
-  }
+  check_submodule(submodule)?;
+  let modules_root = Path::new(git_repo_path).join(".git").join("modules");
+  let modules_dir = modules_root.join(&submodule.name);
+  fs::create_dir_all(&modules_dir).map_err(|e| format!("Failed to create modules dir: {e}"))?;
+  ensure_inside(&modules_root, &modules_dir)?;
 
   let pin = gix::ObjectId::from_hex(submodule.pin.as_bytes())
     .map_err(|e| format!("Invalid pin '{}': {e}", submodule.pin))?;
   if !modules_dir.join("HEAD").is_file() && !modules_dir.join("objects").is_dir() {
-    if modules_dir.exists() {
-      fs::remove_dir_all(&modules_dir)
-        .map_err(|e| format!("Failed to clear incomplete submodule store: {e}"))?;
-    }
+    fs::remove_dir_all(&modules_dir)
+      .map_err(|e| format!("Failed to clear incomplete submodule store: {e}"))?;
     clone_submodule_store(&submodule.url, &modules_dir)?;
   }
   let repo = gix::open(&modules_dir)
@@ -292,6 +346,7 @@ fn populate_submodule(
 
   let checkout = Path::new(workspace_path).join(&submodule.path);
   fs::create_dir_all(&checkout).map_err(|e| format!("Failed to create submodule checkout: {e}"))?;
+  ensure_inside(Path::new(workspace_path), &checkout)?;
   write_gitfile(&checkout, &modules_dir)?;
   checkout_detached(&repo, &checkout, pin).map_err(|e| {
     format!(
@@ -712,6 +767,84 @@ mod tests {
       "mine\n"
     );
     assert_eq!(git(&checkout, &["status", "--porcelain"]), "?? keep.txt");
+  }
+
+  #[test]
+  fn update_submodules_refuses_a_name_that_leaves_the_modules_dir() {
+    let (temp, superproject, sub) = create_superproject_with_submodule();
+    let victim = temp.path().join("victim");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("notes.txt"), "keep\n").unwrap();
+    fs::write(
+      Path::new(&superproject).join(".gitmodules"),
+      format!("[submodule \"../../../victim\"]\n\tpath = vendor/lib\n\turl = {sub}\n"),
+    )
+    .unwrap();
+
+    let err = update_submodules(&superproject, None, None).unwrap_err();
+
+    assert!(err.contains("../../../victim"), "{err}");
+    assert_eq!(
+      fs::read_to_string(victim.join("notes.txt")).unwrap(),
+      "keep\n"
+    );
+  }
+
+  #[test]
+  fn check_submodule_refuses_what_git_refuses() {
+    let spec = |name: &str, path: &str, url: &str| GitSubmodule {
+      name: name.into(),
+      path: path.into(),
+      url: url.into(),
+      pin: String::new(),
+      head: None,
+      state: SubmoduleState::Missing,
+    };
+    let url = "https://example.com/lib.git";
+    for name in [
+      "",
+      "/etc",
+      "../x",
+      "a/../../x",
+      "a\\..\\x",
+      ".git/hooks",
+      "a/.GIT",
+    ] {
+      assert!(
+        check_submodule(&spec(name, "vendor/lib", url)).is_err(),
+        "name {name:?}"
+      );
+    }
+    for path in ["", "/tmp/lib", "../lib", "vendor/.git", "vendor\\lib"] {
+      assert!(
+        check_submodule(&spec("lib", path, url)).is_err(),
+        "path {path:?}"
+      );
+    }
+    for url in [
+      "",
+      "-oProxyCommand=touch /tmp/pwned",
+      "ext::sh -c touch% /tmp/pwned",
+      "fd::17",
+      "ssh://-oProxyCommand=x/repo",
+      "https://example.com/a\nb",
+    ] {
+      assert!(
+        check_submodule(&spec("lib", "vendor/lib", url)).is_err(),
+        "url {url:?}"
+      );
+    }
+    for url in [
+      url,
+      "git@github.com:acme/lib.git",
+      "ssh://git@example.com/lib.git",
+      "/srv/git/lib.git",
+    ] {
+      assert!(
+        check_submodule(&spec("vendor/lib", "vendor/lib", url)).is_ok(),
+        "url {url:?}"
+      );
+    }
   }
 
   #[test]
