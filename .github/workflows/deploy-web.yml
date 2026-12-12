@@ -92,9 +92,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: |
-            e2e/desktop/package-lock.json
-            web/demo/package-lock.json
+          cache-dependency-path: e2e/desktop/package-lock.json
 
       - name: Install the capture suite
         working-directory: e2e/desktop
@@ -114,16 +112,6 @@ jobs:
       - name: Assert landing screenshots
         run: node web/scripts/assert-landing-screenshots.mjs
 
-      # The demo video is rendered from the screenshots just captured
-      # (web/demo, Remotion) and ships in the same artifact.
-      - name: Install the demo video
-        working-directory: web/demo
-        run: npm ci
-
-      - name: Render the demo video
-        working-directory: web/demo
-        run: npm run build
-
       - name: Upload landing screenshots
         uses: actions/upload-artifact@v7
         with:
@@ -131,7 +119,6 @@ jobs:
           path: |
             web/static/img/code.png
             web/static/img/landing
-            web/static/video
           if-no-files-found: error
           retention-days: 30
 
@@ -194,10 +181,6 @@ jobs:
       - name: Unit tests
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: npm test
-      - name: Demo video tests and typecheck
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        working-directory: web/demo
-        run: npm ci && npm test && npm run typecheck
       - name: Install uv
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
