@@ -371,3 +371,7 @@ harness = false
 [[bench]]
 name = "checks_latest_run"
 harness = false
+
+[[bench]]
+name = "repo_current_branch"
+harness = false

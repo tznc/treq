@@ -53,9 +53,7 @@ pub fn commit_repo(repo_path: &str, message: &str) -> Result<String, String> {
 /// Imports colocated git refs into jj (same as [`list_repo_branches`]), then resolves the current
 /// checkout strictly from the working copy state.
 pub fn get_repo_current_branch(repo_path: &str) -> Result<RepoBranch, String> {
-  jj::jj_util_import_git_refs(repo_path).map_err(|e| e.to_string())?;
-  // A jj rewrite can leave Git HEAD detached at the default tip. Repair only that exact case.
-  let _ = jj::repair_detached_home_head_at_default_branch(repo_path).map_err(|e| e.to_string())?;
+  reconcile_home_refs(repo_path)?;
   let resolved_branch = jj::resolve_home_repo_branch(repo_path).map_err(|e| e.to_string())?;
   let detached_head = read_detached_head_commit(repo_path)?;
   let is_detached = detached_head.is_some() || resolved_branch == "HEAD";
@@ -83,6 +81,101 @@ pub fn get_repo_current_branch(repo_path: &str) -> Result<RepoBranch, String> {
     display_ref,
     is_detached,
   })
+}
+
+#[cfg(test)]
+thread_local! {
+  /// Reconciles [`reconcile_home_refs`] ran, on this thread.
+  static RECONCILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What a reconcile reads: Git HEAD, the loose and packed refs, and jj's
+/// operation heads. A key that a reconcile left unchanged means the next one
+/// has nothing to import or repair.
+#[derive(PartialEq, Eq)]
+struct ReconcileKey {
+  head: String,
+  refs: Vec<(std::path::PathBuf, FileStamp)>,
+  packed_refs: Option<FileStamp>,
+  op_heads: Vec<std::ffi::OsString>,
+}
+
+/// A file's modification time, length and inode. Git rewrites a ref by
+/// renaming a new file over it, and every ref is 41 bytes, so the inode
+/// tells apart two writes within one tick of the file system clock.
+type FileStamp = (std::time::SystemTime, u64, u64);
+
+fn file_stamp(meta: &fs::Metadata) -> Option<FileStamp> {
+  #[cfg(unix)]
+  let inode = std::os::unix::fs::MetadataExt::ino(meta);
+  #[cfg(not(unix))]
+  let inode = 0;
+  Some((meta.modified().ok()?, meta.len(), inode))
+}
+
+/// Per repo, the key of the last reconcile that changed nothing.
+static SETTLED: OnceLock<Mutex<HashMap<String, ReconcileKey>>> = OnceLock::new();
+
+fn collect_refs(dir: &Path, out: &mut Vec<(std::path::PathBuf, FileStamp)>) -> Option<()> {
+  for entry in fs::read_dir(dir).ok()? {
+    let entry = entry.ok()?;
+    let meta = entry.metadata().ok()?;
+    if meta.is_dir() {
+      collect_refs(&entry.path(), out)?;
+    } else {
+      out.push((entry.path(), file_stamp(&meta)?));
+    }
+  }
+  Some(())
+}
+
+fn reconcile_key(repo_path: &str) -> Option<ReconcileKey> {
+  let git = Path::new(repo_path).join(".git");
+  let mut refs = Vec::new();
+  collect_refs(&git.join("refs"), &mut refs)?;
+  refs.sort();
+  let mut op_heads = fs::read_dir(Path::new(repo_path).join(".jj/repo/op_heads/heads"))
+    .ok()?
+    .map(|entry| entry.map(|entry| entry.file_name()))
+    .collect::<std::io::Result<Vec<_>>>()
+    .ok()?;
+  op_heads.sort();
+  Some(ReconcileKey {
+    head: fs::read_to_string(git.join("HEAD")).ok()?,
+    refs,
+    packed_refs: fs::metadata(git.join("packed-refs"))
+      .ok()
+      .and_then(|meta| file_stamp(&meta)),
+    op_heads,
+  })
+}
+
+/// Imports Git HEAD and refs into jj, then repairs a HEAD a jj rewrite left
+/// detached at the default tip (only that exact case). Skipped while nothing
+/// it reads changed since a reconcile that changed nothing: each one loads
+/// the repo twice under the Git import lock, and windows read the branch on
+/// every jj operation. A skip also skips the reconcile's snapshot of the home
+/// working copy; reads of the home changes take their own.
+fn reconcile_home_refs(repo_path: &str) -> Result<(), String> {
+  let settled = SETTLED.get_or_init(Default::default);
+  let before = reconcile_key(repo_path);
+  if before.is_some() && settled.lock_or_recover().get(repo_path) == before.as_ref() {
+    return Ok(());
+  }
+  #[cfg(test)]
+  RECONCILES.with(|count| count.set(count.get() + 1));
+  jj::jj_util_import_git_refs(repo_path).map_err(|e| e.to_string())?;
+  let _ = jj::repair_detached_home_head_at_default_branch(repo_path).map_err(|e| e.to_string())?;
+  let mut settled = settled.lock_or_recover();
+  match (before, reconcile_key(repo_path)) {
+    (Some(before), Some(after)) if before == after => {
+      settled.insert(repo_path.to_string(), after);
+    }
+    _ => {
+      settled.remove(repo_path);
+    }
+  }
+  Ok(())
 }
 
 /// Returns the repository default branch using jj's canonical resolver.
@@ -319,6 +412,68 @@ fn simple_gitignore_root_patterns(repo: &Path) -> Result<Vec<String>, String> {
     patterns.push(pattern.to_string());
   }
   Ok(patterns)
+}
+
+#[cfg(test)]
+mod current_branch_tests {
+  use crate::test_repo::TestRepo;
+
+  fn reconciles() -> usize {
+    super::RECONCILES.with(std::cell::Cell::get)
+  }
+
+  fn jj_bookmarks(repo: &TestRepo) -> Vec<String> {
+    crate::jj::get_branches(&repo.repo_path)
+      .expect("jj bookmarks")
+      .into_iter()
+      .map(|b| b.name)
+      .collect()
+  }
+
+  #[test]
+  fn get_repo_current_branch_skips_reconcile_when_nothing_changed() {
+    let repo = TestRepo::new().expect("test repo");
+    super::get_repo_current_branch(&repo.repo_path).expect("first read");
+    super::get_repo_current_branch(&repo.repo_path).expect("second read");
+
+    let before = reconciles();
+    let branch = super::get_repo_current_branch(&repo.repo_path).expect("third read");
+
+    assert_eq!(
+      reconciles(),
+      before,
+      "an unchanged repo was reconciled again"
+    );
+    assert_eq!(
+      branch.current_branch.as_deref(),
+      Some(repo.default_branch())
+    );
+  }
+
+  #[test]
+  fn get_repo_current_branch_reconciles_after_git_checks_out_a_branch() {
+    let repo = TestRepo::new().expect("test repo");
+    super::get_repo_current_branch(&repo.repo_path).expect("first read");
+    super::get_repo_current_branch(&repo.repo_path).expect("second read");
+
+    TestRepo::run_git(&repo.repo_path, &["checkout", "-b", "feature-x"]).expect("checkout");
+    let branch = super::get_repo_current_branch(&repo.repo_path).expect("read");
+
+    assert_eq!(branch.current_branch.as_deref(), Some("feature-x"));
+    assert!(jj_bookmarks(&repo).contains(&"feature-x".to_string()));
+  }
+
+  #[test]
+  fn get_repo_current_branch_reconciles_after_git_adds_a_branch() {
+    let repo = TestRepo::new().expect("test repo");
+    super::get_repo_current_branch(&repo.repo_path).expect("first read");
+    super::get_repo_current_branch(&repo.repo_path).expect("second read");
+
+    TestRepo::run_git(&repo.repo_path, &["branch", "side"]).expect("git branch");
+    super::get_repo_current_branch(&repo.repo_path).expect("read");
+
+    assert!(jj_bookmarks(&repo).contains(&"side".to_string()));
+  }
 }
 
 #[cfg(test)]
