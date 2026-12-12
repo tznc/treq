@@ -3225,7 +3225,6 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 }
 
 mod account_screen;
-mod allocs;
 mod bulk_copy;
 mod changes_large;
 mod changes_screen;
@@ -3236,14 +3235,12 @@ mod commits_large;
 mod commits_screen;
 mod conflicts;
 mod dialogs;
-mod diff_extremes;
 mod file_browser;
 mod fuzz;
 mod github;
 mod gutter_drag;
 mod home_screen;
 mod idle;
-mod input_latency;
 mod kept_tabs;
 mod linear_view;
 mod logs_explorer;
@@ -3261,7 +3258,6 @@ mod skills_screen;
 mod stack_panel;
 mod tab_badges;
 mod team_screen;
-mod terminal_perf;
 mod terminal_screen;
 mod testing_library;
 mod text_editing;
