@@ -24,7 +24,11 @@ const blob = (fill: number) =>
 
 async function run(command: string[], dir: string) {
   const [, , script, ...args] = command;
-  const local = defined(script).replaceAll("/home/treq", `${dir}/home`).replaceAll("/etc/treq", `${dir}/etc`);
+  // Without sudo, so a non-root runner's files stay its own.
+  const local = defined(script)
+    .replaceAll("/home/treq", `${dir}/home`)
+    .replaceAll("/etc/treq", `${dir}/etc`)
+    .replaceAll('SUDO="sudo -n"', 'SUDO=""');
   const out = await new Deno.Command("bash", { args: ["-c", local, ...args] }).output();
   assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
 }
