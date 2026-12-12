@@ -12,12 +12,13 @@
 pub mod token;
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::Message;
@@ -25,6 +26,10 @@ use tokio_tungstenite::tungstenite::Message;
 pub const TOKEN_HEADER: &str = "x-treq-gateway-token";
 pub const DEFAULT_LISTEN_PORT: u16 = 8022;
 pub const DEFAULT_SSHD_PORT: u16 = 2222;
+/// How long a connection has to authenticate and open its target.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Connections still in that handshake at once; more are closed on accept.
+pub const MAX_PENDING_HANDSHAKES: usize = 32;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -33,6 +38,8 @@ pub struct Config {
   /// Targets a client may ask for, as (host, port).
   pub allow: Vec<(String, u16)>,
   pub max_ttl_secs: u64,
+  pub handshake_timeout: Duration,
+  pub max_pending: usize,
 }
 
 impl Config {
@@ -46,6 +53,8 @@ impl Config {
         ("localhost".into(), DEFAULT_SSHD_PORT),
       ],
       max_ttl_secs: token::MAX_TTL_SECS,
+      handshake_timeout: HANDSHAKE_TIMEOUT,
+      max_pending: MAX_PENDING_HANDSHAKES,
     }
   }
 
@@ -75,18 +84,45 @@ fn error_reply(message: &str) -> Message {
   )
 }
 
-/// Accepts connections forever.
+/// Accepts connections forever. A connection gets `handshake_timeout` to
+/// authenticate and open its target, and at most `max_pending` may be doing
+/// that at once; one past the cap is closed on accept.
 pub async fn serve(listener: TcpListener, config: Arc<Config>) -> std::io::Result<()> {
+  let pending = Arc::new(Semaphore::new(config.max_pending));
   loop {
     let (stream, _) = listener.accept().await?;
+    let Ok(permit) = pending.clone().try_acquire_owned() else {
+      drop(stream);
+      continue;
+    };
     let config = config.clone();
     tokio::spawn(async move {
-      let _ = handle(stream, &config).await;
+      let _ = handle(stream, &config, permit).await;
     });
   }
 }
 
-async fn handle(stream: TcpStream, config: &Config) -> Result<(), Box<dyn std::error::Error>> {
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+async fn handle(
+  stream: TcpStream,
+  config: &Config,
+  permit: OwnedSemaphorePermit,
+) -> Result<(), BoxError> {
+  let opened = tokio::time::timeout(config.handshake_timeout, open(stream, config)).await;
+  drop(permit);
+  match opened {
+    Ok(Ok(Some((ws, tcp)))) => relay(ws, tcp).await,
+    Ok(Ok(None)) | Err(_) => Ok(()),
+    Ok(Err(err)) => Err(err),
+  }
+}
+
+type Ws = tokio_tungstenite::WebSocketStream<TcpStream>;
+
+/// The upgrade, the connect request and the target connection; `None` when
+/// the client was answered with an error.
+async fn open(stream: TcpStream, config: &Config) -> Result<Option<(Ws, TcpStream)>, BoxError> {
   // tungstenite's handshake callback fixes this error type.
   #[allow(clippy::result_large_err)]
   let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
@@ -116,32 +152,35 @@ async fn handle(stream: TcpStream, config: &Config) -> Result<(), Box<dyn std::e
     Some(Ok(Message::Text(text))) => text,
     _ => {
       ws.send(error_reply("expected a connect request")).await?;
-      return Ok(());
+      return Ok(None);
     }
   };
   let req: ConnectRequest = match serde_json::from_str(first.as_str()) {
     Ok(req) => req,
     Err(_) => {
       ws.send(error_reply("unreadable connect request")).await?;
-      return Ok(());
+      return Ok(None);
     }
   };
   if !config.allows(&req.host, req.port) {
     ws.send(error_reply("target not allowed")).await?;
     ws.close(None).await?;
-    return Ok(());
+    return Ok(None);
   }
   let tcp = match TcpStream::connect((req.host.as_str(), req.port)).await {
     Ok(tcp) => tcp,
     Err(_) => {
       ws.send(error_reply("could not reach target")).await?;
       ws.close(None).await?;
-      return Ok(());
+      return Ok(None);
     }
   };
   ws.send(Message::Text(r#"{"status":"connected"}"#.into()))
     .await?;
+  Ok(Some((ws, tcp)))
+}
 
+async fn relay(ws: Ws, tcp: TcpStream) -> Result<(), BoxError> {
   let (mut tcp_read, mut tcp_write) = tcp.into_split();
   let (mut ws_tx, mut ws_rx) = ws.split();
 
