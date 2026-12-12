@@ -3,11 +3,12 @@
 //
 // A normal user's Supabase session can never reach it. There is no admin
 // role on a Supabase user; like every other privileged path here, the gate
-// is a server-side secret: the `x-admin-api-key` header must match the
-// `REMOTE_ADMIN_API_KEY` secret, held only by operators and the scheduler
-// (pg_cron, 082_remote_maintenance_cron.sql).
+// is a server-side secret: the `x-admin-api-key` header must be one of the
+// operator keys (REMOTE_ADMIN_OPERATOR_KEYS), held one per operator and one
+// for the scheduler (pg_cron, 082_remote_maintenance_cron.sql); see
+// admin-auth.ts. No browser calls it, so it sends no CORS headers.
 //
-// POST body: { action, operator_id?, ...action-specific fields }
+// POST body: { action, operator_id? (only with the deprecated shared key), ...action-specific fields }
 //   "revoke_client_key" {key_id, reason?}      - revoke any user's client key
 //   "recover_instance" {instance_id, target_status?, reason?}
 //                                              - force a stuck instance to degraded/failed
@@ -44,16 +45,12 @@ import { reconcileStaleSubscriptions, reconcileStoreFor } from "../_shared/billi
 import * as ops from "../_shared/remote/operator-controls.ts";
 import { isProviderStubEnabled } from "../_shared/remote/local-provider.ts";
 import { errorMessage } from "../_shared/error-message.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "x-admin-api-key, x-client-info, content-type",
-};
+import { authenticateAdmin } from "../_shared/remote/admin-auth.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
@@ -128,16 +125,12 @@ const ACTIONS: Record<string, (ctx: Ctx, body: Record<string, unknown>) => Promi
 };
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders, status: 204 });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   // No fallback to a user token with some claim: a user session must never
   // reach this, whatever its JWT holds.
-  const configuredKey = Deno.env.get("REMOTE_ADMIN_API_KEY") ?? "";
-  const presentedKey = req.headers.get("x-admin-api-key") ?? "";
-  if (!configuredKey || presentedKey.length === 0 || !timingSafeEqual(configuredKey, presentedKey)) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+  const caller = await authenticateAdmin(req.headers.get("x-admin-api-key") ?? "", (k) => Deno.env.get(k));
+  if (!caller) return json({ error: "Unauthorized" }, 401);
 
   let body: Record<string, unknown>;
   try {
@@ -158,9 +151,8 @@ Deno.serve(async (req) => {
       providers: placementProviders(supabase),
       stub: isProviderStubEnabled(),
       correlationId,
-      operatorId: typeof body.operator_id === "string" && body.operator_id.length > 0
-        ? body.operator_id
-        : "unknown-operator",
+      operatorId: caller.operatorId ??
+        (typeof body.operator_id === "string" && body.operator_id.length > 0 ? body.operator_id : "unknown-operator"),
       log: (fields) => logWithCorrelation(correlationId, "log", JSON.stringify(fields)),
     }, body));
   } catch (err) {
@@ -169,12 +161,3 @@ Deno.serve(async (req) => {
     return json({ error: "Internal error" }, 500);
   }
 });
-
-// Constant time, so the check leaks nothing about how many leading
-// characters matched.
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
