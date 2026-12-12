@@ -80,6 +80,36 @@ pub struct InstanceWindowSnapshot {
   pub supporting: bool,
 }
 
+/// Whether the heartbeat must write a repository's `windows` again, given
+/// the `windows` it wrote last and when. Routing reads whether a window is
+/// focused and, for windows that are not, when they last were: a focused
+/// window's `last_focused_at` moves every beat, which alone waits for the
+/// refresh that keeps the row inside [`HEARTBEAT_TIMEOUT_MS`]. Each write
+/// also wakes every window's database watcher.
+pub fn heartbeat_due(
+  written: Option<&(Vec<InstanceWindowSnapshot>, u64)>,
+  windows: &[InstanceWindowSnapshot],
+  now: u64,
+) -> bool {
+  let Some((written, at)) = written else {
+    return true;
+  };
+  if now.saturating_sub(*at) >= HEARTBEAT_TIMEOUT_MS / 3 {
+    return true;
+  }
+  fn routed(w: &InstanceWindowSnapshot) -> (&str, &str, bool, bool, Option<u64>) {
+    let last_focused_at = if w.focused { None } else { w.last_focused_at };
+    (
+      &w.window_label,
+      &w.normalized_repo_path,
+      w.focused,
+      w.supporting,
+      last_focused_at,
+    )
+  }
+  !written.iter().map(routed).eq(windows.iter().map(routed))
+}
+
 pub fn now_millis() -> u64 {
   SystemTime::now()
     .duration_since(UNIX_EPOCH)
@@ -314,6 +344,51 @@ mod tests {
 
     let selected = resolve_target_instance(&instances, "/tmp/repo").unwrap();
     assert_eq!(selected.instance_id, "supporting");
+  }
+
+  fn window(focused: bool, last_focused_at: u64) -> InstanceWindowSnapshot {
+    InstanceWindowSnapshot {
+      window_label: "main".to_string(),
+      normalized_repo_path: "/repo".to_string(),
+      focused,
+      last_focused_at: Some(last_focused_at),
+      supporting: false,
+    }
+  }
+
+  #[test]
+  fn heartbeat_waits_while_only_a_focused_windows_focus_time_moves() {
+    let written = (vec![window(true, 1_000)], 1_000);
+    assert!(!heartbeat_due(
+      Some(&written),
+      &[window(true, 3_000)],
+      3_000
+    ));
+    // The refresh that keeps the row inside the timeout carries the new time.
+    let refresh = 1_000 + HEARTBEAT_TIMEOUT_MS / 3;
+    assert!(heartbeat_due(
+      Some(&written),
+      &[window(true, refresh)],
+      refresh
+    ));
+  }
+
+  #[test]
+  fn heartbeat_writes_at_once_what_routing_reads() {
+    let focused = (vec![window(true, 1_000)], 1_000);
+    assert!(heartbeat_due(
+      Some(&focused),
+      &[window(false, 1_000)],
+      3_000
+    ));
+    // An unfocused window's focus time ranks it among the others.
+    let unfocused = (vec![window(false, 1_000)], 1_000);
+    assert!(heartbeat_due(
+      Some(&unfocused),
+      &[window(false, 2_000)],
+      3_000
+    ));
+    assert!(heartbeat_due(None, &[window(true, 1_000)], 1_000));
   }
 
   #[test]
