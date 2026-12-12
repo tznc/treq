@@ -21,7 +21,8 @@ test("the composition is the scenes minus the transition overlaps", () => {
   assert.equal(DURATION, sum - TRANSITION * (SCENES.length - 1));
 });
 
-test("the video runs at most 45 seconds", () => {
+test("the video runs 25 to 45 seconds", () => {
+  assert.ok(DURATION / FPS >= 25, `${DURATION / FPS}s is too short`);
   assert.ok(DURATION / FPS <= 45, `${DURATION / FPS}s is too long`);
 });
 
@@ -42,4 +43,10 @@ test("every shot comes from the landing capture or the committed hero", () => {
     const name = shot.replace(/^img\/landing\//, "");
     assert.ok(landing.includes(name), `${shot} is not captured by npm run landing`);
   }
+});
+
+test("the video uses most of the landing capture", () => {
+  const used = new Set(shotsUsed());
+  const share = landing.filter((n) => used.has(`img/landing/${n}`)).length;
+  assert.ok(share >= 12, `only ${share} landing shots are used`);
 });

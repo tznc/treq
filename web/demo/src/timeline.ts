@@ -10,6 +10,8 @@ export const HEIGHT = 1080;
 /** Frames each cut overlaps the next scene by. */
 export const TRANSITION = 10;
 
+const landing = (name: string) => `img/landing/${name}`;
+
 export type Scene = {
   id: string;
   frames: number;
@@ -17,7 +19,19 @@ export type Scene = {
 };
 
 export const SCENES: Scene[] = [
+  { id: "agents", frames: 84, shots: [] },
   { id: "title", frames: 66, shots: [] },
+  { id: "app", frames: 96, shots: ["img/code.png"] },
+  { id: "isolation", frames: 105, shots: [landing("isolation-left.png"), landing("isolation-right.png")] },
+  { id: "stack", frames: 96, shots: [landing("sidebar.png")] },
+  { id: "spawn", frames: 105, shots: [landing("spawn-before.png"), landing("spawn-after.png")] },
+  { id: "review", frames: 120, shots: [landing("review.png"), landing("code-reviews.png")] },
+  { id: "conflicts", frames: 105, shots: [landing("conflict-new-commit.png"), landing("conflict-inplace.png")] },
+  { id: "reshape", frames: 96, shots: [landing("move-changes.png"), landing("break-workspace.png")] },
+  { id: "github", frames: 96, shots: [landing("github-issues.png"), landing("github.png")] },
+  { id: "send", frames: 84, shots: [landing("send-thumb.png"), landing("send-lightbox.png")] },
+  { id: "facts", frames: 96, shots: [] },
+  { id: "end", frames: 96, shots: [] },
 ];
 
 export const DURATION =

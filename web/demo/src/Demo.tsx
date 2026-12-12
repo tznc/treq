@@ -5,12 +5,35 @@ import { wipe } from "@remotion/transitions/wipe";
 import type { ReactNode } from "react";
 import { Easing } from "remotion";
 import "./theme.ts";
+import { Agents } from "./scenes/Agents.tsx";
+import { End } from "./scenes/End.tsx";
+import { Facts } from "./scenes/Facts.tsx";
+import { ShotScene, type ShotSceneProps } from "./scenes/ShotScene.tsx";
 import { Title } from "./scenes/Title.tsx";
 import { SCENES, TRANSITION } from "./timeline.ts";
 
+// On-screen copy for the screenshot scenes. Claims follow the README's
+// feature list; keep them in step when it changes.
+const COPY: Record<string, Omit<ShotSceneProps, "shots">> = {
+  app: { eyebrow: "stacking agent development environment", title: "Every agent, side by side.", mute: "Each in a real terminal.", layout: "single" },
+  isolation: { eyebrow: "workspaces", title: "One checkout per agent.", mute: "No agent touches another's files.", layout: "pair", hue: 1 },
+  stack: { eyebrow: "stacks", title: "Stack workspaces.", mute: "Treq rebases them when main moves.", layout: "tall", toast: "Rebased 2 workspaces onto main", hue: 2 },
+  spawn: { eyebrow: "treq agent", title: "Agents spawn agents.", mute: "Each into its own workspace.", layout: "tall", hue: 3 },
+  review: { eyebrow: "review", title: "Review diffs locally.", mute: "Send line comments to the agent.", layout: "swap" },
+  conflicts: { eyebrow: "conflicts", title: "Hand conflicts to an agent.", mute: "As a new commit, or in place.", layout: "swap", hue: 1 },
+  reshape: { eyebrow: "move changes", title: "Reshape work with a prompt.", mute: "Move changes. Break up a workspace.", layout: "pair", hue: 2 },
+  github: { eyebrow: "github", title: "Issues and PRs in the app.", mute: "Start an agent from an issue.", layout: "swap", hue: 3 },
+  send: { eyebrow: "treq send", title: "Agents send artifacts back.", mute: "Review them where you work.", layout: "swap" },
+};
+
 function render(id: string, shots: string[]): ReactNode {
+  if (id === "agents") return <Agents />;
   if (id === "title") return <Title />;
-  throw new Error(`no scene ${id} (${shots.length} shots)`);
+  if (id === "facts") return <Facts />;
+  if (id === "end") return <End />;
+  const copy = COPY[id];
+  if (!copy) throw new Error(`no copy for scene ${id}`);
+  return <ShotScene {...copy} shots={shots} />;
 }
 
 // Cuts cycle through fast slides and wipes, eased hard for a whip feel.
