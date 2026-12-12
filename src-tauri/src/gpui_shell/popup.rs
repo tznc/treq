@@ -56,6 +56,9 @@ const LINE_HEIGHT: f32 = 20.;
 const TOOLTIP_MAX_WIDTH: f32 = 320.;
 /// A branch tooltip's title wraps inside `max-w-xs`, less `px-3` and the border.
 const BRANCH_NAME_MAX_WIDTH: f32 = TOOLTIP_MAX_WIDTH - 24. - 2.;
+/// A branch tooltip's `branch → target` row wraps beside its `w-3` icon and
+/// `gap-1.5`.
+const BRANCH_ROW_MAX_WIDTH: f32 = BRANCH_NAME_MAX_WIDTH - 12. - 6.;
 /// A [`TooltipContent::List`] row: `text-xs`.
 const LIST_ITEM_SIZE: f32 = 11.;
 const LIST_ITEM_LINE: f32 = 16.;
@@ -639,6 +642,31 @@ fn wrapped_text(cx: &App, text: &str, max: f32) -> (f32, usize) {
   wrap_lines(text, max, |s| text_width(cx, s, theme::SANS_FONT))
 }
 
+/// A branch tooltip's row: the branch, then an arrow and its target.
+fn branch_row(title: &str, target: Option<&str>) -> String {
+  match target {
+    Some(target) => format!("{title} → {target}"),
+    None => title.to_string(),
+  }
+}
+
+/// The widest line and the line count of `text` in mono at `text-sm`,
+/// wrapped to `max` px by GPUI's own wrapper, which also breaks a word
+/// longer than the line.
+fn wrapped_mono(cx: &App, text: &str, max: f32) -> (f32, usize) {
+  let width = text_width(cx, text, theme::MONO_FONT);
+  if width <= max {
+    return (width, 1);
+  }
+  let system = cx.text_system();
+  let mut wrapper = system.line_wrapper(gpui::font(theme::MONO_FONT), px(TEXT_SIZE));
+  let fragments = [gpui::LineFragment::text(text)];
+  let breaks = wrapper
+    .wrap_line(&fragments, px(max), gpui::IndentAdjustment::NoIndent)
+    .count();
+  (max, breaks + 1)
+}
+
 fn wrap_lines(text: &str, max: f32, width: impl Fn(&str) -> f32) -> (f32, usize) {
   let space = width(" ");
   let (mut widest, mut line, mut lines) = (0f32, 0f32, 1);
@@ -683,18 +711,18 @@ fn tooltip_size(cx: &App, content: &TooltipContent) -> (f32, f32) {
       conflicted,
       pr,
     } => {
-      // `gap-1.5` after a `w-3` icon.
-      let mut width = 12. + 6. + text_width(cx, title, theme::MONO_FONT);
-      if let Some(target) = target {
-        width += text_width(cx, &format!(" → {target}"), theme::MONO_FONT);
-      }
+      // `gap-1.5` after a `w-3` icon; a long branch wraps, its lines flush.
+      let row = branch_row(title, target.as_deref());
+      let (row_width, row_lines) = wrapped_mono(cx, &row, BRANCH_ROW_MAX_WIDTH);
+      let mut width = 12. + 6. + row_width;
+      flush = LINE_HEIGHT * (row_lines - 1) as f32;
       let mut lines = 1;
       if let Some(name) = name {
         // A long title wraps; its lines sit flush, without the `gap-1`.
         let (name_width, name_lines) = wrapped_text(cx, name, BRANCH_NAME_MAX_WIDTH);
         width = width.max(name_width);
         lines += 1;
-        flush = LINE_HEIGHT * (name_lines - 1) as f32;
+        flush += LINE_HEIGHT * (name_lines - 1) as f32;
       }
       if *conflicted {
         width = width.max(text_width(cx, "Conflicts detected", theme::SANS_FONT));
@@ -989,28 +1017,36 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
             .child(name.clone()),
         )
       })
-      .child(
+      .child({
+        let row = branch_row(title, target.as_deref());
+        // The target, after the arrow, is muted.
+        let muted = title.len()..row.len();
         div()
           .flex()
-          .items_center()
+          .items_start()
           .gap_1p5()
           .map(ui::mono)
           .child(
             svg()
               .path(theme::ICON_BRANCH)
               .size(zpx(12.))
+              // Centred on the first 20px line.
+              .mt_1()
               .flex_none()
               .text_color(palette.popover_foreground),
           )
-          .child(title.clone())
-          .when_some(target.as_ref(), |this, target| {
-            this.child(
-              div()
-                .text_color(palette.muted_foreground)
-                .child(format!("→ {target}")),
-            )
-          }),
-      )
+          .child(div().min_w_0().max_w(zpx(BRANCH_ROW_MAX_WIDTH)).child(
+            gpui::StyledText::new(row).with_highlights(target.is_some().then(|| {
+              (
+                muted,
+                gpui::HighlightStyle {
+                  color: Some(palette.muted_foreground),
+                  ..Default::default()
+                },
+              )
+            })),
+          ))
+      })
       .when(*conflicted, |this| {
         this.child(
           div()
