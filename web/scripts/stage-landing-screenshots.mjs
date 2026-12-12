@@ -9,7 +9,11 @@
  *   CI they arrive as the `landing-screenshots` artifact: pass its directory
  *   and the PNGs listed in src/data/landing-screenshots.json are copied in.
  *
- * Nothing is filled in for a missing PNG: assert-landing-screenshots.mjs
+ * - The demo video (web/demo, `npm run build`) is rendered into
+ *   web/static/video/ and rides in the same artifact; its files are copied
+ *   in the same way.
+ *
+ * Nothing is filled in for a missing file: assert-landing-screenshots.mjs
  * fails the build instead.
  */
 import fs from "node:fs";
@@ -25,6 +29,8 @@ const destHero = path.join(destImg, "code.png");
 const committedHero = path.join(repoRoot, "assets", "screenshots", "code.png");
 const listPath = path.join(webRoot, "src", "data", "landing-screenshots.json");
 const names = JSON.parse(fs.readFileSync(listPath, "utf8"));
+const destVideo = path.join(webRoot, "static", "video");
+const videoNames = ["demo.mp4", "demo-poster.jpg"];
 const srcRoot = process.argv[2];
 
 function findNamed(dir, filename) {
@@ -54,6 +60,11 @@ if (srcRoot) {
   console.log(
     `Copied ${copied} of ${names.length} landing PNG(s) from ${srcRoot}`,
   );
+  fs.mkdirSync(destVideo, { recursive: true });
+  for (const name of videoNames) {
+    const found = findNamed(srcRoot, name);
+    if (found) fs.copyFileSync(found, path.join(destVideo, name));
+  }
 }
 
 if (!fs.existsSync(destHero)) {
