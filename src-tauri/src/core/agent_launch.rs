@@ -641,6 +641,16 @@ pub fn parse_external_agent_link(url: &str) -> Option<AgentDeepLinkRequest> {
   Some(request)
 }
 
+/// Where an agent start the window asks about came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentStartOrigin {
+  /// A `treq://agent/start` link from a web page or a document.
+  Link,
+  /// `treq agent start` over the app's IPC socket, which an agent in a
+  /// terminal can run as well as a person.
+  Command,
+}
+
 /// What to do with a deep link request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLinkRoute {
