@@ -5,7 +5,7 @@ import Head from "@docusaurus/Head";
 import BrowserOnly from "@docusaurus/BrowserOnly";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import { supabase } from "../../lib/supabase";
-import { authCallbackDestination } from "../../lib/utils";
+import { authCallbackDestination, desktopCallbackLink } from "../../lib/utils";
 import { isFirstSignIn, trackEvent } from "../../lib/analytics";
 
 function CallbackContent() {
@@ -88,7 +88,7 @@ function CallbackContent() {
         if (tokenError || !token) {
           throw new Error("Failed to create desktop token");
         }
-        const link = `treq://auth/callback?token=${token}`;
+        const link = desktopCallbackLink(token, searchParams.get("state"));
 
         setDesktopLink(link);
         setStatus("desktop");
