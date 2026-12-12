@@ -146,6 +146,24 @@ fn tls_connector() -> Connector {
   Connector::Rustls(Arc::new(config))
 }
 
+/// Refuses a relay `url` the session token would cross the network in
+/// clear over: only `wss://` passes, or `ws://` to this machine (a local
+/// stack in development and tests).
+fn check_relay_url(url: &str) -> Result<(), String> {
+  let parsed = url::Url::parse(url).map_err(|error| format!("invalid relay url: {error}"))?;
+  let loopback = match parsed.host() {
+    Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+    Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+    Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+    None => false,
+  };
+  match parsed.scheme() {
+    "wss" => Ok(()),
+    "ws" if loopback => Ok(()),
+    _ => Err("the relay must use wss://; not sending the access token unencrypted".into()),
+  }
+}
+
 /// Opens the relay WebSocket for `url`, authenticating with the user's
 /// Supabase session token in the `Authorization` header so it never appears
 /// in a URL or log line. Errors never include the token.
@@ -153,6 +171,7 @@ pub async fn connect_relay(
   url: &str,
   access_token: &str,
 ) -> Result<WsByteStream<MaybeTlsStream<tokio::net::TcpStream>>, String> {
+  check_relay_url(url)?;
   let mut request = url
     .into_client_request()
     .map_err(|error| format!("invalid relay url: {error}"))?;
@@ -269,6 +288,16 @@ mod tests {
     let mut buf = [0u8; 4];
     let error = client.read(&mut buf).await.unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+  }
+
+  #[tokio::test]
+  async fn refuses_to_send_the_token_unencrypted_off_this_machine() {
+    for url in ["ws://relay.invalid/relay", "ws://relay.invalid:443/relay"] {
+      let Err(error) = connect_relay(url, "secret-jwt").await else {
+        panic!("{url} connected")
+      };
+      assert!(error.contains("wss://"), "{url}: {error}");
+    }
   }
 
   #[tokio::test]
