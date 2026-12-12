@@ -365,6 +365,30 @@ pub fn cell_x(x: f32, advance: f32, cell: f32) -> f32 {
   (x / advance + 1e-3).floor() * cell
 }
 
+/// How long a new terminal column takes to slide in, and from how far right.
+/// None in headless tests, which read bounds frame by frame: motion on the
+/// wall clock would make them flaky.
+const ENTER_BASE: Duration = if cfg!(test) {
+  Duration::ZERO
+} else {
+  Duration::from_millis(220)
+};
+const ENTER_SLIDE: f32 = 48.;
+const ENTER_FRAME: Duration = Duration::from_millis(16);
+
+/// The entrance's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
+/// recording from a software-rendered screen catches more than one frame.
+fn enter_duration() -> Duration {
+  #[cfg(feature = "e2e")]
+  if let Some(scale) = std::env::var("TREQ_E2E_MOTION_SCALE")
+    .ok()
+    .and_then(|v| v.parse::<f32>().ok())
+  {
+    return ENTER_BASE.mul_f32(scale);
+  }
+  ENTER_BASE
+}
+
 /// The key context of a focused terminal, which the shell's shortcuts read.
 pub const TERMINAL_CONTEXT: &str = "Terminal";
 
@@ -2062,6 +2086,20 @@ struct Column {
   width: Option<f32>,
   streaming: bool,
   bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+  /// When the user opened it, while it still eases in; `None` for one a
+  /// closed window left running.
+  entered: Option<Instant>,
+}
+
+impl Column {
+  /// How far into its entrance it is, eased (0 to 1), while it eases in.
+  fn enter_progress(&self) -> Option<f32> {
+    let (elapsed, length) = (self.entered?.elapsed(), enter_duration());
+    (elapsed < length).then(|| {
+      let t = elapsed.as_secs_f32() / length.as_secs_f32();
+      1. - (1. - t).powi(3)
+    })
+  }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3216,7 +3254,22 @@ impl TerminalPane {
       width: None,
       streaming: false,
       bounds: Rc::default(),
+      entered: Some(Instant::now()),
     });
+    // Redraw each frame while it eases in.
+    let length = enter_duration();
+    if !length.is_zero() {
+      cx.spawn(async move |pane, cx| {
+        let start = Instant::now();
+        while start.elapsed() < length + ENTER_FRAME {
+          cx.background_executor().timer(ENTER_FRAME).await;
+          if pane.update(cx, |_, cx| cx.notify()).is_err() {
+            break;
+          }
+        }
+      })
+      .detach();
+    }
   }
 
   /// Shows the repository's terminals that a closed window left running,
@@ -3243,6 +3296,10 @@ impl TerminalPane {
       }
       shown = Some(column.id.clone());
       self.push_column(column.id, pty, column.kind, column.start, cx);
+      // It was already open: it shows in place.
+      if let Some(last) = self.columns.last_mut() {
+        last.entered = None;
+      }
     }
     if let Some(id) = shown {
       self.collapsed = false;
@@ -4230,6 +4287,10 @@ impl TerminalPane {
   }
 
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    // A terminal the user opens widens from nothing as its header and
+    // terminal fade and slide in from the right inside it.
+    let enter = self.columns[index].enter_progress();
+    let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
     let min = self.min_width();
@@ -4291,7 +4352,14 @@ impl TerminalPane {
       .flex_shrink_0()
       .when_some(column.width, |d, w| d.w(zpx(w)))
       .when(column.width.is_none(), |d| d.flex_1())
-      .min_w(zpx(min))
+      // Its share of the row grows from nothing, so the divider beside it glides over.
+      .when_some(enter, |mut d, t| {
+        if column.width.is_none() {
+          d.style().flex_grow = Some(t);
+        }
+        d.min_w(zpx(min * t)).opacity(t)
+      })
+      .when(enter.is_none(), |d| d.min_w(zpx(min)))
       .relative()
       .on_mouse_down(
         MouseButton::Left,
@@ -4325,6 +4393,7 @@ impl TerminalPane {
       .child(
         header
           .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+          .when_some(slide, |d, x| d.relative().left(zpx(x)))
           .when(active, |d| {
             d.debug_selector(|| "terminal-column-active".into())
           }),
@@ -4349,6 +4418,7 @@ impl TerminalPane {
         div()
           .selector(state)
           .relative()
+          .when_some(slide, |d, x| d.left(zpx(x)))
           .flex_1()
           .min_h_0()
           .border_r_1()
