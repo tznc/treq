@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  githubRepository,
   MAX_REPOSITORIES,
   sandboxGithubTokens,
   TOKEN_PERMISSIONS,
@@ -16,6 +17,8 @@ function setup(
     userToken?: string | null;
     push?: Record<string, boolean | 404>;
     mintStatus?: number;
+    hasCloud?: boolean;
+    registered?: string[] | null;
   } = {},
 ) {
   const calls: [string, RequestInit][] = [];
@@ -49,6 +52,9 @@ function setup(
     ),
     appJwt: async () => "app-jwt",
     fetch,
+    hasCloud: vi.fn(async () => o.hasCloud ?? true),
+    registeredRepositories: async () =>
+      o.registered ? new Set(o.registered) : null,
   };
   return { deps, calls };
 }
@@ -148,8 +154,63 @@ describe("sandboxGithubTokens", () => {
     }
   });
 
+  it("refuses an owner without cloud entitlement before calling GitHub", async () => {
+    const { deps, calls } = setup({ hasCloud: false });
+    const result = await sandboxGithubTokens(["tznc/treq"], deps);
+    expect(result).toMatchObject({
+      status: 402,
+      body: { code: "pro_required" },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("mints only for the repositories registered for the sandbox", async () => {
+    const { deps, calls } = setup({ registered: ["tznc/treq"] });
+    const result = await sandboxGithubTokens(["TZNC/Treq", "acme/app"], deps);
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      tokens: [{ repositories: ["TZNC/Treq"] }],
+      errors: [{ repository: "acme/app", code: "repository_not_registered" }],
+    });
+    expect(calls.map(([url]) => url)).not.toContain(
+      "https://api.github.com/repos/acme/app",
+    );
+  });
+
+  it("refuses every repository when none is registered and registration is required", async () => {
+    const { deps, calls } = setup({ registered: [] });
+    const result = await sandboxGithubTokens(["tznc/treq"], deps);
+    expect(result).toMatchObject({
+      status: 403,
+      body: { errors: [{ code: "repository_not_registered" }] },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("answers 502 when GitHub will not mint", async () => {
     const { deps } = setup({ mintStatus: 500 });
     expect((await sandboxGithubTokens(["tznc/treq"], deps)).status).toBe(502);
+  });
+});
+
+describe("githubRepository", () => {
+  it("reads owner/name, lowercase, from an https github.com URL", () => {
+    expect(githubRepository("https://github.com/Tznc/Treq.git")).toBe("tznc/treq");
+    expect(githubRepository("https://github.com/tznc/biz-tools")).toBe("tznc/biz-tools");
+  });
+
+  it("rejects anything else", () => {
+    for (const url of [
+      "git@github.com:tznc/treq.git",
+      "http://github.com/tznc/treq",
+      "https://github.com.evil.dev/tznc/treq",
+      "https://user:pw@github.com/tznc/treq",
+      "https://github.com/tznc/treq/tree/main",
+      "https://gitlab.com/tznc/treq",
+      "--upload-pack=x",
+      "https://github.com/../treq",
+    ]) {
+      expect(githubRepository(url)).toBeNull();
+    }
   });
 });
