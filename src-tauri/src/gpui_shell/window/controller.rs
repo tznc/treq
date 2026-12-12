@@ -275,6 +275,16 @@ impl WindowController {
     self.run(Vec::new(), cx);
   }
 
+  /// A `treq://agent/start` link: the window asks before its agent starts.
+  pub fn ask_agent_link(
+    &mut self,
+    request: crate::core::agent_launch::AgentDeepLinkRequest,
+    cx: &mut Context<Self>,
+  ) {
+    self.model.ask(Confirm::agent_link(&request));
+    self.run(Vec::new(), cx);
+  }
+
   /// A `treq://pr/open` link: the GitHub page shows PR `number`.
   pub fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
     self.model.open_github_pr(number, "all");
@@ -654,6 +664,11 @@ impl WindowController {
         cx.background_spawn(async move { host.open_log_dir() })
           .detach();
       }
+      Effect::StartAgentLink(request) => self.background(
+        move |host| crate::gpui_shell::launch::start_deep_link(host, &request),
+        |_, (), _| {},
+        cx,
+      ),
       Effect::FactoryReset => self.background(
         |host| host.factory_reset(),
         |this, (), cx| {

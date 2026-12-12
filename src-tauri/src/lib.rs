@@ -76,10 +76,7 @@ use crate::lock_ext::LockExt;
 #[cfg(feature = "gui")]
 use crate::result_ext::ResultExt;
 #[cfg(feature = "gui")]
-use agent_runtime::{
-  parse_agent_request_from_url, route_agent_deep_link, route_agent_dispatch_request,
-  start_agent_ipc_listener, start_instance_registry_heartbeat,
-};
+use agent_runtime::{start_agent_ipc_listener, start_instance_registry_heartbeat};
 #[cfg(feature = "gui")]
 #[cfg(feature = "gui")]
 use db::Database;
@@ -324,6 +321,32 @@ fn skill_install_deep_link(app: &AppHandle, url: &str) {
   gpui_shell::skill_install_link(app, &label, skill_id);
   #[cfg(not(feature = "gpui-shell"))]
   let _ = (label, skill_id);
+}
+
+/// `treq://agent/start?...`: the window showing the link's repository asks
+/// before the agent starts, in plan mode and never as Copilot
+/// (`parse_external_agent_link`). A link for a repository no window shows
+/// is ignored: a link never opens a window on a path.
+#[cfg(feature = "gui")]
+#[cfg(desktop)]
+fn agent_deep_link(app: &AppHandle, url: &str) {
+  let Some(request) = crate::core::agent_launch::parse_external_agent_link(url) else {
+    log::info!("agent deep link ignored (malformed, or an agent links can't start)");
+    return;
+  };
+  let Some(label) = agent_runtime::find_target_window_label_for_repo(app, &request.repo) else {
+    log::info!("agent deep link ignored (no window shows its repository)");
+    return;
+  };
+  if let Some(window) = app.get_window(&label) {
+    window.unminimize().ignore_closed();
+    window.show().ignore_closed();
+    window.set_focus().ignore_closed();
+  }
+  #[cfg(feature = "gpui-shell")]
+  gpui_shell::agent_link(app, &label, request);
+  #[cfg(not(feature = "gpui-shell"))]
+  let _ = (label, request);
 }
 
 /// `treq://pr/open?repo=owner/repo&number=N`: the window open on that GitHub
@@ -929,22 +952,7 @@ pub fn run() {
             match classify_deep_link(&url) {
               // One window only: the sign-in token can be exchanged once.
               DeepLinkKind::AuthCallback => commands::cloud::handle_auth_callback(&handle, &url),
-              DeepLinkKind::Agent => {
-                if let Some(request) = parse_agent_request_from_url(&url) {
-                  let response = route_agent_dispatch_request(&handle, &request);
-                  if response.status != "handled"
-                    && !agent_runtime::open_window_for_agent_link(&handle, &url)
-                  {
-                    log::info!(
-                      "agent deep link unmatched repo={} request_id={}",
-                      request.repo,
-                      request.request_id
-                    );
-                  }
-                } else if !route_agent_deep_link(&handle, url) {
-                  log::info!("agent deep link ignored (no matching window/repo)");
-                }
-              }
+              DeepLinkKind::Agent => agent_deep_link(&handle, &url),
               // One window asks: installing is app-wide, not per repository.
               DeepLinkKind::SkillInstall => skill_install_deep_link(&handle, &url),
               DeepLinkKind::PrOpen => pr_open_deep_link(&handle, &url),
@@ -1251,9 +1259,7 @@ pub fn run() {
 
 #[cfg(all(test, feature = "gui"))]
 mod tests {
-  use super::agent_runtime::{
-    build_agent_deep_link_url, extract_repo_from_agent_deep_link, parse_agent_request_from_url,
-  };
+  use super::agent_runtime::build_agent_deep_link_url;
   use super::is_cli_process;
   use super::is_last_repo_window;
   use super::menu_item_url;
@@ -1313,20 +1319,6 @@ mod tests {
   }
 
   #[test]
-  fn extracts_repo_from_agent_deep_link() {
-    let url =
-            "treq://agent/start?repo=%2Ftmp%2Frepo&branch=feat%2Fx&prompt=hello&mode=plan&agent=codex&request_id=req-1";
-    let repo = extract_repo_from_agent_deep_link(url);
-    assert_eq!(repo.as_deref(), Some("/tmp/repo"));
-  }
-
-  #[test]
-  fn ignores_non_agent_deep_link() {
-    let url = "treq://auth/callback?token=abc";
-    assert_eq!(extract_repo_from_agent_deep_link(url), None);
-  }
-
-  #[test]
   fn classifies_agent_start_link_as_agent() {
     let url = "treq://agent/start?repo=%2Ftmp%2Frepo&request_id=req-1";
     assert_eq!(super::classify_deep_link(url), super::DeepLinkKind::Agent);
@@ -1375,7 +1367,7 @@ mod tests {
   }
 
   #[test]
-  fn parse_agent_request_from_url_round_trips() {
+  fn build_agent_deep_link_url_round_trips() {
     let request = crate::agent_dispatch::AgentDispatchRequest {
       request_id: "req-1".to_string(),
       repo: "/tmp/repo".to_string(),
@@ -1385,16 +1377,19 @@ mod tests {
       agent: "codex".to_string(),
       profile: None,
     };
-    let url = build_agent_deep_link_url(&request);
-    let parsed = parse_agent_request_from_url(&url).expect("request should parse");
-    assert_eq!(parsed, request);
     let request = crate::agent_dispatch::AgentDispatchRequest {
       profile: Some("work".to_string()),
       ..request
     };
     let url = build_agent_deep_link_url(&request);
-    assert_eq!(parse_agent_request_from_url(&url), Some(request));
     let link = crate::core::agent_launch::parse_agent_deep_link_url(&url).expect("deep link");
-    assert_eq!(link.profile.as_deref(), Some("work"));
+    assert_eq!(
+      (link.repo, link.branch, link.prompt, link.mode),
+      (request.repo, request.branch, request.prompt, request.mode)
+    );
+    assert_eq!(
+      (link.agent, link.request_id, link.profile),
+      (request.agent, request.request_id, request.profile)
+    );
   }
 }

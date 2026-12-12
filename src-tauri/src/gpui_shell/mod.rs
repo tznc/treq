@@ -806,6 +806,16 @@ pub fn skill_install_link(app: &AppHandle, label: &str, skill_id: String) {
   window::skill_install_link(app, label, skill_id);
 }
 
+/// A `treq://agent/start` link for window `label`: it asks before the agent
+/// starts. Any thread.
+pub fn agent_link(
+  app: &AppHandle,
+  label: &str,
+  request: crate::core::agent_launch::AgentDeepLinkRequest,
+) {
+  window::agent_link(app, label, request);
+}
+
 /// A `treq://pr/open` link for window `label`: it shows PR `number`. Any thread.
 pub fn pr_open_link(app: &AppHandle, label: &str, number: u64) {
   window::pr_open_link(app, label, number);
