@@ -5419,19 +5419,6 @@ pub fn get_job_log_path(
     .map_err(|e| format!("Failed to query job log path: {}", e))
 }
 
-pub fn is_repo_trusted(repo_path: &str) -> bool {
-  get_connection(repo_path)
-    .and_then(|conn| {
-      conn
-        .query_row("SELECT COUNT(*) FROM repo_trust", [], |row| {
-          row.get::<_, i64>(0)
-        })
-        .map_err(|e| format!("Failed to query repo_trust: {}", e))
-    })
-    .map(|count| count > 0)
-    .unwrap_or(false)
-}
-
 /// Supporting repository paths linked to the main repository at `repo_path`,
 /// in the order they were added.
 pub fn list_supporting_repo_paths(repo_path: &str) -> Result<Vec<String>, String> {
@@ -5466,18 +5453,6 @@ pub fn remove_supporting_repo_path(repo_path: &str, supporting_path: &str) -> Re
       params![supporting_path],
     )
     .map_err(|e| format!("Failed to remove supporting repo: {}", e))?;
-  Ok(())
-}
-
-pub fn trust_repo(repo_path: &str) -> Result<(), String> {
-  let conn = get_connection(repo_path)?;
-  let trusted_at = Utc::now().to_rfc3339();
-  conn
-    .execute(
-      "INSERT OR IGNORE INTO repo_trust (id, trusted_at) VALUES (1, ?1)",
-      params![trusted_at],
-    )
-    .map_err(|e| format!("Failed to trust repo: {}", e))?;
   Ok(())
 }
 

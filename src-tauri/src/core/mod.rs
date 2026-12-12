@@ -170,26 +170,24 @@ pub fn ignore_generated_dir_except(dir: &Path, keep: &[&str]) -> std::io::Result
   std::fs::write(gitignore, contents)
 }
 
-#[cfg(test)]
 thread_local! {
   /// Per-thread app data dir for tests; the env var would leak across parallel tests.
-  pub(crate) static TEST_APP_DATA_DIR: std::cell::RefCell<Option<PathBuf>> =
+  static TEST_APP_DATA_DIR: std::cell::RefCell<Option<PathBuf>> =
     const { std::cell::RefCell::new(None) };
 }
 
-/// Points this test thread's app data dir at `dir` until dropped.
-#[cfg(test)]
-pub(crate) struct AppDataDirGuard;
+/// Points this test thread's app data dir at `dir` until dropped. Public for
+/// the integration tests.
+#[doc(hidden)]
+pub struct AppDataDirGuard;
 
-#[cfg(test)]
 impl AppDataDirGuard {
-  pub(crate) fn set(dir: &Path) -> Self {
+  pub fn set(dir: &Path) -> Self {
     TEST_APP_DATA_DIR.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
     Self
   }
 }
 
-#[cfg(test)]
 impl Drop for AppDataDirGuard {
   fn drop(&mut self) {
     TEST_APP_DATA_DIR.with(|d| *d.borrow_mut() = None);
@@ -202,7 +200,6 @@ pub(crate) fn app_data_dir() -> Option<PathBuf> {
 }
 
 fn app_data_dir_with(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-  #[cfg(test)]
   if let Some(dir) = TEST_APP_DATA_DIR.with(|dir| dir.borrow().clone()) {
     return Some(dir);
   }
