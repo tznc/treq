@@ -848,6 +848,15 @@ impl WindowController {
     }
     let effects = self.model.remote_opened(opened);
     self.run(effects, cx);
+    let (endpoint, path) = (
+      opened.endpoint.clone(),
+      opened.descriptor.canonical_remote_path.clone(),
+    );
+    self.background(
+      move |host| remote::register_on_cloud(host, &endpoint, &path),
+      |_, (), _| {},
+      cx,
+    );
   }
 
   /// Opens the folder at `path`, here or in a new window; one that is not
