@@ -367,7 +367,9 @@ pub fn launch_session(
 ) -> Result<SessionStart, String> {
   let repo = &request.repo_path;
   let name = request.session_name.clone().unwrap_or_else(|| {
-    let label = agent_label(request.agent.as_deref());
+    // No agent means the terminal starts the default one: name it after that.
+    let agent = resolve_agent(store, repo, request.agent.as_deref());
+    let label = agent_label(agent.as_deref());
     let prefix = format!("{label} ");
     let index = store
       .session_names(repo)
@@ -1241,6 +1243,25 @@ mod tests {
     )
     .unwrap();
     assert_eq!(start.session_name, "Claude 8");
+  }
+
+  #[test]
+  fn names_an_agentless_launch_after_the_default_agent() {
+    // The sidebar's "Start agent" sends no agent; the terminal runs the default.
+    let store = FakeStore {
+      sessions: vec!["Claude 4".into()],
+      settings: HashMap::from([("default_agent".to_string(), "codex".to_string())]),
+      ..Default::default()
+    };
+    let start = launch_session(
+      &store,
+      &LaunchRequest {
+        repo_path: "/repo".into(),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+    assert_eq!(start.session_name, "Codex 1");
   }
 
   #[test]
