@@ -292,6 +292,7 @@
 
 .demoPlay {
   position: absolute;
+  z-index: 1;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -300,12 +301,16 @@
   gap: 10px;
   background: rgba(11, 12, 14, 0.28);
   color: #fff;
-  font-size: 0.875rem;
-  font-weight: 500;
+  /* The hero copy's own face: a button does not inherit it by default. */
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
 }
 
 .demoPlayIcon {
+  position: relative;
   width: 56px;
   height: 56px;
   display: grid;
@@ -315,6 +320,35 @@
   background: var(--ifm-color-primary);
   box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.6);
   transition: transform 0.15s;
+}
+
+/* Two rings pulse out of the play button, half a beat apart. */
+.demoPlayIcon::before,
+.demoPlayIcon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ifm-color-primary);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  opacity: 0.8;
+  z-index: -1;
+  animation: demoPulse 2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+
+.demoPlayIcon::after {
+  animation-delay: 1s;
+}
+
+@keyframes demoPulse {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(2.1);
+    opacity: 0;
+  }
 }
 
 .demoThumb:hover .demoPlayIcon {
@@ -366,6 +400,12 @@
 @media (prefers-reduced-motion: reduce) {
   .demoPlayIcon {
     transition: none;
+  }
+
+  .demoPlayIcon::before,
+  .demoPlayIcon::after {
+    animation: none;
+    opacity: 0;
   }
 }
 
