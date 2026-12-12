@@ -75,11 +75,11 @@ For a failing GitHub check, open the **GitHub checks** section of the header pop
 
 ## Trusting a Repository
 
-Workflows run arbitrary shell commands from files in the repository. Treq does not run them until you select **Trust repository** in the header checks popover or the GitHub panel, or **Trust repository to run checks** in the command palette. The trust decision is stored per repository on your machine.
+Workflows and the [setup script](#setup-script) run arbitrary shell commands from files in the repository. Treq does not run them until you select **Trust repository** in the header checks popover or the GitHub panel, or **Trust repository to run checks** in the command palette. The trust decision is stored per repository on your machine.
 
 ## Setup Script
 
-If `.treq/config.yaml` sets a `setup_script`, Treq runs it when it creates a workspace. Checks wait until that script has finished. If the script fails, checks can still run. **Setup** in the header checks popover, **Re-run setup script** in the setup notice on the **Code** tab, or **Re-run setup script** in the command palette runs it again.
+If `.treq/config.yaml` sets a `setup_script`, Treq runs it when it creates a workspace in a repository you [trust](#trusting-a-repository). In a repository you have not trusted, Treq skips it, and the setup notice on the **Code** tab offers **Trust repository**. Checks wait until that script has finished or been skipped. If the script fails, checks can still run. **Setup** in the header checks popover, **Re-run setup script** in the setup notice on the **Code** tab, or **Re-run setup script** in the command palette runs it again.
 
 ## Autosave on Pass
 

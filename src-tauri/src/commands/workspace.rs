@@ -165,6 +165,52 @@ mod tests {
   }
 
   #[test]
+  fn setup_script_does_not_run_in_an_untrusted_repo() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    let folder = dir.path().join(".treq/workspaces/ws");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+      dir.path().join(".treq/config.yaml"),
+      "setup_script: touch ran\n",
+    )
+    .unwrap();
+    crate::local_db::init_local_db(repo).unwrap();
+    let workspace = Workspace {
+      id: 1,
+      repo_path: repo.into(),
+      workspace_name: "ws".into(),
+      workspace_path: "ws".into(),
+      branch_name: "ws".into(),
+      created_at: String::new(),
+      refreshed_at: None,
+      metadata: None,
+      target_branch: None,
+      title: "ws".into(),
+      description: None,
+      moved_files: None,
+      not_on_remote: false,
+      sparse_patterns: None,
+      archived: false,
+    };
+
+    spawn_setup_script_if_configured(&workspace);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let status = loop {
+      let status = crate::core::get_setup_script_status_sync(repo, 1)
+        .unwrap()
+        .status;
+      if !matches!(status.as_str(), "pending" | "running") || std::time::Instant::now() > deadline {
+        break status;
+      }
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(status, "skipped");
+    assert!(!folder.join("ran").exists());
+  }
+
+  #[test]
   fn a_file_created_after_the_index_was_built_appears_once_it_is_refreshed() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().to_str().unwrap();

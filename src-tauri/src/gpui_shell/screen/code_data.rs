@@ -976,6 +976,7 @@ impl CodeAlert {
       CodeAlert::Setup {
         status, running, ..
       } if !running && status == "failed" => Severity::Danger,
+      CodeAlert::Setup { status, .. } if status == "skipped" => Severity::Warning,
       CodeAlert::Setup { .. } => Severity::Info,
     }
   }

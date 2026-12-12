@@ -2226,3 +2226,21 @@ fn workspace_update_rejects_the_metadata_flag() {
   .unwrap_err();
   assert!(error.starts_with("invalid_arguments:"), "{error}");
 }
+
+#[test]
+fn add_skips_the_setup_script_of_an_untrusted_repo() {
+  let dir = TempDir::new().unwrap();
+  let repo = dir.path().to_str().unwrap();
+  fs::create_dir_all(dir.path().join(".treq")).unwrap();
+  fs::write(
+    dir.path().join(".treq/config.yaml"),
+    "setup_script: touch ran\n",
+  )
+  .unwrap();
+  local_db::init_local_db(repo).unwrap();
+
+  assert!(!super::workspace_handlers::run_setup_script_for_cli(
+    repo, 1, repo
+  ));
+  assert!(!dir.path().join("ran").exists());
+}

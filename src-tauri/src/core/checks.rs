@@ -523,7 +523,8 @@ const SETUP_SCRIPT_JOB_ID: &str = "setup";
 pub struct SetupScriptStatus {
   /// Whether `.treq/config.yaml` declares a `setup_script`.
   pub configured: bool,
-  /// "not_configured" | "pending" | "running" | "passed" | "failed"
+  /// "not_configured" | "pending" | "running" | "passed" | "failed" |
+  /// "skipped" (the repo was not trusted)
   pub status: String,
   pub run_id: Option<i64>,
 }
@@ -581,6 +582,13 @@ pub fn run_setup_script_sync(
 ) -> Result<JobResult, String> {
   let run_id =
     crate::local_db::create_workflow_run(repo_path, workspace_id, SETUP_SCRIPT_FILENAME)?;
+  // The script comes from the repository, like its workflows.
+  if !crate::core::repo::is_repo_trusted(repo_path) {
+    crate::local_db::finish_workflow_run(repo_path, run_id, "skipped")?;
+    return Err(
+      "repository_not_trusted: Trust this repository before running its setup script".to_string(),
+    );
+  }
 
   let base_dir = if Path::new(workspace_path).is_dir() {
     workspace_path.to_string()
@@ -1118,10 +1126,41 @@ mod tests {
   }
 
   #[test]
+  fn test_setup_script_skipped_in_an_untrusted_repo() {
+    let dir = TempDir::new().unwrap();
+    let repo = write_config(&dir, "setup_script: \"touch ran\"\n");
+    crate::local_db::init_local_db(&repo).unwrap();
+
+    let err = run_setup_script_sync(&repo, 0, &repo, "touch ran").unwrap_err();
+
+    assert!(err.contains("repository_not_trusted"), "{err}");
+    assert!(!dir.path().join("ran").exists());
+    let status = get_setup_script_status_sync(&repo, 0).unwrap();
+    assert_eq!(status.status, "skipped");
+  }
+
+  #[test]
+  fn test_checks_run_after_a_skipped_setup_script_once_trusted() {
+    let dir = TempDir::new().unwrap();
+    write_config(&dir, "setup_script: \"touch ran\"\n");
+    let content =
+      make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
+    let repo = write_workflow(&dir, "ci.yaml", &content);
+    crate::local_db::init_local_db(&repo).unwrap();
+    run_setup_script_sync(&repo, 0, &repo, "touch ran").unwrap_err();
+
+    let _app = trust(&dir, &repo);
+
+    let result = run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
+    assert!(result.success);
+  }
+
+  #[test]
   fn test_run_setup_script_captures_logs() {
     let dir = TempDir::new().unwrap();
     let repo = write_config(&dir, "setup_script: \"echo setup-output\"\n");
     crate::local_db::init_local_db(&repo).unwrap();
+    let _app = trust(&dir, &repo);
 
     run_setup_script_sync(&repo, 0, &repo, "echo setup-output").unwrap();
 

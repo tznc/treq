@@ -170,7 +170,11 @@ pub(super) fn split_symlinks(
 /// Runs the repo's setup script in the foreground. The app runs it in the
 /// background, but the CLI process exits right after `add`, and checks stay
 /// blocked for a workspace whose setup script never ran.
-fn run_setup_script_for_cli(repo_path: &str, workspace_id: i64, workspace_path: &str) -> bool {
+pub(super) fn run_setup_script_for_cli(
+  repo_path: &str,
+  workspace_id: i64,
+  workspace_path: &str,
+) -> bool {
   let script = match core::configured_setup_script(repo_path) {
     Ok(Some(script)) => script,
     Ok(None) => return true,

@@ -1,8 +1,10 @@
 // TREQ-45: an alert in the Code tab's alerts popover shows the workspace
 // setup script's state; View logs opens the Logs tab on the setup script's run.
+// The script runs only in a trusted repository: before that the alert reads
+// skipped and offers Trust repository.
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { fixture } from "../fixture.ts";
 import { capture } from "./capture.ts";
 import { mod, openTab, openWorkspace, settle } from "./helpers.ts";
@@ -30,19 +32,40 @@ test("setup-output: Code tab setup alert", async ({ page }) => {
     await openTab(page, "Code");
     const alerts = page.getByRole("button", { name: /^Alerts/ });
     await expect(alerts).toBeVisible({ timeout: 30_000 });
-    // The alert reads failed once the run ends; reopen the popover until then.
-    const viewLogs = page.getByRole("button", { name: "View logs" });
-    await expect(async () => {
-      if ((await viewLogs.count()) === 0) {
-        await page.keyboard.press("Escape");
-        await alerts.click();
-      }
-      await expect(viewLogs).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
-    await expect(viewLogs).toBeVisible({ timeout: 30_000 });
+    // The alert changes once a run ends; reopen the popover until it shows.
+    const reveal = async (button: Locator) => {
+      await expect(async () => {
+        if ((await button.count()) === 0) {
+          await page.keyboard.press("Escape");
+          await alerts.click();
+        }
+        await expect(button).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+    };
+
+    // The demo repository is not trusted yet, so the script did not run.
+    const trust = page.getByRole("button", { name: "Trust repository" });
+    await reveal(trust);
+    await expect(page.getByRole("button", { name: "View logs" })).toHaveCount(0);
     await settle(page, 1000);
     await capture(page, {
-      name: "25-setup-output-01-alert",
+      name: "25-setup-output-01-skipped",
+      title: "Code tab: setup script skipped in an untrusted repository",
+      expectations: [
+        "The alerts popover holds an amber alert reading 'Workspace setup script skipped' / 'Treq runs it only in a repository you trust. Trust this one, then re-run it.'",
+        "Its actions are 'Trust repository' and 'Re-run setup script'; there is no 'View logs'",
+      ],
+    });
+
+    await trust.click();
+    const rerun = page.getByRole("button", { name: "Re-run setup script" });
+    await reveal(rerun);
+    await rerun.click();
+    const viewLogs = page.getByRole("button", { name: "View logs" });
+    await reveal(viewLogs);
+    await settle(page, 1000);
+    await capture(page, {
+      name: "25-setup-output-02-alert",
       title: "Code tab: failed setup script alert",
       expectations: [
         "The alerts popover under the alerts button holds a red alert reading 'Workspace setup script failed' / 'Checks can still run.'",
@@ -55,7 +78,7 @@ test("setup-output: Code tab setup alert", async ({ page }) => {
     // Log lines are drawn text, not observable elements: let them load.
     await settle(page, 3000);
     await capture(page, {
-      name: "25-setup-output-02-logs",
+      name: "25-setup-output-03-logs",
       title: "Logs tab: the setup script's run",
       expectations: [
         "The Logs tab is selected, and its check filter reads 'Setup script'",
