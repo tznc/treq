@@ -47,10 +47,12 @@ pub fn jj_materialize_conflicts_for_push(
   let merge_options = MergeOptions::from_settings(&loaded.settings)
     .map_err(|e| JjError::IoError(format!("Failed to load merge options: {}", e)))?;
   let mut tx = loaded.repo.start_transaction();
-  let mut rewritten: HashMap<jj_lib::backend::CommitId, jj_lib::backend::CommitId> =
-    HashMap::new();
+  let mut rewritten: HashMap<jj_lib::backend::CommitId, jj_lib::backend::CommitId> = HashMap::new();
   for commit in &to_push {
-    let moved = commit.parent_ids().iter().any(|id| rewritten.contains_key(id));
+    let moved = commit
+      .parent_ids()
+      .iter()
+      .any(|id| rewritten.contains_key(id));
     if !commit.has_conflict() && !moved {
       continue;
     }
@@ -134,7 +136,9 @@ async fn git_native_tree(
       Merge::normal(TreeValue::File {
         id,
         executable: file.executable.unwrap_or(false),
-        copy_id: file.copy_id.unwrap_or_else(jj_lib::backend::CopyId::placeholder),
+        copy_id: file
+          .copy_id
+          .unwrap_or_else(jj_lib::backend::CopyId::placeholder),
       }),
     );
   }

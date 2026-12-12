@@ -1380,7 +1380,7 @@ pub fn push_workspace_to_remote_materializing_conflicts(
 fn push_workspace(
   repo_path: &str,
   workspace_id: Option<i64>,
-  _materialize_conflicts: bool,
+  materialize_conflicts: bool,
 ) -> Result<String, String> {
   // Determine the push path and target branch based on workspace_id
   let (push_path, branch_name, target_branch, not_on_remote) = if let Some(id) = workspace_id {
@@ -1419,6 +1419,11 @@ fn push_workspace(
     .warn_on_err("jj collapse empty merge tip");
   // Ensure no empty commits reach the remote; best-effort, never blocks the push.
   jj::jj_abandon_empty_commits(&push_path, &target_branch).warn_on_err("jj abandon empty commits");
+
+  if materialize_conflicts {
+    jj::jj_materialize_conflicts_for_push(&push_path, &branch_name)
+      .map_err(|e| format!("Push failed: {}", e))?;
+  }
 
   // Perform the push
   let result = jj::jj_push(&push_path).map_err(|e| format!("Push failed: {}", e))?;
