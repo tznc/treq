@@ -2,7 +2,7 @@
 //! the prompts it sends an agent, the line selection, the chart's
 //! timeline.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 use super::changes_data::ChangesHost;
 use crate::{
@@ -321,6 +321,48 @@ pub fn find_matches(records: &[LogRecordView], query: &str) -> Vec<usize> {
     .collect()
 }
 
+/// The lines the feed shows and the find bar's matches among them, kept
+/// until the lines read, the search or the find query change: every frame
+/// (a hover, a drag, a spinner) draws them, and 2,000 lines copied and
+/// lowercased again each time cost more than the rest of the frame.
+#[derive(Default)]
+pub struct Shown {
+  pub lines: Rc<Vec<LogRecordView>>,
+  pub matches: Rc<Vec<usize>>,
+  /// The records, search and query `lines` and `matches` are for.
+  key: Option<(Rc<Vec<LogRecordView>>, String, String)>,
+}
+
+impl Shown {
+  /// `records` with `search` in their body, ignoring case, when it is not
+  /// empty, and the lines among them that `query` finds.
+  pub fn update(&mut self, records: &Rc<Vec<LogRecordView>>, search: &str, query: &str) {
+    let lines_kept = self
+      .key
+      .as_ref()
+      .is_some_and(|(r, s, _)| Rc::ptr_eq(r, records) && s == search);
+    if lines_kept && self.key.as_ref().is_some_and(|(_, _, q)| q == query) {
+      return;
+    }
+    if !lines_kept {
+      let search = search.to_lowercase();
+      self.lines = if search.is_empty() {
+        records.clone()
+      } else {
+        Rc::new(
+          records
+            .iter()
+            .filter(|r| r.body.to_lowercase().contains(&search))
+            .cloned()
+            .collect(),
+        )
+      };
+    }
+    self.matches = Rc::new(find_matches(&self.lines, query));
+    self.key = Some((records.clone(), search.to_string(), query.to_string()));
+  }
+}
+
 /// `useLineSelection`: a dragged run of lines, or with multi-select on,
 /// lines toggled one by one.
 #[derive(Debug, Default, Clone)]
@@ -562,6 +604,37 @@ mod tests {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].job_id, "user");
     assert_eq!(records[0].run_id, 7);
+  }
+
+  #[test]
+  fn shown_lines_are_kept_until_what_they_come_from_changes() {
+    let records = Rc::new(vec![record("compiling"), record("Test failed")]);
+    let mut shown = Shown::default();
+    shown.update(&records, "", "fail");
+    assert!(Rc::ptr_eq(&shown.lines, &records));
+    assert_eq!(*shown.matches, vec![1]);
+    let matches = shown.matches.clone();
+    shown.update(&records, "", "fail");
+    assert!(Rc::ptr_eq(&shown.matches, &matches));
+    shown.update(&records, "", "COMP");
+    assert_eq!(*shown.matches, vec![0]);
+  }
+
+  #[test]
+  fn shown_lines_are_searched_and_read_again_for_new_records() {
+    let records = Rc::new(vec![record("compiling"), record("Test failed")]);
+    let mut shown = Shown::default();
+    shown.update(&records, "TEST", "");
+    assert_eq!(shown.lines.len(), 1);
+    assert_eq!(shown.lines[0].body, "Test failed");
+    assert!(shown.matches.is_empty());
+    let lines = shown.lines.clone();
+    shown.update(&records, "TEST", "");
+    assert!(Rc::ptr_eq(&shown.lines, &lines));
+    let read_again = Rc::new(vec![record("test passed")]);
+    shown.update(&read_again, "TEST", "pass");
+    assert_eq!(shown.lines[0].body, "test passed");
+    assert_eq!(*shown.matches, vec![0]);
   }
 
   #[test]

@@ -24,8 +24,8 @@ use tauri_plugin_gpui::gpui::{
 
 use super::{
   logs_data::{
-    agent_chat_records, chart, filter_label, find_matches, format_timestamp, log_lines_prompt,
-    sql_result_prompt, toggle, Chart, Host, LineSelection, Source, DEFAULT_QUERY, LEVELS, SERIES,
+    agent_chat_records, chart, filter_label, format_timestamp, log_lines_prompt, sql_result_prompt,
+    toggle, Chart, Host, LineSelection, Shown, Source, DEFAULT_QUERY, LEVELS, SERIES,
     SETUP_SCRIPT_SOURCE, TEMPLATES,
   },
   ActionSink, ScreenAction,
@@ -190,7 +190,7 @@ pub struct LogsView {
   search: String,
   search_input: Option<Entity<InputState>>,
   /// `None` while reading.
-  records: Option<Vec<LogRecordView>>,
+  records: Option<Rc<Vec<LogRecordView>>>,
   /// The source `records` were read for, while they are lines of checks.
   records_for: Option<Source>,
   /// The chart above the feed, built once per read.
@@ -211,8 +211,7 @@ pub struct LogsView {
   /// Hidden while another tab shows, so Cmd+F is another view's.
   hidden: bool,
   /// The lines drawn, and the find bar's matches among them.
-  visible: Rc<Vec<LogRecordView>>,
-  matches: Vec<usize>,
+  shown: Shown,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -263,8 +262,7 @@ impl LogsView {
       debounce: None,
       find_key_watched: false,
       hidden: false,
-      visible: Rc::default(),
-      matches: Vec::new(),
+      shown: Shown::default(),
       _subscriptions: Vec::new(),
     };
     this.read_workflows(cx);
@@ -365,10 +363,10 @@ impl LogsView {
         self.run(
           move |host, repo| host.repo_logs(repo, &query),
           |view, records, _| {
-            view.records = Some(records.unwrap_or_else(|err| {
+            view.records = Some(Rc::new(records.unwrap_or_else(|err| {
               log::warn!("Failed to read check logs: {err}");
               Vec::new()
-            }));
+            })));
             view.records_for = Some(Source::Checks);
           },
           cx,
@@ -391,10 +389,10 @@ impl LogsView {
             _ => host.app_setup_logs(&query),
           },
           |view, records, _| {
-            view.records = Some(records.unwrap_or_else(|err| {
+            view.records = Some(Rc::new(records.unwrap_or_else(|err| {
               log::warn!("Failed to read logs: {err}");
               Vec::new()
-            }));
+            })));
           },
           cx,
         );
@@ -428,7 +426,7 @@ impl LogsView {
   fn read_chat(&mut self, cx: &mut Context<Self>) {
     let Some(id) = self.chat_id else {
       self.chat = None;
-      self.records = Some(Vec::new());
+      self.records = Some(Rc::default());
       return;
     };
     self.generation += 1;
@@ -440,13 +438,13 @@ impl LogsView {
           log::warn!("Failed to read agent chat: {err}");
           None
         });
-        view.records = Some(
+        view.records = Some(Rc::new(
           view
             .chat
             .as_ref()
             .map(agent_chat_records)
             .unwrap_or_default(),
-        );
+        ));
       },
       cx,
     );
@@ -483,16 +481,14 @@ impl LogsView {
 
   /// The lines shown: the agent chat's are searched here, the rest by the
   /// backend.
-  fn shown(&self) -> Vec<LogRecordView> {
+  fn update_shown(&mut self) -> Rc<Vec<LogRecordView>> {
     let records = self.records.clone().unwrap_or_default();
-    if self.source != Source::Agent || self.search.is_empty() {
-      return records;
-    }
-    let search = self.search.to_lowercase();
-    records
-      .into_iter()
-      .filter(|r| r.body.to_lowercase().contains(&search))
-      .collect()
+    let search = match self.source {
+      Source::Agent => self.search.as_str(),
+      _ => "",
+    };
+    self.shown.update(&records, search, &self.find.query);
+    self.shown.lines.clone()
   }
 
   fn send_to_agent(&self, prompt: String, cx: &mut App) {
@@ -694,7 +690,8 @@ impl LogsView {
   }
 
   fn step_match(&mut self, delta: isize, cx: &mut Context<Self>) {
-    let matches = find_matches(&self.shown(), &self.find.query);
+    self.update_shown();
+    let matches = self.shown.matches.clone();
     if matches.is_empty() {
       return;
     }
@@ -1187,7 +1184,7 @@ impl LogsView {
     let inspected = (selected == 1)
       .then(|| self.selection.selected.first().copied())
       .flatten()
-      .and_then(|i| self.visible.get(i).cloned());
+      .and_then(|i| self.shown.lines.get(i).cloned());
     div()
       .flex_1()
       .flex()
@@ -1331,7 +1328,7 @@ impl LogsView {
                   .selection
                   .selected
                   .iter()
-                  .filter_map(|i| view.visible.get(*i).cloned())
+                  .filter_map(|i| view.shown.lines.get(*i).cloned())
                   .collect();
                 view.send_lines(&chosen, cx);
               })),
@@ -1352,7 +1349,7 @@ impl LogsView {
   /// `SearchOverlay` over the feed.
   fn find_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let input = self.find.input.clone().filter(|_| self.find.open)?;
-    let total = self.matches.len();
+    let total = self.shown.matches.len();
     let shown = if total == 0 { 0 } else { self.find.current + 1 };
     let muted = p.muted_foreground;
     let empty = total == 0;
@@ -1961,9 +1958,7 @@ impl Render for LogsView {
     self.ensure_inputs(window, cx);
     self.watch_find_key(window, cx);
     let p = theme::palette(self.dark);
-    let shown = Rc::new(self.shown());
-    self.matches = find_matches(&shown, &self.find.query);
-    self.visible = shown.clone();
+    let shown = self.update_shown();
     let body = if self.source == Source::Checks && self.explorer_open {
       self.explorer(&p, cx).into_any_element()
     } else {
