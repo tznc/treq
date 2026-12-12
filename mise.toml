@@ -18,3 +18,15 @@ if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
 fi
 exec npm run landing
 """
+
+[tasks.demo]
+description = "Capture the landing screenshots, then render the demo video into web/static/video/"
+depends = ["landing"]
+dir = "{{config_root}}/web/demo"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+node ../scripts/stage-landing-screenshots.mjs
+[ -d node_modules ] || npm ci
+npm run build
+"""
