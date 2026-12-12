@@ -153,7 +153,7 @@ pub fn resolve_linear_client(
   repo_path: &str,
   db: &crate::db::Database,
 ) -> Result<LinearClientSource, String> {
-  let api_key = crate::tracker::read_setting(db, repo_path, "linear_api_key")?;
+  let api_key = crate::core::linear_key::load(db, repo_path)?;
   resolve_client_source(api_key, proxy_session(), is_pro())
 }
 
