@@ -72,6 +72,12 @@ pub fn stack_levels(prs: &[GhPullRequest]) -> HashMap<u64, u32> {
     .collect()
 }
 
+/// Whether `#number` holds `q`. Only `#` and digits can, so other text
+/// skips formatting the number.
+fn number_has(number: u64, q: &str) -> bool {
+  q.bytes().all(|b| b == b'#' || b.is_ascii_digit()) && format!("#{number}").contains(q)
+}
+
 /// Whether the PR matches `q`, the trimmed, lowercased search text.
 fn matches_query(pr: &GhPullRequest, q: &str) -> bool {
   if q.is_empty() {
@@ -93,7 +99,7 @@ fn matches_query(pr: &GhPullRequest, q: &str) -> bool {
     || has(&pr.head_ref_name)
     || has(&pr.base_ref_name)
     || has(&pr.author.login)
-    || format!("#{}", pr.number).contains(q)
+    || number_has(pr.number, q)
 }
 
 fn matches_conflict(pr: &GhPullRequest, conflict: Option<&str>) -> bool {
@@ -169,14 +175,18 @@ pub struct FilterOptions {
 }
 
 fn sorted<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
-  let mut values: Vec<String> = values
+  // `localeCompare`: case-insensitive first. Each value is lowercased once,
+  // not on every comparison.
+  let mut values: Vec<(String, &str)> = values
     .collect::<HashSet<_>>()
     .into_iter()
-    .map(str::to_string)
+    .map(|value| (value.to_lowercase(), value))
     .collect();
-  // `localeCompare`: case-insensitive first.
-  values.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
+  values.sort_unstable();
   values
+    .into_iter()
+    .map(|(_, value)| value.to_string())
+    .collect()
 }
 
 pub fn filter_options(prs: &[GhPullRequest]) -> FilterOptions {
@@ -232,7 +242,7 @@ pub fn filter_issue_indices(issues: &[GhIssue], filters: &IssueFilters) -> Vec<u
     .filter(|(_, issue)| {
       (query.is_empty()
         || issue.title.to_lowercase().contains(&query)
-        || format!("#{}", issue.number).contains(&query))
+        || number_has(issue.number, &query))
         && filters
           .author
           .as_deref()
