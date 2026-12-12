@@ -314,7 +314,8 @@ fn onboarding_offers_sign_in_instead_of_a_cloud_row_when_signed_out(cx: &mut Tes
   h.click("onboarding-sign-in");
   assert!(host
     .calls()
-    .contains(&"open http://localhost:3001/sign-in?source=desktop".to_string()));
+    .iter()
+    .any(|c| c.starts_with("open http://localhost:3001/sign-in?source=desktop&state=")));
   let mut h = Harness::with_host(
     cx,
     onboarding(),

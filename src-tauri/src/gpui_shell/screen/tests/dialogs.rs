@@ -676,7 +676,8 @@ fn setup_dialog_asks_to_sign_in_before_the_cloud_workspace(cx: &mut TestAppConte
   h.cx.run_until_parked();
   assert!(host
     .writes()
-    .contains(&"open http://localhost:3001/sign-in?source=desktop".to_string()));
+    .iter()
+    .any(|c| c.starts_with("open http://localhost:3001/sign-in?source=desktop&state=")));
   h.set_account(account_state(serde_json::json!({ "user": ada() })));
   assert!(h.shows(gpui::Role::Button, "Create cloud workspace"));
 }

@@ -333,9 +333,8 @@ impl OnboardingView {
         self.popover = None;
         self.open_on(&machine, cx);
       }
-      "machines.signIn" => self.host.open_url(&format!(
-        "{}/sign-in?source=desktop",
-        crate::gpui_shell::native::web_url()
+      "machines.signIn" => self.host.open_url(&crate::core::auth::sign_in_url(
+        &crate::gpui_shell::native::web_url(),
       )),
       "machines.openLocal" => self.host.open_local(arg),
       "machines.remove" => {

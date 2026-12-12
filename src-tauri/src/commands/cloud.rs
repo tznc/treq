@@ -259,17 +259,22 @@ pub fn owned_cloud(app: &AppHandle) -> Option<Arc<Cloud>> {
   app.try_state::<CloudState>().map(|s| s.cloud.clone())
 }
 
-/// Trades the one-time token of a `treq://auth/callback` link.
+/// Trades the one-time token of a `treq://auth/callback` link that finishes
+/// a sign-in this app started, while no one is signed in.
 pub fn handle_auth_callback(app: &AppHandle, url: &str) {
   let Some(cloud) = owned_cloud(app) else {
     return;
   };
-  if let Some(token) = crate::core::auth::callback_token(url) {
-    tauri::async_runtime::spawn(async move {
-      if let Err(error) = cloud.exchange_token(&token).await {
-        log::warn!("sign-in token exchange failed: {error}");
-      }
-    });
+  let signed_in = cloud.supabase.auth.session().is_some();
+  match crate::core::auth::accept_callback(url, signed_in) {
+    Ok(token) => {
+      tauri::async_runtime::spawn(async move {
+        if let Err(error) = cloud.exchange_token(&token).await {
+          log::warn!("sign-in token exchange failed: {error}");
+        }
+      });
+    }
+    Err(reason) => log::warn!("sign-in link ignored: {reason}"),
   }
 }
 
