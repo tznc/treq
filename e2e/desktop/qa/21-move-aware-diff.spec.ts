@@ -130,8 +130,10 @@ async function seedStack(): Promise<void> {
   write("monitor/report.ts", REPORT);
 }
 
-/** Scrolls the diff until `name`'s button shows. */
-async function reveal(page: Page, name: string): Promise<void> {
+/** Opens `file`'s card from the file list, then scrolls until `name` shows. */
+async function reveal(page: Page, file: string, name: string): Promise<void> {
+  await page.getByRole("button", { name: `packages/api/src/${file}`, exact: true }).click();
+  await settle(page, 800);
   const target = page.getByRole("button", { name, exact: true });
   for (let i = 0; i < 12 && (await target.count()) === 0; i += 1) {
     await page.mouse.move(700, 500);
@@ -165,7 +167,7 @@ test("move-aware diff: moves, merges and splits", async ({ page }) => {
   await openWorkspace(page, ALERTING);
   await openTab(page, "Changes");
   await settle(page, 2500);
-  await reveal(page, "Whole file merged into packages/api/src/filters.ts lines 18 to 26");
+  await reveal(page, "labels.ts", "Whole file merged into packages/api/src/filters.ts lines 18 to 26");
   await capture(page, {
     name: "21-move-aware-02-merge-and-split",
     title: "Deleted files say where their lines went",
@@ -203,7 +205,7 @@ test("move-aware diff: a moved function", async ({ page }) => {
   await openWorkspace(page, ALERTING);
   await openTab(page, "Changes");
   await settle(page, 1500);
-  await reveal(page, "7 lines moved to packages/api/src/filters.ts lines 9 to 15");
+  await reveal(page, "rules.ts", "7 lines moved to packages/api/src/filters.ts lines 9 to 15");
   await capture(page, {
     name: "21-move-aware-05-moved-to",
     title: "The source of a move collapses to one row",
@@ -228,7 +230,7 @@ test("move-aware diff: line history", async ({ page }) => {
   await openWorkspace(page, ALERTING);
   await openTab(page, "Changes");
   await settle(page, 1500);
-  await reveal(page, "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5");
+  await reveal(page, "filters.ts", "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5");
   await page
     .getByRole("button", {
       name: "Line 10 of packages/api/src/filters.ts, moved from packages/api/src/rules.ts line 5",
