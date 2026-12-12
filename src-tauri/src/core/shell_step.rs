@@ -72,7 +72,7 @@ pub fn run(step: &ShellStep, sink: LineSink) -> Result<StepOutcome, String> {
     readers += 1;
   }
 
-  let outcome = wait(&mut child, step.timeout)?;
+  let outcome = wait(&mut child, step.timeout, &done_rx, &mut readers)?;
   let deadline = Instant::now() + OUTPUT_DRAIN_GRACE;
   for _ in 0..readers {
     let left = deadline.saturating_duration_since(Instant::now());
@@ -83,18 +83,23 @@ pub fn run(step: &ShellStep, sink: LineSink) -> Result<StepOutcome, String> {
   Ok(outcome)
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> Result<StepOutcome, String> {
+/// Waits for the script to exit. `open_readers` counts the output readers
+/// still running; it drops as each says it is done.
+fn wait(
+  child: &mut Child,
+  timeout: Duration,
+  reader_done: &mpsc::Receiver<()>,
+  open_readers: &mut usize,
+) -> Result<StepOutcome, String> {
   let deadline = Instant::now() + timeout;
-  loop {
-    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-      return Ok(StepOutcome::Exited(status));
-    }
-    if Instant::now() >= deadline {
+  match crate::core::child_wait::wait_until(child, deadline, reader_done, open_readers) {
+    Ok(Some(status)) => Ok(StepOutcome::Exited(status)),
+    Ok(None) => {
       kill_process_group(child);
       child.wait().best_effort();
-      return Ok(StepOutcome::TimedOut);
+      Ok(StepOutcome::TimedOut)
     }
-    std::thread::sleep(Duration::from_millis(100));
+    Err(e) => Err(e.to_string()),
   }
 }
 
@@ -197,6 +202,26 @@ mod tests {
     let (outcome, _) = run_collecting("sleep 30 &", Duration::from_secs(60));
     assert!(outcome.success());
     assert!(started.elapsed() < Duration::from_secs(10));
+  }
+
+  /// Check steps and setup scripts run one after another, so each must
+  /// return as soon as its script exits, not on a 100 ms poll tick.
+  #[test]
+  fn returns_soon_after_the_script_exits() {
+    let mut elapsed: Vec<Duration> = (0..5)
+      .map(|_| {
+        let started = Instant::now();
+        let (outcome, _) = run_collecting("exit 0", Duration::from_secs(30));
+        assert!(outcome.success());
+        started.elapsed()
+      })
+      .collect();
+    elapsed.sort();
+    assert!(
+      elapsed[2] < Duration::from_millis(25),
+      "median {:?}",
+      elapsed[2]
+    );
   }
 
   #[test]
