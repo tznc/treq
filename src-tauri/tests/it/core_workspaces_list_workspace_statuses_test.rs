@@ -556,3 +556,56 @@ fn test_workspaces_have_changes_reads_each_working_copy_together() {
     );
   }
 }
+
+#[test]
+fn workspace_summaries_report_each_workspace_in_list_order() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let busy = repo
+    .create_workspace_with_commit("feat/busy", "busy.txt", "busy", None)
+    .expect("Failed to create busy workspace");
+  TestRepo::write_workspace_file(&repo.workspace_full_path(&busy), "dirty.txt", "dirty")
+    .expect("Failed to dirty busy workspace");
+  let idle = repo
+    .create_workspace_simple("feat/idle")
+    .expect("Failed to create idle workspace");
+  let statuses =
+    treq_lib::core::list_workspace_statuses(&repo.repo_path).expect("Failed to list statuses");
+
+  let summaries =
+    treq_lib::core::workspace_summaries(&repo.repo_path).expect("Failed to summarise");
+
+  let expected: Vec<(i64, bool, usize)> = statuses
+    .iter()
+    .map(|status| {
+      let busy_row = status.current.id == busy.id;
+      (status.current.id, busy_row, usize::from(busy_row))
+    })
+    .collect();
+  let actual: Vec<(i64, bool, usize)> = summaries
+    .iter()
+    .map(|s| (s.workspace.id, s.has_changes, s.commits_ahead))
+    .collect();
+  assert_eq!(actual, expected);
+  assert!(actual.iter().any(|(id, _, _)| *id == idle.id));
+}
+
+#[test]
+fn count_commits_ahead_matches_listed_commits_ahead() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let workspace = repo
+    .create_workspace_with_commit("feat/ahead-count", "one.txt", "one", None)
+    .expect("Failed to create workspace");
+  let dir = repo.workspace_full_path(&workspace);
+  TestRepo::write_workspace_file(&dir, "two.txt", "two").expect("Failed to write file");
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Add two")
+    .expect("Failed to commit");
+
+  let listed = treq_lib::jj::jj_get_commits_ahead(&dir, repo.default_branch())
+    .expect("commits ahead")
+    .commits
+    .len();
+  let counted =
+    treq_lib::jj::jj_count_commits_ahead(&dir, repo.default_branch()).expect("count ahead");
+
+  assert_eq!((listed, counted), (2, 2));
+}
