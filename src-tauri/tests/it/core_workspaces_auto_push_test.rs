@@ -10,10 +10,13 @@ fn remote_branch_messages(repo: &TestRepo, branch_name: &str) -> String {
   .unwrap_or_default()
 }
 
-fn set_auto_push(repo: &TestRepo, enabled: bool) {
-  let app_db_path = std::path::Path::new(&repo.repo_path)
-    .join(".treq")
-    .join("treq.db");
+/// Sets the repo's auto_push in an app data dir for this test thread, while the result lives.
+fn set_auto_push(
+  repo: &TestRepo,
+  enabled: bool,
+) -> (tempfile::TempDir, treq_lib::core::AppDataDirGuard) {
+  let app_dir = tempfile::TempDir::new().unwrap();
+  let app_db_path = app_dir.path().join("treq.db");
   let app_db = treq_lib::db::Database::new(app_db_path).expect("test app db should open");
   app_db.init().expect("test app db should initialize");
   app_db
@@ -23,6 +26,8 @@ fn set_auto_push(repo: &TestRepo, enabled: bool) {
       if enabled { "true" } else { "false" },
     )
     .expect("set auto_push setting should succeed");
+  let guard = treq_lib::core::AppDataDirGuard::set(app_dir.path());
+  (app_dir, guard)
 }
 
 #[test]
@@ -53,7 +58,7 @@ fn test_commit_workspace_with_auto_push_disabled_does_not_push() {
   let workspace = repo
     .create_workspace_with_commit("feat/auto-push-off", "first.txt", "hello\n", None)
     .expect("failed to create and commit initial workspace commit");
-  set_auto_push(&repo, false);
+  let _app = set_auto_push(&repo, false);
 
   let ws_dir = repo.workspaces_dir().join(&workspace.workspace_path);
   let ws_dir_str = ws_dir.to_str().expect("utf-8");
@@ -76,7 +81,7 @@ fn test_commit_workspace_with_auto_push_enabled_pushes_to_remote() {
   let workspace = repo
     .create_workspace_with_commit("feat/auto-push-on", "first.txt", "hello\n", None)
     .expect("failed to create and commit initial workspace commit");
-  set_auto_push(&repo, true);
+  let _app = set_auto_push(&repo, true);
 
   let ws_dir = repo.workspaces_dir().join(&workspace.workspace_path);
   let ws_dir_str = ws_dir.to_str().expect("utf-8");

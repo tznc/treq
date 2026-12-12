@@ -706,9 +706,9 @@ fn test_create_workspace_from_ahead_source_stacks_history_and_working_copy_and_d
     "A target should be B"
   );
 
-  let app_db_path = std::path::Path::new(&repo.repo_path)
-    .join(".treq")
-    .join("treq.db");
+  let app_dir = tempfile::TempDir::new().expect("app data");
+  let _app = treq_lib::core::AppDataDirGuard::set(app_dir.path());
+  let app_db_path = app_dir.path().join("treq.db");
   let app_db = treq_lib::db::Database::new(app_db_path).expect("test app db should open");
   app_db.init().expect("test app db should initialize");
   app_db

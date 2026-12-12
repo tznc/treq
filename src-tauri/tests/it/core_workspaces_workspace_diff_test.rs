@@ -1,5 +1,7 @@
 use crate::common::TestRepo;
 use std::path::Path;
+use tempfile::TempDir;
+use treq_lib::core::AppDataDirGuard;
 use treq_lib::local_db::Workspace;
 
 fn workspace_write_file(repo: &TestRepo, ws: &Workspace, path: &str, content: &str) {
@@ -9,7 +11,7 @@ fn workspace_write_file(repo: &TestRepo, ws: &Workspace, path: &str, content: &s
 }
 
 fn workspace_diff_paths(repo: &TestRepo, ws: &Workspace) -> Vec<String> {
-  init_test_app_db(repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   treq_lib::core::workspace_diff(&repo.repo_path, ws.id)
     .unwrap()
     .committed_files
@@ -26,19 +28,18 @@ fn workspace_diff_fixture_conflicted_files(repo: &TestRepo, ws: &Workspace) -> V
     .expect("get_conflicted_files should succeed")
 }
 
-fn test_app_data_dir(repo: &TestRepo) -> std::path::PathBuf {
-  Path::new(&repo.repo_path).join(".treq")
-}
-
-fn init_test_app_db(repo: &TestRepo, conflict_marker_style: Option<&str>) {
-  let app_dir = test_app_data_dir(repo);
-  let db_path = app_dir.join("treq.db");
+/// An app data dir for this test thread, outside the repo, while the result lives.
+fn init_test_app_db(conflict_marker_style: Option<&str>) -> (TempDir, AppDataDirGuard) {
+  let app_dir = TempDir::new().unwrap();
+  let db_path = app_dir.path().join("treq.db");
   let db = treq_lib::db::Database::new(db_path).expect("test app db should be openable");
   db.init().expect("test app db should initialize");
   if let Some(style) = conflict_marker_style {
     db.set_setting("conflict_marker_style", style)
       .expect("setting conflict marker style should succeed");
   }
+  let guard = AppDataDirGuard::set(app_dir.path());
+  (app_dir, guard)
 }
 
 #[test]
@@ -95,7 +96,7 @@ fn test_empty_when_no_commits() {
     treq_lib::core::create_workspace(&repo.repo_path, "feat/empty", None, None, None, None, None)
       .unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   assert!(diff.uncommitted_files.is_empty());
@@ -164,7 +165,7 @@ fn test_commit_workspace_does_not_overwrite_last_rebased_target_commit() {
   assert!(!last_rebased_target.is_empty());
   assert!(!workspace_tip.is_empty());
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   let committed_paths: Vec<_> = diff
     .committed_files
@@ -215,7 +216,7 @@ fn test_workspace_diff_when_wc_is_merge_commit() {
   TestRepo::jj_new(ws_dir.to_str().unwrap(), &[&ws_change_id, &main_change_id])
     .expect("jj new should create unresolved conflict merge commit");
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let result = treq_lib::core::workspace_diff(&repo.repo_path, ws.id);
   let diff = result.expect("workspace_diff must succeed when @ has unresolved conflicts");
   let paths: Vec<String> = diff
@@ -259,7 +260,7 @@ fn test_workspace_diff_includes_uncommitted_changes_and_conflicts() {
 
   TestRepo::write_workspace_file(workspace_dir_str, "uncommitted.txt", "draft").unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   let committed_paths: Vec<_> = diff
@@ -302,7 +303,7 @@ fn test_workspace_diff_reports_file_mode_changes() {
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "make tool executable").unwrap();
   chmod("run.sh");
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   let mode = |files: &[treq_lib::jj::JjFileChange], path: &str| {
     files
@@ -341,7 +342,7 @@ fn test_workspace_diff_dedupes_committed_files_that_also_have_wc_changes() {
   TestRepo::write_workspace_file(workspace_dir_str, "shared.txt", "working copy\n").unwrap();
   TestRepo::write_workspace_file(workspace_dir_str, "uncommitted-only.txt", "only wc\n").unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   let committed_paths: Vec<_> = diff
@@ -413,7 +414,7 @@ fn test_workspace_diff_does_not_pick_up_target_branch_changes_after_force_rebase
   )
   .expect("force rebase should succeed");
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   let committed_paths: Vec<_> = diff
@@ -480,7 +481,7 @@ fn test_workspace_diff_reports_delete_modify_conflicts_from_jj_lib() {
     conflicted_files
   );
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   assert!(
     !diff.conflicted_files.is_empty(),
@@ -515,7 +516,7 @@ fn test_workspace_diff_empty_uncommitted_and_conflicts_for_clean_workspace() {
   workspace_write_file(&repo, &ws, "committed.txt", "committed");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "add committed").unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   assert!(diff.uncommitted_files.is_empty());
@@ -555,7 +556,7 @@ fn test_workspace_diff_does_not_leak_sibling_workspace_commits() {
     "main workspace should remain clean"
   );
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, main_workspace.id).unwrap();
 
   assert!(
@@ -633,7 +634,7 @@ fn test_reports_rename_with_previous_path() {
   .expect("rename should succeed");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "rename old").unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   let renamed = diff
     .committed_files
@@ -661,7 +662,7 @@ fn test_workspace_diff_reports_copy_status() {
   .expect("copy should succeed");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "copy source").unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   let copied = diff
     .committed_files
@@ -697,7 +698,7 @@ fn test_diff_of_workspace_stacked_after_a_home_repo_commit() {
   .unwrap();
   workspace_write_file(&repo, &ws, "ws.txt", "ws");
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id);
   diff.expect("workspace diff failed");
 }
@@ -762,7 +763,7 @@ fn test_workspace_diff_updates_stale_working_copy_before_snapshotting() {
   )
   .unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   assert!(
@@ -789,7 +790,7 @@ fn test_workspace_diff_rereads_the_committed_part_only_when_a_commit_moved() {
   .unwrap();
   workspace_write_file(&repo, &ws, "one.txt", "one\n");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "add one").unwrap();
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
 
   let read = || treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
   let first = read();
@@ -862,7 +863,7 @@ fn test_workspace_diff_dirty_committed_file_diffs_fork_point_to_working_copy() {
   let dir = repo.workspaces_dir().join(&ws.workspace_path);
   std::fs::remove_file(dir.join("gone.txt")).unwrap();
 
-  init_test_app_db(&repo, Some("git"));
+  let _app = init_test_app_db(Some("git"));
   let diff = treq_lib::core::workspace_diff(&repo.repo_path, ws.id).unwrap();
 
   let a = committed_hunk_lines(&diff, "a.txt");

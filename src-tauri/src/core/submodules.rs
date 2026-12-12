@@ -428,10 +428,9 @@ fn write_gitfile(checkout: &Path, modules_dir: &Path) -> Result<(), String> {
 const SUBMODULE_SYNC_KEY: &str = "submodule_sync";
 
 fn load_submodule_sync_map(repo_path: &str) -> BTreeMap<String, bool> {
-  let app_db_path = crate::core::resolve_app_db_path(repo_path);
-  if !app_db_path.exists() {
+  let Some(app_db_path) = crate::core::resolve_app_db_path().filter(|path| path.exists()) else {
     return BTreeMap::new();
-  }
+  };
   let Ok(db) = crate::db::Database::new(app_db_path) else {
     return BTreeMap::new();
   };
@@ -442,7 +441,7 @@ fn load_submodule_sync_map(repo_path: &str) -> BTreeMap<String, bool> {
 }
 
 fn save_submodule_sync_map(repo_path: &str, map: &BTreeMap<String, bool>) -> Result<(), String> {
-  let app_db_path = crate::core::resolve_app_db_path(repo_path);
+  let app_db_path = crate::core::resolve_app_db_path().ok_or("No app data directory")?;
   let db = crate::db::Database::new(app_db_path).map_err(|e| e.to_string())?;
   db.init().map_err(|e| e.to_string())?;
   let raw = serde_json::to_string(map).map_err(|e| e.to_string())?;
@@ -745,6 +744,8 @@ mod tests {
   #[test]
   fn set_submodule_synced_defaults_off_and_populates_when_enabled() {
     let (_temp, superproject, _) = create_superproject_with_submodule();
+    let app = TempDir::new().unwrap();
+    let _app = crate::core::AppDataDirGuard::set(app.path());
     fs::remove_dir_all(Path::new(&superproject).join("vendor/lib")).unwrap();
 
     let listed = crate::core::ls_workspace(&superproject, None).unwrap();
@@ -767,6 +768,8 @@ mod tests {
   #[test]
   fn set_submodule_synced_populates_existing_and_new_workspaces() {
     let (_temp, superproject, _) = create_superproject_with_submodule();
+    let app = TempDir::new().unwrap();
+    let _app = crate::core::AppDataDirGuard::set(app.path());
     let workspace =
       crate::core::create_workspace(&superproject, "feat/sub-sync", None, None, None, None, None)
         .unwrap();

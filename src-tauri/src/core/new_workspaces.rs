@@ -321,11 +321,9 @@ fn unique_title_branch(
 /// The repository's branch name pattern, from the app settings on this
 /// machine, if it has them.
 fn branch_pattern(repo_path: &str) -> String {
-  let db_path = super::resolve_app_db_path(repo_path);
-  db_path
-    .exists()
-    .then(|| crate::db::Database::new(db_path).ok())
-    .flatten()
+  super::resolve_app_db_path()
+    .filter(|path| path.exists())
+    .and_then(|path| crate::db::Database::new(path).ok())
     .and_then(|db| {
       db.get_repo_setting(repo_path, "branch_name_pattern")
         .ok()
@@ -526,11 +524,9 @@ fn create(
 }
 
 fn included_copy_files(repo_path: &str) -> Option<Vec<String>> {
-  let db_path = super::resolve_app_db_path(repo_path);
-  let db = db_path
-    .exists()
-    .then(|| crate::db::Database::new(db_path).ok())
-    .flatten()?;
+  let db = super::resolve_app_db_path()
+    .filter(|path| path.exists())
+    .and_then(|path| crate::db::Database::new(path).ok())?;
   let raw = db
     .get_repo_setting(repo_path, "included_copy_files")
     .ok()

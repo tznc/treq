@@ -265,6 +265,8 @@ webpki-roots = "1"
 treq-gateway = { path = "../crates/treq-gateway" }
 bytes = "1"
 getrandom = "0.4"
+# The platform data dir, as Tauri resolves `app_data_dir()`, for a CLI started outside the app.
+dirs = "7"
 tauri-plugin-keystore = { version = "2.1.0-alpha.1", optional = true }
 tauri-plugin-biometric = { version = "2", optional = true }
 anyhow = { version = "1", optional = true }
