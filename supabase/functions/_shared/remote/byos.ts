@@ -67,6 +67,8 @@ export interface ByosCredentialStore {
    * without Team.
    */
   saveOrg(orgId: string, kind: ProviderKind, key: string, label: string | null): Promise<CredentialMeta>;
+  /** Throws as saveOrg would when the caller may not save the organization's keys. */
+  checkOrgOwner(orgId: string): Promise<void>;
   /** Metadata of an organization's keys, for its members. */
   listOrg(orgId: string): Promise<CredentialMeta[]>;
   /** Throws ByosError("credential_in_use") or ByosError("not_organization_owner"). */
@@ -329,11 +331,10 @@ async function validateKey(body: Record<string, unknown>, deps: ByosActionDeps):
       return { ok: true, kind: kind as ProviderKind, key: provisioned, label: (label as string | undefined) ?? null };
     }
   } catch (err) {
-    if (err instanceof ProviderError && err.kind === "unauthorized") {
-      return refuse(400, "provider_credential_invalid", "The provider rejected this API key");
-    }
+    // One answer for every failure: the reason would tell the caller how a
+    // URL in their key answered.
     if (err instanceof ProviderError) {
-      return refuse(502, err.kind, "Could not check the key with the provider; try again");
+      return refuse(400, "provider_credential_invalid", "The provider did not accept this API key");
     }
     throw err;
   }
@@ -344,9 +345,11 @@ async function saveOrgCredential(body: Record<string, unknown>, deps: ByosAction
   if (typeof body.org_id !== "string" || body.org_id.length === 0) {
     return refuse(400, "validation_error", "org_id is required");
   }
-  const v = await validateKey(body, deps);
-  if (!("ok" in v)) return v;
   try {
+    // Before validateKey: only an owner's key reaches a provider.
+    await deps.store.checkOrgOwner(body.org_id);
+    const v = await validateKey(body, deps);
+    if (!("ok" in v)) return v;
     return { status: 200, body: { credential: await deps.store.saveOrg(body.org_id, v.kind, v.key, v.label) } };
   } catch (err) {
     const refused = orgRefusal(err);
@@ -404,6 +407,14 @@ export function supabaseByosStore(
         if (res.error?.message.includes(code)) throw new ByosError(code);
       }
       return must(res, "save organization credential") as CredentialMeta;
+    },
+    async checkOrgOwner(orgId) {
+      const orgs = (must(await user.rpc("list_my_cloud_organizations"), "list organizations") ?? []) as Array<
+        { org_id: string; role: string; has_team: boolean }
+      >;
+      const org = orgs.find((o) => o.org_id === orgId);
+      if (org?.role !== "owner") throw new ByosError("not_organization_owner");
+      if (!org.has_team) throw new ByosError("byos_not_allowed");
     },
     async listOrg(orgId) {
       return (must(await user.rpc("list_org_provider_credentials", { p_org_id: orgId }), "list organization credentials") ??

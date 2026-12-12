@@ -46,7 +46,22 @@ Deno.test("a credential is the bridge URL with the token as its fragment", () =>
     bridgeUrl: "https://treq-sandbox.acme.workers.dev",
     token: "s3cret",
   });
-  for (const bad of ["s3cret", "http://insecure.dev#t", "https://no-token.dev", "https://x.dev#"]) {
+  for (
+    const bad of [
+      "s3cret",
+      "http://insecure.dev#t",
+      "https://no-token.dev",
+      "https://x.dev#",
+      // Only a workers.dev bridge: no other host, IP, port or credentials in the URL.
+      "https://b.dev#t",
+      "https://169.254.169.254/latest#t",
+      "https://localhost#t",
+      "https://workers.dev#t",
+      "https://x.workers.dev.evil.dev#t",
+      "https://x.workers.dev:8443#t",
+      "https://u:p@x.workers.dev#t",
+    ]
+  ) {
     const err = assertThrows(() => parseCloudflareCredential(bad), ProviderError);
     assertEquals(err.kind, "invalid_request");
   }
@@ -63,6 +78,18 @@ Deno.test("cloudflareConfigFromEnv needs the bridge URL and token; BYOS replaces
     apiKey: "https://user.workers.dev#mine",
   });
   assertEquals([byos.bridgeUrl, byos.token], ["https://user.workers.dev", "mine"]);
+});
+
+Deno.test("bridge calls do not follow redirects: a 3xx is a failure", async () => {
+  const seen: RequestInit[] = [];
+  const provider = new CloudflareProvider({ bridgeUrl: "https://x.workers.dev", token: "t" }, {
+    fetch: (_input, init) => {
+      seen.push(init ?? {});
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } }));
+    },
+  });
+  await assertRejects(() => provider.validateCredentials(), ProviderError);
+  assertEquals(seen.map((init) => init.redirect), ["manual"]);
 });
 
 Deno.test("states normalize", () => {
