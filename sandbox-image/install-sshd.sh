@@ -25,7 +25,9 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
 $SUDO mkdir -p /run/sshd
 PRINCIPALS=""
 if [ -s /etc/treq/ssh_principals ]; then PRINCIPALS="-o AuthorizedPrincipalsFile=/etc/treq/ssh_principals"; fi
-exec $SUDO /usr/sbin/sshd -D -e $PRINCIPALS   -o ListenAddress=127.0.0.1   -o Port=2222   -o PasswordAuthentication=no   -o KbdInteractiveAuthentication=no   -o PermitRootLogin=no   -o TrustedUserCAKeys=/etc/ssh/treq_ca.pub   -o PidFile=/run/treq-sshd.pid
+REVOKED=""
+if [ -f /etc/treq/ssh_revoked_keys ]; then REVOKED="-o RevokedKeys=/etc/treq/ssh_revoked_keys"; fi
+exec $SUDO /usr/sbin/sshd -D -e $PRINCIPALS $REVOKED   -o ListenAddress=127.0.0.1   -o Port=2222   -o PasswordAuthentication=no   -o KbdInteractiveAuthentication=no   -o PermitRootLogin=no   -o TrustedUserCAKeys=/etc/ssh/treq_ca.pub   -o PidFile=/run/treq-sshd.pid
 TREQ_SSHD_LAUNCHER_EOF
 $SUDO chmod 755 "/usr/local/bin/treq-sshd"
 echo "treq: sshd installed"

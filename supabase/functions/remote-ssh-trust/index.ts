@@ -37,6 +37,7 @@ import {
   completeOperation,
   findExistingOperation,
   getInstanceById,
+  getInstanceForOwner,
   type InstanceRow,
 } from "../_shared/remote/instance-store.ts";
 import {
@@ -60,7 +61,8 @@ import {
 } from "../_shared/remote/provider.ts";
 import { placementProviders } from "../_shared/remote/byos.ts";
 import { KeyscanError } from "../_shared/remote/ssh-keyscan.ts";
-import { readManagedHostKeys } from "../_shared/remote/managed-sshd.ts";
+import { readManagedHostKeys, revokeKeyOnRunningMachine } from "../_shared/remote/managed-sshd.ts";
+import { getPlacement } from "../_shared/remote/placement-store.ts";
 import { relayUrlForEndpoint } from "../_shared/remote/ssh-relay.ts";
 import { recordEndpointHostKey } from "../_shared/remote/instance-store.ts";
 import { must } from "../_shared/remote/db.ts";
@@ -247,9 +249,10 @@ async function handleListClientKeys(supabase: SupabaseClient, ownerUserId: strin
   return json({ keys: keys.map(toClientKeyResponse) }, 200, correlationId);
 }
 
-// Each client key is independently revocable (PRD Goal 6/7). Revoking does
-// not remove any authorized_keys installs already made with it - callers
-// that also want the VM entry removed should call remove_authorized_key.
+// Each client key is independently revocable (PRD Goal 6/7). When the
+// owner's machine is running, the key also comes off it (best effort: the
+// revoke stands if that fails); a stopped machine keeps the entry until
+// remove_authorized_key or a re-provision.
 async function handleRevokeClientKey(
   supabase: SupabaseClient,
   ownerUserId: string,
@@ -273,14 +276,39 @@ async function handleRevokeClientKey(
   });
   await revokeClientKey(supabase, ownerUserId, keyId);
   await completeOperation(supabase, op.id, { status: "succeeded" });
+  const onMachine = await revokeOnMachine(supabase, ownerUserId, key, correlationId);
   await recordAuditEvent(supabase, {
     ownerUserId,
     eventType: "client_key_revoked",
-    detail: { key_id: keyId, fingerprint: key.fingerprint_sha256 },
+    detail: { key_id: keyId, fingerprint: key.fingerprint_sha256, on_machine: onMachine },
     correlationId,
     idempotencyKey,
   });
   return json({ operation_id: op.id, status: "succeeded" }, 200, correlationId);
+}
+
+async function revokeOnMachine(
+  supabase: SupabaseClient,
+  ownerUserId: string,
+  key: ClientKeyRow,
+  correlationId: string,
+): Promise<"removed" | "not_running" | "failed"> {
+  try {
+    const instance = await getInstanceForOwner(supabase, ownerUserId);
+    const placement = instance?.active_placement_id ? await getPlacement(supabase, instance.active_placement_id) : null;
+    if (!instance || !placement) return "not_running";
+    const removed = await revokeKeyOnRunningMachine(
+      { providerResourceId: placement.provider_resource_id, placementState: placement.state },
+      () => getProvider(supabase, instance),
+      key.public_key,
+    );
+    if (!removed) return "not_running";
+    if (instance.endpoint_id) await recordAuthorizedKeyRemoved(supabase, instance.endpoint_id, key.id);
+    return "removed";
+  } catch (err) {
+    logWithCorrelation(correlationId, "warn", `revoked key not removed from machine: ${errorMessage(err)}`);
+    return "failed";
+  }
 }
 
 // Resolves and verifies an owned, ready managed instance with its endpoint,

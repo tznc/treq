@@ -16,6 +16,7 @@ import {
   MANAGED_SSHD_LAUNCHER,
   MANAGED_SSHD_SERVICE_NAME,
   readHostKeysCommand,
+  revokeKeyCommand,
 } from "./ssh-vm-config.ts";
 
 export interface ManagedHostKey {
@@ -72,6 +73,22 @@ export async function provisionManagedSshd(
     cmd: MANAGED_SSHD_LAUNCHER,
     args: [],
   });
+}
+
+// Takes a revoked client key off the owner's machine when it is running:
+// its authorized_keys entry goes, and sshd's RevokedKeys file (machines
+// provisioned with one) refuses it, alone or in a still-valid certificate,
+// whichever key_id the client gives the relay. A stopped machine is not
+// woken for this. Returns whether the machine was changed.
+export async function revokeKeyOnRunningMachine(
+  machine: { providerResourceId: string | null; placementState: string | null },
+  provider: () => ManagedComputeProvider,
+  publicKeyLine: string,
+): Promise<boolean> {
+  if (!machine.providerResourceId || machine.placementState !== "ready") return false;
+  const key = await parseOpenSshPublicKey(publicKeyLine);
+  await execOrThrow(provider(), machine.providerResourceId, revokeKeyCommand(key), "key revoke");
+  return true;
 }
 
 // Reads the ed25519 host key over the provider's authenticated exec API.

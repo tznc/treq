@@ -5,6 +5,9 @@
 // scripts") - every value here is server-generated: a CA public key line or
 // an already-validated OpenSSH public key line.
 
+import type { ParsedPublicKey } from "./ssh-keys.ts";
+import { base64Encode } from "./ssh-wire.ts";
+
 const MANAGED_SSH_USER_HOME = "/home/treq";
 const TRUSTED_CA_MARKER_FILE = "/etc/ssh/treq_ca.pub";
 const SSHD_CONFIG_DROPIN = "/etc/ssh/sshd_config.d/60-treq-ca.conf";
@@ -53,6 +56,10 @@ const MANAGED_SSH_USER = "treq";
 // (installPrincipalsCommand); a machine without it accepts any certificate
 // naming `treq`, as machines set up before this did.
 export const SSH_PRINCIPALS_FILE = "/etc/treq/ssh_principals";
+// Keys revoked while the machine ran (revokeKeyCommand): sshd refuses them,
+// on their own or in a certificate. Created empty at provision, because
+// sshd only reads it when it existed at start.
+export const SSH_REVOKED_KEYS_FILE = "/etc/treq/ssh_revoked_keys";
 
 // Idempotent sshd install for a managed machine: installs openssh-server
 // when absent, creates the login user, generates any missing host keys, and
@@ -88,7 +95,9 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
 $SUDO mkdir -p /run/sshd
 PRINCIPALS=""
 if [ -s ${SSH_PRINCIPALS_FILE} ]; then PRINCIPALS="-o AuthorizedPrincipalsFile=${SSH_PRINCIPALS_FILE}"; fi
-exec $SUDO /usr/sbin/sshd -D -e $PRINCIPALS \
+REVOKED=""
+if [ -f ${SSH_REVOKED_KEYS_FILE} ]; then REVOKED="-o RevokedKeys=${SSH_REVOKED_KEYS_FILE}"; fi
+exec $SUDO /usr/sbin/sshd -D -e $PRINCIPALS $REVOKED \
   -o ListenAddress=127.0.0.1 \
   -o Port=${MANAGED_SSHD_PORT} \
   -o PasswordAuthentication=no \
@@ -114,9 +123,38 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
 $SUDO mkdir -p /etc/treq
 printf '%s\\n' "$1" | $SUDO tee ${SSH_PRINCIPALS_FILE} >/dev/null
 $SUDO chmod 644 ${SSH_PRINCIPALS_FILE}
+[ -f ${SSH_REVOKED_KEYS_FILE} ] || $SUDO install -m 644 /dev/null ${SSH_REVOKED_KEYS_FILE}
 echo "treq: SSH principals installed"
 `;
   return ["/bin/sh", "-c", script, "treq-ssh-principals", principal];
+}
+
+// A revoked client key on a running machine: its authorized_keys entry goes
+// (as removeAuthorizedKeyCommand) and the key joins SSH_REVOKED_KEYS_FILE
+// when the machine has one. The key line is rebuilt from the parsed key and
+// passed as an argument.
+export function revokeKeyCommand(key: ParsedPublicKey): string[] {
+  const script = `#!/bin/sh
+set -eu
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
+FILE="${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
+if [ -f "$FILE" ]; then
+  awk -v marker="$2" -v key="$1" '
+    $0 == marker { skip = 1; next }
+    skip > 0 { skip--; next }
+    $1 " " $2 == key { next }
+    { print }
+  ' "$FILE" > "$FILE.treq_tmp"
+  mv "$FILE.treq_tmp" "$FILE"
+fi
+if [ -f ${SSH_REVOKED_KEYS_FILE} ] && ! grep -qxF "$1" ${SSH_REVOKED_KEYS_FILE}; then
+  printf '%s\\n' "$1" | $SUDO tee -a ${SSH_REVOKED_KEYS_FILE} >/dev/null
+fi
+echo "treq: key revoked"
+`;
+  const line = `${key.algorithm} ${base64Encode(key.blob)}`;
+  return ["/bin/sh", "-c", script, "treq-revoke-key", line, `# treq-client-key:${key.fingerprintSha256}`];
 }
 
 // The gateway (`treq gateway`, from crates/treq-gateway): the relay reaches
@@ -195,7 +233,7 @@ FILE="${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
 if [ -f "$FILE" ]; then
   MARKER="${marker}"
   awk -v marker="$MARKER" '
-    $0 == marker { skip = 2; next }
+    $0 == marker { skip = 1; next }
     skip > 0 { skip--; next }
     { print }
   ' "$FILE" > "$FILE.treq_tmp"
