@@ -6,7 +6,8 @@ Config.setEntryPoint("src/index.ts");
 Config.setPublicDir("../static");
 // The landing screenshots are captured at 2x (GDK_SCALE=2), so the 1920x1080
 // composition renders at 2x (3840x2160) to show them at full resolution.
-// Lossless PNG frames and a low CRF keep small UI text sharp.
+// Lossless PNG frames and a low CRF keep small UI text sharp. `npm run
+// encode` turns that master into the 1440p file the site serves.
 Config.setScale(2);
 Config.setVideoImageFormat("png");
 Config.setCodec("h264");
