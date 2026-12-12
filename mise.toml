@@ -20,11 +20,20 @@ exec npm run landing
 """
 
 [tasks.demo]
-description = "Render the demo video into web/static/video/ from the clips in web/demo/public/clips/"
-dir = "{{config_root}}/web/demo"
+description = "Record the demo clips from the e2e app, then render the demo video into web/static/video/"
+depends = ["landing:build"]
+dir = "{{config_root}}/e2e/desktop"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
+[ -d node_modules ] || npm ci
+# The recorder drives the real X pointer (xdotool) and grabs the screen (ffmpeg).
+if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}" ]; then
+  xvfb-run --auto-servernum --server-args="-screen 0 3840x2400x24" npm run demo
+else
+  npm run demo
+fi
+cd ../../web/demo
 [ -d node_modules ] || npm ci
 npm run build
 """

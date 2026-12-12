@@ -6,6 +6,7 @@
   "scripts": {
     "test": "playwright test",
     "landing": "node landing/capture.ts",
+    "demo": "node demo/record.ts",
     "typecheck": "tsc -p .",
     "qa": "node qa/run-each.ts",
     "qa:mobile": "playwright test -c mobile/mobile.config.ts"
