@@ -603,8 +603,7 @@ impl TerminalHost for Backend {
       .ok()
       .flatten();
     let bin_dir = crate::commands::binary::get_treq_bin_dir().ok();
-    // In a devcontainer the agent runs inside the container, where profiles
-    // live in their volume rather than the host's app data directory.
+    // In a devcontainer, profiles live in the container's volume, not the host's app data.
     let in_container = {
       use tauri::Manager;
       let state = self.app().state::<crate::AppState>();

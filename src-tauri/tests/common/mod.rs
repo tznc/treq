@@ -904,6 +904,13 @@ impl TestRepo {
     fs::create_dir_all(path.as_ref()).map_err(|e| e.to_string())
   }
 
+  /// Mark a file executable (avoids `fs::set_permissions` in `*_test.rs`).
+  #[cfg(unix)]
+  pub fn set_executable(path: impl AsRef<Path>) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path.as_ref(), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
+  }
+
   /// Write bytes to a path, creating parent directories as needed.
   pub fn write_path(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Result<(), String> {
     let path = path.as_ref();

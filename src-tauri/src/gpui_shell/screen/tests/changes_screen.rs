@@ -1457,8 +1457,7 @@ fn a_suggested_change_is_drawn_and_applied_to_the_file(cx: &mut TestAppContext) 
   h.click("gutter-a.rs-0-1");
   h.cx.simulate_keystrokes("shift-down left");
   h.click("suggest-change");
-  // GitHub's way: the block goes into the comment itself, and the preview
-  // reads it from there. No second editor.
+  // GitHub's way: the block goes into the comment and the preview reads it. No second editor.
   assert!(!h.shows(gpui::Role::Group, "Suggested change"));
   assert!(h.shows(gpui::Role::Group, "Suggestion preview"));
   assert_eq!(draft_text(&mut h), "```suggestion\nb\nc\n```\n");

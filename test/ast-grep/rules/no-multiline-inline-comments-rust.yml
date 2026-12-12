@@ -1,6 +1,6 @@
 id: no-multiline-inline-comments-rust
 language: rust
-severity: warning
+severity: error
 message: >
   Keep inline comments inside code blocks to a single line. Use one concise comment
   line or move longer context to docs.

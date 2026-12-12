@@ -1,6 +1,6 @@
 id: no-fs-mutation-in-test-files
 language: rust
-severity: warning
+severity: error
 message: >
   Do not use direct filesystem mutation in a *_test.rs file. Use e2e test helpers and helpers on `TestRepo`  to avoid direct filesystem mutation.
   See @src-tauri/tests/common/mod.rs for more details.

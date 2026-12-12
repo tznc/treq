@@ -1021,8 +1021,7 @@ impl Sidebar {
           .flex()
           .items_center()
           .gap_1()
-          // Keep presses on the arrows from reaching the drag area beneath,
-          // which would start moving the window instead of clicking.
+          // Keep arrow presses from the drag area beneath, which would move the window.
           .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
           .child(arrow(
             "nav-back",
@@ -1399,8 +1398,7 @@ impl Sidebar {
       .relative()
       .flex_1()
       .min_w_0()
-      // Whether the menu was open at the press, before the shell's press
-      // closes it. Not a control itself: the picker inside is.
+      // Whether the menu was open at the press, before the shell's press closes it.
       .cursor_default()
       .on_mouse_down(
         gpui::MouseButton::Left,
