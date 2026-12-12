@@ -457,7 +457,7 @@ impl CodeHost for Backend {
     if self.remote_containing(repo_path).is_some() {
       return None;
     }
-    core::pr_sync::effective_record_cached(repo_path, workspace_id)
+    core::pr_sync::effective_workspace_pr_record_cached(repo_path, workspace_id)
   }
 
   fn refresh_pr(&self, repo_path: &str, workspace_id: i64) {

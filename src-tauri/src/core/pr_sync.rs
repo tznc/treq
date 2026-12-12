@@ -172,7 +172,7 @@ pub fn record(repo_path: &str, workspace_id: i64) -> Option<PrSyncRecord> {
 /// The record a workspace's text is checked and pushed against: its own, else
 /// one holding `branch_pr`'s text, for a workspace whose branch got a PR
 /// after it was made. `None` with neither.
-pub fn effective_record(
+pub fn effective_workspace_pr_record(
   repo_path: &str,
   workspace_id: i64,
   branch_pr: Option<&PrInfo>,
@@ -186,10 +186,13 @@ pub fn effective_record(
   })
 }
 
-/// [`effective_record`] with the PR the poller last read for the workspace's
+/// [`effective_workspace_pr_record`] with the PR the poller last read for the workspace's
 /// branch.
 #[cfg(feature = "gui")]
-pub fn effective_record_cached(repo_path: &str, workspace_id: i64) -> Option<PrSyncRecord> {
+pub fn effective_workspace_pr_record_cached(
+  repo_path: &str,
+  workspace_id: i64,
+) -> Option<PrSyncRecord> {
   let branch_pr = local_db::get_workspace_by_id(repo_path, workspace_id)
     .ok()
     .flatten()
@@ -198,7 +201,7 @@ pub fn effective_record_cached(repo_path: &str, workspace_id: i64) -> Option<PrS
         .get_cached(repo_path, &ws.branch_name)
         .flatten()
     });
-  effective_record(repo_path, workspace_id, branch_pr.as_ref())
+  effective_workspace_pr_record(repo_path, workspace_id, branch_pr.as_ref())
 }
 
 /// The sync state of a workspace, or `None` when it was not opened from a PR.
@@ -295,7 +298,7 @@ pub fn push_edits(
   branch_pr: Option<&PrInfo>,
   edit: impl FnOnce(u64, Option<&str>, Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
-  let Some(record) = effective_record(repo_path, workspace_id, branch_pr) else {
+  let Some(record) = effective_workspace_pr_record(repo_path, workspace_id, branch_pr) else {
     return Ok(());
   };
   let Some(workspace) = local_db::get_workspace_by_id(repo_path, workspace_id)? else {
@@ -659,12 +662,12 @@ mod tests {
   }
 
   #[test]
-  fn effective_record_falls_back_to_the_branch_pr() {
+  fn effective_workspace_pr_record_falls_back_to_the_branch_pr() {
     let (_dir, repo, id) = repo_with_workspace(Some("mine"));
     let ws = load(&repo, id);
     let branch_pr = pr(9, &ws.title, "PR body");
 
-    let record = effective_record(&repo, id, Some(&branch_pr)).unwrap();
+    let record = effective_workspace_pr_record(&repo, id, Some(&branch_pr)).unwrap();
 
     let st = state(&ws, &record);
     assert_eq!(st.pr_number, 9);
@@ -672,19 +675,19 @@ mod tests {
   }
 
   #[test]
-  fn effective_record_prefers_the_workspace_record() {
+  fn effective_workspace_pr_record_prefers_the_workspace_record() {
     let (_dir, repo, id) = repo_with_workspace(Some("body"));
     record_created(&repo, &load(&repo, id), 7).unwrap();
 
-    let record = effective_record(&repo, id, Some(&pr(9, "t", "other"))).unwrap();
+    let record = effective_workspace_pr_record(&repo, id, Some(&pr(9, "t", "other"))).unwrap();
 
     assert_eq!(record.pr_number, 7);
   }
 
   #[test]
-  fn effective_record_is_none_without_a_pr() {
+  fn effective_workspace_pr_record_is_none_without_a_pr() {
     let (_dir, repo, id) = repo_with_workspace(Some("notes"));
-    assert!(effective_record(&repo, id, None).is_none());
+    assert!(effective_workspace_pr_record(&repo, id, None).is_none());
   }
 
   #[test]
