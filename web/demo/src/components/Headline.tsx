@@ -71,7 +71,6 @@ export function Eyebrow({ text, delay = 0 }: { text: string; delay?: number }) {
   return (
     <div style={{ fontFamily: MONO, fontSize: 24, color: C.blueSoft, letterSpacing: "0.02em" }}>
       {text.slice(0, shown)}
-      <span style={{ opacity: shown < text.length || frame % 16 < 8 ? 1 : 0 }}>▍</span>
     </div>
   );
 }
