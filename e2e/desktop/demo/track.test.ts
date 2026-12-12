@@ -7,9 +7,10 @@ test("path eases from one point to the next and ends on the target", () => {
   assert.equal(points.length, 10);
   assert.deepEqual(points.at(-1), [100, 0]);
   const xs = points.map(([x]) => x);
+  const [first = 0, , , , fifth = 0, sixth = 0] = xs;
   assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "never moves backwards");
   // Eased: the first and last steps are shorter than the middle ones.
-  assert.ok(xs[0]! < xs[5]! - xs[4]!);
+  assert.ok(first < sixth - fifth);
 });
 
 test("path arcs off the straight line, like a hand", () => {

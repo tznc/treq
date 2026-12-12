@@ -115,8 +115,9 @@ class Recorder {
   /** Stops the grab and writes `<id>.mp4` and `<id>.json`, both starting at the first frame. */
   async stop(): Promise<void> {
     if (this.skip) return;
-    const ffmpeg = this.ffmpeg!;
-    ffmpeg.stdin!.end("q");
+    const ffmpeg = this.ffmpeg;
+    if (!ffmpeg?.stdin) throw new Error(`${this.id} is not recording`);
+    ffmpeg.stdin.end("q");
     await once(ffmpeg, "exit");
     const mkv = join(raw, `${this.id}.mkv`);
     const pts = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v",
@@ -308,7 +309,7 @@ try {
   await page?.screenshot({ path: failure }).catch(() => {});
 } finally {
   try {
-    process.kill(-app.pid!, "SIGTERM");
+    if (app.pid) process.kill(-app.pid, "SIGTERM");
   } catch {
     // ESRCH: already exited.
   }
