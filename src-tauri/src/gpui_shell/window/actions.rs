@@ -245,7 +245,6 @@ impl Model {
         }
         _ => done(),
       },
-      SidebarAction::DismissModal => done(),
       SidebarAction::ResizeSidebar { width } => with(self.resize_sidebar(Some(*width))),
       SidebarAction::ResetSidebarWidth => with(self.resize_sidebar(None)),
       SidebarAction::OpenRepoWorkspace { repo_path, id } => {
@@ -477,7 +476,6 @@ impl Model {
           self.view_full_prompt(id);
         }
       }
-      "workspace.contentHeight" | "changes.files" | "changes.subView" => {}
       "code.open" => {
         let name = value["name"].as_str().unwrap_or_default();
         let directory = value["isDirectory"].as_bool().unwrap_or(false);
@@ -493,8 +491,6 @@ impl Model {
           self.select_workspace(Some(&workspace), data);
         }
       }
-      // The backend reports the session it started (`AgentSessionStarted`).
-      "code.sessionCreated" => {}
       "commits.scrolled" => self.view.scroll_to_commit = None,
       "commits.moveToNew" | "commits.moveToExisting" => {
         let workspace = self.selected_workspace(data).cloned();
@@ -626,19 +622,6 @@ impl Model {
           mode: Some("plan".into()),
           name: Some("Tune review prompt".into()),
           select: true,
-        });
-      }
-      // A review of text not tied to a workspace runs in the home repository.
-      "linear.startReview" | "prReview.startAgentReview" => {
-        return with(Effect::StartAgent {
-          repo_path: repo,
-          workspace_id: None,
-          agent: value["agent"].as_str().map(str::to_string),
-          prompt: value["prompt"].as_str().map(str::to_string),
-          mode: Some("acceptEdits".into()),
-          name: Some("AI Review".into()),
-          // The user stays put: the terminal pane shows the agent on every screen.
-          select: false,
         });
       }
       _ => return None,
@@ -864,16 +847,6 @@ impl Model {
           return with(Effect::DismissSendAsset(id.to_string()));
         }
       }
-      // The app's shortcuts, pressed while the terminal has focus.
-      "terminal.shortcut" => {
-        let shortcut = match value.as_str() {
-          Some("k") => Shortcut::Palette,
-          Some("n") => Shortcut::NewWorkspace,
-          Some("p") => Shortcut::FilePicker,
-          _ => return done(),
-        };
-        return Some(self.shortcut(shortcut, data));
-      }
       _ => return None,
     }
     done()
@@ -891,10 +864,6 @@ impl Model {
   /// `useGpuiOverlays`' action handler.
   pub fn overlay_action(&mut self, action: &ScreenAction, data: &Data) -> Handled {
     match action {
-      ScreenAction::Press { id } if id == "overlay.commandPalette" => {
-        self.dialogs.palette = true;
-        done()
-      }
       ScreenAction::Press { id } if id == "overlay.close" => {
         self.close_top_overlay();
         done()
@@ -916,17 +885,6 @@ impl Model {
         "palette.goToFile" => {
           self.dialogs.palette = false;
           self.open_file_picker(value.as_str().unwrap_or_default().to_string());
-          done()
-        }
-        "branchSwitcher.openWorkspace" => {
-          let repo = self.repo().to_string();
-          if let Some(workspace) = value
-            .as_i64()
-            .and_then(|id| self.workspace_in(&repo, id, data))
-          {
-            self.set_selected(Some(workspace.id));
-          }
-          self.dialogs.branch_switcher = false;
           done()
         }
         "workspacePicker.select" => {
@@ -1510,24 +1468,6 @@ mod tests {
   }
 
   #[test]
-  fn starting_an_ai_review_keeps_the_github_view() {
-    let (mut model, data) = (model(), data());
-    model.open_github();
-    model.screen_action(&press("github.review:12"), &data);
-    let effects = model
-      .screen_action(
-        &field("prReview.startAgentReview", json!({"prompt": "Review it"})),
-        &data,
-      )
-      .unwrap_or_default();
-    assert!(matches!(&model.page, Page::Github(g) if g.review == Some(12)));
-    assert!(effects.iter().any(|effect| matches!(
-      effect,
-      Effect::StartAgent { select: false, name: Some(name), .. } if name == "AI Review"
-    )));
-  }
-
-  #[test]
   fn the_github_view_switches_between_the_projects_repositories() {
     let (mut model, mut data) = (model(), data());
     data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
@@ -1703,15 +1643,6 @@ mod tests {
   }
 
   #[test]
-  fn opens_the_workspace_that_holds_a_branch() {
-    let (mut model, data) = (model(), data());
-    model.dialogs.branch_switcher = true;
-    model.overlay_action(&field("branchSwitcher.openWorkspace", 4.into()), &data);
-    assert_eq!(model.selected, Some(4));
-    assert!(!model.dialogs.branch_switcher);
-  }
-
-  #[test]
   fn runs_the_palette_command_table() {
     let (mut model, data) = (model(), data());
     model.dialogs.palette = true;
@@ -1765,8 +1696,6 @@ mod tests {
       &data,
     );
     assert_eq!(model.selected, Some(1));
-    model.screen_action(&field("terminal.shortcut", "k".into()), &data);
-    assert!(model.dialogs.palette);
   }
 
   /// A terminal label's diff counts open that workspace's Changes tab.

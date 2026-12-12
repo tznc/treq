@@ -81,8 +81,6 @@ fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
     linear: None,
     dark: false,
     width: 280.,
-    agent_unavailable: None,
-    shell_unavailable: None,
     bulk_archive: None,
     repos: vec![RepoSection {
       path: "/src/treq".into(),
@@ -97,7 +95,6 @@ fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
     }],
     project: None,
     project_home: None,
-    modal: None,
     can_back: false,
     can_forward: false,
   }
@@ -201,8 +198,6 @@ fn parses_snapshot_from_react() {
     "linear": null,
     "dark": true,
     "width": 280,
-    "agentUnavailable": "Not supported here",
-    "shellUnavailable": null,
     "bulkArchive": 2,
     "repos": [{
       "path": "/src/treq",
@@ -221,10 +216,6 @@ fn parses_snapshot_from_react() {
   }"#;
   let snapshot: SidebarSnapshot = serde_json::from_str(json).expect("parse");
   assert_eq!(snapshot.bulk_archive, Some(2));
-  assert_eq!(
-    snapshot.agent_unavailable.as_deref(),
-    Some("Not supported here")
-  );
   let rows = &snapshot.repos[0].workspaces;
   assert_eq!(
     rows[0].status,
@@ -277,10 +268,6 @@ fn serializes_actions_for_react() {
       repo_path: "/r".into()
     }),
     serde_json::json!({"kind": "homeMenu", "repoPath": "/r"})
-  );
-  assert_eq!(
-    json(SidebarAction::DismissModal),
-    serde_json::json!({"kind": "dismissModal"})
   );
   assert_eq!(
     json(SidebarAction::WorkspaceMenu { id: 4 }),
@@ -481,19 +468,6 @@ fn workspace_rows_have_no_hover_actions(cx: &mut TestAppContext) {
   ] {
     assert!(h.bounds(button).is_none(), "{button}");
   }
-}
-
-#[gpui::test]
-fn unavailable_actions_do_nothing(cx: &mut TestAppContext) {
-  let mut s = snapshot(vec![row(7, "feat-a", 0)]);
-  s.agent_unavailable = Some("Agents are not supported here".into());
-  s.shell_unavailable = Some("Shells are not supported here".into());
-  let mut h = Harness::new(cx, s);
-  h.hover("home");
-  h.click("home-start-agent");
-  h.hover("home");
-  h.click("home-open-shell");
-  assert!(h.sent().is_empty(), "sent {:?}", h.sent());
 }
 
 #[gpui::test]
@@ -785,35 +759,6 @@ fn no_tooltip_while_a_menu_is_open(cx: &mut TestAppContext) {
     .read_with(&h.cx, |s, _| s.tooltip_shown("workspace:7"));
   crate::gpui_shell::popup::hide_menus();
   assert!(!shown);
-}
-
-#[gpui::test]
-fn modal_backdrop_covers_the_sidebar_and_dismisses(cx: &mut TestAppContext) {
-  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
-  assert!(h.bounds("modal-backdrop").is_none());
-  h.update(|s| s.modal = Some(0.4));
-  let backdrop = h.bounds("modal-backdrop").expect("backdrop drawn");
-  let row = h.bounds("workspace-7").unwrap();
-  assert!(backdrop.contains(&row.center()));
-  // It reaches the sidebar's right edge, border included.
-  let sidebar = h.bounds("sidebar").expect("sidebar drawn");
-  assert_eq!(backdrop.right(), sidebar.right());
-  // A click over a row reaches the backdrop, not the row.
-  h.click("workspace-7");
-  assert_eq!(h.sent(), vec![SidebarAction::DismissModal]);
-}
-
-#[gpui::test]
-fn opening_a_modal_hides_the_tooltip(cx: &mut TestAppContext) {
-  let mut h = Harness::new(cx, snapshot(vec![]));
-  h.hover("settings");
-  h.cx.executor().advance_clock(TOOLTIP_DELAY);
-  h.cx.run_until_parked();
-  h.sidebar
-    .read_with(&h.cx, |s, _| assert!(s.tooltip_shown("settings")));
-  h.update(|s| s.modal = Some(0.4));
-  h.sidebar
-    .read_with(&h.cx, |s, _| assert!(!s.tooltip_shown("settings")));
 }
 
 impl Harness {

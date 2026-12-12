@@ -5,7 +5,7 @@
 
 use crate::gpui_shell::ui::{self, zpx, A11yDisabledExt as _, TextSize, Tone};
 use crate::result_ext::ResultExt;
-use gpui_kit::base::{ObservedElement, TestSupportExt as _};
+use gpui_kit::base::TestSupportExt as _;
 use std::{cell::Cell, rc::Rc, time::Duration};
 use treq_ui::SelectorExt as _;
 
@@ -49,12 +49,6 @@ pub struct SidebarSnapshot {
   pub dark: bool,
   /// Logical pixels; the persisted sidebar width.
   pub width: f32,
-  /// Why "Start agent" is unavailable here, or `None` when it works.
-  #[serde(default)]
-  pub agent_unavailable: Option<String>,
-  /// Why "Open shell" is unavailable here, or `None` when it works.
-  #[serde(default)]
-  pub shell_unavailable: Option<String>,
   /// How many workspaces are multi-selected, or `None` with none.
   #[serde(default)]
   pub bulk_archive: Option<u32>,
@@ -67,10 +61,6 @@ pub struct SidebarSnapshot {
   /// (a single repository).
   #[serde(default)]
   pub project_home: Option<bool>,
-  /// The opacity of an open webview modal's backdrop, continued over the
-  /// sidebar; `None` with no modal open.
-  #[serde(default)]
-  pub modal: Option<f32>,
   /// The title bar's back arrow has somewhere to go.
   #[serde(default)]
   pub can_back: bool,
@@ -281,8 +271,6 @@ pub enum SidebarAction {
   WorkspacesMenu,
   /// Backspace with several workspace rows selected: archives them all.
   ArchiveSelected,
-  /// A click on the modal backdrop drawn over the sidebar.
-  DismissModal,
   /// A workspace row dropped onto another row, to stack it there, or onto
   /// the list (`onto: None`), to move it to the home branch.
   MoveWorkspace {
@@ -532,9 +520,6 @@ impl Sidebar {
 
   pub fn set_snapshot(&mut self, snapshot: SidebarSnapshot, cx: &mut Context<Self>) {
     if self.snapshot != snapshot {
-      if snapshot.modal.is_some() {
-        self.tooltip = None;
-      }
       let items = items(&snapshot);
       if items != self.items {
         // Rows are one height, so the same index keeps the scroll in place.
@@ -927,23 +912,7 @@ impl Render for Sidebar {
         MouseButton::Left,
         cx.listener(|this, _, _, cx| this.finish_resize(cx)),
       )
-      .when_some(snapshot.modal, |this, opacity| {
-        this.child(
-          modal_backdrop(&palette, opacity).on_click(self.on_action(SidebarAction::DismissModal)),
-        )
-      })
   }
-}
-
-/// The webview modal's backdrop, continued over the sidebar in the same
-/// translucent black. It takes every click and hover.
-fn modal_backdrop(palette: &Palette, opacity: f32) -> ObservedElement<gpui::Stateful<gpui::Div>> {
-  div()
-    .selector("modal-backdrop")
-    .absolute()
-    .inset_0()
-    .bg(palette.scrim().alpha(opacity.clamp(0., 1.)))
-    .occlude()
 }
 
 /// The search button's name and tooltip, with the shortcut it stands for.
@@ -1150,7 +1119,6 @@ impl Sidebar {
     palette: &Palette,
     cx: &mut Context<Self>,
   ) -> gpui::Div {
-    let snapshot = &self.snapshot;
     div()
       .flex()
       .flex_none()
@@ -1160,7 +1128,7 @@ impl Sidebar {
         format!("{prefix}-start-agent").into(),
         theme::ICON_BOT,
         "Start agent",
-        snapshot.agent_unavailable.as_deref(),
+        None,
         SidebarAction::StartAgent { id },
         Side::Bottom,
         palette,
@@ -1170,7 +1138,7 @@ impl Sidebar {
         format!("{prefix}-open-shell").into(),
         theme::ICON_TERMINAL,
         "Open shell",
-        snapshot.shell_unavailable.as_deref(),
+        None,
         SidebarAction::OpenShell { id },
         Side::Bottom,
         palette,

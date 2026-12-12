@@ -99,11 +99,7 @@ pub fn handle(
       true
     }
     SidebarAction::WorkspaceMenu { id } => {
-      let lead = context_menu::workspace_action_items(
-        *id,
-        snapshot.agent_unavailable.is_none(),
-        snapshot.shell_unavailable.is_none(),
-      );
+      let lead = context_menu::workspace_action_items(*id, true, true);
       workspace_menu(app, label, backend, &active.path, *id, lead, cx)
     }
     SidebarAction::RepoWorkspaceMenu { repo_path, id } => {
