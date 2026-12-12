@@ -169,6 +169,41 @@ pub fn record(repo_path: &str, workspace_id: i64) -> Option<PrSyncRecord> {
     .ok()?
 }
 
+/// The record a workspace's text is checked and pushed against: its own, else
+/// one holding `branch_pr`'s text, for a workspace whose branch got a PR
+/// after it was made. `None` with neither.
+pub fn effective_workspace_pr_record(
+  repo_path: &str,
+  workspace_id: i64,
+  branch_pr: Option<&PrInfo>,
+) -> Option<PrSyncRecord> {
+  record(repo_path, workspace_id).or_else(|| {
+    branch_pr.map(|pr| PrSyncRecord {
+      pr_number: pr.number,
+      title: Some(pr.title.clone()),
+      description: Some(pr_description(pr)),
+    })
+  })
+}
+
+/// [`effective_workspace_pr_record`] with the PR the poller last read for the workspace's
+/// branch.
+#[cfg(feature = "gui")]
+pub fn effective_workspace_pr_record_cached(
+  repo_path: &str,
+  workspace_id: i64,
+) -> Option<PrSyncRecord> {
+  let branch_pr = local_db::get_workspace_by_id(repo_path, workspace_id)
+    .ok()
+    .flatten()
+    .and_then(|ws| {
+      crate::pr_status::global()
+        .get_cached(repo_path, &ws.branch_name)
+        .flatten()
+    });
+  effective_workspace_pr_record(repo_path, workspace_id, branch_pr.as_ref())
+}
+
 /// The sync state of a workspace, or `None` when it was not opened from a PR.
 pub fn sync_state(repo_path: &str, workspace: &Workspace) -> Option<SyncState> {
   Some(state(workspace, &record(repo_path, workspace.id)?))
@@ -207,6 +242,17 @@ pub fn github_text(repo_path: &str, workspace: &Workspace) -> Option<(String, St
     record.title.unwrap_or_else(|| workspace.title.clone()),
     record.description.unwrap_or_default(),
   ))
+}
+
+/// Reads the workspace's branch PR from GitHub now, which also copies its
+/// text into the workspace while it follows the PR.
+#[cfg(feature = "gui")]
+pub fn refresh_workspace_pr(repo_path: &str, workspace_id: i64) {
+  match local_db::get_workspace_by_id(repo_path, workspace_id) {
+    Ok(Some(ws)) => crate::pr_status::global().refresh_branch_now(repo_path, &ws.branch_name),
+    Ok(None) => {}
+    Err(err) => log::warn!("pr-sync: reading workspace {workspace_id}: {err}"),
+  }
 }
 
 /// [`resync`] with the PR the poller last read for the workspace's branch.
@@ -252,13 +298,7 @@ pub fn push_edits(
   branch_pr: Option<&PrInfo>,
   edit: impl FnOnce(u64, Option<&str>, Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
-  let Some(record) = record(repo_path, workspace_id).or_else(|| {
-    branch_pr.map(|pr| PrSyncRecord {
-      pr_number: pr.number,
-      title: Some(pr.title.clone()),
-      description: Some(pr_description(pr)),
-    })
-  }) else {
+  let Some(record) = effective_workspace_pr_record(repo_path, workspace_id, branch_pr) else {
     return Ok(());
   };
   let Some(workspace) = local_db::get_workspace_by_id(repo_path, workspace_id)? else {
@@ -619,6 +659,35 @@ mod tests {
     assert_eq!(sent, vec![(9, None, Some("mine".to_string()))]);
     let st = sync_state(&repo, &load(&repo, id)).unwrap();
     assert!(st.title && st.description);
+  }
+
+  #[test]
+  fn effective_workspace_pr_record_falls_back_to_the_branch_pr() {
+    let (_dir, repo, id) = repo_with_workspace(Some("mine"));
+    let ws = load(&repo, id);
+    let branch_pr = pr(9, &ws.title, "PR body");
+
+    let record = effective_workspace_pr_record(&repo, id, Some(&branch_pr)).unwrap();
+
+    let st = state(&ws, &record);
+    assert_eq!(st.pr_number, 9);
+    assert!(st.title && !st.description);
+  }
+
+  #[test]
+  fn effective_workspace_pr_record_prefers_the_workspace_record() {
+    let (_dir, repo, id) = repo_with_workspace(Some("body"));
+    record_created(&repo, &load(&repo, id), 7).unwrap();
+
+    let record = effective_workspace_pr_record(&repo, id, Some(&pr(9, "t", "other"))).unwrap();
+
+    assert_eq!(record.pr_number, 7);
+  }
+
+  #[test]
+  fn effective_workspace_pr_record_is_none_without_a_pr() {
+    let (_dir, repo, id) = repo_with_workspace(Some("notes"));
+    assert!(effective_workspace_pr_record(&repo, id, None).is_none());
   }
 
   #[test]
