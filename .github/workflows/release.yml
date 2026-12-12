@@ -349,6 +349,9 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          # swift-rs needs llvm-objcopy to re-export the plugins'
+          # init_plugin_* symbols, which Xcode 27's SwiftPM makes local.
+          components: llvm-tools
 
       # Registry only: a ~1 GB target cache here pushed main's PR caches
       # out of the 10 GB quota. A cold build fits this job's timeout.
