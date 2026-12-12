@@ -176,7 +176,12 @@ fn answer(
       coordinator.record(&reports, now_ms);
       to_json(&reply)
     }
-    Op::Rows { id } => rows(&request.repo, id),
+    Op::Rows { id } => {
+      if !coordinator.keeps_ledger(&request.repo) {
+        return Err(format!("no agent here records in {:?}", request.repo));
+      }
+      rows(&request.repo, id)
+    }
     Op::List {
       repo,
       local_only,
@@ -232,6 +237,10 @@ fn answer(
       Ok(Value::Null)
     }
     Op::Report { report } => {
+      // Reports go to the instance that sent the message, never on.
+      if report.origin != coordinator.network.own_endpoint() {
+        return Err("this report is for another instance".into());
+      }
       coordinator.record(std::slice::from_ref(report), now_ms);
       Ok(Value::Null)
     }
@@ -276,6 +285,11 @@ mod tests {
     }
 
     fn call(&self, op: Op, now_ms: u64) -> Response {
+      self.call_in("/src/app", op, now_ms)
+    }
+
+    /// `op` as the CLI in `repo` asks it.
+    fn call_in(&self, repo: &str, op: Op, now_ms: u64) -> Response {
       let coordinator = Coordinator {
         hub: &self.hub,
         ledger: &self.ledger,
@@ -285,7 +299,7 @@ mod tests {
       let request = Request {
         kind: KIND.into(),
         request_id: "r-1".into(),
-        repo: "/src/app".into(),
+        repo: repo.into(),
         op,
       };
       handle(&coordinator, &rows, &request, now_ms)
@@ -631,7 +645,11 @@ mod tests {
 
   #[test]
   fn deliver_and_report_from_peers() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
+    fixture
+      .network
+      .remote
+      .insert("127.0.0.1:7".into(), Vec::new());
     let envelope = Envelope {
       id: "m-1".into(),
       kind: Kind::Message,
@@ -665,5 +683,29 @@ mod tests {
     let fixture = Fixture::new();
     let response = fixture.call(Op::Rows { id: "m-1".into() }, 0);
     assert_eq!(response.data, json!({ "repo": "/src/app", "id": "m-1" }));
+  }
+
+  #[test]
+  fn rows_reads_only_a_ledger_this_instance_keeps() {
+    let fixture = Fixture::new();
+    for repo in ["/tmp/new", "/src/app/../../tmp"] {
+      let response = fixture.call_in(repo, Op::Rows { id: "m-1".into() }, 0);
+      assert_eq!(response.status, "error", "{repo}");
+    }
+  }
+
+  #[test]
+  fn a_report_for_another_instance_is_refused() {
+    let fixture = Fixture::new();
+    let report = Report {
+      origin: "203.0.113.9:443".into(),
+      origin_repo: "/src/app".into(),
+      id: "m-5".into(),
+      target: "copilot-3".into(),
+      state: State::Acked,
+      mode: None,
+    };
+    assert_eq!(fixture.call(Op::Report { report }, 0).status, "error");
+    assert!(fixture.network.reported.borrow().is_empty());
   }
 }
