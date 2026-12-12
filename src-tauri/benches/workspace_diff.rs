@@ -277,5 +277,87 @@ fn bench_file_hunks_batch(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_workspace_diff, bench_file_hunks_batch);
+/// A workspace commit that edits 10 lines in each of 300 files of 200 lines.
+fn setup_wide_merge_diff() -> (TestRepo, String, String, String) {
+  let repo = TestRepo::new().expect("failed to init test repo");
+  let text = |edited: usize| {
+    (0..200)
+      .map(|line| {
+        let value = if line % 20 == 0 { edited } else { 0 };
+        format!("pub const L{line}: usize = {value};\n")
+      })
+      .collect::<String>()
+  };
+  for index in 0..300 {
+    repo
+      .create_file(
+        &format!("src/module_{}/file_{index}.rs", index % 20),
+        &text(0),
+      )
+      .expect("failed to write tracked file");
+  }
+  repo
+    .commit_file("README.md", "bench\n", "track 300 files")
+    .expect("failed to commit tracked files");
+  let workspace = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat-bench-wide-merge-diff",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("failed to create workspace");
+  for index in 0..300 {
+    write_workspace_file(
+      &repo,
+      &workspace,
+      &format!("src/module_{}/file_{index}.rs", index % 20),
+      &text(1),
+    );
+  }
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Wide")
+    .expect("failed to commit wide change");
+  init_bench_app_db(&repo);
+  let dir = repo
+    .workspaces_dir()
+    .join(&workspace.workspace_path)
+    .to_string_lossy()
+    .to_string();
+  let target = repo.default_branch().to_string();
+  (repo, dir, target, workspace.branch_name)
+}
+
+/// The committed half of a Changes reload: a merge diff over 300 files, read
+/// again (cached) and read cold (four marker styles outrun the 3-entry cache).
+fn bench_merge_diff(c: &mut Criterion) {
+  let mut group = c.benchmark_group("merge_diff");
+  group.sample_size(20);
+  group.bench_function("300_files_cached", |b| {
+    let (_repo, dir, target, branch) = setup_wide_merge_diff();
+    b.iter(|| {
+      treq_lib::jj::jj_get_merge_diff_between_revisions(&dir, &target, &branch, "git")
+        .expect("merge diff failed")
+    });
+  });
+  group.bench_function("300_files_cold", |b| {
+    let (_repo, dir, target, branch) = setup_wide_merge_diff();
+    let styles = ["git", "diff", "snapshot", "cold"];
+    let mut next = 0;
+    b.iter(|| {
+      next = (next + 1) % styles.len();
+      treq_lib::jj::jj_get_merge_diff_between_revisions(&dir, &target, &branch, styles[next])
+        .expect("merge diff failed")
+    });
+  });
+  group.finish();
+}
+
+criterion_group!(
+  benches,
+  bench_workspace_diff,
+  bench_file_hunks_batch,
+  bench_merge_diff
+);
 criterion_main!(benches);

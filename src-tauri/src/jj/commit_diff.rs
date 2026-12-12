@@ -215,6 +215,9 @@ pub(super) fn merge_diff_between_revisions_in(
     conflict_labels,
   );
 
+  // Read once: settings lookups parse config keys.
+  let style = parse_conflict_marker_style(_conflict_marker_style);
+  let merge_options = MergeOptions::from_settings(&loaded.settings).ok();
   let mut committed_files = Vec::new();
   let mut hunks_by_file = Vec::new();
   block_on(async {
@@ -224,22 +227,21 @@ pub(super) fn merge_diff_between_revisions_in(
       let before_absent = matches!(&values.before, MaterializedTreeValue::Absent);
       let after_absent = matches!(&values.after, MaterializedTreeValue::Absent);
       let modes = mode_change(git_mode(&values.before), git_mode(&values.after));
-      let style = parse_conflict_marker_style(_conflict_marker_style);
-      let Ok(merge_options) = MergeOptions::from_settings(&loaded.settings) else {
+      let Some(merge_options) = &merge_options else {
         continue;
       };
       let before_bytes = materialized_value_to_bytes(
         entry.path.source(),
         values.before,
         style,
-        Some(&merge_options),
+        Some(merge_options),
       )
       .await;
       let after_bytes = materialized_value_to_bytes(
         entry.path.target(),
         values.after,
         style,
-        Some(&merge_options),
+        Some(merge_options),
       )
       .await;
       let (changed_line_count, mut hunks, conflict_style, conflict_regions_raw) =
@@ -371,6 +373,9 @@ pub fn jj_get_commit_diff(
     parent_tree.diff_stream_with_copies(&commit_tree, &matcher, &copy_records),
     conflict_labels,
   );
+  // Read once: settings lookups parse config keys.
+  let style = parse_conflict_marker_style(_conflict_marker_style);
+  let merge_options = MergeOptions::from_settings(&loaded.settings).ok();
   let mut committed_files = Vec::new();
   let mut hunks_by_file = Vec::new();
   let too_large = block_on(async {
@@ -382,22 +387,21 @@ pub fn jj_get_commit_diff(
       let before_absent = matches!(&values.before, MaterializedTreeValue::Absent);
       let after_absent = matches!(&values.after, MaterializedTreeValue::Absent);
       let modes = mode_change(git_mode(&values.before), git_mode(&values.after));
-      let style = parse_conflict_marker_style(_conflict_marker_style);
-      let Ok(merge_options) = MergeOptions::from_settings(&loaded.settings) else {
+      let Some(merge_options) = &merge_options else {
         continue;
       };
       let before_bytes = materialized_value_to_bytes(
         entry.path.source(),
         values.before,
         style,
-        Some(&merge_options),
+        Some(merge_options),
       )
       .await;
       let after_bytes = materialized_value_to_bytes(
         entry.path.target(),
         values.after,
         style,
-        Some(&merge_options),
+        Some(merge_options),
       )
       .await;
       let (changed_line_count, mut hunks, conflict_style, conflict_regions_raw) =
