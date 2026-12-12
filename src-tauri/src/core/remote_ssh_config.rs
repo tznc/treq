@@ -613,7 +613,6 @@ mod tests {
 
   #[test]
   fn core_remote_typed_commands_never_shell_out_to_ssh() {
-    // The one allowed "ssh" reference is `build_ssh_shell_command`, an interactive PTY line only.
     let source = [
       include_str!("remote.rs"),
       include_str!("remote/github.rs"),
@@ -627,14 +626,9 @@ mod tests {
       !source.contains("Command::new(\"ssh\")"),
       "core::remote must never spawn a system ssh subprocess"
     );
-    let ssh_program_references = source.matches("\"ssh\".to_string()").count();
-    assert_eq!(
-      ssh_program_references, 1,
-      "the only \"ssh\" program-name reference left should be build_ssh_shell_command's PTY command line"
-    );
     assert!(
-      source.contains("pub fn build_ssh_shell_command"),
-      "the one remaining ssh-program reference must be inside build_ssh_shell_command"
+      !source.contains("\"ssh\".to_string()"),
+      "core::remote must never name a system ssh program"
     );
   }
 }

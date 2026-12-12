@@ -409,14 +409,6 @@ impl Database {
 
     views.collect()
   }
-
-  pub fn clear_all_viewed_files(&self, workspace_path: &str) -> Result<()> {
-    self.conn.execute(
-      "DELETE FROM file_views WHERE workspace_path = ?1",
-      [workspace_path],
-    )?;
-    Ok(())
-  }
 }
 
 #[cfg(test)]
