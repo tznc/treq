@@ -1764,6 +1764,21 @@ fn changes_tab_comments_a_dragged_selection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_comment_keeps_the_file_version_it_was_written_on(cx: &mut TestAppContext) {
+  let mut host = tokened_changes_host();
+  if let Some(working) = host.working.as_mut() {
+    working.uncommitted_files[0].content_id = Some("fold>fnew".into());
+  }
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  comment_line(&mut h, "Nit");
+  settle_save(&mut h);
+  let saved: serde_json::Value =
+    serde_json::from_str(&host.review.lock().unwrap().clone().unwrap_or_default())
+      .expect("saved review");
+  assert_eq!(saved[0]["version"], "fnew", "{saved}");
+}
+
+#[gpui::test]
 fn changes_tab_finds_text_in_the_diff(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
   h.click("file-card-a.rs");
@@ -2180,6 +2195,34 @@ fn a_resolved_sent_comment_folds_from_a_toggle_above_its_card(cx: &mut TestAppCo
   h.cx.run_until_parked();
   assert!(!h.shows(Role::Group, "Sent comment on a.rs line 2"));
   assert!(h.shows(Role::Button, "Show resolved comment"));
+}
+
+#[gpui::test]
+fn a_sent_comment_whose_code_changed_shows_as_outdated(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::by;
+  let host = changes_host();
+  let sent = |line: i64, quoted: &str| {
+    let mut c = agent_comment(None);
+    c.id = format!("sent{line}");
+    (c.start_line, c.end_line) = (line, line);
+    c.source = "sent-review".into();
+    c.quoted_text = Some(quoted.into());
+    c
+  };
+  // Line 2 still reads `+b`; line 3 was `+x` when sent and is `+c` now.
+  *host.agent.lock().unwrap() = vec![sent(2, "+b"), sent(3, "+x")];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  let screen = h.rendered();
+  let outdated = screen.get_by_role(by::role(Role::Group).name("Outdated threads on a.rs"));
+  let within = gpui_testing_library::within(&outdated);
+  assert!(within
+    .query_by_role(by::role(Role::Group).name("Sent comment on a.rs line 3"))
+    .is_some());
+  assert!(within
+    .query_by_role(by::role(Role::Group).name("Sent comment on a.rs line 2"))
+    .is_none());
+  assert!(h.shows(Role::Group, "Sent comment on a.rs line 2"));
 }
 
 #[gpui::test]
