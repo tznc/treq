@@ -3,7 +3,7 @@
 -- Team), and the account-deletion trigger that keeps every organization
 -- with an owner or deletes it when nobody is left.
 begin;
-select plan(51);
+select plan(52);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'own-owner@example.com'),
@@ -320,9 +320,18 @@ select results_eq(
   $$values ('00000000-0000-0000-0000-0000000000e2'::uuid, 'owner'::text)$$,
   'a member deleting their account just leaves');
 
--- Deleting the last member of an organization that still has Team deletes it
--- too; the Stripe subscription is not touched here.
+-- The last members of an organization whose Team can still charge cannot
+-- delete their accounts (090); once it has ended, the organization goes
+-- with them.
 reset role;
+select throws_ok(
+  $$delete from auth.users where id in (
+    '00000000-0000-0000-0000-0000000000c2',
+    '00000000-0000-0000-0000-0000000000c3'
+  )$$,
+  'PT409', null, 'the last members cannot delete their accounts while Team can still charge');
+update public.billing_subscriptions set status = 'canceled'
+where stripe_subscription_id = 'sub_handover_team';
 delete from auth.users where id in (
   '00000000-0000-0000-0000-0000000000c2',
   '00000000-0000-0000-0000-0000000000c3'
