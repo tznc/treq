@@ -47,6 +47,38 @@ fn bench_commit_workspace(c: &mut Criterion) {
     );
   });
 
+  // Empty commits left in the branch (an agent's `jj new` with nothing in it)
+  // are abandoned on every commit; four sibling workspaces are reconciled
+  // after each rewrite.
+  group.sample_size(10);
+  group.bench_function("create_commit_8_empty_4_siblings", |b| {
+    b.iter_batched_ref(
+      || {
+        let repo = TestRepo::new().expect("failed to init test repo");
+        for index in 0..4 {
+          repo
+            .create_workspace_simple(&format!("feat/sibling-{index}"))
+            .expect("failed to create sibling");
+        }
+        let workspace = repo
+          .create_workspace_simple("feat/bench")
+          .expect("failed to create workspace");
+        let workspace_path = repo.workspace_full_path(&workspace);
+        for _ in 0..8 {
+          TestRepo::jj_new(&workspace_path, &["@"]).expect("jj new failed");
+        }
+        fs::write(format!("{workspace_path}/file.txt"), "bench content")
+          .expect("failed to write test file");
+        (repo, workspace)
+      },
+      |(repo, workspace)| {
+        treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "bench commit")
+          .expect("commit_workspace failed");
+      },
+      BatchSize::PerIteration,
+    );
+  });
+
   group.finish();
 }
 
