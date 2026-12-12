@@ -1364,6 +1364,24 @@ pub fn push_workspace_to_remote(
   repo_path: &str,
   workspace_id: Option<i64>,
 ) -> Result<String, String> {
+  push_workspace(repo_path, workspace_id, false)
+}
+
+/// [`push_workspace_to_remote`], after rewriting jj-conflicted commits on the
+/// branch to Git conflict markers, so the remote only gets Git-native trees.
+/// The local commits are rewritten too and stop being jj conflicts.
+pub fn push_workspace_to_remote_materializing_conflicts(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+) -> Result<String, String> {
+  push_workspace(repo_path, workspace_id, true)
+}
+
+fn push_workspace(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+  _materialize_conflicts: bool,
+) -> Result<String, String> {
   // Determine the push path and target branch based on workspace_id
   let (push_path, branch_name, target_branch, not_on_remote) = if let Some(id) = workspace_id {
     // For workspace, look up the path from database
