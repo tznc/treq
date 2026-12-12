@@ -46,6 +46,10 @@ const SUBMIT_DELAY: Duration = Duration::from_millis(300);
 /// A slow or stuck client is dropped rather than stalling the session.
 const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The longest the daemon waits for a connection before it checks again
+/// whether it has idled for [`IDLE_EXIT`].
+const ACCEPT_WAIT: Duration = Duration::from_secs(1);
+
 /// The files the daemon keeps.
 #[derive(Debug, Clone)]
 pub struct DaemonPaths {
@@ -333,12 +337,33 @@ struct Daemon {
   state: Mutex<State>,
   shutdown: AtomicBool,
   next_client: AtomicU64,
+  socket: PathBuf,
 }
 
 impl Daemon {
   fn lock(&self) -> MutexGuard<'_, State> {
     self.state.lock().unwrap_or_else(|e| e.into_inner())
   }
+
+  /// Stops the accept loop, which waits in `poll` for its next client.
+  fn stop(&self) {
+    self.shutdown.store(true, Ordering::SeqCst);
+    if let Err(e) = UnixStream::connect(&self.socket) {
+      tracing::debug!("Failed to wake the daemon's accept loop: {e}");
+    }
+  }
+}
+
+/// Waits up to `timeout` for `listener` to have a connection to accept.
+fn wait_for_client(listener: &UnixListener, timeout: Duration) {
+  use std::os::unix::io::AsRawFd;
+  let mut poll_fd = libc::pollfd {
+    fd: listener.as_raw_fd(),
+    events: libc::POLLIN,
+    revents: 0,
+  };
+  // SAFETY: `poll_fd` is a live `pollfd` and the count is 1.
+  unsafe { libc::poll(&mut poll_fd, 1, timeout.as_millis() as i32) };
 }
 
 /// Creates the daemon's directory, readable by its owner only.
@@ -388,6 +413,7 @@ pub fn serve_with_idle(paths: &DaemonPaths, idle_exit: Duration) -> Result<bool,
     }),
     shutdown: AtomicBool::new(false),
     next_client: AtomicU64::new(0),
+    socket: socket.clone(),
   });
 
   while !daemon.shutdown.load(Ordering::SeqCst) {
@@ -400,14 +426,12 @@ pub fn serve_with_idle(paths: &DaemonPaths, idle_exit: Duration) -> Result<bool,
         std::thread::spawn(move || handle_connection(&daemon, stream));
       }
       Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-        std::thread::sleep(Duration::from_millis(25));
-        let state = daemon.lock();
-        if state
-          .idle_since
-          .is_some_and(|since| since.elapsed() >= idle_exit)
-        {
+        let idle = daemon.lock().idle_since.map(|since| since.elapsed());
+        if idle.is_some_and(|idle| idle >= idle_exit) {
           break;
         }
+        let wait = idle.map_or(ACCEPT_WAIT, |idle| idle_exit - idle);
+        wait_for_client(&listener, wait.min(ACCEPT_WAIT));
       }
       Err(e) => return Err(format!("Daemon socket failed: {e}")),
     }
@@ -524,7 +548,8 @@ fn handle_connection(daemon: &Arc<Daemon>, stream: UnixStream) {
       for (_, mut session) in state.sessions.drain() {
         session.kill();
       }
-      daemon.shutdown.store(true, Ordering::SeqCst);
+      drop(state);
+      daemon.stop();
       ok(())
     }
   };
@@ -1202,6 +1227,22 @@ mod tests {
     assert_eq!(hello.sessions, 0);
   }
 
+  /// Every attach connects twice (hello, then the request), so the daemon
+  /// answers a connection as soon as it arrives.
+  #[test]
+  fn answers_back_to_back_requests_without_delay() {
+    let daemon = TestDaemon::start();
+    let started = Instant::now();
+    for _ in 0..40 {
+      daemon.call(&Request::Hello).unwrap();
+    }
+    let elapsed = started.elapsed();
+    assert!(
+      elapsed < Duration::from_millis(500),
+      "40 hellos took {elapsed:?}"
+    );
+  }
+
   #[test]
   fn a_session_survives_its_client_and_replays_on_reattach() {
     let daemon = TestDaemon::start();
@@ -1328,9 +1369,11 @@ mod tests {
     let daemon = TestDaemon::start();
     daemon.start_session(
       "s",
-      "sh -c 'trap \"stty size\" WINCH; while :; do sleep 0.05; done'",
+      "sh -c 'trap \"stty size\" WINCH; echo trapped; while :; do sleep 0.05; done'",
     );
     let mut client = daemon.attach("s");
+    // A resize before the trap is set is lost (SIGWINCH is ignored by default).
+    read_until(&mut client, "trapped");
     send(
       &client,
       &Frame::Resize {
