@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/treq-ui", "crates/treq-gateway"]
+members = ["src-tauri", "crates/treq-ui", "crates/treq-gateway", "crates/treq-hunk-trace"]
 resolver = "3"
 
 [patch.crates-io]
