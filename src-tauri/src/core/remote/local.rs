@@ -1109,9 +1109,15 @@ pub struct RemoteFileSearchResult {
   pub relative_path: String,
 }
 
+/// How long a search that matches nothing trusts the file index: a burst of
+/// keystrokes past the last match rebuilds it once, and a file added since a
+/// rebuild is found once this has passed.
+const FILE_INDEX_FRESH_FOR: chrono::Duration = chrono::Duration::seconds(10);
+
 /// Searches the workspace file index. Each remote CLI call is a fresh
-/// process, so the index may not exist yet on the VM; an empty result
-/// triggers one indexing pass and a second search.
+/// process, so the index may not exist yet on the VM, or predate the file
+/// sought: an empty result rebuilds an index that is missing or older than
+/// [`FILE_INDEX_FRESH_FOR`], then searches again.
 pub(super) fn search_files_local(
   repo: &str,
   workspace: Option<i64>,
@@ -1120,7 +1126,7 @@ pub(super) fn search_files_local(
 ) -> Result<Vec<RemoteFileSearchResult>, String> {
   let search = || crate::local_db::search_workspace_files(repo, workspace, query, limit);
   let mut files = search()?;
-  if files.is_empty() {
+  if files.is_empty() && file_index_is_stale(repo, workspace)? {
     let workspace_path = resolve_workspace_path(repo, workspace)?;
     crate::file_indexer::index_workspace_files(repo, workspace, &workspace_path)?;
     files = search()?;
@@ -1134,4 +1140,65 @@ pub(super) fn search_files_local(
       })
       .collect(),
   )
+}
+
+/// No index, or one built more than [`FILE_INDEX_FRESH_FOR`] ago.
+fn file_index_is_stale(repo: &str, workspace: Option<i64>) -> Result<bool, String> {
+  let Some(indexed_at) = crate::local_db::workspace_files_indexed_at(repo, workspace)? else {
+    return Ok(true);
+  };
+  Ok(
+    chrono::DateTime::parse_from_rfc3339(&indexed_at).map_or(true, |at| {
+      chrono::Utc::now().signed_duration_since(at.with_timezone(&chrono::Utc))
+        >= FILE_INDEX_FRESH_FOR
+    }),
+  )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::local_db::{search_workspace_files, sync_workspace_files, CachedWorkspaceFile};
+  use tempfile::TempDir;
+
+  fn indexed_file(repo: &str, relative_path: &str, cached_at: &str) -> CachedWorkspaceFile {
+    CachedWorkspaceFile {
+      id: 0,
+      workspace_id: None,
+      file_path: format!("{repo}/{relative_path}"),
+      relative_path: relative_path.to_string(),
+      is_directory: false,
+      parent_path: Some(repo.to_string()),
+      cached_at: cached_at.to_string(),
+      mtime: None,
+    }
+  }
+
+  #[test]
+  fn search_without_hits_keeps_a_fresh_index() {
+    // Not a jj repo, so a rebuild here would fail.
+    let temp = TempDir::new().expect("tempdir");
+    let repo = temp.path().to_str().expect("utf8 path");
+    let now = chrono::Utc::now().to_rfc3339();
+    sync_workspace_files(repo, None, vec![indexed_file(repo, "kept.txt", &now)]).expect("index");
+
+    assert_eq!(search_files_local(repo, None, "zzqqxx", 10), Ok(Vec::new()));
+    let kept = search_workspace_files(repo, None, "kept", 10).expect("search the index");
+    assert_eq!(kept.len(), 1);
+  }
+
+  #[test]
+  fn search_without_hits_rebuilds_a_stale_index() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo = temp.path().to_str().expect("utf8 path");
+    crate::core::init_git_repository(repo).expect("git init");
+    std::fs::write(temp.path().join("added.txt"), "x\n").expect("write file");
+    crate::core::init(repo).expect("init treq");
+    let stale = indexed_file(repo, "old.txt", "2026-01-01T00:00:00+00:00");
+    sync_workspace_files(repo, None, vec![stale]).expect("index");
+
+    let found = search_files_local(repo, None, "added", 10).expect("search");
+    let paths: Vec<&str> = found.iter().map(|f| f.relative_path.as_str()).collect();
+    assert_eq!(paths, ["added.txt"]);
+  }
 }
