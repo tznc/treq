@@ -120,9 +120,41 @@ fn bench_list_workspace_statuses_hierarchy(c: &mut Criterion) {
   group.finish();
 }
 
+/// The sidebar poll's steady state: the same repo read again with nothing
+/// changed since the last read.
+fn bench_list_workspace_statuses_warm_unchanged(c: &mut Criterion) {
+  let mut group = c.benchmark_group("list_workspace_statuses_warm");
+  group.sample_size(10);
+  for count in [5, 25] {
+    let repo = TestRepo::new().expect("failed to init test repo");
+    for index in 1..=count {
+      let workspace = treq_lib::core::create_workspace(
+        &repo.repo_path,
+        &format!("feat/warm-{index}"),
+        None,
+        None,
+        None,
+        None,
+        None,
+      )
+      .expect("failed to create workspace");
+      write_workspace_file(&repo, &workspace, &format!("warm-{index}.txt"));
+    }
+    treq_lib::core::list_workspace_statuses(&repo.repo_path).expect("first read");
+    group.bench_function(format!("{count}_workspaces_unchanged"), |b| {
+      b.iter(|| {
+        treq_lib::core::list_workspace_statuses(std::hint::black_box(&repo.repo_path))
+          .expect("list_workspace_statuses failed")
+      })
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_list_workspace_statuses_flat,
-  bench_list_workspace_statuses_hierarchy
+  bench_list_workspace_statuses_hierarchy,
+  bench_list_workspace_statuses_warm_unchanged
 );
 criterion_main!(benches);
