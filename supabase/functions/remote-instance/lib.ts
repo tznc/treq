@@ -4,8 +4,7 @@
 // provider, and the user's Pro check. The actions live in
 // _shared/remote/instance-actions.ts; this file gates and dispatches.
 //
-// `ensure`, `wake` and `reprovision` require Pro (prds/billing-and-teams.md,
-// "Enforcement"). `status` and `delete` always work, so a user whose Pro
+// `ensure`, `wake` and `reprovision` require Pro. `status` and `delete` always work, so a user whose Pro
 // ended can still see their cloud workspace and remove it.
 
 import { spendCapRefusal } from "../_shared/billing/spend-cap.ts";

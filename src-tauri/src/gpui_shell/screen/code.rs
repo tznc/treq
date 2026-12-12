@@ -2535,6 +2535,7 @@ impl CodeView {
   ) -> impl IntoElement {
     let id = SharedString::from(format!("workspace-stack-item-{}", row.workspace.id));
     let title = display_title(&row.workspace);
+    let branch = row.workspace.branch_name.clone();
     let created = row.workspace.created_at.clone();
     let time = self.tips.wrap(
       format!("stack-time-{}", row.workspace.id),
@@ -2565,7 +2566,11 @@ impl CodeView {
         div()
           .flex_1()
           .min_w_0()
-          .child(ui::text(div(), TextSize::Sm).truncate().child(title))
+          .child(
+            ui::text(div(), TextSize::Sm)
+              .truncate()
+              .child(title.clone()),
+          )
           .child(
             div()
               .flex()
@@ -2573,8 +2578,22 @@ impl CodeView {
               .gap_2()
               .mt_0p5()
               .flex_wrap()
-              .child(time)
-              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p))),
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
+              // Its branch, unless the title already names it.
+              .when(branch != title, |this| {
+                this.child(
+                  div()
+                    .map(ui::mono)
+                    .text_color(p.muted_foreground)
+                    .min_w_0()
+                    .truncate()
+                    .selector(format!("stack-branch-{}", row.workspace.id))
+                    .role(Role::Status)
+                    .aria_label(format!("Branch {branch}"))
+                    .child(branch),
+                )
+              })
+              .child(time),
           ),
       )
       .when(ins > 0 || del > 0, |this| {

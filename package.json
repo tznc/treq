@@ -1,7 +1,7 @@
 {
   "name": "treq",
   "private": true,
-  "version": "0.5.4",
+  "version": "0.5.5",
   "type": "module",
   "featureFlags": {
     "pro": true,
@@ -11,7 +11,8 @@
     "remoteSsh": false,
     "devcontainers": false,
     "linearIntegration": false,
-    "cloudSandboxes": false
+    "cloudSandboxes": false,
+    "teams": false
   },
   "env": {
     "dev": {

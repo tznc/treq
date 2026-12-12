@@ -1,4 +1,4 @@
-// Plans and Stripe price lookup keys (prds/billing-and-teams.md). Prices are
+// Plans and Stripe price lookup keys. Prices are
 // found by lookup key, never by price id, so a new price in Stripe needs no
 // deploy as long as the key moves to it.
 

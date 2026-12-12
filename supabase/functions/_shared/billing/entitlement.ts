@@ -1,5 +1,4 @@
-// Server-side Pro checks for the cloud features (prds/billing-and-teams.md,
-// "Enforcement"). Every gate asks Postgres: has_pro for a user, and
+// Server-side Pro checks for the cloud features. Every gate asks Postgres: has_pro for a user, and
 // installation_has_pro for a GitHub App installation. The app's own Pro
 // gates only decide what it shows.
 //

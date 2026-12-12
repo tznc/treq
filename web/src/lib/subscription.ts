@@ -1,5 +1,4 @@
-// Display-side reading of `public.subscriptions` (prds/billing-and-teams.md,
-// "Clients"). The server decides entitlement with has_pro. This helper only
+// Display-side reading of `public.subscriptions`. The server decides entitlement with has_pro. This helper only
 // decides what the dashboard shows. Keep it in sync with
 // src/lib/subscription.ts in the desktop app.
 

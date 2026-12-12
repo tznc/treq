@@ -153,6 +153,30 @@ fn the_stack_panel_leaves_out_sibling_workspaces(cx: &mut TestAppContext) {
   assert!(!lists(&screen, "feat/gamma"), "a sibling");
 }
 
+#[gpui::test]
+fn stack_rows_show_their_branch_names(cx: &mut TestAppContext) {
+  let mut host = stack_host(&[(7, "feat/alpha", "main"), (8, "feat/beta", "feat/alpha")]);
+  host.workspaces[1].title = "Add beta".into();
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  let screen = h.rendered();
+  assert!(lists(&screen, "Add beta"));
+  gpui_testing_library::expect(
+    screen.get_by_role(gpui_testing_library::by::role(gpui::Role::Status).name("Branch feat/beta")),
+  )
+  .to_be_visible();
+}
+
+#[gpui::test]
+fn a_row_titled_by_its_branch_names_it_once(cx: &mut TestAppContext) {
+  let host = stack_host(&[(7, "feat/alpha", "main"), (8, "feat/beta", "feat/alpha")]);
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  let screen = h.rendered();
+  assert!(lists(&screen, "feat/beta"));
+  assert!(screen
+    .query_by_role(gpui_testing_library::by::role(gpui::Role::Status).name("Branch feat/beta"))
+    .is_none());
+}
+
 fn pr(number: u64, branch: &str, state: &str) -> Option<crate::github::PrInfo> {
   Some(crate::github::PrInfo {
     number,
