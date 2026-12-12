@@ -28,6 +28,7 @@ export function preWarm(): void {
   });
 }
 
+// title and excerpt are HTML: escaped text with <mark> around the matches.
 export type SearchResult = { title: string; url: string; excerpt: string };
 
 const MAX_RESULTS = 8;
@@ -52,13 +53,30 @@ export function score(blob: Uint8Array): number {
   return total;
 }
 
+// The index holds third-party text (skill names and descriptions), so
+// snippet() marks matches with control characters, and only those become
+// <mark> tags after the text is escaped.
+const OPEN = '\u0001';
+const CLOSE = '\u0002';
+
+function highlight(snippet: unknown): string {
+  return String(snippet ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replaceAll(OPEN, '<mark>')
+    .replaceAll(CLOSE, '</mark>');
+}
+
 export function execSearch(db: Database, q: string): SearchResult[] {
   const term = q.trim().split(/\s+/).filter(Boolean).map(w => `${w}*`).join(' ');
   if (!term) return [];
   const res = db.exec(
-    `SELECT snippet(docs_fts, '<mark>', '</mark>', '', 0, 10) AS title,
+    `SELECT snippet(docs_fts, '${OPEN}', '${CLOSE}', '', 0, 10) AS title,
             url,
-            snippet(docs_fts, '<mark>', '</mark>', '…', 1, 20) AS excerpt,
+            snippet(docs_fts, '${OPEN}', '${CLOSE}', '…', 1, 20) AS excerpt,
             matchinfo(docs_fts, 'pcx') AS info
      FROM docs_fts WHERE docs_fts MATCH ?`,
     [term],
@@ -67,7 +85,7 @@ export function execSearch(db: Database, q: string): SearchResult[] {
   if (!table) return [];
   return table.values
     .map(([title, url, excerpt, info]) => ({
-      result: { title, url, excerpt } as SearchResult,
+      result: { title: highlight(title), url: String(url), excerpt: highlight(excerpt) },
       rank: score(info as Uint8Array),
     }))
     .sort((a, b) => b.rank - a.rank)
