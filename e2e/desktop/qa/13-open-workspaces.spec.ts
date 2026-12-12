@@ -3,6 +3,7 @@
 // integrations beside them (GitHub's open pull requests, the user's own
 // first, a search across everyone's; Linear's task list from the fake
 // Linear), and opening several workspaces at once.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -458,3 +459,44 @@ for (const [state, key] of [
     await page.keyboard.press("Escape");
   });
 }
+
+test("open-workspaces: Create while lines check shows progress, then creates", async ({
+  page,
+}) => {
+  // A slow remote, so the fetch the check waits on stays on screen.
+  const { repo } = fixture();
+  const uploadpack = ["-C", repo, "config", "remote.origin.uploadpack"];
+  execFileSync("git", [...uploadpack, "sleep 3; git-upload-pack"]);
+  await home(page);
+  await page.getByRole("button", { name: "New workspace…" }).first().click();
+  await expect(
+    page.getByRole("heading", { name: "New workspace" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Workspaces", { exact: true })
+    .fill("Speed up workspace creation\nShow create progress");
+  // Pressed before the line's check lands: Create waits for it.
+  await page.getByRole("button", { name: "Create 2 workspaces" }).click();
+  const progress = page.getByRole("progressbar");
+  await expect(progress).toHaveAccessibleName("Creating 2 workspaces…");
+  await capture(page, {
+    name: "13-open-workspaces-create-progress",
+    title: "Create pressed while the line is still checking",
+    rest: false,
+    expectations: [
+      "The footer's left side shows 'Creating 2 workspaces…' over an empty thin grey track (nothing created yet)",
+      "The Workspaces textarea is disabled; the button reads 'Creating…'",
+    ],
+  });
+  await expect(page.getByRole("heading", { name: "New workspace" })).toBeHidden(
+    { timeout: 30_000 },
+  );
+  for (const name of ["Speed up workspace creation", "Show create progress"]) {
+    await expect(row(page, name)).toBeVisible({ timeout: 20_000 });
+  }
+  execFileSync("git", [
+    ...uploadpack.slice(0, -1),
+    "--unset",
+    "remote.origin.uploadpack",
+  ]);
+});
