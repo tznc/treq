@@ -12,48 +12,17 @@
 // installation" turned on, or every link fails with
 // github_authorization_required.
 
-import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { userHasPro } from "../_shared/billing/entitlement.ts";
 import { githubInstallationAccess } from "./github.ts";
 import { completeInstallation, installationLinkStore } from "./lib.ts";
+import { json } from "../_shared/http/json.ts";
+import { postOnly, requireUser, serviceClient } from "../_shared/http/request.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders, status: 204 });
-  }
-  if (req.method !== "POST") {
-    return json({ error: "Method not allowed" }, 405);
-  }
-
-  const authHeader = req.headers.get("authorization") ?? "";
-  const userToken = authHeader.replace(/^Bearer\s+/i, "");
-  if (!userToken) return json({ error: "Unauthorized" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseUser = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    { global: { headers: { Authorization: `Bearer ${userToken}` } } },
-  );
-  const {
-    data: { user },
-    error: authError,
-  } = await supabaseUser.auth.getUser();
-  if (authError || !user) return json({ error: "Unauthorized" }, 401);
+Deno.serve(postOnly(async (req) => {
+  const auth = await requireUser(req);
+  if (auth instanceof Response) return auth;
+  const { user } = auth;
 
   let body: unknown;
   try {
@@ -62,10 +31,7 @@ Deno.serve(async (req) => {
     return json({ error: "Invalid JSON" }, 400);
   }
 
-  const supabase = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  );
+  const supabase = serviceClient();
 
   try {
     const result = await completeInstallation(body, {
@@ -85,4 +51,4 @@ Deno.serve(async (req) => {
     );
     return json({ error: "Failed to complete installation" }, 500);
   }
-});
+}));
