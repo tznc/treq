@@ -187,28 +187,53 @@ pub async fn token_for(
     .fresh(repository, now)
     .map(String::from)
     .ok_or_else(|| format!("integration-proxy returned no token for {repository}"))?;
-  // The cache holds live tokens: only this user may read it.
-  if let Some(dir) = cache_path.parent() {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-  }
   let text = serde_json::to_string(&cache).map_err(|e| e.to_string())?;
   write_private(cache_path, &text)?;
   Ok(token)
 }
 
+/// The cache holds live tokens: it is written only into a directory this
+/// user owns and no one else can write, never through a link, and only into
+/// a file this user owns, readable by them alone.
 fn write_private(path: &Path, text: &str) -> Result<(), String> {
   use std::io::Write as _;
+  let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+  let dir = path.parent().ok_or_else(|| fail(&"no directory"))?;
   let mut options = std::fs::OpenOptions::new();
-  options.write(true).create(true).truncate(true);
+  options.write(true).create(true);
   #[cfg(unix)]
   {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    options.mode(0o600);
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+    std::fs::DirBuilder::new()
+      .recursive(true)
+      .mode(0o700)
+      .create(dir)
+      .map_err(|e| fail(&e))?;
+    let meta = std::fs::metadata(dir).map_err(|e| fail(&e))?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    if meta.uid() != me || meta.mode() & 0o022 != 0 {
+      return Err(fail(&"refusing a cache directory another user can write"));
+    }
+    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
   }
-  let mut file = options
-    .open(path)
-    .map_err(|e| format!("{}: {e}", path.display()))?;
-  file.write_all(text.as_bytes()).map_err(|e| e.to_string())
+  #[cfg(not(unix))]
+  std::fs::create_dir_all(dir).map_err(|e| fail(&e))?;
+  let mut file = options.open(path).map_err(|e| fail(&e))?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let meta = file.metadata().map_err(|e| fail(&e))?;
+    // SAFETY: as above.
+    if meta.uid() != unsafe { libc::geteuid() } {
+      return Err(fail(&"refusing a cache file another user owns"));
+    }
+    file
+      .set_permissions(std::fs::Permissions::from_mode(0o600))
+      .map_err(|e| fail(&e))?;
+  }
+  file.set_len(0).map_err(|e| fail(&e))?;
+  file.write_all(text.as_bytes()).map_err(|e| fail(&e))
 }
 
 /// The `owner/name` a git credential request (`protocol=…`, `host=…`,
@@ -390,6 +415,56 @@ mod tests {
       assert_eq!(token, "ghs_1");
     }
     assert!(cache_path.exists());
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn token_cache_is_private_and_never_written_through_a_link() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+      .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "tokens": [{ "repositories": ["tznc/treq"], "token": "ghs_1", "expires_at": "2027-01-01T01:00:00Z" }],
+        "errors": [],
+      })))
+      .mount(&server)
+      .await;
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("integration.json");
+    std::fs::write(
+      &config_path,
+      serde_json::json!({ "placement_id": PLACEMENT, "proxy_url": server.uri(), "secret": SECRET })
+        .to_string(),
+    )
+    .unwrap();
+    let client = reqwest::Client::new();
+    let now = 1_798_765_200 - 3_000;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+
+    let cache_path = dir.path().join("cache").join("github-tokens.json");
+    token_for(&client, &config_path, &cache_path, "tznc/treq", now)
+      .await
+      .unwrap();
+    assert_eq!(mode(cache_path.parent().unwrap()), 0o700);
+    assert_eq!(mode(&cache_path), 0o600);
+
+    // A link planted where the cache goes is not written through.
+    let victim = dir.path().join("victim");
+    std::fs::write(&victim, "keep").unwrap();
+    let linked = dir.path().join("linked").join("github-tokens.json");
+    std::fs::create_dir(linked.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&victim, &linked).unwrap();
+    let _ = token_for(&client, &config_path, &linked, "tznc/treq", now).await;
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+
+    // So is a cache directory others can write to.
+    let shared = dir.path().join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let in_shared = shared.join("github-tokens.json");
+    let _ = token_for(&client, &config_path, &in_shared, "tznc/treq", now).await;
+    assert!(!in_shared.exists(), "no cache in a shared directory");
   }
 
   #[test]

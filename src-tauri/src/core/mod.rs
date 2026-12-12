@@ -196,6 +196,22 @@ impl Drop for AppDataDirGuard {
   }
 }
 
+/// Creates `dir` and any missing parents for this user only (0700 on Unix),
+/// and tightens it when it already exists: it holds the database and logs.
+pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+    std::fs::DirBuilder::new()
+      .recursive(true)
+      .mode(0o700)
+      .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+  }
+  #[cfg(not(unix))]
+  std::fs::create_dir_all(dir)
+}
+
 /// The app data dir from `TREQ_APP_DATA_DIR`, or a test's per-thread override.
 pub(crate) fn app_data_dir() -> Option<PathBuf> {
   app_data_dir_with(|key| std::env::var(key).ok())
@@ -216,6 +232,22 @@ fn app_data_dir_with(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 mod tests {
   use super::resolve_app_db_path_with;
   use std::path::Path;
+
+  #[cfg(unix)]
+  #[test]
+  fn creates_private_dirs_and_tightens_existing_ones() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = tempfile::tempdir().unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let fresh = temp.path().join("a/b");
+    super::create_private_dir(&fresh).unwrap();
+    assert_eq!(mode(&fresh), 0o700);
+    let old = temp.path().join("old");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+    super::create_private_dir(&old).unwrap();
+    assert_eq!(mode(&old), 0o700);
+  }
 
   #[test]
   fn resolve_app_db_path_uses_app_data_dir() {

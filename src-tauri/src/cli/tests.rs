@@ -2226,3 +2226,23 @@ fn workspace_update_rejects_the_metadata_flag() {
   .unwrap_err();
   assert!(error.starts_with("invalid_arguments:"), "{error}");
 }
+
+#[test]
+fn github_token_cache_stays_out_of_shared_temp_dirs() {
+  let path = |vars: &[(&str, &str)]| {
+    let vars: Vec<(String, String)> = vars
+      .iter()
+      .map(|(k, v)| ((*k).into(), (*v).into()))
+      .collect();
+    super::github_cache_path(move |key| vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.into()))
+  };
+  assert_eq!(
+    path(&[("HOME", "/home/me")]).unwrap(),
+    Path::new("/home/me/.cache/treq/github-tokens.json")
+  );
+  assert_eq!(
+    path(&[("XDG_CACHE_HOME", "/c"), ("HOME", "/home/me")]).unwrap(),
+    Path::new("/c/treq/github-tokens.json")
+  );
+  assert!(path(&[]).is_err(), "no /tmp fallback");
+}

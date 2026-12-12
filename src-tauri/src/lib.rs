@@ -801,7 +801,7 @@ pub fn run() {
         .path()
         .app_data_dir()
         .map_err(|e| format!("Failed to get app data dir: {e}"))?;
-      std::fs::create_dir_all(&app_dir)
+      crate::core::create_private_dir(&app_dir)
         .map_err(|e| format!("Failed to create app data directory: {e}"))?;
       std::env::set_var("TREQ_APP_DATA_DIR", app_dir.to_string_lossy().to_string());
       let db_path = app_dir.join(crate::core::APP_DB_FILE_NAME);
