@@ -49,7 +49,12 @@ import {
   revokeClientKey,
   type ClientKeyRow,
 } from "../_shared/remote/client-key-store.ts";
-import { extractEd25519RawKey, parseOpenSshPublicKey, UnsupportedKeyError } from "../_shared/remote/ssh-keys.ts";
+import {
+  authorizedKeyLine,
+  extractEd25519RawKey,
+  parseOpenSshPublicKey,
+  UnsupportedKeyError,
+} from "../_shared/remote/ssh-keys.ts";
 import { caKeyMaterialFromEnv, issueEd25519UserCertificate, randomSerial } from "../_shared/remote/ssh-cert.ts";
 import { installAuthorizedKeyCommand, removeAuthorizedKeyCommand } from "../_shared/remote/ssh-vm-config.ts";
 import {
@@ -226,7 +231,8 @@ async function handleRegisterClientKey(
 
   const row = await insertClientKey(supabase, {
     ownerUserId,
-    publicKey: publicKeyLine,
+    // Rebuilt from the parsed key: the pasted line's comment is kept apart.
+    publicKey: authorizedKeyLine(parsed),
     algorithm: parsed.algorithm,
     fingerprintSha256: parsed.fingerprintSha256,
     comment: comment ?? parsed.comment,
@@ -473,7 +479,7 @@ async function handleAuthorizedKeyChange(
     const provider = getProvider(supabase, instance);
     const command =
       mode === "install"
-        ? installAuthorizedKeyCommand(key.public_key, key.fingerprint_sha256)
+        ? installAuthorizedKeyCommand(await parseOpenSshPublicKey(key.public_key))
         : removeAuthorizedKeyCommand(key.fingerprint_sha256);
     const result = await provider.execOnMachine(instance.provider_resource_id, command);
     if (result.exitCode !== 0) {
