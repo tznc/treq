@@ -844,6 +844,7 @@ pub fn run() {
       }
 
       let (dispatch_listener, dispatch_endpoint) = agent_dispatch::bind_ephemeral_listener()?;
+      let dispatch_token = agent_dispatch::issue_ipc_token(dispatch_listener.local_addr()?.port())?;
       let dispatch_instance_id = uuid::Uuid::new_v4().to_string();
       let dispatch_started_at = agent_dispatch::now_millis();
       let app_state = AppState::new(
@@ -891,7 +892,7 @@ pub fn run() {
       commands::cloud::start(app.handle());
       startup::mark("cloud");
       crate::core::agent_msg::service::start(app.state::<AppState>().dispatch_endpoint.clone());
-      start_agent_ipc_listener(app.handle().clone(), dispatch_listener);
+      start_agent_ipc_listener(app.handle().clone(), dispatch_listener, dispatch_token);
       start_instance_registry_heartbeat(app.handle().clone());
       crate::core::app_setup_script::spawn_run_if_needed(
         crate::core::app_setup_script::Trigger::Startup,

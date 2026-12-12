@@ -1,8 +1,8 @@
 use crate::result_ext::ResultExt;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::Path;
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -157,9 +157,7 @@ pub fn send_dispatch_request(
   connect_timeout: Duration,
   io_timeout: Duration,
 ) -> Result<AgentDispatchResponse, String> {
-  let addr = endpoint
-    .parse()
-    .map_err(|e| format!("invalid endpoint '{}': {}", endpoint, e))?;
+  let addr = loopback_endpoint(endpoint)?;
   let mut stream = TcpStream::connect_timeout(&addr, connect_timeout)
     .map_err(|e| format!("failed to connect to endpoint {}: {}", endpoint, e))?;
 
@@ -170,8 +168,7 @@ pub fn send_dispatch_request(
     .set_write_timeout(Some(io_timeout))
     .map_err(|e| format!("failed to set write timeout: {}", e))?;
 
-  let payload = serde_json::to_vec(request)
-    .map_err(|e| format!("failed to serialize dispatch request: {}", e))?;
+  let payload = ipc_payload(&addr, request)?;
   stream
     .write_all(&payload)
     .map_err(|e| format!("failed to send dispatch request: {}", e))?;
@@ -210,8 +207,14 @@ const IPC_MAX_CONNECTIONS: usize = 64;
 /// Answers each connection to `listener` on its own thread with what
 /// `answer` returns for the request it sent. A request must arrive within
 /// [`IPC_READ_TIMEOUT`] and hold at most [`IPC_MAX_PAYLOAD`] bytes, so a
-/// slow or idle client holds up only its own connection.
-pub fn serve(listener: TcpListener, answer: impl Fn(&str) -> String + Send + Sync + 'static) {
+/// slow or idle client holds up only its own connection, and its first line
+/// must be `token` ([`issue_ipc_token`]).
+pub fn serve(
+  listener: TcpListener,
+  token: String,
+  answer: impl Fn(&str) -> String + Send + Sync + 'static,
+) {
+  let token: Arc<str> = token.into();
   let answer = Arc::new(answer);
   let active = Arc::new(AtomicUsize::new(0));
   for stream in listener.incoming() {
@@ -223,12 +226,12 @@ pub fn serve(listener: TcpListener, answer: impl Fn(&str) -> String + Send + Syn
       continue;
     }
     let slot = Slot(active.clone());
-    let answer = answer.clone();
+    let (token, answer) = (token.clone(), answer.clone());
     std::thread::Builder::new()
       .name("treq-ipc".into())
       .spawn(move || {
         let _slot = slot;
-        answer_connection(stream, answer.as_ref());
+        answer_connection(stream, &token, answer.as_ref());
       })
       .warn_on_err("start an ipc connection thread");
   }
@@ -243,9 +246,14 @@ impl Drop for Slot {
   }
 }
 
-fn answer_connection(mut stream: TcpStream, answer: &dyn Fn(&str) -> String) {
+fn answer_connection(mut stream: TcpStream, token: &str, answer: &dyn Fn(&str) -> String) {
   let reply = match read_request(&mut stream) {
-    Ok(payload) => answer(&payload),
+    Ok(payload) => match authorized(&payload, token) {
+      Some(request) => answer(request),
+      None => {
+        error_json("unauthorized: the request lacks this treq instance's token (~/.treq/ipc)")
+      }
+    },
     Err(reason) => error_json(reason),
   };
   stream
@@ -275,6 +283,109 @@ fn read_request(stream: &mut TcpStream) -> Result<String, &'static str> {
     }
   }
   String::from_utf8(payload).map_err(|_| "invalid request payload")
+}
+
+/// The request after the payload's first line, when that line is `token`.
+fn authorized<'a>(payload: &'a str, token: &str) -> Option<&'a str> {
+  let (given, request) = payload.split_once('\n')?;
+  let (given, token) = (given.as_bytes(), token.as_bytes());
+  // Compares every byte whatever the first difference, so timing tells nothing.
+  let same = given.len() == token.len()
+    && given
+      .iter()
+      .zip(token)
+      .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+      == 0;
+  (same && !token.is_empty()).then_some(request)
+}
+
+/// Where each running instance keeps its IPC token, in a file named for its
+/// port: `~/.treq/ipc`, readable by its owner only.
+pub fn ipc_token_dir() -> Option<PathBuf> {
+  #[cfg(test)]
+  if let Some(dir) = TEST_IPC_TOKEN_DIR.with(|dir| dir.borrow().clone()) {
+    return Some(dir);
+  }
+  let keys = if cfg!(windows) {
+    ["USERPROFILE", "HOME"]
+  } else {
+    ["HOME", "USERPROFILE"]
+  };
+  let home = keys
+    .into_iter()
+    .find_map(|key| std::env::var_os(key).filter(|home| !home.is_empty()))?;
+  Some(PathBuf::from(home).join(".treq").join("ipc"))
+}
+
+#[cfg(test)]
+thread_local! {
+  /// This test thread's [`ipc_token_dir`].
+  static TEST_IPC_TOKEN_DIR: std::cell::RefCell<Option<PathBuf>> =
+    const { std::cell::RefCell::new(None) };
+}
+
+/// A fresh random token for the IPC listener on `port`, written to
+/// [`ipc_token_dir`] for the CLI to read. When it cannot be written the app
+/// still runs, but the CLI cannot reach it.
+pub fn issue_ipc_token(port: u16) -> Result<String, String> {
+  let mut bytes = [0u8; 32];
+  getrandom::fill(&mut bytes).map_err(|e| format!("failed to source randomness: {e}"))?;
+  let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+  match ipc_token_dir() {
+    Some(dir) => write_ipc_token(&dir, port, &token).warn_on_err("write the ipc token"),
+    None => log::warn!("HOME is not set, so the treq CLI cannot reach this instance"),
+  }
+  Ok(token)
+}
+
+fn write_ipc_token(dir: &Path, port: u16, token: &str) -> Result<(), String> {
+  let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+  std::fs::create_dir_all(dir).map_err(|e| failed(dir, e))?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+      .map_err(|e| failed(dir, e))?;
+  }
+  // A new owner-only file renamed into place, never written through a link.
+  let temp = dir.join(format!("{port}.{}.tmp", std::process::id()));
+  std::fs::remove_file(&temp).best_effort();
+  let mut options = std::fs::OpenOptions::new();
+  options.write(true).create_new(true);
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  options
+    .open(&temp)
+    .and_then(|mut file| file.write_all(token.as_bytes()))
+    .and_then(|()| std::fs::rename(&temp, dir.join(port.to_string())))
+    .map_err(|e| failed(&temp, e))
+}
+
+/// `request` as the IPC listener at `addr` takes it: that instance's token
+/// on the first line, then the request's JSON. Without a token file the
+/// line is empty, and the instance refuses the request.
+pub fn ipc_payload<T: Serialize>(addr: &SocketAddr, request: &T) -> Result<Vec<u8>, String> {
+  let token = ipc_token_dir()
+    .and_then(|dir| std::fs::read_to_string(dir.join(addr.port().to_string())).ok())
+    .unwrap_or_default();
+  let mut payload = format!("{}\n", token.trim()).into_bytes();
+  serde_json::to_writer(&mut payload, request)
+    .map_err(|e| format!("failed to serialize request: {e}"))?;
+  Ok(payload)
+}
+
+/// Parses an IPC endpoint read from an instance registry. Only loopback
+/// addresses: a registry row must never send a request off this machine.
+pub fn loopback_endpoint(endpoint: &str) -> Result<SocketAddr, String> {
+  let addr: SocketAddr = endpoint
+    .parse()
+    .map_err(|e| format!("invalid endpoint '{endpoint}': {e}"))?;
+  if !addr.ip().is_loopback() {
+    return Err(format!(
+      "endpoint '{endpoint}' is not on this machine; a treq instance listens on loopback only"
+    ));
+  }
+  Ok(addr)
 }
 
 fn error_json(reason: &str) -> String {
@@ -417,6 +528,8 @@ mod tests {
     assert_eq!(instances[0].instance_id, "alive");
   }
 
+  const TOKEN: &str = "0123abcd";
+
   /// Serves `listener` with an answer that echoes the request, counting
   /// the requests it answered.
   fn echo_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
@@ -424,7 +537,7 @@ mod tests {
     let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = answered.clone();
     std::thread::spawn(move || {
-      serve(listener, move |payload| {
+      serve(listener, TOKEN.into(), move |payload| {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         format!("echo:{payload}")
       })
@@ -446,7 +559,49 @@ mod tests {
   fn an_idle_connection_does_not_block_the_next_client() {
     let (endpoint, _) = echo_server();
     let _idle = TcpStream::connect(&endpoint).unwrap();
-    assert_eq!(exchange(&endpoint, b"hi").unwrap(), "echo:hi");
+    assert_eq!(exchange(&endpoint, b"0123abcd\nhi").unwrap(), "echo:hi");
+  }
+
+  #[test]
+  fn a_request_without_the_instance_token_is_refused() {
+    let (endpoint, answered) = echo_server();
+    for payload in [&b"{}"[..], b"\n{}", b"0123abce\n{}", b"0123abc\n{}"] {
+      let answer = exchange(&endpoint, payload).unwrap();
+      assert!(answer.contains("unauthorized"), "{answer}");
+    }
+    assert_eq!(answered.load(std::sync::atomic::Ordering::SeqCst), 0);
+  }
+
+  #[test]
+  fn the_issued_token_is_owner_only_and_leads_each_payload() {
+    let dir = tempfile::TempDir::new().unwrap();
+    TEST_IPC_TOKEN_DIR.with(|test| *test.borrow_mut() = Some(dir.path().to_path_buf()));
+    let token = issue_ipc_token(4242).unwrap();
+    let addr = "127.0.0.1:4242".parse().unwrap();
+    let payload = ipc_payload(&addr, &serde_json::json!({ "op": "list" })).unwrap();
+    TEST_IPC_TOKEN_DIR.with(|test| *test.borrow_mut() = None);
+
+    assert_eq!(token.len(), 64);
+    assert_eq!(
+      String::from_utf8(payload).unwrap(),
+      format!("{token}\n{{\"op\":\"list\"}}")
+    );
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt;
+      let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+      assert_eq!(mode(&dir.path().join("4242")), 0o600);
+      assert_eq!(mode(dir.path()), 0o700);
+    }
+  }
+
+  #[test]
+  fn registry_endpoints_must_be_on_this_machine() {
+    loopback_endpoint("127.0.0.1:4242").unwrap();
+    loopback_endpoint("[::1]:4242").unwrap();
+    for endpoint in ["10.0.0.7:443", "93.184.216.34:443", "[2001:db8::1]:443"] {
+      loopback_endpoint(endpoint).unwrap_err();
+    }
   }
 
   #[test]
