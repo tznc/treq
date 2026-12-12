@@ -102,6 +102,7 @@ fn sidebar() -> impl Strategy<Value = SidebarAction> {
       .prop_map(|(id, shift, toggle)| SidebarAction::SelectWorkspace { id, shift, toggle }),
     (id(), any::<bool>())
       .prop_map(|(id, descendants)| SidebarAction::SelectStack { id, descendants }),
+    Just(SidebarAction::SelectAll),
     Just(SidebarAction::ClearSelection),
     Just(SidebarAction::OpenSettings),
     Just(SidebarAction::OpenCommandPalette),

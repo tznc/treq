@@ -513,7 +513,7 @@ impl Shell {
       Some(sidebar) => sidebar.update(cx, |sidebar, cx| sidebar.set_snapshot(snapshot, cx)),
       None => {
         let sink = action_sink(self.app.clone(), self.label.to_string());
-        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink).watch_terminals(cx)));
+        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink, cx).watch_terminals(cx)));
       }
     }
   }

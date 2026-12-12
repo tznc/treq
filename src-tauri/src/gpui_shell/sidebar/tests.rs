@@ -144,7 +144,7 @@ impl Harness {
       Rc::new(move |action, _| sent.borrow_mut().push(action))
     };
     let (sidebar, cx) =
-      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink).watch_terminals(cx));
+      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink, cx).watch_terminals(cx));
     let cx = cx.clone();
     Self { cx, sidebar, sent }
   }
@@ -458,6 +458,20 @@ fn double_click_selects_the_stack(cx: &mut TestAppContext) {
         descendants: true
       },
     ]
+  );
+}
+
+#[gpui::test]
+fn cmd_a_selects_all_once_a_row_focuses_the_sidebar(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  h.cx.simulate_keystrokes("secondary-a");
+  assert_eq!(h.sent(), vec![], "the sidebar has no focus yet");
+  let at = h.bounds("workspace-7").expect("drawn").center();
+  h.press(at, MouseButton::Left, Modifiers::none(), 1);
+  h.cx.simulate_keystrokes("secondary-a a secondary-shift-a");
+  assert_eq!(
+    h.sent(),
+    vec![select(7, false, false), SidebarAction::SelectAll]
   );
 }
 
