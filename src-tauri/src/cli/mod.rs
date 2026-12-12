@@ -1386,9 +1386,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
   use std::io::{Read, Write};
   use std::net::{Shutdown, TcpStream};
 
-  let addr = endpoint
-    .parse()
-    .map_err(|e| format!("invalid endpoint '{}': {}", endpoint, e))?;
+  let addr = agent_dispatch::loopback_endpoint(endpoint)?;
   let mut stream = TcpStream::connect_timeout(&addr, connect_timeout)
     .map_err(|e| format!("failed to connect to endpoint {}: {}", endpoint, e))?;
 
@@ -1399,8 +1397,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
     .set_write_timeout(Some(io_timeout))
     .map_err(|e| format!("failed to set write timeout: {}", e))?;
 
-  let payload = serde_json::to_vec(request)
-    .map_err(|e| format!("failed to serialize dispatch request: {}", e))?;
+  let payload = agent_dispatch::ipc_payload(&addr, request)?;
   stream
     .write_all(&payload)
     .map_err(|e| format!("failed to send dispatch request: {}", e))?;

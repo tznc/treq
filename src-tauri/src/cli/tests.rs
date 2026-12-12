@@ -396,6 +396,7 @@ fn dispatch_agent_request_selects_matching_instance_and_handles_ack() {
     let (mut stream, _) = listener.accept().expect("accept");
     let mut payload = String::new();
     stream.read_to_string(&mut payload).expect("read");
+    let (_token, payload) = payload.split_once('\n').expect("token line");
     let request: agent_dispatch::AgentDispatchRequest =
       serde_json::from_str(payload.trim()).expect("json");
     assert_eq!(request.branch, "feat/x");
@@ -1859,7 +1860,8 @@ mod notify {
       stream.read_to_string(&mut payload).expect("read");
       let reply = serde_json::to_string(&response).expect("serialize");
       stream.write_all(reply.as_bytes()).expect("write");
-      serde_json::from_str::<serde_json::Value>(&payload).expect("json")
+      let (_token, payload) = payload.split_once('\n').expect("token line");
+      serde_json::from_str::<serde_json::Value>(payload).expect("json")
     });
     super::seed_registry(
       vec![RegisteredInstance {

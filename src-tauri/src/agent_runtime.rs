@@ -219,9 +219,13 @@ pub(crate) fn route_notify_dispatch_request(
   }
 }
 
-pub(crate) fn start_agent_ipc_listener(app: AppHandle, listener: std::net::TcpListener) {
+pub(crate) fn start_agent_ipc_listener(
+  app: AppHandle,
+  listener: std::net::TcpListener,
+  token: String,
+) {
   std::thread::spawn(move || {
-    agent_dispatch::serve(listener, move |payload| answer_ipc(&app, payload))
+    agent_dispatch::serve(listener, token, move |payload| answer_ipc(&app, payload))
   });
 }
 

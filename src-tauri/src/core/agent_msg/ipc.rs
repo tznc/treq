@@ -11,17 +11,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// `Ok` with the response's data, `Err` with its reason or the IO error.
 pub fn call(endpoint: &str, request: &Request, io_timeout: Duration) -> Result<Value, String> {
-  let addr = endpoint
-    .parse()
-    .map_err(|e| format!("invalid endpoint '{endpoint}': {e}"))?;
+  let addr = crate::agent_dispatch::loopback_endpoint(endpoint)?;
   let mut stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
     .map_err(|e| format!("treq instance at {endpoint} is not reachable: {e}"))?;
   stream
     .set_read_timeout(Some(io_timeout))
     .and_then(|()| stream.set_write_timeout(Some(io_timeout)))
     .map_err(|e| format!("failed to set ipc timeout: {e}"))?;
-  let payload =
-    serde_json::to_vec(request).map_err(|e| format!("failed to encode request: {e}"))?;
+  let payload = crate::agent_dispatch::ipc_payload(&addr, request)?;
   stream
     .write_all(&payload)
     .and_then(|()| stream.shutdown(Shutdown::Write))
@@ -52,7 +49,8 @@ mod tests {
       let mut payload = String::new();
       stream.read_to_string(&mut payload).unwrap();
       stream.write_all(answer.as_bytes()).unwrap();
-      payload
+      let (_token, request) = payload.split_once('\n').unwrap();
+      request.to_string()
     });
     (endpoint, handle)
   }
