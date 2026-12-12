@@ -259,9 +259,9 @@ pub fn align(a: &[String], b: &[String], opts: &AlignOptions) -> Vec<Region> {
         }
       }
     }
-    // `min_lines` edited lines score 2 each: anything lower is noise, and
-    // stopping here saves a pass per stray matching line.
-    if best.0 < 2 * opts.min_lines.max(1) as i32 {
+    // Below one meaningful matching line is noise. Short regions still count:
+    // `join` may chain them into a long one before `min_lines` applies.
+    if best.0 < 4 {
       break;
     }
     let (_, mut i, mut j) = best;
@@ -289,16 +289,37 @@ pub fn align(a: &[String], b: &[String], opts: &AlignOptions) -> Vec<Region> {
     };
     region.a.clone().for_each(|i| used_a[i] = true);
     region.b.clone().for_each(|j| used_b[j] = true);
-    let meaningful = region
-      .pairs
-      .iter()
-      .filter(|p| !is_trivial(&na[p.0]))
-      .count();
-    if meaningful >= opts.min_lines {
-      regions.push(region);
-    }
+    regions.push(region);
   }
-  regions
+  let meaningful = |r: &Region| r.pairs.iter().filter(|p| !is_trivial(&na[p.0])).count();
+  let mut joined = join(regions);
+  joined.retain(|r| meaningful(r) >= opts.min_lines);
+  joined.sort_by_key(|r| std::cmp::Reverse(r.pairs.len()));
+  joined
+}
+
+/// Most lines inserted or removed inside a block that still reads as one.
+const MAX_GAP: usize = 8;
+
+/// Joins regions that follow one another on both sides with small gaps
+/// between: local alignment stops where a run of inserted lines costs more
+/// than the lines after it bring back.
+fn join(mut regions: Vec<Region>) -> Vec<Region> {
+  regions.sort_by_key(|r| r.a.start);
+  let mut out: Vec<Region> = Vec::new();
+  for r in regions {
+    if let Some(prev) = out.last_mut() {
+      let follows = r.a.start >= prev.a.end && r.b.start >= prev.b.end;
+      if follows && r.a.start - prev.a.end <= MAX_GAP && r.b.start - prev.b.end <= MAX_GAP {
+        prev.a.end = r.a.end;
+        prev.b.end = r.b.end;
+        prev.pairs.extend(r.pairs);
+        continue;
+      }
+    }
+    out.push(r);
+  }
+  out
 }
 
 #[cfg(test)]
@@ -333,6 +354,19 @@ mod tests {
     assert_eq!(regions[0].same(), 4);
     assert_eq!(regions[0].edited(), 1);
     assert_eq!(regions[0].b, 0..6);
+  }
+
+  #[test]
+  fn align_spans_a_block_of_inserted_lines() {
+    let body = "fn matches(pr: &Pr) -> bool {\n  let a = pr.author();\n  let b = pr.base();\n  let c = pr.title();\n  let q = query();\n  q.is_empty() || c.contains(q)\n}";
+    let a = lines(body);
+    let inserted = body.replace(
+      "  let q = query();",
+      "  if let Some(h) = head {\n    if pr.head != h {\n      return false;\n    }\n  }\n  let q = query();",
+    );
+    let regions = align(&a, &lines(&inserted), &AlignOptions::default());
+    assert_eq!(regions.len(), 1);
+    assert_eq!((regions[0].a.clone(), regions[0].b.clone()), (0..7, 0..12));
   }
 
   #[test]
