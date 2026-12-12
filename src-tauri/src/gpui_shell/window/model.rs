@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::{
   data::Data,
   remote::{Remote, RemoteEffect},
+  tree,
 };
 use crate::{
   gpui_shell::{confirm::Question, native::ToastTone},
@@ -776,6 +777,25 @@ impl Model {
     self.multi.clear();
     let workspace = rows[index].clone();
     self.select_workspace(Some(&workspace), data);
+  }
+
+  /// Cmd+A in the sidebar: the open workspace's stack, or the whole list
+  /// once that is selected or the workspace stands alone.
+  pub fn select_all(&mut self, rows: &[Workspace]) {
+    let open = self
+      .selected
+      .and_then(|id| rows.iter().find(|w| w.id == id));
+    let stack: BTreeSet<i64> = open
+      .map(|w| tree::entire_stack(rows, &w.branch_name))
+      .unwrap_or_default()
+      .iter()
+      .map(|w| w.id)
+      .collect();
+    let all: BTreeSet<i64> = rows.iter().map(|w| w.id).collect();
+    let grows = |set: &BTreeSet<i64>| set.len() > 1 && !set.is_subset(&self.multi);
+    if let Some(next) = [stack, all].into_iter().find(grows) {
+      self.multi = next;
+    }
   }
 
   /// A click on the home row or the list: drops the multi-selection.

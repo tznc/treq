@@ -179,6 +179,11 @@ impl Model {
         }
         done()
       }
+      SidebarAction::SelectAll => {
+        let rows = sidebar::visible(data, &repo);
+        self.select_all(&rows);
+        done()
+      }
       SidebarAction::ClearSelection => {
         if !self.multi.is_empty() {
           self.clear_multi();
@@ -1324,6 +1329,45 @@ mod tests {
       &data,
     );
     assert_eq!(model.selected, None);
+  }
+
+  fn multi(model: &Model) -> Vec<i64> {
+    model.multi.iter().copied().collect()
+  }
+
+  #[test]
+  fn select_all_grows_from_the_stack_to_the_repository() {
+    let (mut model, data) = (model(), data());
+    let open = SidebarAction::SelectWorkspace {
+      id: 2,
+      shift: false,
+      toggle: false,
+    };
+    model.sidebar_action(&open, &data);
+    model.sidebar_action(&SidebarAction::SelectAll, &data);
+    assert_eq!(multi(&model), [1, 2, 3], "the open workspace's stack first");
+    model.sidebar_action(&SidebarAction::SelectAll, &data);
+    assert_eq!(multi(&model), [1, 2, 3, 4], "then the whole repository");
+  }
+
+  #[test]
+  fn select_all_off_a_stack_takes_the_repository() {
+    let (mut model, data) = (model(), data());
+    let open = SidebarAction::SelectWorkspace {
+      id: 4,
+      shift: false,
+      toggle: false,
+    };
+    model.sidebar_action(&open, &data);
+    model.sidebar_action(&SidebarAction::SelectAll, &data);
+    assert_eq!(multi(&model), [1, 2, 3, 4]);
+  }
+
+  #[test]
+  fn select_all_from_the_home_row_takes_the_repository() {
+    let (mut model, data) = (model(), data());
+    model.sidebar_action(&SidebarAction::SelectAll, &data);
+    assert_eq!(multi(&model), [1, 2, 3, 4]);
   }
 
   #[test]
