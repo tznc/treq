@@ -18,7 +18,6 @@ on:
     paths:
       - "src-tauri/**"
       - "crates/**"
-      - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/warm-caches.yml"
@@ -58,28 +57,11 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Use mold linker
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
-
-      # A stale runner apt index 404s on a cache miss, and the action still
-      # saves the empty result under the key. Bump `version` to replace it.
-      - name: refresh apt index
-        run: sudo apt-get update
-      # packages and version match ci.yml's test-rust and test-desktop-e2e
-      # steps exactly: they make the cache key, so a mismatch has every PR
-      # miss and save its own copy.
-      - name: install dependencies (ubuntu only)
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      # The same packages and cache entries as ci.yml's test-rust and
+      # test-desktop-e2e, so PRs restore what this saves.
+      - uses: ./.github/actions/setup-gpui-linux
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev mesa-vulkan-drivers
-          version: webkit-4.1-gpui-5
-          execute_install_scripts: true
-      - name: install e2e dependencies
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
-          version: webkit-4.1-gpui-e2e-5
-          execute_install_scripts: true
+          e2e: "true"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -125,51 +107,7 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Resolve jj release tag
-        id: jj
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(curl -fsSL \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/jj-vcs/jj/releases/latest | jq -r .tag_name)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Restore jj CLI cache
-        id: jj-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: .ci-bin
-          key: jj-${{ runner.os }}-${{ runner.arch }}-${{ steps.jj.outputs.tag }}
-
-      - name: Install jj CLI
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JJ_TAG: ${{ steps.jj.outputs.tag }}
-        run: |
-          set -euo pipefail
-          mkdir -p .ci-bin
-          tmp=$(mktemp -d)
-          curl -fsSL \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -L "https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/jj-${JJ_TAG}-aarch64-apple-darwin.tar.gz" \
-            | tar -xz -C "$tmp"
-          jj_bin=$(find "$tmp" -type f -name jj | head -n 1)
-          test -n "$jj_bin"
-          install -m 755 "$jj_bin" .ci-bin/jj
-
-      - name: Save jj CLI cache
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: .ci-bin
-          key: ${{ steps.jj-cache.outputs.cache-primary-key }}
-
-      - name: Add jj to PATH
-        run: echo "$GITHUB_WORKSPACE/.ci-bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-jj
 
       # Save the build even when a test fails, so the next run starts warm.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

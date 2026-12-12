@@ -207,21 +207,11 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Use mold linker
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
-
-      # test-rust's packages, plus Xvfb and Mesa's software Vulkan
-      # (lavapipe), which GPUI renders with on a runner without a GPU, and
-      # xdotool, which presses keys through X for the text shortcut tests.
-      # A stale runner apt index resolves versions the mirror no longer has (404s).
-      - name: refresh apt index
-        run: sudo apt-get update
-      - name: install dependencies (ubuntu only)
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      # test-rust's packages, plus Xvfb, lavapipe and xdotool for the GPUI e2e run.
+      - uses: ./.github/actions/setup-gpui-linux
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
-          version: webkit-4.1-gpui-e2e-5
-          execute_install_scripts: true
+          base: "false"
+          e2e: "true"
 
       # Reads test-rust's cache (warm-caches.yml saves it on main); the
       # dependencies build the same, only treq itself differs.
@@ -325,96 +315,9 @@ jobs:
         with:
           tool: cargo-nextest
 
-      # mold links the large test binaries several times faster than ld.
-      - name: Use mold linker
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+      - uses: ./.github/actions/setup-gpui-linux
 
-      # Cold apt install of WebKit/GTK is ~30–60s per job; restore from Actions
-      # cache on subsequent runs. execute_install_scripts is required so dpkg
-      # postinst (ldconfig, alternatives) still runs on restore.
-      # A stale runner apt index resolves versions the mirror no longer has (404s).
-      - name: refresh apt index
-        run: sudo apt-get update
-      - name: install dependencies (ubuntu only)
-        # Tauri links WebKit/GTK; GPUI needs the X11/Wayland/Vulkan libraries.
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev mesa-vulkan-drivers
-          version: webkit-4.1-gpui-5
-          execute_install_scripts: true
-
-      # Runners already ship git + gh. Only jj needs installing; cache the
-      # release binary (macOS brew of git/jj/gh was ~40s every run).
-      - name: Resolve jj release tag
-        id: jj
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(curl -fsSL \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/jj-vcs/jj/releases/latest | jq -r .tag_name)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Restore jj CLI cache
-        id: jj-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: .ci-bin
-          key: jj-${{ runner.os }}-${{ runner.arch }}-${{ steps.jj.outputs.tag }}
-
-      - name: Install jj CLI
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JJ_TAG: ${{ steps.jj.outputs.tag }}
-        run: |
-          set -euo pipefail
-          mkdir -p .ci-bin
-          case "${{ runner.os }}-${{ runner.arch }}" in
-            Linux-X64)   target=x86_64-unknown-linux-musl ;;
-            macOS-ARM64) target=aarch64-apple-darwin ;;
-            macOS-X64)   target=x86_64-apple-darwin ;;
-            Windows-X64) target=x86_64-pc-windows-msvc ;;
-            *)
-              echo "unsupported runner: ${{ runner.os }}-${{ runner.arch }}"
-              exit 1
-              ;;
-          esac
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            asset="jj-${JJ_TAG}-${target}.zip"
-            tmp=$(mktemp -d)
-            curl -fsSL \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              -L "https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/${asset}" \
-              -o "$tmp/jj.zip"
-            unzip -q "$tmp/jj.zip" -d "$tmp"
-            jj_bin=$(find "$tmp" -type f -name jj.exe | head -n 1)
-            test -n "$jj_bin"
-            install -m 755 "$jj_bin" .ci-bin/jj.exe
-          else
-            asset="jj-${JJ_TAG}-${target}.tar.gz"
-            tmp=$(mktemp -d)
-            curl -fsSL \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              -L "https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/${asset}" \
-              | tar -xz -C "$tmp"
-            # tarball may nest the binary; find it
-            jj_bin=$(find "$tmp" -type f -name jj | head -n 1)
-            test -n "$jj_bin"
-            install -m 755 "$jj_bin" .ci-bin/jj
-          fi
-
-      - name: Save jj CLI cache
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: .ci-bin
-          key: ${{ steps.jj-cache.outputs.cache-primary-key }}
-
-      - name: Add jj to PATH
-        run: echo "$GITHUB_WORKSPACE/.ci-bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-jj
 
       - name: Verify tool versions
         run: |
