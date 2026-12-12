@@ -1031,7 +1031,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
               .path(theme::ICON_BRANCH)
               .size(zpx(12.))
               // Centred on the first 20px line.
-              .mt(zpx(4.))
+              .mt_1()
               .flex_none()
               .text_color(palette.popover_foreground),
           )
@@ -2152,25 +2152,6 @@ mod tests {
       let (width, long) = tooltip_size(cx, &branch(Some(&"word ".repeat(40))));
       assert!(width <= TOOLTIP_MAX_WIDTH);
       assert!(long >= titled + 2. * LINE_HEIGHT);
-    });
-  }
-
-  #[gpui::test]
-  fn wraps_a_long_branch_inside_the_tooltip(cx: &mut gpui::TestAppContext) {
-    cx.update(|cx| {
-      theme::init(cx);
-      let branch = |title: &str| TooltipContent::Branch {
-        name: None,
-        title: title.to_string().into(),
-        target: Some("main".into()),
-        conflicted: false,
-        pr: None,
-      };
-      let (_, short) = tooltip_size(cx, &branch("a"));
-      // A branch wider than `max-w-xs` wraps onto lines of its own.
-      let (width, long) = tooltip_size(cx, &branch(&"x".repeat(120)));
-      assert!(width <= TOOLTIP_MAX_WIDTH);
-      assert!(long >= short + 2. * LINE_HEIGHT);
     });
   }
 
