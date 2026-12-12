@@ -128,7 +128,10 @@ fn push_refuses_conflicted_commit() {
 
   let err = treq_lib::core::push_workspace_to_remote(&repo.repo_path, Some(workspace.id))
     .expect_err("push of a conflicted commit must fail");
-  assert!(err.contains("conflict"), "unexpected error: {err}");
+  assert!(
+    treq_lib::jj::is_conflicted_commit_push_refusal(&err),
+    "unexpected error: {err}"
+  );
 
   let remote_path = repo.remote_path();
   let remote_refs = TestRepo::run_git(
@@ -143,6 +146,72 @@ fn push_refuses_conflicted_commit() {
 }
 
 #[test]
+fn push_materializing_conflicts_pushes_git_markers() {
+  let repo = TestRepo::with_remote().expect("Failed to create test repo with remote");
+  let workspace = repo
+    .create_workspace_with_commit("feat/push-markers", "conflict.txt", "workspace\n", None)
+    .expect("create workspace with commit");
+  let ws_dir = repo.workspace_full_path(&workspace);
+
+  repo
+    .create_file("conflict.txt", "main\n")
+    .expect("write main conflict.txt");
+  treq_lib::jj::jj_commit(&repo.repo_path, "main commit").expect("commit main");
+  let rebase = treq_lib::jj::jj_rebase_workspace_bookmark_onto(
+    &ws_dir,
+    &workspace.branch_name,
+    repo.default_branch(),
+  )
+  .expect("rebase");
+  assert!(rebase.success, "rebase failed: {}", rebase.message);
+
+  treq_lib::core::push_workspace_to_remote_materializing_conflicts(
+    &repo.repo_path,
+    Some(workspace.id),
+  )
+  .expect("push with materialized conflicts");
+
+  let remote_path = repo.remote_path();
+  let remote_path_str = remote_path.to_str().expect("utf-8 path");
+  let remote_file = TestRepo::run_git(
+    remote_path_str,
+    &[
+      "show",
+      &format!("refs/heads/{}:conflict.txt", workspace.branch_name),
+    ],
+  )
+  .expect("read conflict.txt on remote");
+  assert!(
+    remote_file.contains("<<<<<<<") && remote_file.contains(">>>>>>>"),
+    "expected git conflict markers on the remote, got:\n{remote_file}"
+  );
+  let remote_tree = TestRepo::run_git(
+    remote_path_str,
+    &[
+      "ls-tree",
+      "-r",
+      "--name-only",
+      &format!("refs/heads/{}", workspace.branch_name),
+    ],
+  )
+  .expect("list remote tree");
+  assert!(
+    !remote_tree.contains(".jjconflict"),
+    "jj conflict layout reached the remote:\n{remote_tree}"
+  );
+
+  let conflicted = TestRepo::run_jj_cli(
+    &ws_dir,
+    &["log", "-r", "conflicts()", "--no-graph", "-T", "commit_id"],
+  )
+  .expect("list conflicted commits");
+  assert!(
+    conflicted.trim().is_empty(),
+    "local commits should be git-native after the push, still conflicted: {conflicted}"
+  );
+}
+
+#[test]
 fn push_home_repo_refuses_detached_head() {
   let repo = TestRepo::with_remote().expect("Failed to create test repo with remote");
   TestRepo::run_git(&repo.repo_path, &["checkout", "--detach"]).expect("detach HEAD");
@@ -150,4 +219,42 @@ fn push_home_repo_refuses_detached_head() {
   let err = treq_lib::core::push_workspace_to_remote(&repo.repo_path, None)
     .expect_err("push with detached HEAD must fail");
   assert!(err.contains("not on a branch"), "unexpected error: {err}");
+}
+
+#[test]
+fn push_materializing_conflicts_refuses_binary_conflicts() {
+  let repo = TestRepo::with_remote().expect("Failed to create test repo with remote");
+  let workspace = repo
+    .create_workspace_with_commit("feat/push-binary", "blob.bin", "work\0space\n", None)
+    .expect("create workspace with commit");
+  let ws_dir = repo.workspace_full_path(&workspace);
+
+  repo
+    .create_file("blob.bin", "ma\0in\n")
+    .expect("write main blob.bin");
+  treq_lib::jj::jj_commit(&repo.repo_path, "main commit").expect("commit main");
+  let rebase = treq_lib::jj::jj_rebase_workspace_bookmark_onto(
+    &ws_dir,
+    &workspace.branch_name,
+    repo.default_branch(),
+  )
+  .expect("rebase");
+  assert!(rebase.success, "rebase failed: {}", rebase.message);
+
+  let err = treq_lib::core::push_workspace_to_remote_materializing_conflicts(
+    &repo.repo_path,
+    Some(workspace.id),
+  )
+  .expect_err("a binary conflict has no Git form");
+  assert!(err.contains("blob.bin"), "unexpected error: {err}");
+
+  let remote_refs = TestRepo::run_git(
+    repo.remote_path().to_str().expect("utf-8 path"),
+    &["for-each-ref", "--format=%(refname)"],
+  )
+  .expect("list remote refs");
+  assert!(
+    !remote_refs.contains(&workspace.branch_name),
+    "binary conflict reached the remote:\n{remote_refs}"
+  );
 }
