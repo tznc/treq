@@ -20,7 +20,7 @@ const heroPath = path.join(__dirname, "..", "static", "img", "code.png");
 if (!fs.existsSync(heroPath)) {
   missing.push("../code.png");
 }
-// The demo video, rendered by web/demo (`npm run build`).
+// The demo video, recorded and rendered by `mise run demo`.
 for (const name of ["demo.mp4", "demo-poster.jpg"]) {
   if (!fs.existsSync(path.join(__dirname, "..", "static", "video", name))) {
     missing.push(`../../video/${name}`);
@@ -30,7 +30,7 @@ for (const name of ["demo.mp4", "demo-poster.jpg"]) {
 if (missing.length > 0) {
   console.error(
     `Missing ${missing.length} landing screenshot(s) in ${landingDir}:\n  ${missing.join("\n  ")}\n` +
-      "Generate them with `mise run demo` (or `npm run landing` in e2e/desktop, then `npm run build` in web/demo).",
+      "Generate the screenshots with `mise run landing` and the video with `mise run demo`.",
   );
   process.exit(1);
 }
