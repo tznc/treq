@@ -7,7 +7,7 @@
 #
 # Build (from the repository root):
 #   docker build -f sandbox-image/Dockerfile sandbox-image
-#   docker build -f sandbox-image/Dockerfile --build-arg BASE_IMAGE=docker.io/cloudflare/sandbox:0.4.18 sandbox-image
+#   docker build -f sandbox-image/Dockerfile --build-arg BASE_IMAGE=docker.io/cloudflare/sandbox:0.4.18@sha256:e7c3f55433e21be9d881c226da5b2ef1f59e72bae93aed6a99d94e95274e6ccc sandbox-image
 #
 # Without bin/treq the build fails: the committed bootstrap.sh resolves no
 # treq release, so it refuses the PLACEHOLDER digest.
@@ -18,7 +18,7 @@
 # runtime, and the control plane starts it (machine-setup.ts). No CMD or
 # ENTRYPOINT is set, so a vendor base image keeps its own.
 
-ARG BASE_IMAGE=ubuntu:24.04
+ARG BASE_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ${BASE_IMAGE}
 
 USER root
