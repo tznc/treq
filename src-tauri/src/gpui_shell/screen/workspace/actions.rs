@@ -240,6 +240,29 @@ impl WorkspaceView {
     );
   }
 
+  /// Asks, then rewrites the branch's jj-conflicted commits to Git conflict
+  /// markers and pushes them. Pull is not run again: a sync already pulled.
+  pub(super) fn ask_push_conflicts_as_markers(&mut self, cx: &mut Context<Self>) {
+    let question = Question::new(
+      "Push conflicts as Git markers?",
+      "Commits on this branch have jj conflicts, which Git can't hold. Treq rewrites them so \
+       each conflicted file holds Git conflict markers, then pushes. Resolve them afterwards \
+       by editing the markers.",
+      "Push with markers",
+    );
+    confirm::ask(
+      &mut self.confirm,
+      question,
+      move |view, cx| {
+        let (repo, workspace_id) = (view.route.repo_path.clone(), view.route.workspace_id);
+        view.run(Pending::Push, cx, move |host| {
+          host.push_conflicts_as_markers(&repo, workspace_id)
+        });
+      },
+      cx,
+    );
+  }
+
   /// The confirmation's slot.
   pub(super) fn confirm_slot(view: &mut Self) -> &mut Option<confirm::Pending<Self>> {
     &mut view.confirm

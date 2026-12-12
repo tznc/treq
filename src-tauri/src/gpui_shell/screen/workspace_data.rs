@@ -172,6 +172,9 @@ pub struct Outcome {
   pub warning: bool,
   pub title: String,
   pub description: String,
+  /// The push was refused for jj-conflicted commits: the header asks
+  /// whether to push them as Git conflict markers instead of toasting.
+  pub confirm_conflicts: bool,
 }
 
 /// What the workspace header asks of the backend; faked in tests. All but
@@ -182,6 +185,9 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn pr_cache(&self, repo_path: &str, branch: &str) -> PrCache;
   fn push(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome;
   fn sync(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome;
+  /// Rewrites the branch's jj-conflicted commits to Git conflict markers,
+  /// then pushes.
+  fn push_conflicts_as_markers(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome;
   fn rebase_home(&self, repo_path: &str, branch: &str, onto: &str) -> Outcome;
   /// Fetches, then resets the workspace's branch to `origin`.
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
@@ -328,6 +334,31 @@ impl WorkspaceHost for Backend {
     };
     match pushed {
       Ok(_) => Outcome::ok("Pushed to remote", "Changes pushed".to_string()),
+      Err(err)
+        if self.remote(repo_path).is_none()
+          && crate::jj::is_conflicted_commit_push_refusal(&err) =>
+      {
+        Outcome::conflicts_to_confirm("Push failed")
+      }
+      Err(err) => Outcome::failed("Push failed", err),
+    }
+  }
+
+  fn push_conflicts_as_markers(&self, repo_path: &str, workspace_id: Option<i64>) -> Outcome {
+    if self.remote(repo_path).is_some() {
+      return Outcome::failed(
+        "Push failed",
+        unsupported("Pushing conflicts as Git markers"),
+      );
+    }
+    match core::push_workspace_to_remote_materializing_conflicts(repo_path, workspace_id) {
+      Ok(_) => Outcome {
+        warning: true,
+        ..Outcome::ok(
+          "Pushed with conflict markers",
+          "Resolve the <<<<<<< markers in the conflicted files".into(),
+        )
+      },
       Err(err) => Outcome::failed("Push failed", err),
     }
   }
@@ -349,11 +380,18 @@ impl WorkspaceHost for Backend {
         warning: true,
         title: "Synced with conflicts".into(),
         description: "Fetched and pushed; resolve remaining conflicts locally".into(),
+        confirm_conflicts: false,
       },
       Ok(_) => Outcome::ok(
         "Synced with remote",
         "Fetched and pushed changes".to_string(),
       ),
+      Err(err)
+        if self.remote(repo_path).is_none()
+          && crate::jj::is_conflicted_commit_push_refusal(&err) =>
+      {
+        Outcome::conflicts_to_confirm("Sync failed")
+      }
       Err(err) => Outcome::failed("Sync failed", err),
     }
   }
@@ -563,6 +601,7 @@ impl Outcome {
       warning: false,
       title: title.into(),
       description,
+      confirm_conflicts: false,
     }
   }
 
@@ -572,6 +611,16 @@ impl Outcome {
       warning: false,
       title: title.into(),
       description,
+      confirm_conflicts: false,
+    }
+  }
+
+  /// A push refused for jj-conflicted commits, which the header offers to
+  /// push as Git conflict markers.
+  pub(super) fn conflicts_to_confirm(title: &str) -> Self {
+    Self {
+      confirm_conflicts: true,
+      ..Self::failed(title, "Commits on this branch have jj conflicts".into())
     }
   }
 }

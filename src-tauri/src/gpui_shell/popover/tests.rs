@@ -112,6 +112,10 @@ impl crate::gpui_shell::screen::WorkspaceHost for FakeHost {
     unreachable!()
   }
 
+  fn push_conflicts_as_markers(&self, _: &str, _: Option<i64>) -> Outcome {
+    unreachable!()
+  }
+
   fn reset_to_remote(&self, _: &str, _: i64) -> Outcome {
     unreachable!()
   }
