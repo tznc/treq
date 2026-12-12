@@ -72,7 +72,7 @@ pub struct Trace {
 
 /// Share of a deleted file's removed lines that must land somewhere for it to
 /// count as renamed or merged.
-const DRAINED: f32 = 0.5;
+const DRAINED: f32 = 0.2;
 
 /// Every cross-file move in `diff` (each added line claimed by at most one
 /// move, biggest first) and the file-level events they add up to.
@@ -344,6 +344,31 @@ mod tests {
       vec![FileEvent::Rename {
         from: "old.rs".into(),
         to: "new.rs".into()
+      }]
+    );
+  }
+
+  #[test]
+  fn trace_reports_a_merge_when_a_third_of_a_deleted_file_survives() {
+    let rewritten = (0..14)
+      .map(|i| format!("rewritten_line_{i}()"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    let diff = vec![
+      file(
+        "old.rs",
+        Status::Deleted,
+        vec![run(1, &format!("{PARSE}\n{rewritten}"))],
+        vec![],
+      ),
+      file("kept.rs", Status::Modified, vec![], vec![run(1, PARSE)]),
+    ];
+    let t = trace(&diff, &AlignOptions::default());
+    assert_eq!(
+      t.events,
+      vec![FileEvent::Merge {
+        into: "kept.rs".into(),
+        from: vec![("old.rs".into(), 7)]
       }]
     );
   }
