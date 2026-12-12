@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import Head from '@docusaurus/Head';
@@ -43,7 +43,7 @@ function ArrowIcon(): ReactNode {
   );
 }
 
-function Hero({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
+function Hero(): ReactNode {
   const codeScreenshot = useBaseUrl('/img/code.png');
   const heroRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ function Hero({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
       <Head>
         <link rel="preload" as="image" href={codeScreenshot} fetchPriority="high" />
       </Head>
-      <HeroLines heroRef={heroRef} textRef={textRef} frameRef={frameRef} demoRef={demoRef} />
+      <HeroLines heroRef={heroRef} textRef={textRef} frameRef={frameRef} />
       <div className={styles.wrap}>
         <div className={clsx(styles.grid, styles.heroGrid)}>
           <div ref={textRef} className={clsx(styles.heroText, styles.enter)}>
@@ -84,6 +84,7 @@ function Hero({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
                 <path d="M8.2.2c-1.8 0-2.8 1.6-2.8 3.7 0 .8.1 1.4-.2 2.1-.3.6-1 1.1-1.5 1.8-.6.8-1 1.8-1.2 2.8-.2 1.1.2 1.8.8 1.9.5.1 1-.3 1.4-.8.7 1 1.8 1.6 3.3 1.6 1.4 0 2.6-.6 3.3-1.6.4.5.9.9 1.4.8.6-.1 1-1 .7-2.1-.2-1-.6-1.9-1.2-2.7-.5-.7-1.2-1.2-1.5-1.8-.3-.7-.1-1.3-.1-2C10.7 1.7 9.8.2 8.2.2ZM6.9 3.4c.3 0 .5.3.5.7s-.2.7-.5.7-.5-.3-.5-.7.2-.7.5-.7Zm2.3 0c.3 0 .5.3.5.7s-.2.7-.5.7-.5-.3-.5-.7.2-.7.5-.7ZM8 4.7c.5 0 .9.2.9.5s-.4.5-.9.5-.9-.2-.9-.5.4-.5.9-.5Zm-2.9 5.8c.6.4 1.6.7 2.9.7 1.2 0 2.2-.3 2.9-.7-.4 1.1-1.4 1.8-2.9 1.8s-2.5-.7-2.9-1.8Z"/>
               </svg>
             </div>
+            <DemoVideo />
             <p className={styles.works}>
               Works with <b>Claude Code, Codex, Cursor, Copilot, Devin and Gemini</b>
             </p>
@@ -120,36 +121,70 @@ function Hero({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
 
 /**
  * The demo video (web/demo), rendered in Deploy Web from the landing
- * screenshots. It overlaps the foot of the hero so it starts above the fold,
- * just under the hero's main git line (HeroLines measures it).
- * With reduced motion it stays paused on its poster, with controls.
+ * screenshots: a muted looping preview under the hero copy that opens a
+ * full-width lightbox. With reduced motion the preview stays on its poster.
  */
-function DemoVideo({demoRef}: {demoRef: RefObject<HTMLElement | null>}): ReactNode {
+function DemoVideo(): ReactNode {
   const src = useBaseUrl('/video/demo.mp4');
   const poster = useBaseUrl('/video/demo-poster.jpg');
   const [still, setStill] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const playerRef = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, []);
+  const open = () => {
+    dialogRef.current?.showModal();
+    const player = playerRef.current;
+    if (player) {
+      player.currentTime = 0;
+      player.play().catch(() => {});
+    }
+  };
+  const close = () => dialogRef.current?.close();
   return (
-    <section ref={demoRef} className={styles.demo} aria-label="Demo">
-      <div className={styles.demoFrame}>
+    <>
+      <button type="button" className={styles.demoThumb} aria-label="Play the Treq demo video" onClick={open}>
         <video
           key={still ? 'still' : 'auto'}
           src={src}
           poster={poster}
           width={1920}
           height={1080}
-          aria-label="Treq demo: one workspace per agent, with any coding agent"
           autoPlay={!still}
-          controls={still}
           muted
           loop
           playsInline
           preload="metadata"
         />
-      </div>
-    </section>
+        <span className={styles.demoPlay} aria-hidden="true">
+          <span className={styles.demoPlayIcon}>
+            <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+              <path d="M3.5 1.5v11l9-5.5z" />
+            </svg>
+          </span>
+          Watch the demo · 0:37
+        </span>
+      </button>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions lint/a11y/useKeyWithClickEvents: a backdrop click; Escape and the Close button cover the keyboard. */}
+      <dialog
+        ref={dialogRef}
+        className={styles.lightbox}
+        aria-label="Treq demo"
+        onClose={() => playerRef.current?.pause()}
+        onClick={(event) => {
+          // A click on the backdrop lands on the dialog itself.
+          if (event.target === event.currentTarget) close();
+        }}>
+        <button type="button" className={styles.lightboxClose} aria-label="Close" onClick={close}>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 3l12 12M15 3 3 15" />
+          </svg>
+        </button>
+        {/* The video has no audio track, so it plays muted. */}
+        <video ref={playerRef} src={src} poster={poster} width={1920} height={1080} controls muted playsInline preload="none" />
+      </dialog>
+    </>
   );
 }
 
@@ -554,7 +589,6 @@ function ClosingCTA(): ReactNode {
 
 export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
-  const demoRef = useRef<HTMLElement>(null);
   return (
     <Layout
       title="Isolated workspaces and stacked PRs for coding agents"
@@ -564,8 +598,7 @@ export default function Home(): ReactNode {
         <title>Treq: run AI agents in isolated workspaces, with stacked PRs</title>
         <script type="application/ld+json">{JSON.stringify(SOFTWARE_APP_SCHEMA)}</script>
       </Head>
-      <Hero demoRef={demoRef} />
-      <DemoVideo demoRef={demoRef} />
+      <Hero />
       <main>
         <GlanceSection />
         <ReviewSection />

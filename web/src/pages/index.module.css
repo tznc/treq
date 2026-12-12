@@ -197,44 +197,6 @@
   }
 }
 
-/* Demo video: overlaps the foot of the hero so it starts above the fold. The
-   hero's main git line runs just above it, and the hero text keeps clear of
-   both (.heroText padding below). */
-.demo {
-  --demo-overlap: clamp(120px, 20svh, 220px);
-  position: relative;
-  z-index: 3;
-  display: flex;
-  justify-content: center;
-  margin-top: calc(-1 * var(--demo-overlap));
-  padding: 0 24px;
-}
-
-.demoFrame {
-  width: min(747px, 40vw);
-  border-radius: 12px;
-  overflow: hidden;
-  background: #0b0c0e;
-  box-shadow: 0 40px 100px -30px var(--treq-shadow), 0 0 0 1px var(--treq-line);
-}
-
-.demoFrame video {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-@media (max-width: 999px), (max-height: 719px) {
-  .demo {
-    --demo-overlap: 0px;
-    padding-top: 24px;
-  }
-
-  .demoFrame {
-    width: 100%;
-  }
-}
-
 .heroGrid {
   position: relative;
   z-index: 1;
@@ -246,13 +208,7 @@
   grid-column: 1 / span 5;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(72px + clamp(120px, 20svh, 220px));
-}
-
-@media (max-width: 999px), (max-height: 719px) {
-  .heroText {
-    padding-bottom: 72px;
-  }
+  padding-bottom: 72px;
 }
 
 .heroText h1 {
@@ -306,6 +262,111 @@
 .works b {
   color: var(--treq-fg);
   font-weight: 500;
+}
+
+/* Demo video: a preview under the hero copy that opens a lightbox. */
+.demoThumb {
+  position: relative;
+  align-self: flex-start;
+  width: min(100%, 460px);
+  margin-top: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0c0e;
+  box-shadow: 0 24px 60px -30px var(--treq-shadow), 0 0 0 1px var(--treq-line);
+  cursor: pointer;
+}
+
+.demoThumb video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.demoThumb:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 3px;
+}
+
+.demoPlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(11, 12, 14, 0.28);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+.demoPlayIcon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding-left: 3px;
+  border-radius: 999px;
+  background: var(--ifm-color-primary);
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.6);
+  transition: transform 0.15s;
+}
+
+.demoThumb:hover .demoPlayIcon {
+  transform: scale(1.08);
+}
+
+.lightbox {
+  width: min(92vw, calc(86vh * 16 / 9));
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #0b0c0e;
+  overflow: visible;
+}
+
+.lightbox::backdrop {
+  background: rgba(5, 6, 8, 0.92);
+  backdrop-filter: blur(6px);
+}
+
+.lightbox video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.lightboxClose {
+  position: absolute;
+  top: -48px;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+}
+
+.lightboxClose:hover,
+.lightboxClose:focus-visible {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demoPlayIcon {
+    transition: none;
+  }
 }
 
 .heroArt {
