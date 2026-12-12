@@ -67,7 +67,7 @@ Deno.test("an old /tmp/treq pidfile in a directory another user owns is ignored"
   const root = await Deno.makeTempDir();
   await Deno.mkdir(`${root}/tmp/treq`, { recursive: true });
   // Only root can give the directory another owner; others skip this test.
-  if ((await new Deno.Command("bash", { args: ["-c", `chown 65534 ${root}/tmp/treq`], stderr: "null" }).output()).code !== 0) return;
+  if ((await new Deno.Command("bash", { args: ["-c", `chown $(($(id -u) + 1)) ${root}/tmp/treq`], stderr: "null" }).output()).code !== 0) return;
   const bystander = sleeper();
   await Deno.writeTextFile(`${root}/tmp/treq/svc.pid`, `${bystander.pid}\n`);
 
