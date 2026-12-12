@@ -1925,23 +1925,27 @@ fn changes_tab_quotes_a_review_thread(cx: &mut TestAppContext) {
   assert_eq!(saved[0]["start_line"], 2);
 }
 
+/// Quoting a GitHub comment does not badge it: the saved quote under it says enough.
 #[gpui::test]
-fn a_quoted_review_comment_shows_its_local_comment(cx: &mut TestAppContext) {
-  use gpui_testing_library::prelude::*;
+fn a_quoted_review_comment_has_no_badge(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _host) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
   assert!(!h.shows(gpui::Role::Label, "Quoted in your review"));
-  h.click("github-comment-quote");
-  h.click("comment-input");
-  h.cx.simulate_input("Agreed");
-  h.click("comment-submit");
-  settle_save(&mut h);
-  let screen = a11y_screen(&mut h);
-  let comment = screen.get_by_role(by::role(gpui::Role::Group).name("Comment by octo"));
-  let badge =
-    within(&comment).get_by_role(by::role(gpui::Role::Label).name("Quoted in your review"));
-  expect(&badge).to_be_visible();
+}
+
+/// Quotes the first thread's comment and saves the reply "Agreed".
+fn save_quote(h: &mut Harness) {
+  use gpui_testing_library::prelude::*;
+  click_button(h, "Quote");
+  let screen = a11y_screen(h);
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Add a comment…"));
+  screen.user().click(&input);
+  screen.user().type_text(&input, "Agreed");
+  click_button(h, "Add comment");
+  settle_save(h);
 }
 
 /// Clicks the first comment's Quote, then says whether the comment box sits
@@ -2008,19 +2012,86 @@ fn a_saved_quote_shows_its_quote_and_pending_label(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
-  h.click("github-comment-quote");
-  h.click("comment-input");
-  h.cx.simulate_input("Agreed");
-  h.click("comment-submit");
-  settle_save(&mut h);
+  save_quote(&mut h);
   let screen = a11y_screen(&mut h);
   let saved = screen.get_by_role(by::role(gpui::Role::Button).name("Edit comment"));
   let label =
     within(&saved).get_by_role(by::role(gpui::Role::Label).name("Pending review comment"));
   expect(&label).to_be_visible();
-  let quote = within(&saved).get_by_role(by::role(gpui::Role::Group).name("Quoting @octo"));
+  let quote = within(&saved).get_by_role(by::role(gpui::Role::Button).name("Expand quote"));
   let text = within(&quote).get_by_role(by::role(gpui::Role::Paragraph).name("Why two lines?"));
   expect(&text).to_be_visible();
+}
+
+fn click_button(h: &mut Harness, name: &str) {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name(name)));
+}
+
+fn quote_height(h: &mut Harness, name: &str) -> gpui::Pixels {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .get_by_role(by::role(gpui::Role::Button).name(name))
+    .bounds()
+    .size
+    .height
+}
+
+/// A long quote shows two lines; a click opens it in full and a second
+/// click folds it again, without opening the comment's edit box.
+#[gpui::test]
+fn a_long_saved_quote_folds_to_two_lines(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  let mut thread = gh_thread("t1", 2, false);
+  thread.comments[0].body = "Why two lines? ".repeat(80);
+  host.threads = vec![thread];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let folded = quote_height(&mut h, "Expand quote");
+  click_button(&mut h, "Expand quote");
+  let open = quote_height(&mut h, "Collapse quote");
+  assert!(open > folded * 2., "{open:?} vs {folded:?}");
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
+  click_button(&mut h, "Collapse quote");
+  assert_eq!(quote_height(&mut h, "Expand quote"), folded);
+}
+
+/// Resting on a saved quote says what a click does, in place of the card's "Click to edit".
+#[gpui::test]
+fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let at = a11y_screen(&mut h)
+    .get_by_role(by::role(gpui::Role::Button).name("Expand quote"))
+    .bounds()
+    .center();
+  h.popups.borrow_mut().clear();
+  h.cx.simulate_mouse_move(at, None, Modifiers::none());
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(1500));
+  h.cx.run_until_parked();
+  let shown: Vec<String> = h
+    .popups
+    .borrow()
+    .iter()
+    .filter_map(|p| match p {
+      PopupRequest::ShowTooltip {
+        content: TooltipContent::Text(text),
+        ..
+      } => Some(text.to_string()),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(shown, vec!["Click to expand quote"]);
 }
 
 /// A saved quote reads under the thread it quotes, like a reply.
