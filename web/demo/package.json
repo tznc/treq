@@ -1,0 +1,28 @@
+{
+  "name": "treq-demo-video",
+  "private": true,
+  "description": "The landing page demo video, rendered with Remotion from the landing screenshots.",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render Demo out/demo-4k.mp4",
+    "encode": "remotion ffmpeg -hide_banner -loglevel error -y -i out/demo-4k.mp4 -vf scale=2560:1440:flags=lanczos -c:v libx264 -crf 20 -preset slow -pix_fmt yuv420p -movflags +faststart ../static/video/demo.mp4",
+    "poster": "remotion still Demo ../static/video/demo-poster.jpg --frame=200 --image-format=jpeg --scale=1",
+    "build": "node scripts/check-assets.ts && npm run render && npm run encode && npm run poster",
+    "test": "node --test src/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/fonts": "4.0.549",
+    "@remotion/transitions": "4.0.549",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "@types/react": "19.2.7",
+    "typescript": "5.9.3"
+  }
+}
