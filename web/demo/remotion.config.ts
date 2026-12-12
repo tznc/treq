@@ -4,9 +4,12 @@ import { Config } from "@remotion/cli/config";
 
 Config.setEntryPoint("src/index.ts");
 Config.setPublicDir("../static");
-Config.setVideoImageFormat("jpeg");
-Config.setJpegQuality(92);
+// The landing screenshots are captured at 2x (GDK_SCALE=2), so the 1920x1080
+// composition renders at 2x (3840x2160) to show them at full resolution.
+// Lossless PNG frames and a low CRF keep small UI text sharp.
+Config.setScale(2);
+Config.setVideoImageFormat("png");
 Config.setCodec("h264");
-Config.setCrf(25);
+Config.setCrf(18);
 Config.setPixelFormat("yuv420p");
 Config.setOverwriteOutput(true);
