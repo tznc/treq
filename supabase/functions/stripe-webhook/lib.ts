@@ -15,6 +15,11 @@ import {
 } from "../_shared/billing/plans.ts";
 import { verifyStripeSignature } from "../_shared/billing/stripe-signature.ts";
 import type { StripeClient } from "../_shared/billing/stripe-api.ts";
+import type { ServiceClientLike } from "../_shared/billing/store.ts";
+import {
+  syncTeamSeats,
+  teamSeatsStoreFor,
+} from "../_shared/billing/team-seats.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
 type SubscriptionEventType =
@@ -271,7 +276,39 @@ export interface WebhookDeps {
   nowSeconds?: () => number;
   /** Re-reads a subscription when two events from one second disagree. */
   stripe?: StripeClient | undefined;
+  /** Team seat sync; absent where Stripe is not configured. */
+  teamSeats?: TeamSeatsSync | undefined;
   log?: (entry: Record<string, unknown>) => void;
+}
+
+export interface TeamSeatsSync {
+  /** The organization that owns this subscription, if any. */
+  organizationOf(subscriptionId: string): Promise<string | null>;
+  /** syncTeamSeats: the Team quantity becomes the member count. */
+  sync(organizationId: string): Promise<unknown>;
+}
+
+export function teamSeatsFor(
+  client: ServiceClientLike,
+  stripe: StripeClient,
+): TeamSeatsSync {
+  return {
+    async organizationOf(subscriptionId) {
+      const { data, error } = await client
+        .from("billing_subscriptions")
+        .select("owner_type, owner_id")
+        .eq("stripe_subscription_id", subscriptionId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      const row = data as { owner_type?: string; owner_id?: string } | null;
+      return row?.owner_type === "organization" ? row.owner_id ?? null : null;
+    },
+    sync: (organizationId) =>
+      syncTeamSeats(organizationId, {
+        store: teamSeatsStoreFor(client),
+        stripe,
+      }),
+  };
 }
 
 export type WebhookRequest = {
@@ -397,6 +434,47 @@ async function resolveTie(
   return json({ received: true, result: data }, 200);
 }
 
+// Members who join while a Team checkout is open hit no subscription, so
+// every Team event sets the quantity to the member count. A failure answers
+// 500: Stripe retries, the write replays as 'duplicate', and the sync runs
+// again. Returns null when there was nothing to do or the sync worked.
+async function syncTeamSeatsFor(
+  action: Extract<EventAction, { action: "rpc" }>,
+  deps: WebhookDeps,
+  log: (entry: Record<string, unknown>) => void,
+): Promise<WebhookResult | null> {
+  if (!deps.teamSeats) return null;
+  let organizationId: string | null = null;
+  try {
+    if (action.fn === "billing_record_checkout_completed") {
+      if (action.args.p_owner_type === "organization") {
+        organizationId = action.args.p_owner_id;
+      }
+    } else if (action.args.p_plan === "team") {
+      organizationId = await deps.teamSeats.organizationOf(
+        action.args.p_subscription_id,
+      );
+    }
+    if (!organizationId) return null;
+    const result = await deps.teamSeats.sync(organizationId);
+    log({
+      level: "info",
+      message: "synced Team seats",
+      organization_id: organizationId,
+      result,
+    });
+    return null;
+  } catch (err) {
+    log({
+      level: "error",
+      message: "Team seat sync failed",
+      organization_id: organizationId,
+      error: errorMessage(err),
+    });
+    return json({ error: "Seat sync failed" }, 500);
+  }
+}
+
 export async function handleStripeWebhook(
   request: WebhookRequest,
   deps: WebhookDeps,
@@ -464,7 +542,14 @@ export async function handleStripeWebhook(
   }
 
   if (data === "tie" && action.fn === "billing_record_subscription_event") {
-    return await resolveTie(event, action.args.p_subscription_id, deps, log);
+    const resolved = await resolveTie(
+      event,
+      action.args.p_subscription_id,
+      deps,
+      log,
+    );
+    if (resolved.status !== 200) return resolved;
+    return (await syncTeamSeatsFor(action, deps, log)) ?? resolved;
   }
 
   log({
@@ -474,5 +559,8 @@ export async function handleStripeWebhook(
     type: event.type,
     result: data,
   });
-  return json({ received: true, result: data }, 200);
+  return (
+    (await syncTeamSeatsFor(action, deps, log)) ??
+    json({ received: true, result: data }, 200)
+  );
 }

@@ -5,7 +5,9 @@
 // Pending invites are not billed.
 //
 // The organizations Edge Function calls syncTeamSeats after every join,
-// leave and removal. Team checkout starts at the member count too.
+// leave and removal, and stripe-webhook after every Team subscription event
+// and Team checkout, so joins while checkout was open are billed too. Team
+// checkout starts at the member count.
 
 import { LOOKUP_KEY_BY_PLAN } from "./plans.ts";
 import type { ServiceClientLike } from "./store.ts";
