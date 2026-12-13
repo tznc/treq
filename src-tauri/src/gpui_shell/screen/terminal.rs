@@ -4329,18 +4329,6 @@ impl TerminalPane {
             d.debug_selector(|| "terminal-column-active".into())
           }),
       )
-      // The focused terminal gets a top accent over the header, which keeps its own colours.
-      .when(active, |d| {
-        d.child(
-          div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(zpx(2.))
-            .bg(p.primary),
-        )
-      })
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
         let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
