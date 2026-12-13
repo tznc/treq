@@ -355,20 +355,22 @@ impl ChangesView {
     }
   }
 
+  /// Whether the tab draws differently now.
   pub fn set_parent(
     &mut self,
     parent: Parent,
     options: Options,
     dark: bool,
     cx: &mut Context<Self>,
-  ) {
-    if self.dark != dark {
+  ) -> bool {
+    let restyled = self.dark != dark;
+    if restyled {
       self.dark = dark;
       self.tips.dark = dark;
       cx.notify();
     }
     if self.parent == parent && self.options == options {
-      return;
+      return restyled;
     }
     let moved = self.parent.key() != parent.key();
     // Not on `parent.revision`, which React bumps after every read here: it would loop forever.
@@ -409,6 +411,7 @@ impl ChangesView {
       self.load(cx);
     }
     cx.notify();
+    true
   }
 
   /// Its first read landed.
@@ -1957,8 +1960,21 @@ fn header_button(
     .child(ui::icon(icon, 12., fg))
 }
 
+#[cfg(test)]
+thread_local! {
+  static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a Changes view rendered on this thread.
+#[cfg(test)]
+pub(super) fn renders() -> usize {
+  RENDERS.with(std::cell::Cell::get)
+}
+
 impl Render for ChangesView {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    #[cfg(test)]
+    RENDERS.with(|n| n.set(n.get() + 1));
     self.tips.sync(cx);
     self.ensure_input(window, cx);
     self.ensure_review_inputs(window, cx);

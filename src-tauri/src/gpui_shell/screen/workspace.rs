@@ -2252,8 +2252,9 @@ impl WorkspaceView {
     }
   }
 
-  /// The tab GPUI draws, kept in step with the header.
-  fn tab_body(&mut self, cx: &mut Context<Self>) -> Option<Body> {
+  /// The tab GPUI draws, kept in step with the header, and whether it took
+  /// anything new this frame ([`Body::into_any_element`]).
+  fn tab_body(&mut self, cx: &mut Context<Self>) -> Option<(Body, bool)> {
     let tab = self.route.tab;
     if !matches!(tab, Tab::Overview | Tab::Commits | Tab::Changes | Tab::Logs) {
       self.code = None;
@@ -2266,11 +2267,12 @@ impl WorkspaceView {
     }
     // Another workspace is loading: keep the tab drawn as it was.
     let Some(parent) = self.parent() else {
-      return self.kept_body(cx);
+      return self.kept_body(cx).map(|body| (body, false));
     };
-    let body = self.body(tab, parent, cx);
+    let (body, mut fresh) = self.body(tab, parent, cx);
     let id = body.entity_id();
     if self.drawn != Some(id) {
+      fresh = true;
       // Kept views stop polling while hidden, and read again once shown.
       self.drawn = Some(id);
       self.commits.show_only(Some(id), cx);
@@ -2281,10 +2283,11 @@ impl WorkspaceView {
         logs.update(cx, |logs, _| logs.set_shown(shown));
       }
     }
-    Some(body)
+    Some((body, fresh))
   }
 
-  fn body(&mut self, tab: Tab, parent: Parent, cx: &mut Context<Self>) -> Body {
+  /// The tab's view, and whether it took anything new.
+  fn body(&mut self, tab: Tab, parent: Parent, cx: &mut Context<Self>) -> (Body, bool) {
     let dark = self.dark;
     let (host, react, popups) = (
       self.code_host.clone(),
@@ -2298,15 +2301,15 @@ impl WorkspaceView {
       if let Some((logs, started)) = &self.logs {
         if *started == key {
           let repo = self.route.repo_path.clone();
-          logs.update(cx, |view, cx| view.set_repo(repo, dark, cx));
-          return Body::Logs(logs.clone());
+          let fresh = logs.update(cx, |view, cx| view.set_repo(repo, dark, cx));
+          return (Body::Logs(logs.clone()), fresh);
         }
       }
       let host: Arc<dyn LogsHost> = host;
       let (repo, source) = (self.route.repo_path.clone(), self.route.logs_source.clone());
       let logs = cx.new(|cx| LogsView::new(repo, source.as_deref(), host, react, popups, dark, cx));
       self.logs = Some((logs.clone(), key));
-      return Body::Logs(logs);
+      return (Body::Logs(logs), true);
     }
     // A new view of the tab draws after its first read, and the last view stays drawn until then.
     if tab == Tab::Changes {
@@ -2326,8 +2329,9 @@ impl WorkspaceView {
         },
         cx,
       );
-      view.update(cx, |view, cx| view.set_parent(parent, options, dark, cx));
-      return drawn_body(self.changes.drawn(cx), Body::Changes).unwrap_or(Body::Changes(view));
+      let fresh = view.update(cx, |view, cx| view.set_parent(parent, options, dark, cx));
+      let body = drawn_body(self.changes.drawn(cx), Body::Changes).unwrap_or(Body::Changes(view));
+      return (body, fresh);
     }
     let host: Arc<dyn CommitsHost> = host;
     if tab == Tab::Commits {
@@ -2346,8 +2350,9 @@ impl WorkspaceView {
         },
         cx,
       );
-      view.update(cx, |view, cx| view.set_parent(parent, scroll_to, dark, cx));
-      return drawn_body(self.commits.drawn(cx), Body::Commits).unwrap_or(Body::Commits(view));
+      let fresh = view.update(cx, |view, cx| view.set_parent(parent, scroll_to, dark, cx));
+      let body = drawn_body(self.commits.drawn(cx), Body::Commits).unwrap_or(Body::Commits(view));
+      return (body, fresh);
     }
     if let Some(route) = self.route.file_browser.clone() {
       self.code_shown = false;
@@ -2366,25 +2371,27 @@ impl WorkspaceView {
         },
         cx,
       );
-      view.update(cx, |view, cx| view.set_parent(parent, opening, dark, cx));
-      return drawn_body(self.file_browser.drawn(cx), Body::FileBrowser)
+      let fresh = view.update(cx, |view, cx| view.set_parent(parent, opening, dark, cx));
+      let body = drawn_body(self.file_browser.drawn(cx), Body::FileBrowser)
         .unwrap_or(Body::FileBrowser(view));
+      return (body, fresh);
     }
     // Back on the Code tab: draw what it last read and read it again behind.
     let returning = !std::mem::replace(&mut self.code_shown, true);
     if let Some(code) = &self.code {
-      code.update(cx, |code, cx| {
-        code.set_parent(parent, dark, cx);
+      let fresh = code.update(cx, |code, cx| {
+        let changed = code.set_parent(parent, dark, cx);
         if returning {
           code.revalidate(cx);
         }
+        changed || returning
       });
-      return Body::Code(code.clone());
+      return (Body::Code(code.clone()), fresh);
     }
     let chrome = self.code_chrome();
     let code = cx.new(|cx| CodeView::new(parent, host, react, popups, chrome, dark, cx));
     self.code = Some(code.clone());
-    Body::Code(code)
+    (Body::Code(code), true)
   }
 
   /// The tab's view as last drawn, while the route's workspace loads.
@@ -2482,19 +2489,31 @@ impl Body {
     }
   }
 
-  fn into_any_element(self) -> gpui::AnyElement {
+  /// The tab, cached: a frame that redraws only the header (its spinners)
+  /// reuses the tab's last drawing. Drawn afresh when `fresh`, as the tab
+  /// took new input in this frame: its own redraw request lands only after
+  /// the frame. A stand-in is never cached, as its dimming would stay.
+  fn into_any_element(self, fresh: bool) -> gpui::AnyElement {
+    fn view<V: Render>(view: Entity<V>, fresh: bool) -> gpui::AnyElement {
+      match fresh {
+        true => view.into_any_element(),
+        false => view
+          .cached(gpui::StyleRefinement::default().size_full())
+          .into_any_element(),
+      }
+    }
     match self {
-      Body::Code(code) => code.into_any_element(),
-      Body::FileBrowser(browser) => browser.into_any_element(),
-      Body::Commits(commits) => commits.into_any_element(),
-      Body::Changes(changes) => changes.into_any_element(),
-      Body::Logs(logs) => logs.into_any_element(),
+      Body::Code(code) => view(code, fresh),
+      Body::FileBrowser(browser) => view(browser, fresh),
+      Body::Commits(commits) => view(commits, fresh),
+      Body::Changes(changes) => view(changes, fresh),
+      Body::Logs(logs) => view(logs, fresh),
       Body::StandIn(body) => div()
         .selector("workspace-tab-stand-in")
         .relative()
         .size_full()
         .opacity(STAND_IN_OPACITY)
-        .child(body.into_any_element())
+        .child(body.into_any_element(true))
         .child(
           div()
             .id("workspace-tab-stand-in-cover")
@@ -2557,7 +2576,7 @@ impl Render for WorkspaceView {
         let covered = pane.read(cx).covers();
         let container = pane.read(cx).container.clone();
         let content = match code {
-          Some(code) => code.into_any_element(),
+          Some((code, fresh)) => code.into_any_element(fresh),
           None => div().size_full().into_any_element(),
         };
         let pane_area = div()
@@ -2609,12 +2628,12 @@ impl Render for WorkspaceView {
           .into_any_element();
       }
       // The tab alone, while no terminal pane shows.
-      (Some(code), None) => div()
+      (Some((code, fresh)), None) => div()
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
-        .child(div().flex_1().min_h_0().child(code.into_any_element())),
+        .child(div().flex_1().min_h_0().child(code.into_any_element(fresh))),
       (None, None) => div().flex_1().min_h_0(),
     };
     div()

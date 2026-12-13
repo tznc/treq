@@ -286,7 +286,7 @@ impl Render for Shell {
               gpui::div()
                 .flex_1()
                 .min_h_0()
-                .child(Screen::element(&screen)),
+                .child(Screen::element(&screen, cx)),
             )
           }),
       )
