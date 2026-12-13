@@ -419,7 +419,7 @@ fn diverged_log_merge_base_is_fork_point_when_clocks_skew() {
     jj_get_home_repo_diverged_log(&repo.repo_path, "feature", repo.default_branch(), Some(20))
       .expect("diverged log");
 
-  assert_eq!(log.merge_base_id.as_deref(), Some(&fork_point[..12]));
+  assert_eq!(log.merge_base_id.as_deref(), fork_point.get(..12));
 }
 
 #[test]
@@ -498,5 +498,5 @@ fn diverged_log_merge_base_is_merge_commit_fork_point() {
   let log = jj_get_home_repo_diverged_log(&repo.repo_path, "feature", &default_branch, Some(20))
     .expect("diverged log");
 
-  assert_eq!(log.merge_base_id.as_deref(), Some(&merge.trim()[..12]));
+  assert_eq!(log.merge_base_id.as_deref(), merge.trim().get(..12));
 }
