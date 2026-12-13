@@ -585,12 +585,14 @@ fn the_linear_tab_draws_only_the_issues_on_screen(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(Role::CheckBox).name("ENG-0 Issue 0"))).to_be_visible();
   let drawn = screen.get_all_by_role(by::role(Role::CheckBox)).len();
   assert!(drawn < 50, "{drawn} checkboxes drawn");
-  assert!(!h.drawn("open-workspaces-issue-999-row"));
+  let last = || by::role(Role::CheckBox).name("ENG-999 Issue 999");
+  assert!(screen.query_by_role(last()).is_none());
   super::virtual_lists::scroll_until(
     &mut h,
     "open-workspaces-issue-0-row",
     "open-workspaces-issue-999-row",
   );
+  expect(settled(&mut h).get_by_role(last())).to_be_visible();
 }
 
 /// Tab steps through the issues past the bottom of the list, scrolling each
