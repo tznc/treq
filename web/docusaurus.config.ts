@@ -14,6 +14,7 @@ const config: Config = {
     require.resolve('./plugins/latestReleasePlugin'),
     require.resolve('./plugins/releasesJsonPlugin'),
     require.resolve('./plugins/jsonLdPlugin'),
+    require.resolve('./plugins/docDatesPlugin'),
     require.resolve('./plugins/skillsPlugin'),
     require.resolve('./plugins/openLinksPlugin'),
     require.resolve('./plugins/landingScreenshotsPlugin'),
@@ -28,6 +29,8 @@ const config: Config = {
         routeBasePath: 'learn',
         sidebarPath: './sidebarsLearn.ts',
         editUrl: 'https://github.com/tznc/treq/tree/main/web/',
+        // Git date of the page's last change, shown on the page and in its JSON-LD.
+        showLastUpdateTime: true,
       },
     ],
     [
@@ -38,6 +41,7 @@ const config: Config = {
         routeBasePath: 'compare',
         sidebarPath: './sidebarsCompare.ts',
         editUrl: 'https://github.com/tznc/treq/tree/main/web/',
+        showLastUpdateTime: true,
       },
     ],
     function chunkSplittingPlugin() {

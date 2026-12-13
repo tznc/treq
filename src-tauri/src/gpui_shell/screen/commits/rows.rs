@@ -359,6 +359,8 @@ impl CommitsView {
           if !state.numbers.contains_key(&file.path) {
             let numbers = file_diff.hunks.iter().map(line_numbers).collect();
             state.numbers.insert(file.path.clone(), Rc::new(numbers));
+            let spans = highlight::FileSpans::new(&file.path, file_diff.hunks.len());
+            state.spans.insert(file.path.clone(), Rc::new(spans));
           }
           let comment = comment_at
             .as_ref()
@@ -757,7 +759,8 @@ impl CommitsView {
         let at = numbers
           .and_then(|n| n.get(h)?.get(l).copied())
           .unwrap_or((None, None));
-        let line = self.line(&commit, &path, hunk, (h, l), at, p, cx);
+        let spans = state.spans.get(&path).and_then(|s| s.hunk(h, &hunk.lines));
+        let line = self.line(&commit, &path, hunk, (h, l), at, spans, p, cx);
         div().map(ui::mono).child(line).into_any_element()
       }
       Row::CommentBox(..) => self.comment_box(p, cx).into_any_element(),
@@ -786,6 +789,7 @@ impl CommitsView {
     hunk: &JjDiffHunk,
     at: (usize, usize),
     (old, new): (Option<u32>, Option<u32>),
+    spans: Option<Rc<Vec<highlight::Spans>>>,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
@@ -886,7 +890,6 @@ impl CommitsView {
         p,
       ))
       .collect();
-    let spans = highlight::language(path).map(|lang| highlight::hunk_spans(lang, &hunk.lines));
     let styled = highlight::styled_spans_marked(
       line.get(1..).unwrap_or(""),
       spans.as_ref().and_then(|s| s.get(l)),

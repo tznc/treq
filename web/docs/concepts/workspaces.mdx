@@ -3,6 +3,8 @@ sidebar_position: 1
 description: How Treq isolates parallel work with managed workspaces in your Git repository, each with its own working copy and line of commit history.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Workspaces
 
 _How Treq isolates parallel work with managed workspaces inside a Git repository._
@@ -11,20 +13,39 @@ Treq creates managed workspaces inside your Git repository. Each one has its own
 
 You stay on Git for remotes and for day-to-day version control. Under the hood, Treq puts [Jujutsu](https://jj-vcs.github.io/jj/latest/) beside Git in the same repo so it can rebase workspace branches when their targets move. That automatic rebase is the whole reason Jujutsu is there, and [Git worktrees](/learn/concepts/git/git-worktrees) cannot do it. You never have to learn Jujutsu to use workspaces. Dropping to the `jj` CLI is a power-user option, not the normal path.
 
-## Workspace Layout
+## Example: A Stack of Workspaces
 
-A managed workspace is an additional working copy linked to the same repository:
+Say you build saved searches in three slices. A database workspace adds the table and targets the default branch. An API workspace targets the database workspace, and a UI workspace targets the API workspace. Each holds one reviewable slice of the larger change, and the sidebar draws the stack as a tree.
+
+<div style={{maxWidth: 312, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/workspace-stack-sidebar.png"
+  alt="Sidebar showing saved-searches-db, with saved-searches-api stacked on it and saved-searches-ui stacked on the API workspace"
+  caption="The database, API and UI workspaces of one stack."
+/>
+</div>
+
+When the database workspace gets a new commit, Treq rebases the API and UI workspaces onto it. [Stacks and Rebasing](#stacks-and-rebasing) covers the rules.
+
+## Where Workspaces Live
+
+Each workspace is a directory under `.treq/workspaces/`, named from its id and branch. Every directory is a separate working copy of the same repository:
 
 ```
-.git/                       # Git data (native VCS and remotes)
-.jj/                        # Colocated Jujutsu state (managed by Treq)
-.treq/workspaces/
-  ├── treq-feature-1/        # Workspace for treq/feature-1
-  ├── treq-bugfix-2/         # Workspace for treq/bugfix-2
-  └── ...
+{repo}/
+├── .git/                         # Git data and remotes
+├── .jj/                          # Colocated Jujutsu state, managed by Treq
+├── .treq/
+│   ├── workspaces/
+│   │   ├── 1-saved-searches-db/  # One working copy per workspace
+│   │   └── 2-saved-searches-api/
+│   ├── local.db                  # Workspace and review metadata
+│   └── .gitignore                # Ignores everything but config.yaml and workflows/
+├── src/                          # Your repository's files
+└── ...
 ```
 
-Each workspace has its own working copy, and they all share commit history through the colocated repository. The Git store is what keeps remotes and any tooling that expects `.git` working. An uncommitted change in one workspace never shows up in another.
+The workspaces share commit history through the colocated repository, but an uncommitted change in one workspace never shows up in another. The Git store keeps remotes and any tooling that expects `.git` working.
 
 ## Visual Management
 
@@ -35,20 +56,6 @@ The dashboard shows each workspace's name, what it targets, how far it has drift
 **Bookmark naming patterns** decide the names Treq creates. The default, `treq/{name}`, puts a prefix on every workspace bookmark. Treq cleans up the directory name before creating it under `.treq/workspaces`.
 
 **Parallel agent terminals** let you run a separate shell and agent process in each workspace. Treq saves the session metadata, but live processes and scrollback stay in memory.
-
-## Storage Structure
-
-```
-{repo}/
-├── .git/                    # Shared git data
-├── .treq/
-│   ├── workspaces/
-│   │   └── {branch-name}/   # Workspace directories
-│   ├── local.db             # Workspace and review metadata
-│   └── .gitignore           # Ignore all but config.yaml and workflows/
-├── src/                     # Main repo files
-└── ...
-```
 
 ## Lifecycle Management
 
@@ -63,8 +70,6 @@ The dashboard shows each workspace's name, what it targets, how far it has drift
 ## Stacks and Rebasing
 
 Stacked workspaces are how Treq handles changes that depend on each other. One workspace points at another workspace's bookmark instead of the default branch. Treq stores that as `target_branch` and uses it to decide the order of updates.
-
-Say a database workspace targets the default branch, an API workspace targets the database one, and a UI workspace targets the API one. Each holds one reviewable slice of the larger change.
 
 When a lower workspace changes, Treq rebases the ones above it onto the new target. A commit can set this off for any workspace pointing at its bookmark, and you can also ask for an update from the workspace interface.
 

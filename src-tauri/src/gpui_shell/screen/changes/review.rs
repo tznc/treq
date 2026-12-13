@@ -1156,7 +1156,7 @@ impl ChangesView {
     l: usize,
     numbers: (Option<u32>, Option<u32>),
     changed: &[Range<usize>],
-    language: Option<&'static str>,
+    spans: Option<Rc<Vec<highlight::Spans>>>,
     conflicted: bool,
     p: &Palette,
     cx: &mut Context<Self>,
@@ -1220,7 +1220,6 @@ impl ChangesView {
       .is_some_and(|s| s.lines.len() > 1);
     let border = p.border.opacity(0.4);
     let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
-    let spans = language.map(|lang| highlight::hunk_spans(lang, &hunk.lines));
     let at = (h, l);
     let (press, drag, add) = (path.to_string(), path.to_string(), path.to_string());
     let (code_path, layout_path) = (path.to_string(), path.to_string());

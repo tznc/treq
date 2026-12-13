@@ -295,8 +295,12 @@ pub struct SignedIn {
   pub org_cloud: Vec<OrgCloudSection>,
   /// "Teams": the user's organizations, their members and invites.
   pub team: Option<TeamSection>,
-  /// "Get Team": no team the user belongs to has Team.
+  /// "Get Team": no team the user belongs to has Team, and the account may
+  /// own one.
   pub team_upsell: bool,
+  /// "Need team features?": an admin has not flagged the account to own a
+  /// team.
+  pub team_contact: bool,
   /// What a failed payment or a cancellation means for Pro.
   pub billing_note: Option<String>,
   /// The delete-account confirmation, while it is open.
@@ -1139,8 +1143,11 @@ impl SettingsView {
     };
     let subscription = account.subscription.as_ref();
     let pro = is_pro(subscription);
+    // Cloud sandboxes, and the billing and keys that serve them, sit behind
+    // the `cloudSandboxes` preview.
+    let sandboxes = self.preview_on(crate::core::feature_preview::PreviewFeature::CloudSandboxes);
     // Bring your own sandbox shows only for Pro.
-    let byos = pro;
+    let byos = pro && sandboxes;
     let mut cloud_route = account.cloud.clone();
     if !byos {
       if let Some(cloud) = cloud_route.as_mut() {
@@ -1187,13 +1194,18 @@ impl SettingsView {
         error: cloud.provider_key_error.clone(),
       }
     });
-    let (cloud_profile, org_cloud) = team_sections(cloud_route.as_ref(), state, pro);
+    let (cloud_profile, org_cloud) = if sandboxes {
+      team_sections(cloud_route.as_ref(), state, pro)
+    } else {
+      (None, Vec::new())
+    };
     AccountTab::SignedIn(Box::new(SignedIn {
       provider_keys,
       cloud_profile,
       org_cloud,
       team: Some(team::section(state.team.as_ref(), &state.team_actions)),
       team_upsell: team::upsell(state.team.as_ref()),
+      team_contact: team::contact(state.team.as_ref()),
       billing_note: subscription
         .filter(|_| pro)
         .and_then(|s| match s.status.as_str() {
@@ -1660,6 +1672,9 @@ impl SettingsView {
         self.host.open_url(&format!("{web}/dashboard"));
       }
       _ if id.starts_with("teams.") => self.press_team(id, cx),
+      "team.contact" => self
+        .host
+        .open_url(&format!("mailto:{}", team::SUPPORT_EMAIL)),
       "team.compare" => self
         .host
         .open_url(&format!("{web}/pricing#feature-comparison")),
@@ -3250,6 +3265,7 @@ impl SettingsView {
       .collect();
     let teams = s.team.as_ref().and_then(|t| self.teams(t, p, window, cx));
     let upsell = s.team_upsell.then(|| self.team_upsell(p));
+    let contact = s.team_contact.then(|| self.team_contact(p));
     div()
       .flex()
       .flex_col()
@@ -3262,6 +3278,7 @@ impl SettingsView {
       .children(provider_keys)
       .children(teams)
       .children(upsell)
+      .children(contact)
       .child(
         div().flex().child(
           Button::new("account-sign-out", p)

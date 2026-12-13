@@ -390,6 +390,10 @@ impl Emulator {
     self.redraw_all();
   }
 
+  pub fn has_selection(&self) -> bool {
+    self.term.selection.is_some()
+  }
+
   pub fn clear_selection(&mut self) {
     if self.term.selection.take().is_some() {
       self.redraw_all();
@@ -999,6 +1003,24 @@ mod tests {
     assert_eq!(emu.selection_text().as_deref(), Some("hello world\nnext"));
     emu.clear_selection();
     assert_eq!(emu.selection_text(), None);
+  }
+
+  #[test]
+  fn extends_a_selection_across_a_scroll() {
+    let mut emu = Emulator::new(10, 2);
+    emu.feed(b"one\r\ntwo\r\nthree\r\nfour");
+    assert!(!emu.has_selection());
+    // Start on "one", up in the scrollback.
+    emu.scroll(2);
+    emu.select_start(0, 0, false, SelectKind::Simple);
+    assert!(emu.has_selection());
+    // Scroll back down and shift+click the end of "four".
+    emu.scroll_to_bottom();
+    emu.select_extend(1, 3, true);
+    assert_eq!(
+      emu.selection_text().as_deref(),
+      Some("one\ntwo\nthree\nfour")
+    );
   }
 
   #[test]

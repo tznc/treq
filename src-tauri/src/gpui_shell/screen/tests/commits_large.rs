@@ -158,6 +158,20 @@ fn scroll(h: &mut Harness, dy: f32) {
   h.cx.run_until_parked();
 }
 
+/// Scrolling draws rows of hunks already highlighted: their spans are
+/// read, not looked up again by hashing the whole hunk for every line.
+#[gpui::test]
+fn scrolling_a_large_commit_highlights_each_hunk_once(cx: &mut TestAppContext) {
+  let mut h = opened(cx);
+  let before = super::super::highlight::hunk_lookups();
+  for _ in 0..5 {
+    scroll(&mut h, 100.);
+    h.cx.update(|window, cx| window.draw(cx).clear(cx));
+  }
+  let lookups = super::super::highlight::hunk_lookups() - before;
+  assert!(lookups <= FILES, "{lookups} hunk lookups over 5 frames");
+}
+
 #[gpui::test]
 fn a_large_commit_pins_the_file_row_over_its_lines(cx: &mut TestAppContext) {
   let mut h = opened(cx);

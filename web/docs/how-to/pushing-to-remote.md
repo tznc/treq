@@ -21,7 +21,7 @@ After the first push, subsequent pushes only need `git push`.
 
 Click the push icon (↑) on the workspace card, or right-click and select **Push**. Status indicators show commits ahead (↑2) and behind (↓3) relative to the remote.
 
-On a GitHub remote, the workspace header **Create PR** control pushes the branch when needed, then opens a pull request. The Review tab Commit dropdown also offers **Commit and push** and **Commit and create PR**. See [Creating and Viewing Pull Requests](/docs/how-to/creating-and-viewing-pull-requests).
+On a GitHub remote, the workspace header **Create PR** control pushes the branch when needed, then opens a pull request. The Changes tab Commit dropdown also offers **Commit and push** and **Commit and create PR**. See [Creating and Viewing Pull Requests](/docs/how-to/creating-and-viewing-pull-requests).
 
 ## Auto-Push After Commit
 

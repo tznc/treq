@@ -127,3 +127,4 @@ Inside a session, `/mcp` shows server status, handles OAuth, and lists each tool
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): give each session its own worktree
 - [Setting Up Claude Code](/learn/tutorials/setting-up-claude-code): install Claude Code and add project instructions
 - [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): how agents choose and call tools
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

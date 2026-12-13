@@ -3290,14 +3290,16 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
     lineage_base = format!("({lineage_base} | {})", old_commit.id().hex());
   }
 
-  // The bookmark's own ancestry, stopping at the target's.
+  // The bookmark's own ancestry, stopping at the target's and at the default branch's: a child
+  // cut from newer trunk than its target would otherwise copy trunk commits and fork trunk.
   let branch_only_commits = evaluate_revset(
     &loaded,
     // Other working copies stay: a child stacked on one moves onto the parent's bookmark instead.
     &format!(
-      "({}..{}) ~ (working_copies() ~ @)",
+      "({}..{}) ~ ::({}) ~ (working_copies() ~ @)",
       lineage_base,
-      workspace_tip_commit.id().hex()
+      workspace_tip_commit.id().hex(),
+      trunk_revset(workspace_path)
     ),
   )?
   .iter()
@@ -3443,6 +3445,21 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
     success: true,
     message: summarize_rebase_stats(&stats),
   })
+}
+
+/// The repo's default branch, local and on origin. Its commits are shared by every workspace.
+fn trunk_revset(workspace_path: &str) -> String {
+  let repo_path =
+    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
+  let branch = get_default_branch(&repo_path).unwrap_or_else(|error| {
+    tracing::warn!(%error, repo_path, "default branch unknown; protecting main");
+    "main".to_string()
+  });
+  format!(
+    "present({}) | present({})",
+    format_revset_symbol(&branch),
+    format_revset_symbol(&format!("{branch}@origin"))
+  )
 }
 
 /// Whether the branch's history must not be rewritten: origin already has some
@@ -5128,14 +5145,14 @@ mod tests {
   #[test]
   fn validate_commit_message_counts_characters_not_bytes() {
     // 4000 characters, 12000 bytes: under the 10000-character limit.
-    assert!(validate_commit_message(&"漢".repeat(4000)).is_ok());
-    assert!(validate_commit_message(&"漢".repeat(10_001)).is_err());
+    validate_commit_message(&"漢".repeat(4000)).unwrap();
+    validate_commit_message(&"漢".repeat(10_001)).unwrap_err();
   }
 
   #[test]
   fn update_stale_workspace_is_a_no_op_for_a_missing_path() {
     let (_temp, path) = missing_workspace();
-    assert!(update_stale_workspace(&path).is_ok());
+    update_stale_workspace(&path).unwrap();
     assert_eq!(jj_workspace_update_stale(&path).unwrap(), "");
   }
 
@@ -5161,7 +5178,7 @@ mod tests {
   fn deleting_a_stash_in_a_missing_path_is_a_no_op() {
     let (_temp, path) = missing_workspace();
     let name = format!("{STASH_BOOKMARK_PREFIX}x");
-    assert!(jj_delete_stash_bookmark(&path, &name).is_ok());
+    jj_delete_stash_bookmark(&path, &name).unwrap();
   }
 
   #[test]
@@ -5399,7 +5416,7 @@ mod tests {
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
       shared.run(|| -> u32 { panic!("read failed") })
     }));
-    assert!(panicked.is_err());
+    panicked.unwrap_err();
     assert_eq!(shared.run(|| 7), 7);
   }
 
@@ -5545,7 +5562,7 @@ mod tests {
     init_jj_repo(&temp);
     let not_a_dir = temp.path().join(".git").join("HEAD");
     let repo = temp.path().to_str().expect("utf8");
-    assert!(is_interrupted_workspace_init(repo, "x", &not_a_dir).is_err());
+    is_interrupted_workspace_init(repo, "x", &not_a_dir).unwrap_err();
   }
 
   fn init_jj_repo(temp: &TempDir) {
@@ -6477,10 +6494,8 @@ mod tests {
     let temp = TempDir::new().expect("tempdir");
     let workspace_path = temp.path().to_str().expect("utf8 path");
 
-    assert!(
-      jj_new_with_parents(workspace_path, &[]).is_err(),
-      "at least one parent revision should be required"
-    );
+    jj_new_with_parents(workspace_path, &[])
+      .expect_err("at least one parent revision should be required");
   }
 
   #[test]
@@ -6524,10 +6539,7 @@ mod tests {
     let result =
       jj_retarget_workspace_bookmark(repo_path, "feat/ws", "feat/target", Some("feat/gone"));
 
-    assert!(
-      result.is_err(),
-      "unresolvable old target must fail: {result:?}"
-    );
+    result.expect_err("unresolvable old target must fail");
   }
 
   #[test]
@@ -6720,10 +6732,7 @@ mod tests {
 
     assert!(temp.path().join(".jj").is_dir(), ".jj should exist");
     assert!(temp.path().join(".git").is_dir(), ".git should exist");
-    assert!(
-      jj_snapshot_working_copy(repo_path).is_ok(),
-      "the resulting repo should be usable"
-    );
+    jj_snapshot_working_copy(repo_path).expect("the resulting repo should be usable");
   }
 
   #[test]
@@ -6738,10 +6747,7 @@ mod tests {
       !temp.path().join(".git").exists(),
       "non-colocated init should not create .git"
     );
-    assert!(
-      jj_snapshot_working_copy(repo_path).is_ok(),
-      "the resulting repo should be usable"
-    );
+    jj_snapshot_working_copy(repo_path).expect("the resulting repo should be usable");
   }
 
   #[test]
@@ -6861,10 +6867,8 @@ mod tests {
 
     // A branch created purely via git, never touched by jj, isn't yet a jj bookmark.
     git(temp.path(), &["branch", "git-only-branch"]);
-    assert!(
-      jj_get_commit_id(repo_path, "git-only-branch").is_err(),
-      "branch should not resolve as a jj revision before import"
-    );
+    jj_get_commit_id(repo_path, "git-only-branch")
+      .expect_err("branch should not resolve as a jj revision before import");
 
     jj_import_remaining_git_refs(repo_path).expect("import remaining git refs");
 
@@ -6893,7 +6897,7 @@ mod tests {
 
     for bad in [escape.as_str(), absolute.as_str(), ".jj", ".git", "", "."] {
       let result = move_paths_between_workspaces(source.path(), target.path(), &[bad.to_string()]);
-      assert!(result.is_err(), "'{bad}' should be rejected");
+      result.expect_err(&format!("'{bad}' should be rejected"));
     }
     assert!(outside.path().join("keep.txt").exists());
     assert!(source.path().join(".jj").is_dir());
@@ -6912,7 +6916,7 @@ mod tests {
       &["a.txt".to_string(), "../escape".to_string()],
     );
 
-    assert!(result.is_err());
+    result.unwrap_err();
     assert!(source.path().join("a.txt").exists());
     assert!(!target.path().join("a.txt").exists());
   }

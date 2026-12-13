@@ -355,6 +355,46 @@ pub fn comment_date(iso: &str, this_year: i32) -> String {
   }
 }
 
+/// A GitHub review comment's ```` ```suggestion ````, with the lines it
+/// replaces as GitHub showed them (the tail of the comment's diff hunk).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GithubSuggestion {
+  pub lines: (u32, u32),
+  pub original: Vec<String>,
+  pub suggested: String,
+}
+
+/// `None` when the comment has no suggestion, or it is on the old side or
+/// outdated, where it no longer lines up with the file.
+pub fn github_suggestion(
+  thread: &GhReviewThread,
+  comment: &crate::github::GhReviewComment,
+) -> Option<GithubSuggestion> {
+  if thread.is_outdated || thread.diff_side != "RIGHT" {
+    return None;
+  }
+  let suggested = crate::core::review::parse_suggestion(&comment.body)?.suggested;
+  let end = u32::try_from(thread.line?).ok()?;
+  let start = thread
+    .start_line
+    .and_then(|l| u32::try_from(l).ok())
+    .unwrap_or(end);
+  let count = (end.checked_sub(start)? + 1) as usize;
+  let new_side: Vec<String> = comment
+    .diff_hunk
+    .lines()
+    .skip(1)
+    .filter(|l| !l.starts_with('-'))
+    .map(|l| l.get(1..).unwrap_or("").to_string())
+    .collect();
+  let original = new_side.get(new_side.len().checked_sub(count)?..)?.to_vec();
+  Some(GithubSuggestion {
+    lines: (start, end),
+    original,
+    suggested,
+  })
+}
+
 /// What Quote quotes from a comment: the text selected in it, else all of it.
 /// The selection is drawn text, so it is matched without Markdown's marks.
 pub fn quoted_text(body: &str, selected: &str) -> String {
@@ -381,10 +421,71 @@ pub fn preview(body: &str) -> String {
     .join(" ")
 }
 
+/// The line a thread was left on, as the threads above a file name it; an
+/// outdated thread has no line, only the one it was left on.
+pub fn line_label(thread: &GhReviewThread) -> Option<String> {
+  let (start, end, one, many) = match thread.line {
+    Some(end) => (thread.start_line, end, "Line", "Lines"),
+    None => (
+      thread.original_start_line,
+      thread.original_line?,
+      "Outdated · line",
+      "Outdated · lines",
+    ),
+  };
+  Some(match start.filter(|s| *s != end) {
+    Some(start) => format!("{many} {start}–{end}"),
+    None => format!("{one} {end}"),
+  })
+}
+
+/// Threads by the line they were left on, in the order first seen.
+/// An outdated thread groups by the line it had.
+pub fn by_line<'a>(
+  threads: impl IntoIterator<Item = &'a GhReviewThread>,
+) -> Vec<Vec<&'a GhReviewThread>> {
+  let key = |t: &GhReviewThread| t.line.or(t.original_line).map(|l| (l, t.diff_side.clone()));
+  let mut groups: Vec<Vec<&GhReviewThread>> = Vec::new();
+  for t in threads {
+    let same = key(t).and_then(|k| groups.iter_mut().find(|g| key(g[0]).as_ref() == Some(&k)));
+    match same {
+      Some(group) => group.push(t),
+      None => groups.push(vec![t]),
+    }
+  }
+  groups
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::github::{GhAuthor, GhReviewComment};
+
+  #[test]
+  fn github_suggestion_reads_the_lines_it_replaces_from_the_diff_hunk() {
+    let mut t = thread("a.rs", Some(3), "RIGHT");
+    t.start_line = Some(2);
+    t.comments[0].body = "Try:\n```suggestion\nB\nC\n```".into();
+    t.comments[0].diff_hunk = "@@ -1,2 +1,3 @@\n a\n-x\n+b\n+c".into();
+    let s = github_suggestion(&t, &t.comments[0]).expect("suggestion");
+    assert_eq!(s.lines, (2, 3));
+    assert_eq!(s.original, vec!["b".to_string(), "c".to_string()]);
+    assert_eq!(s.suggested, "B\nC");
+  }
+
+  #[test]
+  fn github_suggestion_is_none_without_a_block_or_on_the_old_side() {
+    let mut t = thread("a.rs", Some(1), "RIGHT");
+    t.comments[0].diff_hunk = "@@ -0,0 +1 @@\n+a".into();
+    assert!(github_suggestion(&t, &t.comments[0]).is_none());
+    t.comments[0].body = "```suggestion\nA\n```".into();
+    assert!(github_suggestion(&t, &t.comments[0]).is_some());
+    t.diff_side = "LEFT".into();
+    assert!(github_suggestion(&t, &t.comments[0]).is_none());
+    t.diff_side = "RIGHT".into();
+    t.is_outdated = true;
+    assert!(github_suggestion(&t, &t.comments[0]).is_none());
+  }
 
   fn hunk(id: &str, header: &str, lines: &[&str]) -> JjDiffHunk {
     serde_json::from_value(serde_json::json!({
@@ -401,6 +502,8 @@ mod tests {
       path: path.into(),
       line,
       start_line: None,
+      original_line: None,
+      original_start_line: None,
       diff_side: side.into(),
       comments: vec![GhReviewComment {
         author_id: None,
@@ -594,6 +697,51 @@ mod tests {
   fn an_empty_suggestion_removes_the_line() {
     let rows = suggestion_diff(Some("No scrape endpoint."), "").expect("rows");
     assert_eq!(rows, vec![plain(RowKind::Removed, "No scrape endpoint.")]);
+  }
+
+  #[test]
+  fn line_labels_name_the_line_or_range() {
+    let mut t = thread("a.rs", Some(40), "RIGHT");
+    assert_eq!(line_label(&t).as_deref(), Some("Line 40"));
+    t.start_line = Some(38);
+    assert_eq!(line_label(&t).as_deref(), Some("Lines 38–40"));
+  }
+
+  #[test]
+  fn line_labels_name_an_outdated_threads_original_line() {
+    let mut t = thread("a.rs", None, "RIGHT");
+    t.is_outdated = true;
+    assert_eq!(line_label(&t), None);
+    t.original_line = Some(7);
+    assert_eq!(line_label(&t).as_deref(), Some("Outdated · line 7"));
+    t.original_start_line = Some(5);
+    assert_eq!(line_label(&t).as_deref(), Some("Outdated · lines 5–7"));
+  }
+
+  #[test]
+  fn threads_group_by_the_line_they_were_left_on() {
+    let a = thread("a.rs", Some(40), "RIGHT");
+    let mut b = thread("a.rs", None, "RIGHT");
+    b.original_line = Some(40);
+    let c = thread("a.rs", Some(7), "RIGHT");
+    let d = thread("a.rs", Some(40), "LEFT");
+    let ids = |groups: Vec<Vec<&GhReviewThread>>| {
+      groups
+        .into_iter()
+        .map(|g| g.into_iter().map(|t| t.id.clone()).collect::<Vec<_>>())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+      ids(by_line([&a, &c, &b, &d])),
+      vec![vec![a.id, b.id], vec![c.id], vec![d.id]]
+    );
+  }
+
+  #[test]
+  fn threads_without_a_line_each_stand_alone() {
+    let a = thread("a.rs", None, "RIGHT");
+    let b = thread("a.rs", None, "RIGHT");
+    assert_eq!(by_line([&a, &b]).len(), 2);
   }
 
   #[test]

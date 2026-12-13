@@ -129,3 +129,4 @@ Treq is built for the second case. Each task gets a workspace with its own worki
 - [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks): run checks when a subagent stops
 - [What is Agent Orchestration?](/learn/concepts/ai-engineering/agent-orchestration): coordinate several agents on one larger task
 - [Parallel Coding Agents](/learn/parallel-coding-agents): run agents side by side without sharing a checkout
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

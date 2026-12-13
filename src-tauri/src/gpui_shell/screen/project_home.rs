@@ -393,28 +393,15 @@ impl ProjectHomeView {
   }
 
   fn code_tab(&self, p: &theme::Palette) -> AnyElement {
-    let mut rows = Vec::new();
-    let mut it = self
-      .route
-      .repos
-      .iter()
-      .enumerate()
-      .map(|(i, r)| self.card(r, i, p));
-    while let Some(first) = it.next() {
-      let second = it.next();
-      rows.push(
-        div()
-          .flex()
-          .gap_3()
-          .child(div().flex_1().min_w_0().child(first))
-          .child(div().flex_1().min_w_0().children(second)),
-      );
-    }
+    // A grid of `1fr` rows sizes every row to the tallest card, so all cards
+    // are the same size.
+    let repos = &self.route.repos;
     div()
-      .flex()
-      .flex_col()
+      .grid()
+      .grid_cols(2)
+      .grid_rows_min_content(repos.len().div_ceil(2) as u16)
       .gap_3()
-      .children(rows)
+      .children(repos.iter().enumerate().map(|(i, r)| self.card(r, i, p)))
       .into_any_element()
   }
 

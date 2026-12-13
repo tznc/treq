@@ -23,8 +23,9 @@ use crate::{
   gpui_shell::screen::{
     changes_review::{count_label, number_and_side, LineComment, Pending, Quote, Side},
     changes_threads::{
-      agent_by_line, comment_date, github_suggestion_original, original_text, place_threads,
-      preview, suggestion_diff, suggestion_span, LineKey, Placed, RowKind,
+      agent_by_line, by_line, comment_date, github_suggestion, github_suggestion_original,
+      line_label, original_text, place_threads, preview, suggestion_diff, suggestion_span, LineKey,
+      Placed, RowKind,
     },
     commits_data::LineRef,
     reactions::{self, Reacts},
@@ -283,6 +284,130 @@ impl ChangesView {
     );
   }
 
+  /// Apply and Apply & commit, beside a suggestion's reactions. Committing
+  /// is off while the file has other uncommitted edits, so the commit holds
+  /// only the suggestion.
+  fn suggestion_actions(
+    &self,
+    thread: &GhReviewThread,
+    comment: &GhReviewComment,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<Div> {
+    if thread.is_resolved {
+      return None;
+    }
+    github_suggestion(thread, comment)?;
+    let busy = self.threads.busy.contains(&thread.id);
+    let dirty = self.hunks.contains_key(&thread.path);
+    let button = |action: &str, label: &'static str, commit: bool, disabled: bool| {
+      let (t, c) = (thread.id.clone(), comment.id.clone());
+      Button::new(SharedString::from(format!("gh-{action}-{}", comment.id)), p)
+        .variant(if commit {
+          Variant::Outline
+        } else {
+          Variant::Default
+        })
+        .size(Size::Xs)
+        .gap_1p5()
+        .disabled(busy || disabled)
+        .icon(
+          if commit {
+            theme::ICON_CHECK
+          } else {
+            theme::ICON_WAND
+          },
+          12.,
+        )
+        .label(label)
+        .on_click(cx.listener(move |view, _, _, cx| view.apply_github(&t, &c, commit, cx)))
+    };
+    Some(
+      div()
+        .ml_auto()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(button("commit", "Apply & commit", true, dirty))
+        .child(button("apply", "Apply", false, false)),
+    )
+  }
+
+  /// Writes a GitHub suggestion into the checkout, commits that file alone
+  /// when asked (crediting the reviewer), then resolves the thread.
+  fn apply_github(
+    &mut self,
+    thread_id: &str,
+    comment_id: &str,
+    commit: bool,
+    cx: &mut Context<Self>,
+  ) {
+    let Some(thread) = self
+      .threads
+      .github
+      .iter()
+      .find(|t| t.id == thread_id)
+      .cloned()
+    else {
+      return;
+    };
+    let Some(comment) = thread.comments.iter().find(|c| c.id == comment_id).cloned() else {
+      return;
+    };
+    let Some(s) = github_suggestion(&thread, &comment) else {
+      return;
+    };
+    if commit && self.hunks.contains_key(&thread.path) {
+      return;
+    }
+    if !self.threads.busy.insert(thread.id.clone()) {
+      return;
+    }
+    cx.notify();
+    let workspace = self.parent.working_directory();
+    let id = thread.id.clone();
+    self.run(
+      move |host, _| {
+        host.apply_suggestion(&workspace, &thread.path, s.lines, &s.original, &s.suggested)?;
+        if commit {
+          let message = crate::core::github_cli::suggestion_commit_message(
+            &comment.author.login,
+            comment.author_id,
+          );
+          host.split(&workspace, &message, vec![thread.path.clone()])?;
+        }
+        host.resolve_thread(&thread.id)
+      },
+      move |view, result, cx| {
+        view.threads.busy.remove(&id);
+        match result {
+          Ok(()) => {
+            view.set_thread_resolved(&id, true);
+            view.threads.collapsed.insert(id.clone());
+            super::tell(
+              view.host.as_ref(),
+              Toast::success(if commit {
+                "Suggestion committed"
+              } else {
+                "Suggestion applied"
+              })
+              .into(),
+            );
+            view.load(cx);
+          }
+          Err(err) => super::tell(
+            view.host.as_ref(),
+            Toast::error("Could not apply suggestion")
+              .description(err)
+              .into(),
+          ),
+        }
+        cx.notify();
+      },
+      cx,
+    );
+  }
+
   /// Sets a thread's resolved flag; false when it is unknown or already so.
   fn set_thread_resolved(&mut self, id: &str, resolved: bool) -> bool {
     let Some(t) = self.threads.github.iter_mut().find(|t| t.id == id) else {
@@ -532,13 +657,45 @@ impl ChangesView {
     let saved: Vec<&LineComment> = (self.review.comments.iter())
       .filter(|c| c.file_path == path && c.hunk_id.is_empty())
       .collect();
-    for t in threads.iter().filter_map(|&i| self.threads.github.get(i)) {
-      let line = t.line.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
-      section = section.child(self.thread_card(t, path, None, line, Side::New, p, cx));
-      section = section.children(self.quote_cards(t, &saved, p, cx));
-      if quoted == Some(t.id.as_str()) {
-        section = section.child(self.comment_input(p, cx));
+    // Threads left on one line sit together under its label.
+    for group in by_line(threads.iter().filter_map(|&i| self.threads.github.get(i))) {
+      let first = group[0];
+      let label = line_label(first).map(|label| {
+        // Short label (line number). ast-grep-ignore: gpui-text-xs-short-label-only
+        ui::text(div(), TextSize::Xs)
+          .selector(SharedString::from(format!(
+            "github-thread-line-{}",
+            first.id
+          )))
+          .role(gpui::Role::Label)
+          .aria_label(label.clone())
+          .text_color(p.muted_foreground)
+          .child(label)
+          .test_support()
+      });
+      let mut line = div()
+        .selector(SharedString::from(format!(
+          "github-line-threads-{}",
+          first.id
+        )))
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .children(label);
+      if let Some(n) = first.line.or(first.original_line) {
+        line = line
+          .role(gpui::Role::Group)
+          .aria_label(format!("Threads on line {n}"));
       }
+      for t in group {
+        let n = t.line.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        line = line.child(self.thread_card(t, path, None, n, Side::New, p, cx));
+        line = line.children(self.quote_cards(t, &saved, p, cx));
+        if quoted == Some(t.id.as_str()) {
+          line = line.child(self.comment_input(p, cx));
+        }
+      }
+      section = section.child(line.test_support());
     }
     if drafting && quoted.is_none() {
       section = section.child(self.comment_input(p, cx));
@@ -649,7 +806,17 @@ impl ChangesView {
         let id = comment.id.clone();
         let mut c = div()
           .selector(format!("github-comment-{id}"))
-          .child(self.thread_comment(comment, lines, path, anchor.clone(), line, side, p, cx));
+          .child(self.thread_comment(
+            thread,
+            comment,
+            lines,
+            path,
+            anchor.clone(),
+            line,
+            side,
+            p,
+            cx,
+          ));
         if i > 0 {
           c = c.border_t_1().border_color(p.border.opacity(0.6));
         }
@@ -715,6 +882,7 @@ impl ChangesView {
   )]
   fn thread_comment(
     &self,
+    thread: &GhReviewThread,
     comment: &GhReviewComment,
     lines: usize,
     path: &str,
@@ -780,7 +948,8 @@ impl ChangesView {
               cx,
             ),
           ),
-        ),
+        )
+        .children(self.suggestion_actions(thread, comment, p, cx)),
       )
       .test_support()
   }
@@ -1351,6 +1520,8 @@ mod tests {
       path: "a.rs".into(),
       line: Some(1),
       start_line: None,
+      original_line: None,
+      original_start_line: None,
       diff_side: "RIGHT".into(),
       comments: Vec::new(),
     }

@@ -222,6 +222,43 @@ pub(super) fn spans(language: &'static str, line: &str) -> Spans {
   highlighted(language, line, |l| l.spans.clone())
 }
 
+/// One file's hunk spans, each worked out the first time a row asks for
+/// it. A row reading [`hunk_spans`] itself would hash its whole hunk to
+/// find the cached spans, on every frame.
+pub(super) struct FileSpans {
+  language: Option<&'static str>,
+  hunks: Vec<std::cell::OnceCell<Rc<Vec<Spans>>>>,
+}
+
+impl FileSpans {
+  pub(super) fn new(path: &str, hunks: usize) -> Self {
+    Self {
+      language: language(path),
+      hunks: (0..hunks).map(|_| std::cell::OnceCell::new()).collect(),
+    }
+  }
+
+  /// Hunk `h`'s spans, from `lines` the first time; `None` for a language
+  /// with no highlighting.
+  pub(super) fn hunk(&self, h: usize, lines: &[String]) -> Option<Rc<Vec<Spans>>> {
+    let language = self.language?;
+    let cell = self.hunks.get(h)?;
+    Some(cell.get_or_init(|| hunk_spans(language, lines)).clone())
+  }
+}
+
+#[cfg(test)]
+thread_local! {
+  static HUNK_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`hunk_spans`] was asked for a hunk's spans on this
+/// thread. Each ask hashes every line of the hunk.
+#[cfg(test)]
+pub(super) fn hunk_lookups() -> usize {
+  HUNK_LOOKUPS.with(std::cell::Cell::get)
+}
+
 /// Hunks longer than this are highlighted line by line, so the first draw
 /// of a huge hunk doesn't parse all of it on the main thread at once.
 const HUNK_MAX_LINES: usize = 2_000;
@@ -230,6 +267,8 @@ const HUNK_MAX_LINES: usize = 2_000;
 /// lines continue the old side and added lines the new one, so a heredoc,
 /// docstring or block comment opened above a line still colors it.
 pub(super) fn hunk_spans(language: &'static str, lines: &[String]) -> Rc<Vec<Spans>> {
+  #[cfg(test)]
+  HUNK_LOOKUPS.with(|n| n.set(n.get() + 1));
   let per_line = || {
     Rc::new(
       lines

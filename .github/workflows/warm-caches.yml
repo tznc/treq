@@ -35,7 +35,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Consumer: ci.yml test-rust (clippy + tests, ubuntu).
+  # Consumers: ci.yml test-rust (clippy + tests) and test-desktop-e2e.
   rust:
     name: clippy + test build / ubuntu-22.04
     runs-on: ubuntu-22.04
@@ -65,11 +65,20 @@ jobs:
       # saves the empty result under the key. Bump `version` to replace it.
       - name: refresh apt index
         run: sudo apt-get update
+      # packages and version match ci.yml's test-rust and test-desktop-e2e
+      # steps exactly: they make the cache key, so a mismatch has every PR
+      # miss and save its own copy.
       - name: install dependencies (ubuntu only)
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev
-          version: webkit-4.1-gpui-2
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev mesa-vulkan-drivers
+          version: webkit-4.1-gpui-5
+          execute_install_scripts: true
+      - name: install e2e dependencies
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
+          version: webkit-4.1-gpui-e2e-5
           execute_install_scripts: true
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -78,13 +87,20 @@ jobs:
           workspaces: |
             . -> target
 
+      # Same flags as ci.yml: without --workspace, dependencies resolve
+      # with other features and rebuild in every PR run.
       - name: Build clippy artifacts
         working-directory: src-tauri
-        run: cargo clippy --locked --all-targets --all-features
+        run: cargo clippy --locked --workspace --all-targets --all-features
 
       - name: Build test binaries
         working-directory: src-tauri
-        run: cargo nextest run --locked --no-run
+        run: cargo nextest run --locked --workspace --no-run
+
+      # Consumer: ci.yml test-desktop-e2e, which reads this cache.
+      - name: Build the app with the e2e feature
+        working-directory: src-tauri
+        run: cargo build --locked --features e2e --bin treq
 
   # PRs only run test-rust on ubuntu. The macOS run happens here, after
   # merge, and also keeps its own cache warm.

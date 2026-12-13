@@ -3,7 +3,7 @@
 // context menus and multi-select with the bulk archive bar.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { home, openWorkspace, ready, row, settle } from "./helpers.ts";
+import { home, openWorkspace, ready, row, settle, title } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -73,7 +73,7 @@ test("home-sidebar: home view, rows, menus and multi-select", async ({ page }) =
   await row(page, "feat/alerting-logs").click({ modifiers: ["Control"] });
   await settle(page, 800);
   await expect(
-    page.getByRole("button", { name: "feat/alerting-logs", exact: true, selected: true }),
+    page.getByRole("button", { name: title("feat/alerting-logs"), exact: true, selected: true }).first(),
   ).toBeVisible();
   await capture(page, {
     name: "02-sidebar-multi-select-bulk-archive",

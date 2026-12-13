@@ -2,7 +2,7 @@
 sidebar_position: 1
 title: "Claude Code Setup: Install on macOS, Windows and Linux"
 sidebar_label: Setting Up Claude Code
-description: "Claude Code setup on macOS, Windows and Linux: install the CLI, sign in, add CLAUDE.md, and use Claude Code to plan, build and test a change."
+description: "Claude Code setup on macOS, Windows and Linux: install, sign in and pick a plan, add CLAUDE.md, permissions and MCP, then run your first session."
 ---
 
 # Setting Up Claude Code on macOS, Windows and Linux
@@ -13,7 +13,17 @@ This tutorial covers the full Claude Code setup: the install command for your op
 
 Commands and requirements on this page come from the [Claude Code setup docs](https://code.claude.com/docs/en/setup) and [quickstart](https://code.claude.com/docs/en/quickstart), checked in December 2026.
 
-## Before You Begin
+## How Do You Set Up Claude Code?
+
+You set up Claude Code in five steps. Each step has its own section below.
+
+1. Install it. On macOS, Linux or WSL, run `curl -fsSL https://claude.ai/install.sh | bash`. On Windows PowerShell, run `irm https://claude.ai/install.ps1 | iex`.
+2. Open a new terminal, `cd` into a project and run `claude`.
+3. Sign in with a paid Claude plan or a Claude Console account.
+4. Run `/init` to write a `CLAUDE.md` with your build and test commands.
+5. Give it a task in Plan mode, approve the plan, and review the diff.
+
+## What Do You Need Before You Install?
 
 You need:
 
@@ -22,7 +32,7 @@ You need:
 - **An account with Claude Code access**: a Claude Pro, Max, Ultra, Team or Enterprise plan, a Claude Console account, or access through Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry. The free Claude plan does not include Claude Code.
 - **A local Git repo** with a working TypeScript test command, for the task later in this tutorial.
 
-## Install Claude Code on macOS and Linux
+## How Do You Install Claude Code on macOS and Linux?
 
 Open a terminal and run the native installer. The same command works inside WSL on Windows:
 
@@ -42,7 +52,7 @@ The `claude-code` cask follows the stable channel, which runs about a week behin
 
 On Linux, Anthropic also publishes signed apt, dnf and apk repositories for Debian, Ubuntu, Fedora, RHEL and Alpine. Those packages update through your normal system upgrades. The [Linux package manager instructions](https://code.claude.com/docs/en/setup#install-with-linux-package-managers) list the repository lines and signing key fingerprint. Alpine needs `bash` and `curl` before the native installer runs, so install them first with `apk add bash curl`.
 
-## Install Claude Code on Windows
+## How Do You Install Claude Code on Windows?
 
 Claude Code for Windows runs natively or inside WSL. Pick based on where your projects live:
 
@@ -74,7 +84,7 @@ Install [Git for Windows](https://git-scm.com/downloads/win) as well. It is opti
 
 For WSL, open your Linux distribution and run the macOS and Linux installer from the previous section. You then start `claude` inside the WSL terminal, not from PowerShell or CMD.
 
-## Verify the Install
+## How Do You Check the Install Worked?
 
 Check that your shell finds the command:
 
@@ -86,9 +96,9 @@ A working install prints a version number followed by `(Claude Code)`. If the sh
 
 For a fuller check, `claude doctor` prints install health, settings-file errors and the result of the last auto-update without starting a session.
 
-## Sign In
+## How Do You Sign In, and Which Plan Do You Need?
 
-Start Claude Code from your project directory:
+You sign in through your browser the first time you run `claude`, with a paid Claude plan or a Console account. The free Claude plan does not include Claude Code. Start Claude Code from your project directory:
 
 ```bash
 cd /path/to/your/project
@@ -99,7 +109,19 @@ On first use, Claude Code asks you to log in. Complete the sign-in in your brows
 
 To switch accounts later, type `/login` inside a running session.
 
-## Add the VS Code Extension
+These plans include Claude Code, as of December 2026 on [claude.com/pricing](https://claude.com/pricing):
+
+| Plan | Price per month | Fits |
+| --- | --- | --- |
+| Pro | $20, or $17 billed annually | Trying Claude Code on one project |
+| Max | $100 | Daily use, with more usage per session |
+| Ultra | $200 | Long sessions or several agents at once |
+| Team, Standard seat | $25 per seat, or $20 billed annually | Teams that share billing and admin |
+| Team, Premium seat | $125 per seat, or $100 billed annually | Team members who use Claude Code all day |
+
+A Claude Console account bills per token instead. [Claude Code pricing](/learn/guides/claude-code-pricing) compares the usage limits of each plan.
+
+## How Do You Add the VS Code Extension?
 
 The VS Code extension needs VS Code 1.94 or later. Open the Extensions view with `Cmd+Shift+X` on macOS or `Ctrl+Shift+X` on Windows and Linux, search for **Claude Code**, and install the extension published by Anthropic.
 
@@ -109,7 +131,7 @@ The extension bundles its own copy of Claude Code for the chat panel. It does no
 
 Anthropic also ships a desktop app and a web UI. [Claude Code GUI options](/compare/claude-code-gui) compares them with third-party apps.
 
-## Add Project Instructions
+## How Do You Give Claude Code Project Instructions?
 
 Claude Code reads `CLAUDE.md` files at the start of every session. A project file lives at `./CLAUDE.md` or `./.claude/CLAUDE.md` and goes into version control. Personal instructions for every project go in `~/.claude/CLAUDE.md`.
 
@@ -205,6 +227,39 @@ Read the new tests before you trust the green result. They should cover a valid 
 
 Switch to Manual mode for the final pass and review every changed file. Look for unrelated edits, weak assertions, new dependencies and behavior the plan did not cover. Ask Claude to summarize each changed file if the diff is larger than you expected. The summary helps you navigate, but the diff remains the source of truth.
 
+## How Do You Set Permission Rules?
+
+Permission rules decide which commands Claude runs without asking, in any permission mode. Put shared rules in `.claude/settings.json` and commit them:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(git commit *)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Read(./.env)"
+    ]
+  }
+}
+```
+
+Claude Code checks deny rules first, then ask rules, then allow rules, and the first match wins. A broad deny rule beats a narrower allow rule. Type `/permissions` in a session to see every rule and the file it came from. Rules in `.claude/settings.local.json` apply only to you.
+
+Permission rules hold whatever `CLAUDE.md` says, because Claude Code enforces them and the model does not. For checks that run a command, such as a formatter after every edit, use [Claude Code hooks](/learn/how-to/claude-code-hooks).
+
+## How Do You Connect an MCP Server?
+
+An MCP server gives Claude tools from another service, such as an issue tracker or a database. Add a remote server with one command:
+
+```bash
+claude mcp add --transport http notion https://mcp.notion.com/mcp
+```
+
+The server is local to you and this project by default. Add `--scope project` to write it to `.mcp.json` in the repository, so your team gets it too, or `--scope user` to load it in all your projects. Run `claude mcp list` to see each server and its status. [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp) covers local servers, secrets and scopes in more detail.
+
 ## Essential Commands
 
 | Command | What it does |
@@ -222,8 +277,11 @@ Native installs update in the background. Run `claude update` to apply an update
 
 ## Next Steps
 
+- [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks): run your own commands at fixed points in Claude's loop
+- [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp): connect Claude to the services your team uses
 - [How to Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions): give each session its own worktree so parallel tasks do not collide
 - [How to Review Code with Claude Code](/learn/how-to/claude-code-review): review a pull request or local diff with Claude
 - [How to Fix Merge Conflicts Created by Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents): prevent and resolve conflicts between agent branches
 - [AI Feature Development Workflow](/learn/workflows/ai/ai-feature-development): scope a bounded feature task for an agent
 - [Claude Code vs Codex](/compare/claude-code-vs-codex-cli): compare Claude Code with OpenAI's terminal agent
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

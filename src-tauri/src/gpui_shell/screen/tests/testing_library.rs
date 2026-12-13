@@ -790,6 +790,36 @@ fn tab_moves_between_the_instructions_and_the_context_paths(cx: &mut TestAppCont
   assert_eq!(writes, ["project context \"ab\" [\"/p.md\"]"]);
 }
 
+/// An OS file drag sends no mouse events, so files dropped right after
+/// typing must still land.
+#[gpui::test]
+fn files_dropped_after_typing_are_added_to_the_context_paths(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  h.rendered().user().keyboard("a");
+  let at = h
+    .cx
+    .debug_bounds("project-context-paths")
+    .expect("paths")
+    .center();
+  let paths = gpui::ExternalPaths(["/p.md".into()].into_iter().collect());
+  h.cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: at,
+    paths,
+  });
+  h.cx
+    .simulate_event(gpui::FileDropEvent::Submit { position: at });
+  h.cx.run_until_parked();
+  h.click("project-context-save");
+  h.cx.run_until_parked();
+  let writes: Vec<String> = host
+    .writes()
+    .into_iter()
+    .filter(|w| w.starts_with("project context "))
+    .collect();
+  assert_eq!(writes, ["project context \"a\" [\"/p.md\"]"]);
+}
+
 // Home: a repository deleted from disk, and fresh reads.
 
 fn home_screen() -> ScreenSnapshot {
@@ -849,4 +879,39 @@ fn the_code_tab_offers_start_an_agent(cx: &mut TestAppContext) {
   screen.user().click(&button);
   h.cx.run_until_parked();
   assert!(h.sent().contains(&press("code.agentPrompt")));
+}
+
+// Go to file.
+
+#[gpui::test]
+fn go_to_file_lists_every_repo_of_the_project_and_opens_the_pick(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    files: vec!["src/login.rs".into()],
+    ..FakeHost::default()
+  };
+  let (mut h, _) = workspace_harness(cx, host, workspace_route());
+  let scope = file_picker::Scope {
+    repo_path: "/repo".into(),
+    workspace_id: None,
+    workspace_path: "/repo".into(),
+    linked: vec!["/other".into()],
+    query: "log".into(),
+  };
+  h.screen
+    .update(&mut h.cx, |s, cx| s.set_file_picker(Some(scope), cx));
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  let names: Vec<_> = screen
+    .get_all_by_role(by::role(Role::ListBoxOption))
+    .iter()
+    .filter_map(|n| n.name())
+    .collect();
+  assert_eq!(names, ["src/login.rs, repo", "src/login.rs, other"]);
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::ListBoxOption).name("src/login.rs, other")));
+  assert_eq!(
+    fields(&h, "filePicker.select"),
+    [serde_json::json!({"repoPath": "/other", "path": "src/login.rs"})]
+  );
 }

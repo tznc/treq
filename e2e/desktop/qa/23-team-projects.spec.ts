@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { appBinary, port } from "../env.ts";
-import { appEnv, gitIn, makeFixture, writeFakeAgent } from "../harness.ts";
+import { appEnv, gitIn, makeFixture, serverUp, stopApp, writeFakeAgent } from "../harness.ts";
 import { capture, theme } from "./capture.ts";
 import { settle, xPointer, menuBox } from "./helpers.ts";
 
@@ -47,20 +47,6 @@ function seedTeam(userId: string): string {
     insert into public.organization_projects (org_id, name, repos, prompt)
       values ('${org}', 'Billing', '["acme/billing"]', 'Use pnpm');`);
   return org;
-}
-
-async function waitForServer(): Promise<void> {
-  const deadline = Date.now() + 120_000;
-  let lastError: unknown;
-  for (;;) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${appPort}/`)).ok) return;
-    } catch (err) {
-      lastError = err;
-    }
-    if (Date.now() > deadline) throw new Error("team projects QA app did not start", { cause: lastError });
-    await new Promise((r) => setTimeout(r, 500));
-  }
 }
 
 /** Launches signed in; with `openRepo` on a repo whose origin is acme/web, else on the welcome page. */
@@ -107,7 +93,7 @@ async function launch(session: Session, openRepo: boolean): Promise<App> {
   };
   if (openRepo) env.TREQ_E2E_REPO = repo;
   const app = spawn(appBinary, [], { stdio: ["ignore", log, log], env });
-  await waitForServer();
+  await serverUp(app, appPort);
   const browser = await chromium.connect(`ws://127.0.0.1:${appPort}/`);
   const page = await (await browser.newContext()).newPage();
   await page.setViewportSize({ width: 1400, height: 1000 });
@@ -116,10 +102,7 @@ async function launch(session: Session, openRepo: boolean): Promise<App> {
 
 async function stop({ app, browser }: App): Promise<void> {
   await browser.close();
-  const exited = new Promise((r) => app.once("exit", r));
-  app.kill("SIGTERM");
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
-  if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
+  await stopApp(app);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -143,7 +126,7 @@ test("team projects: save to a team, then Move to", async () => {
       await settle(page, 1500);
       const menu = await menuBox(page);
       // Rows: synced projects, a separator, Save Project…, New Window….
-      if (menu) await xPointer(page, menu.x + 60, menu.y + menu.h - 41, 1);
+      if (menu) xPointer(menu.x + 60, menu.y + menu.h - 41, 1);
       await settle(page, 1500);
     }
     await expect(dialog).toBeVisible();
@@ -194,7 +177,7 @@ test("team projects: save to a team, then Move to", async () => {
     const menu2 = await menuBox(page);
     if (menu2) {
       // Move to is the row above New Window…, the last row.
-      await xPointer(page, menu2.x + 60, menu2.y + menu2.h - 41, false);
+      xPointer(menu2.x + 60, menu2.y + menu2.h - 41, false);
       await settle(page, 1000);
       await capture(page, {
         name: "23-team-projects-04-move-to-open",
@@ -237,6 +220,66 @@ test("team projects: welcome page switcher with a teammate's synced project", as
       expectations: [
         "Acme selected; the list shows the teammate's 'Billing' project pulled by sync",
         "'Side project' is not listed",
+      ],
+    });
+  } finally {
+    await stop(run);
+  }
+});
+
+test("team owner flag: an existing team keeps its invites when the owner is not flagged", async () => {
+  test.skip(process.env.QA_TEAM_PROJECTS !== "1", "needs QA_TEAM_PROJECTS=1 and the local Supabase stack");
+  const session = await signUp();
+  const org = seedTeam(session.user.id);
+  psql(`insert into public.organization_invites (org_id, email, token_hash, expires_at)
+    values ('${org}', 'cy@example.com', '${randomBytes(32).toString("hex")}', now() + interval '1 day');`);
+  const run = await launch(session, true);
+  const { page } = run;
+  try {
+    await expect(page.getByRole("button", { name: /^Project: / })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
+    const acme = page.getByRole("group", { name: "Acme" });
+    await expect(acme).toBeVisible({ timeout: 30_000 });
+    await expect(acme.getByText("cy@example.com")).toBeVisible();
+    await acme.scrollIntoViewIfNeeded();
+    await page.mouse.move(1000, 900);
+    await settle(page, 1500);
+    await capture(page, {
+      name: "23-team-projects-07-existing-team-invites",
+      title: "Settings > Account: existing team, owner not flagged",
+      expectations: [
+        "The Acme card lists the pending invite for cy@example.com",
+        "An invite email field and a 'Generate invite link' button show",
+      ],
+    });
+  } finally {
+    await stop(run);
+  }
+});
+
+test("team owner flag: an account without it is asked to contact us", async () => {
+  test.skip(process.env.QA_TEAM_PROJECTS !== "1", "needs QA_TEAM_PROJECTS=1 and the local Supabase stack");
+  const session = await signUp();
+  const run = await launch(session, true);
+  const { page } = run;
+  try {
+    await expect(page.getByRole("button", { name: /^Project: / })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
+    const card = page.getByRole("group", { name: "Need team features?" });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByRole("button", { name: "Contact us" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Team plan" })).toHaveCount(0);
+    await card.scrollIntoViewIfNeeded();
+    await page.mouse.move(1000, 900);
+    await settle(page, 1500);
+    await capture(page, {
+      name: "23-team-projects-08-contact-card",
+      title: "Settings > Account: account not flagged to own a team",
+      expectations: [
+        "A 'Need team features?' card with a 'Contact us' button replaces the Team plan offer",
+        "The card says to email support@treq.dev",
       ],
     });
   } finally {

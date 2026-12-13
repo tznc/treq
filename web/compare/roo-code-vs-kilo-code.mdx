@@ -1,20 +1,16 @@
 ---
 sidebar_position: 55
 title: Roo Code vs Kilo Code (2026)
-description: Roo Code vs Kilo Code in 2026. Roo Code shut down on May 15, 2026. How Kilo Code, a Roo fork, compares and how to migrate.
+description: "Roo Code vs Kilo Code: Kilo began as a Roo fork and is still maintained. How Roo modes, rules and .roomodes files map to Kilo, step by step."
 ---
 
 # Roo Code vs Kilo Code
 
 _Roo Code shut down on May 15, 2026. Kilo Code began as a Roo Code fork, is still maintained, and converts Roo custom modes into its own custom agents._
 
-Roo Code and Kilo Code were two open source [coding agents](/learn/concepts/ai-engineering/coding-agents) for VS Code with shared code. Roo Code forked from Cline and added Code, Architect, Ask, Debug and custom modes. Kilo started as a Roo Code fork in 2025, then rebuilt its extension on an OpenCode-based core that also runs its CLI and cloud agents. This page compares Kilo with Roo Code as it was at shutdown. Facts were checked against each project's repository, docs and pricing page as of December 5, 2026.
+Roo Code and Kilo Code were two open source [coding agents](/learn/concepts/ai-engineering/coding-agents) for VS Code with shared code. Kilo started as a Roo Code fork in 2025, kept a similar set of modes, then rebuilt its extension on an OpenCode-based core that also runs its CLI and cloud agents. Because of that shared history, Kilo publishes a file-by-file guide for moving Roo settings across. This page compares Kilo with Roo Code as it was at shutdown. Facts were checked against each project's repository, docs and pricing page as of December 5, 2026.
 
-## What Happened to Roo Code
-
-The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." It points users to Zoo Code, a community fork, and to Cline, the project Roo Code came from. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that answers chat requests with pull requests.
-
-An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+Roo Code shut down on May 15, 2026, and its repository is archived. [What happened to Roo Code](./cline-vs-roo-code.mdx#what-happened-to-roo-code) covers the shutdown and the other successors.
 
 ## Decision Table
 
@@ -65,7 +61,6 @@ Roo Code was free, and you paid your model provider. Kilo is also free. Kilo Gat
 - **Pick Kilo Code** if you used Roo's custom modes and want a maintained agent that converts them, or want the same agent in VS Code, JetBrains and the terminal.
 - **Pick Zoo Code** if you want to stay closest to Roo Code. It continues the same modes and publishes its own Roo to Zoo migration guide.
 - **Pick Cline** if you want the upstream project with approval before each step. See [Cline vs Kilo Code](./cline-vs-kilo-code.mdx).
-- **Do not stay on Roo Code.** It receives no updates.
 
 ## Alternatives
 

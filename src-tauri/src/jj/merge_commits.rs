@@ -149,15 +149,14 @@ pub fn jj_create_merge_commit(
   })
 }
 
-/// Rebases a workspace branch onto the target branch, then records a two-parent merge commit
-/// on the target branch (first parent = target tip before merge, second = rebased workspace tip)
-/// with the given description—similar to `git merge --no-ff` after rebasing.
+/// Rebases every commit of a workspace branch onto the target branch, then
+/// fast-forwards the target to the rebased tip, like GitHub's "Rebase and merge":
+/// the target gains the workspace's commits one by one, with no merge commit.
 ///
 /// # Arguments
 /// * `workspace_path` - Path to the workspace directory
 /// * `workspace_branch` - Name of the workspace branch to rebase
 /// * `target_branch` - Name of the target branch
-/// * `message` - Description for the merge commit
 ///
 /// # Returns
 /// Returns the rebase result or a JjError on failure.
@@ -166,11 +165,9 @@ pub fn jj_rebase_merge_commit(
   workspace_path: &str,
   workspace_branch: &str,
   target_branch: &str,
-  message: &str,
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
-  validate_commit_message(message)?;
 
   let mut loaded = load_workspace_repo_for_history_edit(workspace_path)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
@@ -180,7 +177,18 @@ pub fn jj_rebase_merge_commit(
     &loaded,
     &resolve_target_branch_symbol(&loaded, workspace_path, target_branch)?,
   )?;
-  let target_tip_id = target_commit.id().clone();
+  // Every commit the workspace has over the target moves, not only its tip.
+  let root_ids = evaluate_revset(
+    &loaded,
+    &format!(
+      "roots({}..{})",
+      target_commit.id().hex(),
+      workspace_commit.id().hex()
+    ),
+  )?
+  .iter()
+  .collect::<Result<Vec<_>, _>>()
+  .map_err(|e| JjError::IoError(format!("Failed to find workspace commits: {}", e)))?;
 
   let rebase_options = RebaseOptions {
     empty: EmptyBehavior::Keep,
@@ -194,7 +202,7 @@ pub fn jj_rebase_merge_commit(
   let loc = MoveCommitsLocation {
     new_parent_ids: vec![target_commit.id().clone()],
     new_child_ids: Vec::new(),
-    target: MoveCommitsTarget::Roots(vec![workspace_commit.id().clone()]),
+    target: MoveCommitsTarget::Roots(root_ids),
   };
   let stats = block_on(async {
     rewrite::compute_move_commits(tx.repo_mut(), &loc)
@@ -216,7 +224,6 @@ pub fn jj_rebase_merge_commit(
         workspace_branch
       ))
     })?;
-
   let rebased_tip_commit = tx
     .repo()
     .store()
@@ -227,36 +234,8 @@ pub fn jj_rebase_merge_commit(
         e
       ))
     })?;
-  let target_tip_commit = tx.repo().store().get_commit(&target_tip_id).map_err(|e| {
-    JjError::IoError(format!(
-      "Failed to load target branch tip before merge: {}",
-      e
-    ))
-  })?;
 
-  let parent_commits = vec![target_tip_commit, rebased_tip_commit];
-  let merged_tree = block_on(merge_commit_trees(tx.repo(), &parent_commits)).map_err(|e| {
-    JjError::IoError(format!(
-      "Failed to build merge tree for rebase merge: {}",
-      e
-    ))
-  })?;
-  let merge_commit = block_on(async {
-    tx.repo_mut()
-      .new_commit(
-        parent_commits
-          .iter()
-          .map(|commit| commit.id().clone())
-          .collect(),
-        merged_tree,
-      )
-      .set_description(message)
-      .write()
-      .await
-  })
-  .map_err(|e| JjError::IoError(format!("Failed to write rebase merge commit: {}", e)))?;
-
-  let _ = block_on(tx.repo_mut().check_out(workspace_name, &merge_commit))
+  let _ = block_on(tx.repo_mut().check_out(workspace_name, &rebased_tip_commit))
     .map_err(|e| JjError::IoError(format!("Failed to create working-copy commit: {}", e)))?;
   block_on(tx.repo_mut().rebase_descendants()).map_err(|e| {
     JjError::IoError(format!(
@@ -264,7 +243,7 @@ pub fn jj_rebase_merge_commit(
       e
     ))
   })?;
-  set_local_bookmark_target(tx.repo_mut(), target_branch, merge_commit.id().clone());
+  set_local_bookmark_target(tx.repo_mut(), target_branch, rebased_workspace_id);
   git::export_refs(tx.repo_mut()).warn_on_err("export refs");
 
   let new_repo = block_on(tx.commit("rebase merge workspace"))

@@ -36,6 +36,7 @@ import {
   type OrganizationAction,
 } from "../lib/teams";
 import type { User, Session } from "@supabase/supabase-js";
+import { CONTACT_EMAIL } from "@site/src/lib/pricing";
 import MachinesTab from "../components/MachinesTab";
 
 interface GithubRepo {
@@ -522,8 +523,7 @@ const TEAM_PERKS = [
 
 // ── Team tab ─────────────────────────────────────────────────────────────────
 //
-// Organizations and Team (prds/billing-and-teams.md, "Organizations and
-// seats"). Reads go through RLS. Every change goes through the organizations
+// Organizations and Team. Reads go through RLS. Every change goes through the organizations
 // Edge Function, whose SQL enforces the rules; this tab only shows them.
 
 function roleLabel(role: OrgMembership["role"] | undefined): string {
@@ -575,7 +575,10 @@ interface TeamData {
   subscriptions: TeamSubscription[];
   billingOrgIds: Set<string>;
   installations: Installation[];
+  /** Set by an admin (083_team_owner_flag.sql): this account may create a team. */
+  canOwnTeam: boolean;
 }
+
 
 // A to-one embed arrives as one row or null; the untyped client types it as a list.
 function embeddedOrganization(value: unknown): OrgMembership["organizations"] {
@@ -585,7 +588,7 @@ function embeddedOrganization(value: unknown): OrgMembership["organizations"] {
     : null;
 }
 
-async function loadTeamData(): Promise<TeamData> {
+async function loadTeamData(userId: string): Promise<TeamData> {
   const { data: membershipRows } = await supabase
     .from("organization_members")
     .select("org_id, user_id, role, created_at, organizations(id, name)")
@@ -598,11 +601,12 @@ async function loadTeamData(): Promise<TeamData> {
     organizations: embeddedOrganization(row.organizations),
   }));
   const userIds = [...new Set(memberships.map((m) => m.user_id))];
-  const [profiles, invites, subscriptions, customers, installations] =
+  const [profiles, me, invites, subscriptions, customers, installations] =
     await Promise.all([
       userIds.length > 0
         ? supabase.from("profiles").select("id, email, full_name").in("id", userIds)
         : Promise.resolve({ data: [] }),
+      supabase.from("profiles").select("can_own_team").eq("id", userId).maybeSingle(),
       supabase
         .from("organization_invites")
         .select("id, org_id, email, expires_at")
@@ -632,6 +636,7 @@ async function loadTeamData(): Promise<TeamData> {
       ((customers.data ?? []) as { owner_id: string }[]).map((c) => c.owner_id),
     ),
     installations: (installations.data ?? []) as Installation[],
+    canOwnTeam: (me.data as { can_own_team?: boolean } | null)?.can_own_team === true,
   };
 }
 
@@ -1144,6 +1149,25 @@ function OrganizationCard({
   );
 }
 
+// Accounts an admin has not flagged to own a team see this in place of
+// Get Team and the create form.
+function ContactTeamCard() {
+  return (
+    <section aria-label="Need team features?" style={styles.orgCard}>
+      <div style={styles.orgName}>Need team features?</div>
+      <p style={styles.billingNote}>
+        Teams are not open to every account yet. Email {CONTACT_EMAIL} and
+        we&apos;ll set yours up.
+      </p>
+      <div style={styles.billingActions}>
+        <a href={`mailto:${CONTACT_EMAIL}`} style={styles.primaryButton}>
+          Contact us
+        </a>
+      </div>
+    </section>
+  );
+}
+
 // Free and Pro users see this in place of the create form. Get Team creates
 // the organization, then opens Team checkout for it, so nobody is left with
 // an organization that has no Team.
@@ -1274,10 +1298,10 @@ function TeamTab({
   );
 
   const reload = useCallback(async () => {
-    const latest = await loadTeamData();
+    const latest = await loadTeamData(userId);
     setData(latest);
     return latest;
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     void reload();
@@ -1359,6 +1383,12 @@ function TeamTab({
   const orgs = new Map<string, { id: string; name: string }>();
   for (const m of data?.memberships ?? []) {
     if (m.user_id === userId && m.organizations) orgs.set(m.org_id, m.organizations);
+  }
+
+  // Without a team or an invite, an account an admin has not flagged sees
+  // only the contact card, not the Teams section.
+  if (data !== null && !data.canOwnTeam && orgs.size === 0 && !inviteToken) {
+    return <ContactTeamCard />;
   }
 
   return (
@@ -1460,7 +1490,9 @@ function TeamTab({
       )}
 
       {data !== null &&
-        (hasTeam ? (
+        (!data.canOwnTeam ? (
+          <ContactTeamCard />
+        ) : hasTeam ? (
           <div style={styles.orgCard}>
             <div style={styles.orgName}>Create an organization</div>
             <p style={styles.billingNote}>

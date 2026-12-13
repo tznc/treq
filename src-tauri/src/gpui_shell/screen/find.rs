@@ -357,6 +357,8 @@ pub(in crate::gpui_shell::screen) fn bar<V: Findable>(
       .absolute()
       .top_2()
       .right_2()
+      // It floats over the text: a click on it is not a click on the text.
+      .occlude()
       .bg(p.background)
       .border_1()
       .border_color(p.border)

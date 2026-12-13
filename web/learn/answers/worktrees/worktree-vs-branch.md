@@ -1,6 +1,8 @@
 ---
 sidebar_position: 6
-description: "Git worktree vs branch: a branch is a pointer to a commit, a worktree is a directory where a branch is checked out. Use worktrees to work on two at once."
+title: "Git Worktree vs Branch: What's the Difference?"
+sidebar_label: "Git Worktree vs Branch: What Is the Difference?"
+description: "Git worktree vs branch: a branch points at a commit, a worktree is a folder where one is checked out. Add a worktree to open two branches at once."
 ---
 
 # Git Worktree vs Branch: What Is the Difference?
