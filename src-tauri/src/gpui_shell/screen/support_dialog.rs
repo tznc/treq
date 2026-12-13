@@ -1,11 +1,15 @@
 //! Help › Contact Support: files a support ticket as the signed-in account
 //! (`core::support`), or points a signed-out user at sign-in and email.
+//!
+//! Logs and telemetry are read once, when the dialog opens. Each one the
+//! user checks shows in full, and Send files exactly that text.
 
 use std::sync::Arc;
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use serde::Deserialize;
+use serde_json::Value;
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, Context, Entity, FocusHandle, FontWeight, SharedString, Subscription,
   Window,
@@ -24,12 +28,18 @@ use crate::core::{
 use crate::gpui_shell::{
   native::{NativeEvent, ToastTone},
   theme,
-  ui::{self, zpx, Button, TextSize, Variant},
+  ui::{self, radius, zpx, Button, TextSize, Variant},
 };
 use crate::result_ext::ResultExt;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct SupportRoute {}
+
+/// The app log lines, read in the background when the dialog opens.
+enum Logs {
+  Loading,
+  Loaded(Option<String>),
+}
 
 pub struct SupportDialog {
   host: Arc<dyn WorkspaceDialogHost>,
@@ -39,6 +49,10 @@ pub struct SupportDialog {
   signed_in: bool,
   input: Option<Entity<TextareaState>>,
   description: String,
+  include_logs: bool,
+  include_telemetry: bool,
+  logs: Logs,
+  telemetry: Value,
   pending: bool,
   error: String,
   pub(super) dismissed: bool,
@@ -54,6 +68,21 @@ impl SupportDialog {
     cx: &mut Context<Self>,
   ) -> Self {
     let signed_in = host.support_signed_in();
+    if signed_in {
+      let reader = host.clone();
+      cx.spawn(async move |this, cx| {
+        let logs = cx
+          .background_spawn(async move { reader.support_logs() })
+          .await;
+        this
+          .update(cx, |view, cx| {
+            view.logs = Logs::Loaded(logs);
+            cx.notify();
+          })
+          .ignore_closed();
+      })
+      .detach();
+    }
     Self {
       host,
       sink,
@@ -62,6 +91,10 @@ impl SupportDialog {
       signed_in,
       input: None,
       description: String::new(),
+      include_logs: false,
+      include_telemetry: false,
+      logs: Logs::Loading,
+      telemetry: support::telemetry(),
       pending: false,
       error: String::new(),
       dismissed: false,
@@ -89,12 +122,17 @@ impl SupportDialog {
     self.close(cx);
   }
 
+  /// What Send files: the attachments exactly as the previews show them.
   fn ticket(&self) -> Ticket {
+    let logs = match &self.logs {
+      Logs::Loaded(logs) if self.include_logs => logs.clone(),
+      _ => None,
+    };
     Ticket {
       source: Source::App,
       body: self.description.trim().to_string(),
-      logs: None,
-      telemetry: None,
+      logs,
+      telemetry: self.include_telemetry.then(|| self.telemetry.clone()),
     }
   }
 
@@ -200,6 +238,39 @@ fn label(id: &'static str, text: SharedString) -> impl Styled + IntoElement {
     .child(text)
 }
 
+/// A read-only box with the exact text an attachment sends.
+fn preview(
+  id: &'static str,
+  label: &'static str,
+  text: SharedString,
+  p: &theme::Palette,
+) -> gpui::Div {
+  div().child(
+    div()
+      .id(id)
+      .selector(id)
+      .role(gpui::Role::Group)
+      .aria_label(label)
+      .max_h(zpx(160.))
+      .overflow_y_scroll()
+      .p_2()
+      .border_1()
+      .border_color(p.border)
+      .rounded(radius::MD)
+      .bg(p.muted)
+      .child(
+        ui::text(div(), TextSize::Code)
+          .id(SharedString::from(format!("{id}-text")))
+          .role(gpui::Role::Label)
+          .aria_label(text.clone())
+          .test_support()
+          .font_family(theme::MONO_FONT)
+          .whitespace_normal()
+          .child(text),
+      ),
+  )
+}
+
 impl Render for SupportDialog {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     if self.dismissed {
@@ -212,11 +283,19 @@ impl Render for SupportDialog {
     let input = self.input(window, cx);
     let blank = self.description.trim().is_empty();
     let pending = self.pending;
+    let logs_text: SharedString = match &self.logs {
+      Logs::Loading => "Reading the log…".into(),
+      Logs::Loaded(None) => "The app has written no log lines yet.".into(),
+      Logs::Loaded(Some(text)) => text.clone().into(),
+    };
+    let telemetry_text: SharedString = serde_json::to_string_pretty(&self.telemetry)
+      .unwrap_or_default()
+      .into();
     ui::Dialog::new("support-dialog", &p)
       .overlay(window.viewport_size())
       .width(560.)
       .title("Contact support")
-      .description("Describe the problem. We reply to your account's email.")
+      .description("Describe the problem. Attach logs or telemetry if you choose; you see exactly what is sent.")
       .focus(&self.focus)
       .on_close(ui::handler(cx, |view, _, cx| view.close(cx)))
       .child(
@@ -236,6 +315,35 @@ impl Render for SupportDialog {
               .min_h(zpx(100.))
               .child(ui::text(Textarea::new(&input), TextSize::Sm)),
           )
+          .child(
+            ui::text(ui::Checkbox::new("support-include-logs", &p), TextSize::Sm)
+              .checked(self.include_logs)
+              .label("Include recent logs")
+              .on_click(cx.listener(|view, _, _, cx| {
+                view.include_logs = !view.include_logs;
+                cx.notify();
+              })),
+          )
+          .when(self.include_logs, |this| {
+            this.child(preview("support-logs-preview", "Logs to send", logs_text, &p))
+          })
+          .child(
+            ui::text(ui::Checkbox::new("support-include-telemetry", &p), TextSize::Sm)
+              .checked(self.include_telemetry)
+              .label("Include telemetry")
+              .on_click(cx.listener(|view, _, _, cx| {
+                view.include_telemetry = !view.include_telemetry;
+                cx.notify();
+              })),
+          )
+          .when(self.include_telemetry, |this| {
+            this.child(preview(
+              "support-telemetry-preview",
+              "Telemetry to send",
+              telemetry_text,
+              &p,
+            ))
+          })
           .when(!self.error.is_empty(), |this| {
             this.child(label("support-error", self.error.clone().into()).text_color(p.destructive))
           }),
