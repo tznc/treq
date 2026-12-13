@@ -190,6 +190,16 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn names_where_moved_lines_came_from_in_the_header(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Moved in from github.rs line 10"
+  ));
+}
+
+#[gpui::test]
 fn labels_what_became_of_each_file(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
   assert!(shows(&mut h, gpui::Role::Label, "labels.rs was merged"));

@@ -253,6 +253,23 @@ impl Moves {
     })
   }
 
+  /// The files lines moved into `path` from (not merged), each with the
+  /// first of those lines' numbers there.
+  pub fn moved_in(&self, path: &str) -> Vec<(&str, u32)> {
+    let mut sources: Vec<(&str, u32)> = Vec::new();
+    for ((p, _, _), a) in &self.arrivals {
+      if p != path || a.how != How::Moved {
+        continue;
+      }
+      match sources.iter_mut().find(|(f, _)| *f == a.from) {
+        Some((_, line)) => *line = (*line).min(a.line),
+        None => sources.push((&a.from, a.line)),
+      }
+    }
+    sources.sort();
+    sources
+  }
+
   /// Every run of `path`'s removed lines that went elsewhere.
   pub fn departures_from<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Departure> {
     self
@@ -448,6 +465,8 @@ mod tests {
       Some("fn parse(input: &str) -> Vec<Token> {")
     );
     assert_eq!(moves.arrival("parse.rs", 0, 1).expect("arrived").was, None);
+    assert_eq!(moves.moved_in("parse.rs"), [("lib.rs", 10)]);
+    assert!(moves.moved_in("lib.rs").is_empty());
   }
 
   #[test]

@@ -56,8 +56,10 @@ pub(in crate::gpui_shell::screen) struct TextSelection {
 }
 
 /// Each drawn line's text layout, for finding the character under the mouse.
+/// Each drawn line's text layout, with the old text drawn into it, if
+/// any: where it starts and how long it is.
 pub(in crate::gpui_shell::screen) type Layouts =
-  Rc<RefCell<HashMap<(String, LineRef), TextLayout>>>;
+  Rc<RefCell<HashMap<(String, LineRef), (TextLayout, Option<(usize, usize)>)>>>;
 
 /// A text box and the subscription that keeps its text.
 pub(in crate::gpui_shell::screen) struct Input {
@@ -301,8 +303,9 @@ impl ChangesView {
   /// The byte of `at`'s code under `position`, once the line was drawn.
   fn text_index(&self, path: &str, at: LineRef, position: Point<Pixels>) -> Option<usize> {
     let layouts = self.review.layouts.borrow();
-    let layout = layouts.get(&(path.to_string(), at))?;
-    Some(layout.index_for_position(position).unwrap_or_else(|i| i))
+    let (layout, inserted) = layouts.get(&(path.to_string(), at))?;
+    let i = layout.index_for_position(position).unwrap_or_else(|i| i);
+    Some(source_index(i, *inserted))
   }
 
   /// A press on the code: one click starts a text selection, two pick the
@@ -430,7 +433,7 @@ impl ChangesView {
     layouts
       .iter()
       .filter(|((p, _), _)| p == path)
-      .map(|((_, at), layout)| {
+      .map(|((_, at), (layout, _))| {
         let b = layout.bounds();
         let off = if y < b.top() {
           b.top() - y
@@ -1205,14 +1208,15 @@ impl ChangesView {
       _ => row_fill(selected || text_row, has_comment, kind, p),
     };
     let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
-    // What changed on the way: the new words marked, the old ones struck after.
+    // What changed on the way: the old words struck, then the new ones marked.
     let edit = arrival
       .as_ref()
       .and_then(|a| a.was.as_deref())
       .map(|was| word_change(was, text));
-    let tone = arrival.as_ref().map(|a| match a.how {
-      How::Moved => p.pr_merged,
-      How::Merged => p.pr_merged,
+    // A line that changed on the way has an amber edge; one that did not, purple.
+    let tone = arrival.as_ref().map(|a| match a.was {
+      Some(_) => p.warning,
+      None => p.pr_merged,
     });
     // The characters this line changed against its pair.
     let mark = match kind {
@@ -1227,12 +1231,30 @@ impl ChangesView {
       .filter(|t| t.path == path)
       .and_then(|t| selected_range(hunks, t.anchor, t.head, (h, l)))
       .filter(|r| !text_row && !r.is_empty());
-    let moved_mark = edit.as_ref().map(|(r, _)| r.clone());
-    let struck = edit.map(|(_, was)| was).filter(|w| !w.trim().is_empty());
+    let line_spans = spans.as_ref().and_then(|s| s.get(l)).cloned();
+    // The old words go into the drawn text, right before the new ones.
+    let inserted = edit
+      .as_ref()
+      .filter(|(_, was)| !was.trim().is_empty())
+      .map(|(r, was)| (r.start, was.clone()));
+    let (shown, shown_spans, struck) = match &inserted {
+      Some((at, was)) => {
+        let (shown, shifted, struck) = with_was(
+          text,
+          line_spans.as_deref().map_or(&[], |s| s.as_slice()),
+          *at,
+          was,
+        );
+        (shown, Some(Rc::new(shifted)), Some(struck))
+      }
+      None => (text.to_string(), line_spans, None),
+    };
+    let shift = inserted.as_ref().map(|(at, was)| (*at, was.len()));
+    let moved_mark = edit.as_ref().map(|(r, _)| shifted_range(r.clone(), shift));
     // Lines that arrived unchanged need no reading again.
     let settled = arrival.as_ref().is_some_and(|a| a.was.is_none());
     let changed: Vec<(Range<usize>, Hsla)> = picked
-      .map(|r| (r, p.selected()))
+      .map(|r| (shifted_range(r, shift), p.selected()))
       .into_iter()
       .chain(match arrival {
         Some(_) => moved_mark
@@ -1426,29 +1448,17 @@ impl ChangesView {
           })
           .child(self.marked_text(
             super::search::MatchKey::Line(path.to_string(), h, l),
-            text,
-            spans.as_ref().and_then(|s| s.get(l)),
+            &shown,
+            shown_spans.as_ref(),
             &changed,
+            struck.map(|r| (r, p.destructive)),
             Some(Rc::new(move |layout| {
               layouts
                 .borrow_mut()
-                .insert((layout_path.clone(), at), layout);
+                .insert((layout_path.clone(), at), (layout, shift));
             })),
           )),
       )
-      .when_some(struck, |this, was| {
-        this.child(
-          div()
-            .selector(SharedString::from(format!("moved-was-{path}-{h}-{l}")))
-            .aria_label(format!("Was {was}"))
-            .flex_none()
-            .px_2()
-            .py_0p5()
-            .line_through()
-            .text_color(p.destructive)
-            .child(was),
-        )
-      })
   }
 
   /// What follows a diff line: its comments and the comment box.
@@ -2594,6 +2604,56 @@ pub(super) fn row_fill(
   }
 }
 
+/// A syntax span of a line.
+type TokenSpan = (Range<usize>, super::highlight::Token);
+
+/// `text` with `was` drawn in at byte `at`, before what replaced it: the
+/// text, its syntax spans moved past it, and where it sits.
+pub(super) fn with_was(
+  text: &str,
+  spans: &[TokenSpan],
+  at: usize,
+  was: &str,
+) -> (String, Vec<TokenSpan>, Range<usize>) {
+  let at = (0..=at.min(text.len()))
+    .rev()
+    .find(|&i| text.is_char_boundary(i))
+    .unwrap_or(0);
+  let (head, tail) = text.split_at(at);
+  let n = was.len();
+  let mut shifted = Vec::with_capacity(spans.len() + 1);
+  for (r, token) in spans {
+    if r.end <= at {
+      shifted.push((r.clone(), *token));
+    } else if r.start >= at {
+      shifted.push((r.start + n..r.end + n, *token));
+    } else {
+      shifted.push((r.start..at, *token));
+      shifted.push((at + n..r.end + n, *token));
+    }
+  }
+  (format!("{head}{was}{tail}"), shifted, at..at + n)
+}
+
+/// A byte of the drawn text, as a byte of the line's own text: the old
+/// text drawn in at `inserted` counts as where it was put.
+pub(super) fn source_index(i: usize, inserted: Option<(usize, usize)>) -> usize {
+  match inserted {
+    Some((at, n)) if i >= at + n => i - n,
+    Some((at, _)) if i > at => at,
+    _ => i,
+  }
+}
+
+/// A range of the line's own text, in the drawn text.
+fn shifted_range(r: Range<usize>, inserted: Option<(usize, usize)>) -> Range<usize> {
+  let at = |i: usize| match inserted {
+    Some((at, n)) if i >= at => i + n,
+    _ => i,
+  };
+  at(r.start)..at(r.end)
+}
+
 /// Where `now` differs from `was`, by whole words: the changed bytes of
 /// `now` and the text they replaced.
 pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
@@ -2676,6 +2736,39 @@ fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
 #[cfg(test)]
 mod row_paint_tests {
   use super::*;
+
+  #[test]
+  fn with_was_puts_the_old_text_before_the_new() {
+    use super::super::highlight::Token;
+    let spans = vec![(0..6, Token::Keyword), (7..12, Token::Function)];
+    let (shown, shifted, struck) = with_was("pub fn label_text()", &spans, 7, "chip_");
+    assert_eq!(shown, "pub fn chip_label_text()");
+    assert_eq!(struck, 7..12);
+    assert_eq!(
+      shifted,
+      vec![(0..6, Token::Keyword), (12..17, Token::Function)]
+    );
+  }
+
+  #[test]
+  fn with_was_splits_a_span_across_the_old_text() {
+    use super::super::highlight::Token;
+    let spans = vec![(0..9, Token::Function)];
+    let (_, shifted, _) = with_was("label_txt", &spans, 6, "old");
+    assert_eq!(
+      shifted,
+      vec![(0..6, Token::Function), (9..12, Token::Function)]
+    );
+  }
+
+  #[test]
+  fn source_index_skips_the_old_text() {
+    let inserted = (7, 5);
+    assert_eq!(source_index(3, Some(inserted)), 3);
+    assert_eq!(source_index(9, Some(inserted)), 7);
+    assert_eq!(source_index(14, Some(inserted)), 9);
+    assert_eq!(source_index(14, None), 14);
+  }
 
   #[test]
   fn word_change_marks_whole_words() {

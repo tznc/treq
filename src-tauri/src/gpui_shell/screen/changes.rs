@@ -3472,7 +3472,8 @@ impl ChangesView {
     let (committed, shut, bare) = (card.committed, card.shut, card.body == Body::Bare);
     let note = card.note.clone();
     let counts = self.card_counts(c);
-    let fate = self.fate_label(c, p, cx);
+    let mut labels: Vec<gpui::AnyElement> = self.fate_label(c, p, cx).into_iter().collect();
+    labels.extend(self.source_labels(c, p, cx));
     self.file_header(
       &path,
       &status,
@@ -3482,7 +3483,7 @@ impl ChangesView {
       bare,
       note.as_deref(),
       counts,
-      fate,
+      labels,
       p,
       cx,
     )
@@ -3502,7 +3503,7 @@ impl ChangesView {
     bare: bool,
     note: Option<&str>,
     (additions, deletions): (usize, usize),
-    fate: Option<gpui::AnyElement>,
+    labels: Vec<gpui::AnyElement>,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
@@ -3701,7 +3702,7 @@ impl ChangesView {
               .child(badge("Deleted", Tone::Danger))
           }))
           .children(super::changes_data::is_binary(path).then(|| badge("Binary", Tone::Neutral)))
-          .children(fate),
+          .children(labels),
       );
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
@@ -3933,6 +3934,7 @@ impl ChangesView {
             &raw,
             None,
             &[],
+            None,
             None,
           ))),
       );

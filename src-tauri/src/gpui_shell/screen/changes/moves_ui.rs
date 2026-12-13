@@ -32,38 +32,76 @@ impl ChangesView {
         notes.push(whole_file_note(&path, lines, first, &gone, p, cx));
       }
     }
-    for (from, start) in moves.merged_in(&path) {
-      let muted = p.muted_foreground;
-      let (merged, to) = (p.pr_merged, path.clone());
-      notes.push(
-        div()
-          .selector(SharedString::from(format!("merged-in-{path}-{from}")))
-          .role(gpui::Role::Button)
-          .aria_label(format!("{from} merged in at line {start}"))
-          .cursor_pointer()
-          .hover(move |s| s.bg(merged.opacity(0.16)))
-          .on_click(cx.listener(move |view, _, _, cx| view.go_to_new_line(&to, start, cx)))
-          .flex()
-          .items_center()
-          .gap_2()
-          .px_3()
-          .py_1()
-          .border_l_2()
-          .border_color(p.pr_merged)
-          .bg(p.pr_merged.opacity(0.08))
-          .map(ui::mono)
-          .child(ui::icon(theme::ICON_ARROW_LEFT, 12., p.pr_merged))
-          .child(div().text_color(p.pr_merged).child(from.to_string()))
-          .child(
-            div()
-              .text_color(muted)
-              .child(format!("merged in at line {start}")),
-          )
-          .test_support()
-          .into_any_element(),
+    (!notes.is_empty()).then(|| div().flex().flex_col().children(notes).into_any_element())
+  }
+
+  /// Where card `c`'s moved-in lines came from, for its header: "← from
+  /// github.rs:7" for a move, "← labels.rs merged in at line 24" for a
+  /// merge. A click goes to the source, or to where a merge starts.
+  pub(super) fn source_labels(
+    &self,
+    c: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Vec<gpui::AnyElement> {
+    let Some(moves) = self.diff.moves.clone() else {
+      return Vec::new();
+    };
+    let path = self.diff.cards[c].path.clone();
+    let (color, muted) = (p.pr_merged, p.muted_foreground);
+    let label = |id: String, aria: String, from: String, rest: String| {
+      div()
+        .selector(SharedString::from(id))
+        .role(gpui::Role::Button)
+        .aria_label(aria)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .px_1()
+        .rounded(zpx(4.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(color.opacity(0.16)))
+        .map(ui::mono)
+        .child(ui::icon(theme::ICON_ARROW_LEFT, 12., color))
+        .child(div().text_color(color).child(from))
+        .child(div().text_color(muted).child(rest))
+        .test_support()
+    };
+    let mut out: Vec<gpui::AnyElement> = Vec::new();
+    for (from, line) in moves.moved_in(&path) {
+      let target = from.to_string();
+      out.push(
+        label(
+          format!("moved-in-{path}-{from}"),
+          format!("Moved in from {from} line {line}"),
+          format!("{from}:{line}"),
+          String::new(),
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+          cx.stop_propagation();
+          view.go_to_new_line(&target, 0, cx);
+        }))
+        .into_any_element(),
       );
     }
-    (!notes.is_empty()).then(|| div().flex().flex_col().children(notes).into_any_element())
+    for (from, start) in moves.merged_in(&path) {
+      let to = path.clone();
+      out.push(
+        label(
+          format!("merged-in-{path}-{from}"),
+          format!("{from} merged in at line {start}"),
+          from.to_string(),
+          format!("merged in at line {start}"),
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+          cx.stop_propagation();
+          view.go_to_new_line(&to, start, cx);
+        }))
+        .into_any_element(),
+      );
+    }
+    out
   }
 
   /// What became of card `c`'s file, for its header: "Moved" or "Merged"
