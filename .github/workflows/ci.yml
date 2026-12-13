@@ -305,7 +305,8 @@ jobs:
 
       # A new advisory against a crate already on main would fail every PR
       # and eject the merge queue, so advisories block only the change that
-      # touches dependencies. advisories.yml reports new ones daily.
+      # touches dependencies. advisories.yml reports new ones daily, and
+      # release.yml refuses to build while one is open.
       - name: cargo deny
         env:
           DEPS: ${{ needs.detect-changes.outputs.deps_changed }}
