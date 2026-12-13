@@ -737,8 +737,8 @@ pub fn jj_dry_run_home_repo_rebase(
       .map_err(|e| JjError::IoError(format!("Failed to load merge base commit: {}", e)))?
   };
 
-  let current_revision = resolve_branch_revision_for_rebase(repo_path, current_branch)?;
-  let target_revision = resolve_branch_revision_for_rebase(repo_path, target_branch)?;
+  let current_revision = resolve_local_target_branch_revision(&loaded, repo_path, current_branch)?;
+  let target_revision = resolve_local_target_branch_revision(&loaded, repo_path, target_branch)?;
   let current_commit = resolve_commit_by_revision(&loaded, &current_revision)?;
   let target_commit = resolve_commit_by_revision(&loaded, &target_revision)?;
 
