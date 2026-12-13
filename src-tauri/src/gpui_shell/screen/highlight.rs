@@ -17,7 +17,8 @@ use std::{
 
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
 use tauri_plugin_gpui::gpui::{
-  rgb, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString, StyledText,
+  px, rgb, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString, StrikethroughStyle,
+  StyledText,
 };
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
@@ -588,6 +589,40 @@ pub(super) fn styled_spans_marked(
     })
     .unwrap_or_default();
   StyledText::new(SharedString::from(line.to_string())).with_highlights(overlay(styles, marks))
+}
+
+/// As `styled_spans_marked`, with `struck` drawn crossed out in `color`:
+/// the old text of a moved line, shown before what replaced it.
+pub(super) fn styled_spans_struck(
+  line: &str,
+  spans: Option<&Spans>,
+  dark: bool,
+  marks: &[(Range<usize>, Hsla)],
+  (struck, color): (Range<usize>, Hsla),
+) -> StyledText {
+  let mut styled: Vec<_> = spans
+    .map(|s| {
+      let s: Vec<_> = s
+        .iter()
+        .filter(|(r, _)| r.end <= line.len() && (r.end <= struck.start || r.start >= struck.end))
+        .cloned()
+        .collect();
+      styles(&s, dark)
+    })
+    .unwrap_or_default();
+  styled.push((
+    struck,
+    HighlightStyle {
+      color: Some(color),
+      strikethrough: Some(StrikethroughStyle {
+        thickness: px(1.),
+        color: Some(color),
+      }),
+      ..Default::default()
+    },
+  ));
+  styled.sort_by_key(|(r, _)| r.start);
+  StyledText::new(SharedString::from(line.to_string())).with_highlights(overlay(styled, marks))
 }
 
 fn styles(spans: &[(Range<usize>, Token)], dark: bool) -> Vec<(Range<usize>, HighlightStyle)> {

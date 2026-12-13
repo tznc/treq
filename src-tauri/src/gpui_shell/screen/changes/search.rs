@@ -184,10 +184,16 @@ impl ChangesView {
     text: &str,
     spans: Option<&highlight::Spans>,
     changed: &[(Range<usize>, Hsla)],
+    struck: Option<(Range<usize>, Hsla)>,
     record: Option<RecordLayout>,
   ) -> AnyElement {
+    let dark = self.dark;
+    let style = |marks: &[(Range<usize>, Hsla)]| match struck.clone() {
+      Some(struck) => highlight::styled_spans_struck(text, spans, dark, marks, struck),
+      None => highlight::styled_spans_marked(text, spans, dark, marks),
+    };
     let Some(&(first, _)) = self.matches.index.get(&key) else {
-      let styled = highlight::styled_spans_marked(text, spans, self.dark, changed);
+      let styled = style(changed);
       return with_layout(styled, record).into_any_element();
     };
     let current = self.current_in(&key);
@@ -199,7 +205,7 @@ impl ChangesView {
       .into_iter()
       .chain(changed.iter().cloned())
       .collect();
-    let styled: StyledText = highlight::styled_spans_marked(text, spans, self.dark, &marks);
+    let styled: StyledText = style(&marks);
     if current.is_none() {
       return with_layout(styled, record).into_any_element();
     }

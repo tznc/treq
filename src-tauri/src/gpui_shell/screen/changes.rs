@@ -3869,6 +3869,7 @@ impl ChangesView {
             None,
             &[],
             None,
+            None,
           ))),
       );
       let deleted_notice = |side: &'static str, tone: Tone| {
