@@ -13,7 +13,11 @@ test("checks-fix: failing checks offer a Fix button", async ({ page }) => {
   await expect(chip).toBeVisible({ timeout: 15000 });
   await chip.click();
   await settle(page, 1200);
-  await expect(page.getByRole("button", { name: "Fix failing checks" })).toBeVisible();
+  const fix = page.getByRole("button", { name: "Fix failing checks" });
+  await expect(fix).toBeVisible();
+  await fix.hover();
+  await settle(page, 600);
+  await expect(page.getByRole("tooltip", { name: "Start an agent to fix the failing checks" })).toBeVisible();
   await capture(page, {
     name: "38-checks-fix-popover",
     title: "Checks popover with a failing check",
@@ -22,6 +26,7 @@ test("checks-fix: failing checks offer a Fix button", async ({ page }) => {
     expectations: [
       "A send (paper plane) icon button sits at the right end of the 'GitHub checks' heading row",
       "The failing 'test' check is listed first with a red X",
+      "A tooltip under the button reads 'Start an agent to fix the failing checks'",
     ],
   });
   await dismissPopover(page);
@@ -35,7 +40,11 @@ test("checks-fix: all checks passing disables the Fix button", async ({ page }) 
   await expect(chip).toBeVisible({ timeout: 15000 });
   await chip.click();
   await settle(page, 1200);
-  await expect(page.getByRole("button", { name: "Fix failing checks" })).toBeDisabled();
+  const fix = page.getByRole("button", { name: "Fix failing checks" });
+  await expect(fix).toBeDisabled();
+  await fix.hover();
+  await settle(page, 600);
+  await expect(page.getByRole("tooltip", { name: "No failing checks to fix" })).toBeVisible();
   await capture(page, {
     name: "38-checks-fix-disabled",
     title: "Checks popover with every check passing",
@@ -44,6 +53,7 @@ test("checks-fix: all checks passing disables the Fix button", async ({ page }) 
     expectations: [
       "The send icon button at the right of the 'GitHub checks · 4/4' heading is greyed out",
       "Every check shows a green check",
+      "A tooltip under the button reads 'No failing checks to fix'",
     ],
   });
   await dismissPopover(page);

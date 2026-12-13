@@ -723,6 +723,46 @@ fn checks_disable_fix_while_none_fail(cx: &mut TestAppContext) {
   assert!(!h.closed.get(), "the popover stays open");
 }
 
+/// Hovers the Fix button past the tooltip delay and returns the tooltip shown.
+fn fix_tooltip(h: &mut Harness) -> Option<String> {
+  let screen = h.rendered();
+  let fix = screen
+    .get_by_role(gpui_testing_library::by::role(gpui::Role::Button).name("Fix failing checks"));
+  screen.user().hover(&fix);
+  h.cx
+    .executor()
+    .advance_clock(crate::gpui_shell::tooltips::DELAY);
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  screen
+    .query_by_role(gpui_testing_library::by::role(gpui::Role::Tooltip))
+    .and_then(|t| t.name())
+}
+
+#[gpui::test]
+fn checks_fix_tooltip_says_what_it_does(cx: &mut TestAppContext) {
+  let mut input = checks_input();
+  input.ci = Some(failing_ci());
+  let mut h = Harness::new(cx, checks(input), FakeHost::default());
+  assert_eq!(
+    fix_tooltip(&mut h).as_deref(),
+    Some("Start an agent to fix the failing checks")
+  );
+}
+
+#[gpui::test]
+fn checks_fix_tooltip_says_why_it_is_disabled(cx: &mut TestAppContext) {
+  let mut input = checks_input();
+  let mut ci = failing_ci();
+  ci.checks.retain(|c| c.bucket == "pass");
+  input.ci = Some(ci);
+  let mut h = Harness::new(cx, checks(input), FakeHost::default());
+  assert_eq!(
+    fix_tooltip(&mut h).as_deref(),
+    Some("No failing checks to fix")
+  );
+}
+
 #[gpui::test]
 fn checks_list_the_wip_status_last_as_inactive(cx: &mut TestAppContext) {
   let mut input = checks_input();

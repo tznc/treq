@@ -357,6 +357,22 @@ impl Popover {
     let p = *p;
     let mut checks: Vec<&PrCheckEntry> = ci.checks.iter().collect();
     checks.sort_by_key(|c| severity(c));
+    let fix = {
+      let prompt = fix_prompt(ci);
+      let tip = if prompt.is_some() {
+        "Start an agent to fix the failing checks"
+      } else {
+        "No failing checks to fix"
+      };
+      let button = ui::IconButton::new("checks-fix", theme::ICON_SEND, "Fix failing checks", &p)
+        .disabled(prompt.is_none())
+        .on_click(cx.listener(move |this, _, _, cx| {
+          if let Some(prompt) = &prompt {
+            this.fix_checks(prompt.clone(), cx);
+          }
+        }));
+      self.with_tooltip("checks-fix", tip, button, cx)
+    };
     let rows = checks.into_iter().enumerate().map(|(i, check)| {
       let state = ci_state(&check.bucket);
       let color = ci_color(state, &p);
@@ -449,16 +465,7 @@ impl Popover {
               .child(format!("GitHub checks · {}/{}", ci.passed, ci.total))
               .test_support(),
           )
-          .child({
-            let prompt = fix_prompt(ci);
-            ui::IconButton::new("checks-fix", theme::ICON_SEND, "Fix failing checks", &p)
-              .disabled(prompt.is_none())
-              .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(prompt) = &prompt {
-                  this.fix_checks(prompt.clone(), cx);
-                }
-              }))
-          }),
+          .child(fix),
       )
       .child(
         div()
