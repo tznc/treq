@@ -112,9 +112,6 @@ jobs:
       - name: Stage landing screenshots
         run: node web/scripts/stage-landing-screenshots.mjs
 
-      - name: Assert landing screenshots
-        run: node web/scripts/assert-landing-screenshots.mjs
-
       # The demo video plays clips of the same app, recorded by driving the
       # real X pointer (xdotool) while ffmpeg grabs the screen, then rendered
       # (web/demo, Remotion); it ships in the same artifact. Ubuntu's ffmpeg
@@ -135,6 +132,9 @@ jobs:
       - name: Render the demo video
         working-directory: web/demo
         run: npm run build
+
+      - name: Assert landing screenshots
+        run: node web/scripts/assert-landing-screenshots.mjs
 
       - name: Upload landing screenshots
         uses: actions/upload-artifact@v7
