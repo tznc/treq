@@ -1,5 +1,5 @@
 //! Chaos scenarios for auto rebase, each against a real jj repo with an origin.
-use crate::common::TestRepo;
+use crate::common::{wait_until, TestRepo};
 use std::time::Instant;
 use treq_lib::{jj, local_db};
 
@@ -223,8 +223,12 @@ fn chaos_racing_history_edits_do_not_diverge() {
         let (path, revset, target, branch) = (&path, &revset, &target, &ws.branch_name);
         s.spawn(move || {
           barrier.wait();
-          // Separate processes never start in the same millisecond.
-          std::thread::sleep(std::time::Duration::from_millis(racer * 2));
+          // Same-millisecond racers write identical commits; real processes don't.
+          let start = std::time::Instant::now();
+          let stagger = std::time::Duration::from_millis(racer * 2);
+          wait_until(std::time::Duration::from_secs(1), || {
+            start.elapsed() >= stagger
+          });
           let _ = jj::jj_rebase_with_revset(path, revset, target, branch, "diff");
         });
       }
