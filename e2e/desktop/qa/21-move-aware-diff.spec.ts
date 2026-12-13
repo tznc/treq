@@ -239,6 +239,18 @@ test("move-aware diff: a moved function", async ({ page }) => {
       "The merged-in labels.ts lines below carry a purple edge, with '← labels.ts merged in at line 17' under the header",
     ],
   });
+  await reveal(page, "rules.ts", "8 lines moved to packages/api/src/filters.ts lines 9 to 16");
+  await page.getByRole("link", { name: "Pick packages/api/src/filters.ts lines 9 to 16" }).click();
+  await settle(page, 2500);
+  await expect(page.getByRole("region", { name: "Block history" })).toBeVisible();
+  await capture(page, {
+    name: "21-move-aware-10-link-picks-range",
+    title: "The moved-to link picks the lines it names",
+    expectations: [
+      "filters.ts lines 9–16 are selected in the diff",
+      "The Block history panel is open for packages/api/src/filters.ts:9–16",
+    ],
+  });
 });
 
 test("move-aware diff: line history", async ({ page }) => {
@@ -260,25 +272,25 @@ test("move-aware diff: line history", async ({ page }) => {
     .click();
   await page.keyboard.up("Shift");
   await settle(page, 2500);
-  await expect(page.getByRole("region", { name: "Line history" })).toBeVisible();
-  await expect(page.getByText("Step 3 of 3")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Block history" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Step 3 of 3" })).toBeVisible();
   await capture(page, {
     name: "21-move-aware-07-history-latest",
-    title: "Line history of a picked range, newest step",
+    title: "Block history of a picked range, newest step",
     expectations: [
-      "A docked 'Line history' panel on the right names packages/api/src/filters.ts:10–14",
-      "The stepper reads 'Step 3 of 3' on the working copy, 'Moved from packages/api/src/rules.ts'",
-      "The step list shows the two commits and the working copy, the current one highlighted",
+      "A docked panel reads 'Block history · 5 lines' with a close button, and packages/api/src/filters.ts:10–14 under it",
+      "A row of dots: #1 Added (green), #2 Edited (amber), #3 Moved (purple, filled); '#3 Working copy  Moved from packages/api/src/rules.ts · edited' below",
+      "A numbered diff, then 'Through the stack: added, edited, moved · edited in 2 commits'",
     ],
   });
-  await page.getByRole("button", { name: "Previous step", exact: true }).click();
+  await page.getByRole("button", { name: /^Step 2 of 3:/ }).click();
   await settle(page, 500);
-  await expect(page.getByText("Step 2 of 3")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Step 2 of 3" })).toBeVisible();
   await capture(page, {
     name: "21-move-aware-08-history-edited",
     title: "Line history: the commit that edited the lines",
     expectations: [
-      "'Step 2 of 3': 'fix: match a rule's level at the line's start', Edited",
+      "The #2 dot is filled: '#2 fix: match a rule's level at the line's start', Edited, compared with #1",
       "The diff shows includes → startsWith as one removed and one added line",
     ],
   });
@@ -288,7 +300,7 @@ test("move-aware diff: line history", async ({ page }) => {
     name: "21-move-aware-09-history-before-stack",
     title: "Line history compared with the code before the stack",
     expectations: [
-      "'Before the stack' is pressed",
+      "'before the stack' is pressed in the segmented control",
       "Every line shows as added: the lines did not exist before the stack",
     ],
   });
