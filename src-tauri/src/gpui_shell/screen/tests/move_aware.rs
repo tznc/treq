@@ -289,3 +289,107 @@ fn lists_the_files_of_a_split_in_a_popover(cx: &mut TestAppContext) {
     );
   }
 }
+
+fn history_fixture() -> treq_hunk_trace::history::History {
+  use treq_hunk_trace::history::{Change, Entry, History, Place};
+  let place = |path: &str, start: usize, lines: &[&str]| Place {
+    path: path.into(),
+    start,
+    end: start + lines.len() - 1,
+    lines: lines.iter().map(|l| l.to_string()).collect(),
+  };
+  History {
+    before: Some(place("github.rs", 10, &MOVED)),
+    entries: vec![
+      Entry {
+        snapshot: 1,
+        title: "Move matches() into filters".into(),
+        change: Change::MovedFrom("github.rs".into()),
+        place: place("filters.rs", 3, &MOVED),
+      },
+      Entry {
+        snapshot: 2,
+        title: "Working copy".into(),
+        change: Change::Unchanged,
+        place: place("filters.rs", 3, &MOVED),
+      },
+    ],
+  }
+}
+
+/// Opens the block `filters.rs` took from `github.rs` unchanged.
+#[gpui::test]
+fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
+  let mut host = moves_host(true);
+  host.line_history = Some(history_fixture());
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  assert!(!shows(&mut h, gpui::Role::Region, "Block history"));
+  open_moved_block(&mut h);
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "Line 3 of filters.rs, moved from github.rs line 10",
+    false,
+  );
+  assert!(shows(&mut h, gpui::Role::Region, "Block history"));
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "Line 5 of filters.rs, moved from github.rs line 12",
+    true,
+  );
+  assert!(
+    host
+      .calls()
+      .contains(&"line history filters.rs:3-5".to_string()),
+    "{:?}",
+    host.calls()
+  );
+}
+
+#[gpui::test]
+fn the_moved_to_link_picks_the_destination_lines(cx: &mut TestAppContext) {
+  let mut host = moves_host(true);
+  host.line_history = Some(history_fixture());
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  click(
+    &mut h,
+    gpui::Role::Link,
+    "Pick filters.rs lines 3 to 6",
+    false,
+  );
+  assert!(shows(&mut h, gpui::Role::Region, "Block history"));
+  assert!(
+    host
+      .calls()
+      .contains(&"line history filters.rs:3-6".to_string()),
+    "{:?}",
+    host.calls()
+  );
+}
+
+#[gpui::test]
+fn the_close_button_closes_the_history(cx: &mut TestAppContext) {
+  let mut host = moves_host(true);
+  host.line_history = Some(history_fixture());
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  open_moved_block(&mut h);
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "Line 3 of filters.rs, moved from github.rs line 10",
+    false,
+  );
+  assert!(shows(&mut h, gpui::Role::Region, "Block history"));
+  click(&mut h, gpui::Role::Button, "Close block history", false);
+  assert!(!shows(&mut h, gpui::Role::Region, "Block history"));
+}
+
+#[gpui::test]
+fn no_history_panel_with_the_preview_off(cx: &mut TestAppContext) {
+  let mut host = moves_host(false);
+  host.line_history = Some(history_fixture());
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  click(&mut h, gpui::Role::Button, "Line 3 of filters.rs", false);
+  assert!(!shows(&mut h, gpui::Role::Region, "Block history"));
+}

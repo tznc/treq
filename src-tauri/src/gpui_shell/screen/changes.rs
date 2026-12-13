@@ -7,6 +7,7 @@
 //!
 //! [`changes_data`]: super::changes_data
 
+mod history_panel;
 mod keys;
 mod moves_ui;
 pub(in crate::gpui_shell::screen) mod pr;
@@ -217,6 +218,8 @@ pub struct ChangesView {
   /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
   /// first line).
   pub(super) opened_moves: HashSet<(String, usize, usize)>,
+  /// The line history of the picked lines, with the move-aware diff.
+  history: Option<history_panel::HistoryPanel>,
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
@@ -338,6 +341,7 @@ impl ChangesView {
       move_aware: false,
       split_open: None,
       opened_moves: HashSet::new(),
+      history: None,
       changeset_expanded: false,
       viewed: HashMap::new(),
       previews: HashSet::new(),
@@ -3232,7 +3236,22 @@ impl ChangesView {
           ),
       );
     }
-    area.child(div().size_full().px_4().child(self.diff_list(cx)))
+    self.sync_history(cx);
+    let history = self.history_panel(cx);
+    area.child(
+      div()
+        .size_full()
+        .flex()
+        .child(
+          div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px_4()
+            .child(self.diff_list(cx)),
+        )
+        .children(history),
+    )
   }
 
   /// Lines of every loaded working-copy diff.
