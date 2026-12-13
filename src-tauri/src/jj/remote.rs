@@ -1,4 +1,5 @@
 use super::*;
+use jj_lib::backend::ChangeId;
 
 /// Get the default branch of the repository.
 /// Checks git symbolic-ref for origin/HEAD, then checks for main/master,
@@ -201,62 +202,63 @@ pub fn jj_get_sync_status(
   branch_name: &str,
   not_on_remote: bool,
 ) -> Result<(usize, usize), JjError> {
-  let repo_path =
-    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  let remote_branch = format!("{}@origin", branch_name);
+  let loaded = load_workspace_repo(workspace_path)?;
+  sync_status_in(&loaded, branch_name, not_on_remote)
+}
 
-  if !check_remote_branch_exists(&repo_path, &remote_branch)? {
+/// [`jj_get_sync_status`] on a loaded repository.
+pub(super) fn sync_status_in(
+  loaded: &LoadedWorkspaceRepo,
+  branch_name: &str,
+  not_on_remote: bool,
+) -> Result<(usize, usize), JjError> {
+  let remote = loaded.repo.view().get_remote_bookmark(RemoteRefSymbol {
+    name: RefName::new(branch_name),
+    remote: RemoteName::new("origin"),
+  });
+  if remote.target.is_absent() {
     return Ok((0, 0));
   }
 
-  if jj_is_bookmark_conflicted(workspace_path, branch_name) {
-    return jj_get_diverged_sync_counts(workspace_path, branch_name);
+  if is_bookmark_conflicted_in(loaded, branch_name) {
+    return diverged_sync_counts_in(loaded, branch_name);
   }
 
-  let (local_tip, remote_tip) = get_sync_revset_tips(workspace_path, branch_name, false)?;
-  let ahead_revset = format!("({}..{}) ~ empty()", remote_tip, local_tip);
-  let behind_revset = format!("({}..{}) ~ empty()", local_tip, remote_tip);
-
-  let ahead_ids = match jj_log_revset_commit_ids(workspace_path, &ahead_revset) {
-    Ok(ids) => ids,
-    Err(e) => {
+  let (local_tip, remote_tip) = get_sync_revset_tips(loaded, branch_name, false)?;
+  let change_ids = |revset: String, side: &str| {
+    revset_change_ids(loaded, &revset).unwrap_or_else(|e| {
       if !not_on_remote {
-        tracing::warn!("[sync_status] Failed to get ahead count: {}", e);
+        tracing::warn!("[sync_status] Failed to get {side} count: {e}");
       }
       Vec::new()
-    }
+    })
   };
-  let behind_ids = match jj_log_revset_commit_ids(workspace_path, &behind_revset) {
-    Ok(ids) => ids,
-    Err(e) => {
-      if !not_on_remote {
-        tracing::warn!("[sync_status] Failed to get behind count: {}", e);
-      }
-      Vec::new()
-    }
+  let ahead = change_ids(format!("({remote_tip}..{local_tip}) ~ empty()"), "ahead");
+  let behind = change_ids(format!("({local_tip}..{remote_tip}) ~ empty()"), "behind");
+  // A commit rewritten since the push is both ahead and behind: it counts once, as ahead.
+  let ahead_changes: HashSet<&ChangeId> = ahead.iter().collect();
+  let behind_count = behind
+    .iter()
+    .filter(|change_id| !ahead_changes.contains(change_id))
+    .count();
+  Ok((ahead.len(), behind_count))
+}
+
+/// The change ids of `revset`'s commits, read from the index.
+fn revset_change_ids(loaded: &LoadedWorkspaceRepo, revset: &str) -> Result<Vec<ChangeId>, JjError> {
+  let evaluated = match evaluate_revset(loaded, revset) {
+    Ok(evaluated) => evaluated,
+    Err(e) if e.to_string().contains("Empty revision set") => return Ok(Vec::new()),
+    Err(e) => return Err(e),
   };
-
-  let ahead_count = ahead_ids.len();
-  let mut behind_count = behind_ids.len();
-
-  if ahead_count > 0 && behind_count > 0 {
-    if let Ok(loaded) = load_workspace_repo(workspace_path) {
-      let ahead_change_ids: HashSet<String> = ahead_ids
-        .iter()
-        .filter_map(|id| resolve_commit_by_revision(&loaded, id).ok())
-        .map(|commit| HexPrefix::from_id(commit.change_id()).reverse_hex())
-        .collect();
-      if !ahead_change_ids.is_empty() {
-        behind_count = behind_ids
-          .iter()
-          .filter_map(|id| resolve_commit_by_revision(&loaded, id).ok())
-          .map(|commit| HexPrefix::from_id(commit.change_id()).reverse_hex())
-          .filter(|change_id| !ahead_change_ids.contains(change_id))
-          .count();
-      }
-    }
-  }
-  Ok((ahead_count, behind_count))
+  evaluated
+    .commit_change_ids()
+    .map(|ids| {
+      ids
+        .map(|(_, change_id)| change_id)
+        .map_err(|e| JjError::IoError(format!("Failed to log revset '{revset}': {e}")))
+    })
+    .collect()
 }
 
 /// The state of a workspace's local bookmark in the jj repo view.
@@ -346,18 +348,20 @@ pub fn jj_get_diverged_sync_counts(
   workspace_path: &str,
   branch_name: &str,
 ) -> Result<(usize, usize), JjError> {
-  let (local_tip, remote_tip) = get_sync_revset_tips(workspace_path, branch_name, true)?;
-  let ahead_revset = format!("({}..{}) ~ empty()", remote_tip, local_tip);
-  let behind_revset = format!("({}..{}) ~ empty()", local_tip, remote_tip);
+  diverged_sync_counts_in(&load_workspace_repo(workspace_path)?, branch_name)
+}
 
-  let ahead_count = jj_log_revset_commit_ids(workspace_path, &ahead_revset)
-    .map(|ids| ids.len())
-    .unwrap_or(0);
-  let behind_count = jj_log_revset_commit_ids(workspace_path, &behind_revset)
-    .map(|ids| ids.len())
-    .unwrap_or(0);
-
-  Ok((ahead_count, behind_count))
+/// [`jj_get_diverged_sync_counts`] on a loaded repository.
+pub(super) fn diverged_sync_counts_in(
+  loaded: &LoadedWorkspaceRepo,
+  branch_name: &str,
+) -> Result<(usize, usize), JjError> {
+  let (local_tip, remote_tip) = get_sync_revset_tips(loaded, branch_name, true)?;
+  let count = |revset: String| revset_change_ids(loaded, &revset).map_or(0, |ids| ids.len());
+  Ok((
+    count(format!("({remote_tip}..{local_tip}) ~ empty()")),
+    count(format!("({local_tip}..{remote_tip}) ~ empty()")),
+  ))
 }
 
 /// How many commits the local `bookmark` has that `bookmark@origin` lacks,
@@ -366,19 +370,19 @@ pub fn jj_bookmark_ahead_behind_origin(
   repo_path: &str,
   bookmark: &str,
 ) -> Result<(usize, usize), JjError> {
+  let loaded = load_workspace_repo(repo_path)?;
   let local = format_revset_symbol(bookmark);
   let remote = format_revset_symbol(&format!("{bookmark}@origin"));
-  let ahead = jj_log_revset_commit_ids(repo_path, &format!("{remote}..{local}"))?.len();
-  let behind = jj_log_revset_commit_ids(repo_path, &format!("{local}..{remote}"))?.len();
+  let ahead = revset_change_ids(&loaded, &format!("{remote}..{local}"))?.len();
+  let behind = revset_change_ids(&loaded, &format!("{local}..{remote}"))?.len();
   Ok((ahead, behind))
 }
 
 pub(super) fn get_sync_revset_tips(
-  workspace_path: &str,
+  loaded: &LoadedWorkspaceRepo,
   branch_name: &str,
   use_working_copy_proxy: bool,
 ) -> Result<(String, String), JjError> {
-  let loaded = load_workspace_repo(workspace_path)?;
   let view = loaded.repo.view();
   let remote_target = view.get_remote_bookmark(RemoteRefSymbol {
     name: RefName::new(branch_name),
