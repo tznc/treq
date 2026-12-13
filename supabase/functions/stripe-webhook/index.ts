@@ -1,4 +1,4 @@
-// Stripe webhook ingress (prds/billing-and-teams.md, "Edge functions").
+// Stripe webhook ingress.
 //
 // Stripe calls this endpoint directly, so it runs with verify_jwt = false and
 // authenticates each request by its Stripe-Signature header. The logic lives

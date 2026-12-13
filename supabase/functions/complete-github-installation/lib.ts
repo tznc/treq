@@ -11,7 +11,7 @@
 // (github_user_tokens) so the desktop and mobile apps can call GitHub as
 // the user through integration-proxy.
 //
-// Linking requires Pro (prds/billing-and-teams.md, "Enforcement"). The check
+// Linking requires Pro. The check
 // runs before the intent is consumed, so a user who upgrades can retry with
 // the same unexpired intent. An installation already linked stays linked
 // when Pro ends; only new links are refused.
