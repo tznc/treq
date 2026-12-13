@@ -311,6 +311,9 @@ fn dialog_workspace(workspace: &Workspace) -> Value {
 fn workspace_modal(model: &Model, data: &Data) -> Option<Value> {
   let repo = model.repo();
   let dialogs = &model.dialogs;
+  if dialogs.support {
+    return Some(json!({"kind": "supportTicket"}));
+  }
   if let Some((key, defaults)) = &dialogs.workspace_dialog {
     let mut defaults = defaults.clone();
     if defaults.get("source").is_none() {
@@ -795,6 +798,19 @@ mod tests {
     assert!(modal.contains("name: \"web + api\""), "{modal}");
     assert!(modal.contains("closing: true"), "{modal}");
     assert!(modal.contains("saved: false"), "{modal}");
+  }
+
+  #[test]
+  fn builds_the_support_dialog_with_or_without_a_repository() {
+    for repo in [Some("/repo".to_string()), None] {
+      let mut model = Model::new(repo);
+      model.dialogs.support = true;
+      let modal = format!(
+        "{:?}",
+        screen(&model, &data()).unwrap().modal.expect("modal")
+      );
+      assert!(modal.starts_with("SupportTicket"), "{modal}");
+    }
   }
 
   #[test]

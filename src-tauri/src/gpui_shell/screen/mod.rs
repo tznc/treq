@@ -79,6 +79,7 @@ mod rename_dialog;
 mod save_project_dialog;
 mod settings;
 mod settings_data;
+mod support_dialog;
 mod terminal;
 mod terminal_data;
 mod terminal_emu;

@@ -44,6 +44,14 @@ pub trait WorkspaceDialogHost: ChangesHost {
   fn gitignore_suggestions(&self, repo_path: &str) -> Vec<String>;
   /// Saves this window's project as `name` (`core::projects`): renames a
   /// saved one, or saves the window's repositories as a new project.
+  /// Whether an account is signed in, which filing a support ticket needs.
+  fn support_signed_in(&self) -> bool {
+    false
+  }
+  /// Files a support ticket as the signed-in account; its id.
+  fn file_support_ticket(&self, _ticket: &crate::core::support::Ticket) -> Result<String, String> {
+    Err("Support tickets are not available here".into())
+  }
   /// The user's Team organizations as (id, name), offered as owners of a
   /// new project.
   fn project_teams(&self) -> Vec<(String, String)> {
@@ -115,6 +123,18 @@ pub trait WorkspaceDialogHost: ChangesHost {
 }
 
 impl WorkspaceDialogHost for Backend {
+  fn support_signed_in(&self) -> bool {
+    crate::commands::cloud::owned_cloud(self.app())
+      .is_some_and(|cloud| cloud.supabase.auth.session().is_some())
+  }
+
+  fn file_support_ticket(&self, ticket: &crate::core::support::Ticket) -> Result<String, String> {
+    let cloud = crate::commands::cloud::owned_cloud(self.app())
+      .ok_or_else(crate::core::support::signed_out_message)?;
+    crate::gpui_shell::block_on(crate::core::support::file(&cloud.supabase, ticket))
+      .map_err(|error| error.friendly())
+  }
+
   fn project_teams(&self) -> Vec<(String, String)> {
     crate::commands::cloud::owned_cloud(self.app())
       .map(|c| {

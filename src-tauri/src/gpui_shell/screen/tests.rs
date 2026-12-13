@@ -187,6 +187,8 @@ struct FakeHost {
   suggestions: Vec<String>,
   /// Workspace dialog calls that fail, by name (`"new_workspace"`, ...).
   failing: Vec<&'static str>,
+  /// An account is signed in, so the Contact Support dialog files tickets.
+  support_signed_in: bool,
   /// Workspaces the dialogs created.
   created: Mutex<Vec<crate::local_db::Workspace>>,
   /// What the Linear view reads.
@@ -3029,6 +3031,25 @@ impl Harness {
 }
 
 impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
+  fn support_signed_in(&self) -> bool {
+    self.support_signed_in
+  }
+
+  fn file_support_ticket(&self, ticket: &crate::core::support::Ticket) -> Result<String, String> {
+    let telemetry = ticket
+      .telemetry
+      .as_ref()
+      .map_or("None".to_string(), |t| format!("Some({t})"));
+    self.record(format!(
+      "support ticket {:?} {:?} {telemetry}",
+      ticket.body, ticket.logs
+    ));
+    if self.failing.contains(&"file_support_ticket") {
+      return Err("send failed".into());
+    }
+    Ok("t-1".into())
+  }
+
   fn project_teams(&self) -> Vec<(String, String)> {
     self.project_teams.clone()
   }
@@ -3259,6 +3280,7 @@ mod review_comments;
 mod settings_screen;
 mod skills_screen;
 mod stack_panel;
+mod support_dialog;
 mod tab_badges;
 mod team_screen;
 mod terminal_perf;

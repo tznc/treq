@@ -78,6 +78,7 @@ fn menu() -> impl Strategy<Value = Menu> {
     Just(Menu::AddRepository),
     Just(Menu::OpenSsh),
     Just(Menu::ViewLogs),
+    Just(Menu::ContactSupport),
     Just(Menu::FactoryReset),
     Just(Menu::ForceRebase),
     Just(Menu::OpenInNewWindowInvalid),
