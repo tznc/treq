@@ -381,6 +381,26 @@
             }
           ]
         },
+        "support": {
+          "description": "File a support ticket as the account signed in to the Treq app",
+          "afterHelp": "Logs and telemetry are attached only when asked for. Not signed in: sign in from the Treq app, or email support@treq.dev.\n\nExamples:\n  treq support \"Agent terminal froze after a rebase\"\n  treq support \"Sync fails on startup\" --logs --telemetry",
+          "args": [
+            {
+              "name": "message",
+              "index": 1,
+              "takesValue": true,
+              "description": "What went wrong"
+            },
+            {
+              "name": "logs",
+              "description": "Attach the newest lines of the app's log"
+            },
+            {
+              "name": "telemetry",
+              "description": "Attach the app version, OS, architecture and build"
+            }
+          ]
+        },
         "notify": {
           "description": "Show an OS notification for the current workspace while no Treq window is focused",
           "afterHelp": "Examples:\n  treq notify \"Tests pass. Ready for review\"\n  treq notify \"Need input: which API version?\"",

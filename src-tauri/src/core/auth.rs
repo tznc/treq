@@ -152,6 +152,17 @@ fn now() -> i64 {
   chrono::Utc::now().timestamp()
 }
 
+/// The payload of a JWT, unverified: only for reading a token this app
+/// stored itself.
+fn jwt_claims(token: &str) -> Option<Value> {
+  use base64::Engine as _;
+  let payload = token.split('.').nth(1)?;
+  let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+    .decode(payload.trim_end_matches('='))
+    .ok()?;
+  serde_json::from_slice(&bytes).ok()
+}
+
 /// `true` when `expires_at` is close enough that the token must be refreshed.
 pub fn needs_refresh(expires_at: i64, now: i64) -> bool {
   expires_at - now <= REFRESH_MARGIN_SECS
@@ -533,6 +544,45 @@ impl Auth {
     }
   }
 
+  /// Uses the stored access token as it is, without refreshing it, for a
+  /// second process such as the CLI: a refresh there would rotate the
+  /// desktop app's refresh token and sign it out. `false` when there is no
+  /// stored token or it is inside the refresh margin.
+  pub fn adopt_stored(&self) -> bool {
+    let Some(stored) = self
+      .store
+      .load()
+      .and_then(|raw| serde_json::from_str::<StoredSession>(&raw).ok())
+    else {
+      return false;
+    };
+    let Some(claims) = jwt_claims(&stored.access_token) else {
+      return false;
+    };
+    let (Some(id), Some(expires_at)) = (claims["sub"].as_str(), claims["exp"].as_i64()) else {
+      return false;
+    };
+    if needs_refresh(expires_at, now()) {
+      return false;
+    }
+    let session = Session {
+      access_token: stored.access_token,
+      refresh_token: stored.refresh_token,
+      expires_at,
+      user: User {
+        id: id.to_string(),
+        email: claims["email"].as_str().map(str::to_string),
+        user_metadata: claims["user_metadata"].clone(),
+      },
+    };
+    // Not `set_session`: that would write the tokens back.
+    self.update(|status| {
+      status.loading = false;
+      status.session = Some(session);
+    });
+    true
+  }
+
   /// Forgets the session here only, for a user the server already deleted.
   pub fn forget_session(&self) {
     self.set_session(None);
@@ -563,6 +613,52 @@ mod tests {
 
   use super::*;
   use crate::core::supabase::test_support::client;
+
+  /// An unsigned JWT whose payload is `claims`.
+  fn jwt(claims: serde_json::Value) -> String {
+    use base64::Engine as _;
+    let part = |v: &serde_json::Value| {
+      base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+    };
+    format!("{}.{}.sig", part(&json!({"alg": "HS256"})), part(&claims))
+  }
+
+  fn stored(access_token: &str) -> String {
+    json!({"accessToken": access_token, "refreshToken": "r0"}).to_string()
+  }
+
+  #[tokio::test]
+  async fn adopt_stored_uses_an_unexpired_token_without_refreshing_or_saving() {
+    let server = MockServer::start().await;
+    let (supabase, store) = client(&server.uri());
+    let token = jwt(json!({"sub": "u1", "email": "a@b.c", "exp": now() + 3600}));
+    store.save(&stored(&token));
+
+    assert!(supabase.auth.adopt_stored());
+
+    let session = supabase.auth.session().unwrap();
+    assert_eq!(session.user.id, "u1");
+    assert_eq!(session.user.email.as_deref(), Some("a@b.c"));
+    assert_eq!(supabase.auth.access_token().await, Some(token.clone()));
+    assert_eq!(store.load(), Some(stored(&token)));
+    assert!(server.received_requests().await.unwrap().is_empty());
+  }
+
+  #[test]
+  fn adopt_stored_refuses_a_token_inside_the_refresh_margin() {
+    let (supabase, store) = client("http://127.0.0.1:9");
+    store.save(&stored(&jwt(json!({"sub": "u1", "exp": now() + 30}))));
+    assert!(!supabase.auth.adopt_stored());
+    assert_eq!(supabase.auth.session(), None);
+  }
+
+  #[test]
+  fn adopt_stored_refuses_a_missing_or_malformed_session() {
+    let (supabase, store) = client("http://127.0.0.1:9");
+    assert!(!supabase.auth.adopt_stored());
+    store.save(&stored("not-a-jwt"));
+    assert!(!supabase.auth.adopt_stored());
+  }
 
   #[test]
   fn parses_callback_links() {

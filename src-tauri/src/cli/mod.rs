@@ -937,6 +937,7 @@ pub fn handle_cli_command(subcommand: &SubcommandMatches) -> Option<i32> {
     "resolve" => workspace_handlers::handle_resolve(&subcommand.matches),
     "send" => workspace_handlers::handle_send(&subcommand.matches),
     "notify" => workspace_handlers::handle_notify(&subcommand.matches),
+    "support" => support_handlers::handle_support(&subcommand.matches),
     "project" => run_structured(&subcommand.matches, |format| {
       project_handlers::handle_project_command(&subcommand.matches, format)
     }),
@@ -1419,6 +1420,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
 
 pub mod args;
 mod project_handlers;
+mod support_handlers;
 mod workspace_handlers;
 
 mod agent_msg_handlers;
