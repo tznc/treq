@@ -4298,6 +4298,7 @@ pub fn jj_resolve_bookmark_conflict_losslessly(
 /// Abandon every commit matched by `revset_expr` in `workspace_path`, in one
 /// operation, as `jj abandon` does for several revisions. Returns the list of
 /// abandoned change IDs.
+// home-head-test: abandon_empty_commits
 fn abandon_commits_matching_revset(
   loaded: &LoadedWorkspaceRepo,
   workspace_path: &str,

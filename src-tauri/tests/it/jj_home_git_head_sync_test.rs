@@ -158,6 +158,24 @@ fn abandon_tip() {
   assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
 }
 
+/// Empty commits on top of `feature` are abandoned in one operation; HEAD
+/// moves back to the branch tip.
+#[test]
+fn abandon_empty_commits() {
+  let (repo, main) = home_on_feature();
+  for i in 0..2 {
+    jj::jj_describe(&repo.repo_path, "@", &format!("empty {i}")).expect("describe");
+    jj::jj_new_with_parents(&repo.repo_path, &["@".to_string()]).expect("new");
+  }
+  let abandoned = jj::jj_abandon_empty_commits(&repo.repo_path, &main).expect("abandon");
+  assert_eq!(abandoned.len(), 2);
+  assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
+  assert_eq!(
+    git(&repo, &["rev-parse", "HEAD"]),
+    git(&repo, &["rev-parse", "feature"])
+  );
+}
+
 /// `origin/feature` is one commit behind, so the reset drops f2.
 #[test]
 fn reset_to_remote() {
