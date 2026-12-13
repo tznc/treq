@@ -1,10 +1,7 @@
-// Records the demo video's clips: the app on the landing seed (landing/launch.ts),
-// driven with the real X pointer and keyboard (xdotool) while ffmpeg grabs
-// the screen. Each clip is an MP4 and a track (track.ts): the pointer's path,
-// its clicks and the parts of the window the video zooms onto. The video
-// draws its own pointer from the track, so the grab leaves the X cursor out.
-// A plain script, like landing/capture.ts (`npm run demo`); needs an X display
-// (xvfb-run), ffmpeg and xdotool. Writes to web/demo/public/clips/ (or `DEMO_OUT`).
+// Records the demo video's clips (`npm run demo`; needs xvfb-run, ffmpeg and
+// xdotool): the app on the landing seed, driven with the real X pointer and keys
+// while ffmpeg grabs the screen. Each clip is an MP4 and a track (track.ts) the
+// video draws its pointer and zooms from. Writes web/demo/public/clips/ (or `DEMO_OUT`).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -92,9 +89,7 @@ class Recorder {
     xdo("type", "--delay", String(delay), text);
   }
 
-  async key(name: string): Promise<void> {
-    xdo("key", name);
-  }
+  async key(name: string): Promise<void> { xdo("key", name); }
 
   /** Points the video's camera at `target` (padded), or back at the whole window. */
   async focus(target: Locator | Rect | null, pad = 24): Promise<void> {
@@ -106,10 +101,6 @@ class Recorder {
       rect = [box.x - pad, box.y - pad, box.width + 2 * pad, box.height + 2 * pad];
     }
     this.log.focus.push({ at: Date.now(), rect });
-  }
-
-  hold(ms: number): Promise<void> {
-    return sleep(ms);
   }
 
   /** Stops the grab and writes `<id>.mp4` and `<id>.json`, both starting at the first frame. */
@@ -133,7 +124,6 @@ class Recorder {
   }
 }
 
-// The fake `gh` PR titles; untitled workspaces take them on the first PR poll.
 const PR_TITLES: Record<string, string> = {
   [MARKETING]: "feat: handle empty event messages",
   [CACHE]: "feat: keyvalues cache",
@@ -153,7 +143,6 @@ function row(page: Page, branch: string | RegExp, options: { selected?: boolean 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
 const file = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-/** Regions of the 1400x900 window. */
 const SIDEBAR: Rect = [0, 0, 280, 560];
 const AGENT_PANE: Rect = [830, 590, 570, 310];
 const CHANGES: Rect = [280, 102, 1120, 759];
@@ -170,11 +159,11 @@ async function record(page: Page): Promise<void> {
   await expect(page.getByText("Empty event payloads drop the Discord body")).toBeVisible();
   await r.focus([280, 0, 760, 420]);
   await r.move(page.getByText("Empty event payloads drop the Discord body"), 900);
-  await r.hold(700);
+  await sleep(700);
   await r.click([422, 62]); // the "Pull requests" tab
   await expect(page.getByText("fix: retry Slack webhooks on 429")).toBeVisible();
   await r.move(page.getByText("fix: retry Slack webhooks on 429"), 800);
-  await r.hold(1200);
+  await sleep(1200);
   await r.stop();
 
   // Two workspaces, each with its own uncommitted edit.
@@ -185,13 +174,13 @@ async function record(page: Page): Promise<void> {
   await r.click(row(page, CACHE));
   await r.click(tab(page, "Changes"));
   await r.focus(CHANGES, 0);
-  await r.hold(1400);
+  await sleep(1400);
   await r.focus(null);
   await r.click(row(page, MARKETING));
   await expect(row(page, MARKETING, { selected: true })).toBeVisible();
   await r.click(tab(page, "Changes"));
   await r.focus(CHANGES, 0);
-  await r.hold(1600);
+  await sleep(1600);
   await r.stop();
 
   // Conflicts, handed to an agent as a new commit.
@@ -202,11 +191,11 @@ async function record(page: Page): Promise<void> {
   await r.click(resolveButton);
   await expect(page.getByRole("button", { name: "Plan" })).toBeVisible();
   await r.move(page.getByRole("button", { name: "Plan" }), 700);
-  await r.hold(1600);
+  await sleep(1600);
   await r.focus(null);
   await r.click([1362, 171]); // the popover's close button
   await expect(page.getByRole("button", { name: "Plan" })).toHaveCount(0);
-  await r.hold(300);
+  await sleep(300);
   await r.stop();
 
   // A line comment on the diff, for the agent.
@@ -220,10 +209,10 @@ async function record(page: Page): Promise<void> {
   const input = page.getByRole("textbox", { name: "Add a comment…" });
   await expect(input).toBeVisible();
   await r.type("fall back to the raw body here");
-  await r.hold(300);
+  await sleep(300);
   await r.click(page.getByRole("button", { name: "Add comment", exact: true }));
   await expect(input).toHaveCount(0);
-  await r.hold(1400);
+  await sleep(1400);
   await r.stop();
 
   // A workspace stacked on another, from the sidebar.
@@ -239,7 +228,7 @@ async function record(page: Page): Promise<void> {
   await r.focus(SIDEBAR, 0);
   await expect(row(page, /^feat\/agent-one-[0-9a-z]{6}$/)).toBeVisible();
   await r.move(row(page, /^feat\/agent-one-[0-9a-z]{6}$/), 700);
-  await r.hold(1600);
+  await sleep(1600);
   await r.stop();
 
   // `treq send` from the workspace shell: the thumbnail, then the lightbox.
@@ -259,13 +248,13 @@ async function record(page: Page): Promise<void> {
   await r.key("Return");
   const preview = page.getByRole("button", { name: "Open research-draft.svg" });
   await expect(preview).toBeVisible();
-  await r.hold(500);
+  await sleep(500);
   await r.click(preview);
   await r.focus(null);
   await expect(page.getByRole("dialog", { name: "Preview" })).toBeVisible();
-  await r.hold(1800);
+  await sleep(1800);
   await r.key("Escape");
-  await r.hold(400);
+  await sleep(400);
   await r.stop();
 
   // An agent started from a prompt, streaming in its terminal.
@@ -278,12 +267,12 @@ async function record(page: Page): Promise<void> {
   // Found before typing: a locator inside the dialog takes seconds to resolve.
   const send = await r.point(dialog.getByRole("button", { name: "Send" }));
   await r.type("Handle empty event_message in postEvent");
-  await r.hold(300);
+  await sleep(300);
   await r.click(send);
   await expect(dialog).toHaveCount(0);
   await r.focus(AGENT_PANE, 0); // the agent's terminal, beside the shell
   await r.move([1100, 800], 900);
-  await r.hold(3200);
+  await sleep(3200);
   await r.stop();
 }
 
