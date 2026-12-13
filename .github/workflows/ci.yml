@@ -72,6 +72,9 @@ jobs:
               - "*.{js,ts,mjs,cjs,mts,cts}"
               - "scripts/**"
               - "test/**"
+              # Unit-tested from test/demo.
+              - "web/demo/src/**"
+              - "e2e/desktop/demo/**"
               - "supabase/functions/**"
               - "package.json"
               - "package-lock.json"
