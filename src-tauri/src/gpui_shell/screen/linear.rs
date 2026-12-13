@@ -193,6 +193,9 @@ pub struct LinearView {
   /// The issue list's rows, and each Kanban column's, by its name.
   issue_rows: Rows<IssueRow>,
   column_rows: HashMap<String, Rows<IssueRow>>,
+  /// What the rows were derived from, and the filter options and columns
+  /// derived with them.
+  derived: Option<DerivedIssues>,
   comments: HashMap<Commented, Fetch<Vec<LinearComment>>>,
   /// Comment threads whose fold is open: every comment shows.
   comments_expanded: HashSet<Commented>,
@@ -262,6 +265,29 @@ fn issue_index(all: &[LinearIssue]) -> HashMap<&str, usize> {
     .collect()
 }
 
+/// What the issue rows are derived from, besides the issues themselves.
+#[derive(PartialEq)]
+struct IssuesKey {
+  view: IssueView,
+  filters: IssueFilters,
+  viewer: Option<String>,
+  mode: IssueMode,
+  rem: Pixels,
+}
+
+/// The issue rows' filter options and Kanban columns, derived with them
+/// once per change of the issues or the key rather than on every frame: a
+/// hover or a spinner otherwise filtered, indexed and copied a row for each
+/// of up to 1,000 issues again.
+struct DerivedIssues {
+  issues: Rc<Vec<LinearIssue>>,
+  key: IssuesKey,
+  options: data::IssueFilterOptions,
+  empty: bool,
+  /// The Kanban columns' names, in order.
+  columns: Vec<String>,
+}
+
 impl LinearView {
   pub fn new(
     route: Route,
@@ -313,6 +339,7 @@ impl LinearView {
       reset: HashSet::new(),
       issue_rows: Rows::default(),
       column_rows: HashMap::new(),
+      derived: None,
       comments: HashMap::new(),
       comments_expanded: HashSet::new(),
       projects: Fetch::default(),
@@ -1634,9 +1661,6 @@ impl LinearView {
     let fetch = self.issues.get(&self.team).cloned().unwrap_or_default();
     let loading = fetch.is_loading();
     let all = fetch.data.clone().unwrap_or_default();
-    let viewed = data::issue_view(&all, self.issue_view, self.viewer_id());
-    let options = data::issue_filter_options(&viewed);
-    let shown = data::filter_issues(&viewed, &self.issue_filters);
     let open = self
       .open_issue
       .as_ref()
@@ -1649,6 +1673,11 @@ impl LinearView {
         .issue_page(&issue, &all, p, window, cx)
         .into_any_element();
     }
+    self.derive_issues(&all, window);
+    let Some(derived) = self.derived.as_ref() else {
+      return div().into_any_element();
+    };
+    let (options, empty) = (derived.options.clone(), derived.empty);
     let f = &self.issue_filters;
     let groups = vec![
       FilterGroup {
@@ -1774,7 +1803,7 @@ impl LinearView {
         )
       });
     if !loading && !fetch.failed() {
-      content = if shown.is_empty() {
+      content = if empty {
         content.child(
           div()
             .size_full()
@@ -1791,8 +1820,8 @@ impl LinearView {
         )
       } else {
         match self.mode {
-          IssueMode::List => content.child(self.issue_list(&shown, &all, window, cx)),
-          IssueMode::Kanban => content.child(self.kanban(&shown, &all, p, window, cx)),
+          IssueMode::List => content.child(self.issue_list(cx)),
+          IssueMode::Kanban => content.child(self.kanban(p, cx)),
         }
       };
     }
@@ -1806,15 +1835,44 @@ impl LinearView {
       .into_any_element()
   }
 
-  /// `LinearIssuesList`: roots, each followed by its shown sub-issues, a
-  /// row each, built only while on screen.
-  fn issue_list(
-    &mut self,
-    shown: &[&LinearIssue],
-    all: &[LinearIssue],
-    window: &Window,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  /// Derives the shown issues' rows, filter options and Kanban columns
+  /// again when the issues, the view, the filters, the layout or the rem
+  /// size changed since the last frame.
+  fn derive_issues(&mut self, all: &Rc<Vec<LinearIssue>>, window: &Window) {
+    let key = IssuesKey {
+      view: self.issue_view,
+      filters: self.issue_filters.clone(),
+      viewer: self.viewer_id().map(str::to_string),
+      mode: self.mode,
+      rem: window.rem_size(),
+    };
+    if let Some(derived) = &self.derived {
+      if Rc::ptr_eq(&derived.issues, all) && derived.key == key {
+        return;
+      }
+    }
+    let viewed = data::issue_view(all, self.issue_view, self.viewer_id());
+    let options = data::issue_filter_options(&viewed);
+    let shown = data::filter_issues(&viewed, &self.issue_filters);
+    let columns = match self.mode {
+      IssueMode::List => {
+        self.sync_list_rows(&shown, all, window);
+        Vec::new()
+      }
+      IssueMode::Kanban => self.sync_column_rows(&shown, all, window),
+    };
+    self.derived = Some(DerivedIssues {
+      issues: all.clone(),
+      key,
+      options,
+      empty: shown.is_empty(),
+      columns,
+    });
+  }
+
+  /// `LinearIssuesList`'s rows: roots, each followed by its shown
+  /// sub-issues.
+  fn sync_list_rows(&mut self, shown: &[&LinearIssue], all: &[LinearIssue], window: &Window) {
     let index = issue_index(all);
     let (roots, subs) = data::split_roots(shown);
     let mut rows = Vec::new();
@@ -1829,6 +1887,10 @@ impl LinearView {
       );
     }
     self.issue_rows.sync(window, rows, |a, b| a == b);
+  }
+
+  /// `LinearIssuesList`: a row per issue, built only while on screen.
+  fn issue_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
     gpui::list(
       self.issue_rows.list.clone(),
       cx.processor(|view, ix, _, cx| view.issue_list_row(ix, cx)),
@@ -2325,16 +2387,13 @@ impl LinearView {
     )
   }
 
-  /// `LinearKanbanView`: a column per state, every shown issue in its own;
-  /// each column builds only the cards on screen.
-  fn kanban(
+  /// Each Kanban column's rows. Returns the columns' names, in order.
+  fn sync_column_rows(
     &mut self,
     shown: &[&LinearIssue],
     all: &[LinearIssue],
-    p: &Palette,
     window: &Window,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  ) -> Vec<String> {
     let index = issue_index(all);
     let identifiers: HashMap<&str, &str> = all
       .iter()
@@ -2362,6 +2421,17 @@ impl LinearView {
         .sync(window, rows, |a, b| a == b);
     }
     self.column_rows.retain(|name, _| names.contains(name));
+    names
+  }
+
+  /// `LinearKanbanView`: a column per state, every shown issue in its own;
+  /// each column builds only the cards on screen.
+  fn kanban(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    let names = self
+      .derived
+      .as_ref()
+      .map(|d| d.columns.clone())
+      .unwrap_or_default();
     div()
       .id("linear-kanban")
       .size_full()
