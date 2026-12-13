@@ -74,6 +74,7 @@ fn shows(h: &mut Harness, role: gpui::Role, name: &str) -> bool {
 #[gpui::test]
 fn marks_moved_lines_with_their_origin_at_the_destination(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  open_moved_block(&mut h);
   assert!(shows(
     &mut h,
     gpui::Role::Button,
@@ -116,10 +117,11 @@ fn the_moved_to_row_goes_to_the_destination(cx: &mut TestAppContext) {
     "4 lines moved to filters.rs lines 3 to 6",
     false,
   );
+  // The block came over unchanged, so its closed row is where it went.
   assert!(shows(
     &mut h,
     gpui::Role::Button,
-    "Line 3 of filters.rs, moved from github.rs line 10"
+    "4 lines moved unchanged from github.rs lines 10 to 13"
   ));
   assert!(shows(
     &mut h,
@@ -176,6 +178,12 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
     gpui::Role::Button,
     "5 lines merged into filters.rs lines 21 to 25"
   ));
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "5 lines merged in unchanged from labels.rs lines 1 to 5",
+    false,
+  );
   assert!(shows(
     &mut h,
     gpui::Role::Button,
@@ -196,4 +204,24 @@ fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
     user.click(&node);
   }
   h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn collapses_a_block_that_moved_unchanged_into_one_row(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  let row = "4 lines moved unchanged from all.rs lines 1 to 4";
+  let line = "Line 1 of a.rs, moved from all.rs line 1";
+  assert!(shows(&mut h, gpui::Role::Button, row));
+  assert!(!shows(&mut h, gpui::Role::Button, line));
+  click(&mut h, gpui::Role::Button, row, false);
+  assert!(shows(&mut h, gpui::Role::Button, line));
+}
+
+fn open_moved_block(h: &mut Harness) {
+  click(
+    h,
+    gpui::Role::Button,
+    "4 lines moved unchanged from github.rs lines 10 to 13",
+    false,
+  );
 }
