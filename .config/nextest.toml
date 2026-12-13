@@ -4,6 +4,9 @@
 # in the output and doesn't fail the run.
 retries = 1
 fail-fast = false
+# Twice the runner's 4 vCPUs: many tests mostly wait on git and jj
+# subprocesses, so a thread per core left the CPUs idle.
+test-threads = 8
 # Kill a hung test after 5 minutes instead of letting it run into the job's
 # timeout (a hang on macOS held warm-caches for its full 30 minutes).
 slow-timeout = { period = "60s", terminate-after = 5 }
