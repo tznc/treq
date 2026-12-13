@@ -103,18 +103,43 @@ pub fn strip_ansi_codes(s: &str) -> String {
 /// Check if a line's content overlaps with the auto_command text.
 /// Uses 20-char sliding window substring matching (char-based, not byte-based).
 pub fn line_matches_auto_command(stripped_line: &str, auto_command: &str) -> bool {
-  let trimmed = stripped_line.trim();
-  let chars: Vec<char> = trimmed.chars().collect();
-  if chars.len() < 20 {
-    return false;
+  CommandWindows::new(auto_command).matches(stripped_line, auto_command)
+}
+
+/// Chars in the window [`line_matches_auto_command`] slides over a line.
+const ECHO_WINDOW: usize = 20;
+
+/// Each run of [`ECHO_WINDOW`] chars in `text`, as a slice of it.
+fn char_windows(text: &str) -> impl Iterator<Item = &str> {
+  let bounds: Vec<usize> = text
+    .char_indices()
+    .map(|(at, _)| at)
+    .chain([text.len()])
+    .collect();
+  (ECHO_WINDOW..bounds.len())
+    .filter_map(move |end| text.get(bounds[end - ECHO_WINDOW]..bounds[end]))
+}
+
+fn window_hash(window: &str) -> u64 {
+  use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+  BuildHasherDefault::<DefaultHasher>::default().hash_one(window)
+}
+
+/// The hash of every window of a command, built once per command, so a
+/// line is checked in one pass instead of one search of the whole command
+/// per window (an agent prompt runs to tens of KB).
+struct CommandWindows(HashSet<u64>);
+
+impl CommandWindows {
+  fn new(command: &str) -> Self {
+    Self(char_windows(command).map(window_hash).collect())
   }
-  for i in 0..=(chars.len() - 20) {
-    let window: String = chars[i..i + 20].iter().collect();
-    if auto_command.contains(&window) {
-      return true;
-    }
+
+  fn matches(&self, stripped_line: &str, command: &str) -> bool {
+    // A hash hit is confirmed against the command itself.
+    char_windows(stripped_line.trim())
+      .any(|window| self.0.contains(&window_hash(window)) && command.contains(window))
   }
-  false
 }
 
 /// Hides the shell's echo of a command typed into a PTY, and nothing else.
@@ -127,6 +152,7 @@ pub fn line_matches_auto_command(stripped_line: &str, auto_command: &str) -> boo
 /// prints blank lines at startup keeps that output.
 pub struct EchoFilter {
   command: String,
+  windows: CommandWindows,
   lines: Vec<String>,
   state: EchoState,
 }
@@ -145,6 +171,7 @@ impl EchoFilter {
       .map(|line| line.trim_end_matches('\r').trim_end().to_string())
       .collect();
     Self {
+      windows: CommandWindows::new(&command),
       command,
       lines,
       state: EchoState::BeforeEcho,
@@ -169,7 +196,7 @@ impl EchoFilter {
     let text = stripped_line.trim_end();
     match self.state {
       EchoState::BeforeEcho => {
-        if line_matches_auto_command(text, &self.command) {
+        if self.windows.matches(text, &self.command) {
           self.advance(1);
         }
         false
@@ -177,7 +204,7 @@ impl EchoFilter {
       EchoState::Echoing { next_line } => {
         // A continuation line's echo may carry a PS2 prompt ("> ", "quote> ") before the command.
         if text.ends_with(self.lines[next_line].as_str())
-          || line_matches_auto_command(text, &self.command)
+          || self.windows.matches(text, &self.command)
         {
           self.advance(next_line + 1);
           false
@@ -908,6 +935,45 @@ mod tests {
     assert!(!filter.show("$ claude --model=opus -- 'first line"));
     assert!(filter.show("error: unterminated quote"));
     assert!(filter.is_done());
+  }
+
+  /// The window lookup finds exactly what searching the command for each
+  /// 20-char window of the line (the original implementation) finds.
+  #[test]
+  fn line_matches_auto_command_agrees_with_a_search_per_window() {
+    fn search_per_window(line: &str, command: &str) -> bool {
+      let chars: Vec<char> = line.trim().chars().collect();
+      chars
+        .windows(20)
+        .any(|window| command.contains(&window.iter().collect::<String>()))
+    }
+    let command = "claude -- 'Rank exact matches first ⎯ then prefixes, é before e'";
+    let lines = [
+      "$ claude -- 'Rank exact",
+      "  matches first ⎯ then prefixes  ",
+      "first ⎯ then prefixes, é before e'",
+      "prefixes, é before e",
+      "refixes, é before e'",
+      "nothing in common with the command at all",
+      "short",
+      "",
+      "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯",
+    ];
+    for line in lines {
+      assert_eq!(
+        line_matches_auto_command(line, command),
+        search_per_window(line, command),
+        "{line:?}"
+      );
+    }
+    assert!(!line_matches_auto_command(
+      "12345678901234567890",
+      "1234567890123456789"
+    ));
+    assert!(line_matches_auto_command(
+      "12345678901234567890",
+      "x12345678901234567890y"
+    ));
   }
 
   #[test]
