@@ -1,4 +1,9 @@
-#![expect(clippy::expect_used, reason = "test code")]
+#![expect(
+  clippy::unwrap_used,
+  clippy::let_underscore_must_use,
+  clippy::expect_used,
+  reason = "test code"
+)]
 //! The home repo's branch, as every repo window detail read asks for it:
 //! the first read of a new repo, and a read with nothing changed since the
 //! last one (the op-heads watcher's steady state).
