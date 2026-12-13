@@ -48,6 +48,10 @@ pub trait WorkspaceDialogHost: ChangesHost {
   fn support_signed_in(&self) -> bool {
     false
   }
+  /// The newest app log lines, which a support ticket may attach.
+  fn support_logs(&self) -> Option<String> {
+    None
+  }
   /// Files a support ticket as the signed-in account; its id.
   fn file_support_ticket(&self, _ticket: &crate::core::support::Ticket) -> Result<String, String> {
     Err("Support tickets are not available here".into())
@@ -126,6 +130,18 @@ impl WorkspaceDialogHost for Backend {
   fn support_signed_in(&self) -> bool {
     crate::commands::cloud::owned_cloud(self.app())
       .is_some_and(|cloud| cloud.supabase.auth.session().is_some())
+  }
+
+  fn support_logs(&self) -> Option<String> {
+    use crate::core::support;
+    use tauri::Manager;
+    let dir = self
+      .app()
+      .state::<crate::AppState>()
+      .telemetry
+      .log_dir
+      .clone();
+    support::log_tail(&dir, support::LOG_TAIL_LINES, support::LOG_TAIL_BYTES)
   }
 
   fn file_support_ticket(&self, ticket: &crate::core::support::Ticket) -> Result<String, String> {

@@ -1,11 +1,13 @@
 //! The Help menu's Contact Support dialog: signed out it offers sign-in and
-//! email; signed in it files a ticket.
+//! email; signed in it files a ticket, previewing every attachment first.
 
 use gpui::{Role, TestAppContext};
 use gpui_testing_library::{prelude::*, TextMatch};
 
 use super::*;
 use crate::core::support;
+
+const LOGS: &str = "{\"message\":\"agent crashed\"}";
 
 fn support_screen() -> ScreenSnapshot {
   serde_json::from_value(serde_json::json!({
@@ -24,6 +26,7 @@ fn support_screen() -> ScreenSnapshot {
 fn signed_in() -> Arc<FakeHost> {
   Arc::new(FakeHost {
     support_signed_in: true,
+    support_logs: Some(LOGS.into()),
     ..FakeHost::default()
   })
 }
@@ -80,17 +83,50 @@ fn send_waits_for_a_description(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn send_files_the_description(cx: &mut TestAppContext) {
+fn nothing_is_attached_unless_checked(cx: &mut TestAppContext) {
   let host = signed_in();
   let mut h = Harness::with_host(cx, support_screen(), host.clone());
   let screen = h.rendered();
   let user = screen.user();
+  assert!(screen
+    .query_by_text(TextMatch::contains("agent crashed"))
+    .is_none());
 
   user.keyboard("It froze");
   user.click(&screen.get_by_role(by::role(Role::Button).name("Send")));
   h.cx.run_until_parked();
 
   assert_eq!(tickets(&host), ["support ticket \"It froze\" None None"]);
+}
+
+#[gpui::test]
+fn checking_an_attachment_previews_exactly_what_is_sent(cx: &mut TestAppContext) {
+  let host = signed_in();
+  let mut h = Harness::with_host(cx, support_screen(), host.clone());
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  let user = screen.user();
+
+  user.keyboard("It froze");
+  user.click(&screen.get_by_role(by::role(Role::CheckBox).name("Include recent logs")));
+  user.click(&screen.get_by_role(by::role(Role::CheckBox).name("Include telemetry")));
+  let screen = h.rendered();
+  expect(screen.get_by_text(TextMatch::contains("agent crashed"))).to_be_visible();
+  let os = format!("\"os\": \"{}\"", std::env::consts::OS);
+  expect(screen.get_by_text(TextMatch::contains(os))).to_be_visible();
+
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Send")));
+  h.cx.run_until_parked();
+
+  assert_eq!(
+    tickets(&host),
+    [format!(
+      "support ticket \"It froze\" Some({LOGS:?}) Some({})",
+      support::telemetry()
+    )]
+  );
 }
 
 #[gpui::test]

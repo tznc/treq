@@ -189,6 +189,8 @@ struct FakeHost {
   failing: Vec<&'static str>,
   /// An account is signed in, so the Contact Support dialog files tickets.
   support_signed_in: bool,
+  /// The app log lines a support ticket may attach.
+  support_logs: Option<String>,
   /// Workspaces the dialogs created.
   created: Mutex<Vec<crate::local_db::Workspace>>,
   /// What the Linear view reads.
@@ -3033,6 +3035,10 @@ impl Harness {
 impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
   fn support_signed_in(&self) -> bool {
     self.support_signed_in
+  }
+
+  fn support_logs(&self) -> Option<String> {
+    self.support_logs.clone()
   }
 
   fn file_support_ticket(&self, ticket: &crate::core::support::Ticket) -> Result<String, String> {
