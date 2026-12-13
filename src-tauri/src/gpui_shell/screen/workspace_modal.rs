@@ -21,6 +21,7 @@ use super::{
   project_context_dialog::{ProjectContextDialog, ProjectContextRoute},
   rename_dialog::{RenameDialog, RenameRoute},
   save_project_dialog::{SaveProjectDialog, SaveProjectRoute},
+  support_dialog::{SupportDialog, SupportRoute},
   workspace_deletion::{DeletionRoute, WorkspaceDeletion},
   workspace_dialog::WorkspaceDialog,
   workspace_dialog_data::{self, WorkspaceDialogHost},
@@ -49,6 +50,8 @@ pub enum ModalRoute {
   SaveProject(SaveProjectRoute),
   /// The project menu's Project Instructions….
   ProjectContext(ProjectContextRoute),
+  /// Help › Contact Support.
+  SupportTicket(SupportRoute),
 }
 
 impl ModalRoute {
@@ -63,6 +66,7 @@ impl ModalRoute {
       ModalRoute::OpenWorkspaces(route) => (4, route.repo_path.clone()),
       ModalRoute::SaveProject(route) => (5, route.closing.to_string()),
       ModalRoute::ProjectContext(_) => (6, String::new()),
+      ModalRoute::SupportTicket(_) => (7, String::new()),
     }
   }
 }
@@ -76,6 +80,7 @@ pub enum Modal {
   OpenWorkspaces(Entity<OpenWorkspacesDialog>),
   SaveProject(Entity<SaveProjectDialog>),
   ProjectContext(Entity<ProjectContextDialog>),
+  SupportTicket(Entity<SupportDialog>),
 }
 
 /// A dialog and the route it was opened for.
@@ -108,6 +113,9 @@ impl OpenModal {
       }
       ModalRoute::ProjectContext(route) => Modal::ProjectContext(
         cx.new(|cx| ProjectContextDialog::new(route, dialogs.clone(), sink, dark, cx)),
+      ),
+      ModalRoute::SupportTicket(route) => Modal::SupportTicket(
+        cx.new(|cx| SupportDialog::new(route, dialogs.clone(), sink, dark, cx)),
       ),
       ModalRoute::SaveProject(route) => {
         Modal::SaveProject(cx.new(|cx| SaveProjectDialog::new(route, dialogs, sink, dark, cx)))
@@ -148,6 +156,9 @@ impl OpenModal {
       (Modal::ProjectContext(view), ModalRoute::ProjectContext(_)) => {
         view.update(cx, |view, cx| view.set_dark(dark, cx))
       }
+      (Modal::SupportTicket(view), ModalRoute::SupportTicket(_)) => {
+        view.update(cx, |view, cx| view.set_dark(dark, cx))
+      }
       (Modal::SaveProject(view), ModalRoute::SaveProject(_)) => {
         view.update(cx, |view, cx| view.set_dark(dark, cx))
       }
@@ -166,6 +177,7 @@ impl OpenModal {
       Modal::OpenWorkspaces(view) => !view.read(cx).dismissed,
       Modal::SaveProject(view) => !view.read(cx).dismissed,
       Modal::ProjectContext(view) => !view.read(cx).dismissed,
+      Modal::SupportTicket(view) => !view.read(cx).dismissed,
     }
   }
 
@@ -178,6 +190,7 @@ impl OpenModal {
       Modal::OpenWorkspaces(view) => view.clone().into_any_element(),
       Modal::SaveProject(view) => view.clone().into_any_element(),
       Modal::ProjectContext(view) => view.clone().into_any_element(),
+      Modal::SupportTicket(view) => view.clone().into_any_element(),
     }
   }
 }

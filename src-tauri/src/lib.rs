@@ -1067,8 +1067,11 @@ pub fn run() {
           let learn_more_item = MenuItemBuilder::with_id("learn_more", "Learn More").build(app)?;
           let discussions_item =
             MenuItemBuilder::with_id("discussions", "Community Discussions").build(app)?;
+          let contact_support_item =
+            MenuItemBuilder::with_id("contact_support", "Contact Support...").build(app)?;
 
           let help_menu = SubmenuBuilder::new(app, "Help")
+            .item(&contact_support_item)
             .item(&view_logs_item)
             .separator()
             .item(&learn_more_item)
@@ -1159,7 +1162,10 @@ pub fn run() {
           let learn_more_item = MenuItemBuilder::with_id("learn_more", "Learn More").build(app)?;
           let discussions_item =
             MenuItemBuilder::with_id("discussions", "Community Discussions").build(app)?;
+          let contact_support_item =
+            MenuItemBuilder::with_id("contact_support", "Contact Support...").build(app)?;
           let help_menu = SubmenuBuilder::new(app, "Help")
+            .item(&contact_support_item)
             .item(&view_logs_item)
             .separator()
             .item(&learn_more_item)
@@ -1199,6 +1205,7 @@ pub fn run() {
           "force_rebase_workspace" => menu_to_focused(app, "menu-force-rebase-workspace"),
           "factory_reset" => menu_to_focused(app, "menu-factory-reset"),
           "view_logs" => menu_to_focused(app, "menu-view-logs"),
+          "contact_support" => menu_to_focused(app, "menu-contact-support"),
           id => {
             if let Some(keystroke) = edit_menu_keystroke(id) {
               #[cfg(feature = "gpui-shell")]
@@ -1296,6 +1303,7 @@ mod tests {
   #[test]
   fn returns_no_url_for_menu_items_handled_in_app() {
     assert_eq!(menu_item_url("view_logs"), None);
+    assert_eq!(menu_item_url("contact_support"), None);
     assert_eq!(menu_item_url("settings"), None);
   }
 

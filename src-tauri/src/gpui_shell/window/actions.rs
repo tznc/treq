@@ -320,6 +320,10 @@ impl Model {
           data,
         );
       }
+      "supportTicket.close" => {
+        self.dialogs.support = false;
+        return with(Effect::Refresh { revision: false });
+      }
       "projectContext.close" => {
         self.dialogs.project_context = false;
         return with(Effect::Refresh { revision: false });
@@ -1184,6 +1188,7 @@ impl Model {
         self.page = Page::Workspace;
         self.open_logs("system");
       }
+      Menu::ContactSupport => self.dialogs.support = true,
       Menu::FactoryReset => self.ask(Confirm::factory_reset()),
       Menu::ForceRebase => {
         let Some(workspace) = self.selected_workspace(data).cloned() else {
@@ -1218,6 +1223,7 @@ pub enum Menu {
   AddRepository,
   OpenSsh,
   ViewLogs,
+  ContactSupport,
   FactoryReset,
   ForceRebase,
   OpenInNewWindowInvalid,
@@ -1383,6 +1389,18 @@ mod tests {
       &data,
     );
     assert!(!model.dialogs.project_context, "unsaved: nothing to edit");
+  }
+
+  #[test]
+  fn contact_support_opens_its_dialog_with_or_without_a_repository() {
+    for repo in [Some("/repo".to_string()), None] {
+      let (mut model, data) = (Model::new(repo), data());
+      assert_eq!(model.menu(Menu::ContactSupport, &data), []);
+      assert!(model.dialogs.support);
+      assert!(model.dialogs.any_open());
+      model.screen_action(&press("supportTicket.close"), &data);
+      assert!(!model.dialogs.support);
+    }
   }
 
   #[test]

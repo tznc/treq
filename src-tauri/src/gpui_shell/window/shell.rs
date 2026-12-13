@@ -256,6 +256,7 @@ pub fn menu_event(app: &AppHandle, label: &str, event: &str, payload: Option<Str
     "menu-add-repository" => Menu::AddRepository,
     "menu-open-ssh" => Menu::OpenSsh,
     "menu-view-logs" => Menu::ViewLogs,
+    "menu-contact-support" => Menu::ContactSupport,
     "menu-factory-reset" => Menu::FactoryReset,
     "menu-force-rebase-workspace" => Menu::ForceRebase,
     "menu-open-in-new-window-invalid" => Menu::OpenInNewWindowInvalid,
