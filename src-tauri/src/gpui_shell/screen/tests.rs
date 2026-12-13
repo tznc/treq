@@ -3274,6 +3274,7 @@ mod logs_screen;
 mod machines_chaos;
 mod merge_screen;
 mod move_aware;
+mod move_aware_chaos;
 mod onboarding_screen;
 mod open_workspaces;
 mod pr_review;
