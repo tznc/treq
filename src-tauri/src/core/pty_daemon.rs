@@ -1224,15 +1224,34 @@ mod tests {
     assert_eq!(hello.sessions, 0);
   }
 
+  /// Bytes waiting in `client`'s socket that it has not read.
+  fn unread(client: &UnixStream) -> usize {
+    use std::os::unix::io::AsRawFd;
+    let mut queued: libc::c_int = 0;
+    // SAFETY: `queued` is a live `c_int`, the type FIONREAD writes.
+    let ok = unsafe { libc::ioctl(client.as_raw_fd(), libc::FIONREAD, &mut queued) } == 0;
+    assert!(ok, "FIONREAD failed: {}", std::io::Error::last_os_error());
+    queued as usize
+  }
+
   /// A client that stops reading holds up its own session for up to
   /// [`CLIENT_WRITE_TIMEOUT`], never the daemon.
   #[test]
   fn a_client_that_stops_reading_does_not_hold_up_the_daemon() {
     let daemon = TestDaemon::start();
     daemon.start_session("flood", "yes flood");
-    let _not_reading = daemon.attach("flood");
-    // Long enough for the flood to fill the client's socket buffer.
-    std::thread::sleep(Duration::from_millis(500));
+    let not_reading = daemon.attach("flood");
+    // The daemon blocks writing to the full socket, so the unread bytes stop growing.
+    let mut last = 0;
+    assert!(
+      crate::test_repo::wait_until(Duration::from_secs(10), || {
+        let now = unread(not_reading.get_ref());
+        let full = now > 0 && now == last;
+        last = now;
+        full
+      }),
+      "the flood never filled the client's socket"
+    );
 
     let started = Instant::now();
     daemon.call(&Request::Hello).unwrap();
