@@ -2683,8 +2683,10 @@ pub fn reconcile_all_workspaces_after_rewrite(
     return Ok(());
   };
 
-  let repo_dir = fs::canonicalize(home_workspace.repo_path())
-    .unwrap_or_else(|_| home_workspace.repo_path().to_path_buf());
+  let repo_dir = fs::canonicalize(home_workspace.repo_path()).unwrap_or_else(|error| {
+    tracing::debug!(%error, "using the uncanonical repo path; each workspace loads in full");
+    home_workspace.repo_path().to_path_buf()
+  });
   let home_ws_name = home_workspace.workspace_name().as_str().to_string();
   let home_ws_path = home_workspace
     .workspace_root()
