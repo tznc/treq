@@ -27,5 +27,5 @@ gitignored). Deploy Web runs it and ships them with the landing screenshots.
   scene, never slower.
 - `src/Demo.tsx`: each clip scene's copy, and the cuts.
 
-`npm run studio` previews it; `npm test` checks the timeline, that every clip
+`npm run studio` previews it; `npm test` at the repository root checks the timeline, that every clip
 is recorded, and the pointer and camera math; `npm run typecheck` runs tsc.
