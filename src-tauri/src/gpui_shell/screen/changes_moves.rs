@@ -711,7 +711,11 @@ mod tests {
 
     fn file() -> impl Strategy<Value = Spec> {
       let status = prop_oneof![Just("A"), Just("D"), Just("M")];
-      let hunk = (1..30u32, 1..30u32, prop::collection::vec((prop::sample::select(vec![' ', '-', '+']), text()), 0..12));
+      let hunk = (
+        1..30u32,
+        1..30u32,
+        prop::collection::vec((prop::sample::select(vec![' ', '-', '+']), text()), 0..12),
+      );
       (status, prop::collection::vec(hunk, 0..3)).prop_map(|(status, hunks)| {
         let keep = |c: char| match status {
           "A" => c == '+',

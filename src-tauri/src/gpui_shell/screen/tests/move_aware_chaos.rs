@@ -27,7 +27,16 @@ enum Chaos {
 }
 
 const KEYS: &[&str] = &[
-  "escape", "enter", "up", "down", "shift-down", "pagedown", "home", "end", "cmd-f", "c",
+  "escape",
+  "enter",
+  "up",
+  "down",
+  "shift-down",
+  "pagedown",
+  "home",
+  "end",
+  "cmd-f",
+  "c",
 ];
 
 fn chaos() -> impl Strategy<Value = Chaos> {
@@ -90,13 +99,23 @@ fn host() -> FakeHost {
   host
 }
 
-/// Every control drawn, top to bottom.
+/// Every control drawn in the diff and the block history, top to bottom:
+/// the rest of the window (sync, push, the sidebar) is not this feature's.
 fn controls(h: &mut Harness) -> Vec<gpui_testing_library::Node> {
   let screen = h.rendered();
+  let mut areas: Vec<gpui::Bounds<gpui::Pixels>> =
+    h.cx.debug_bounds("changes-diff-list").into_iter().collect();
+  areas.extend(
+    screen
+      .query_all_by_role(by::role(gpui::Role::Region).name("Block history"))
+      .iter()
+      .map(|n| n.bounds()),
+  );
+  let inside = |b: gpui::Bounds<gpui::Pixels>| areas.iter().any(|a| a.contains(&b.center()));
   let mut nodes: Vec<_> = [gpui::Role::Button, gpui::Role::Link, gpui::Role::Row]
     .into_iter()
     .flat_map(|role| screen.query_all_by_role(by::role(role)))
-    .filter(|n| n.bounds().size.width > gpui::px(0.))
+    .filter(|n| n.bounds().size.width > gpui::px(0.) && inside(n.bounds()))
     .collect();
   nodes.sort_by(|a, b| {
     (a.bounds().top(), a.bounds().left())
@@ -161,7 +180,11 @@ fn act(h: &mut Harness, step: &Chaos, log: &mut Vec<String>) {
 fn check(h: &mut Harness, host: &FakeHost, log: &[String]) {
   let screen = h.rendered();
   let panels = screen.query_all_by_role(by::role(gpui::Role::Region).name("Block history"));
-  assert!(panels.len() <= 1, "{} block histories after {log:#?}", panels.len());
+  assert!(
+    panels.len() <= 1,
+    "{} block histories after {log:#?}",
+    panels.len()
+  );
   if let Some(list) = h.cx.debug_bounds("changes-diff-list") {
     if list.size.height > gpui::px(200.) && list.size.width > gpui::px(200.) {
       // Lines are rows; file headers and closed moved blocks are buttons.
@@ -203,6 +226,9 @@ fn the_move_aware_diff_survives_chaos() {
       let mut log = Vec::new();
       check(&mut h, &host, &log);
       for step in &steps {
+        if std::env::var_os("CHAOS_TRACE").is_some() {
+          eprintln!("chaos step {step:?}");
+        }
         act(&mut h, step, &mut log);
         check(&mut h, &host, &log);
       }
