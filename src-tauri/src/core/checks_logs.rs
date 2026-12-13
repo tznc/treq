@@ -501,7 +501,7 @@ impl LogWriter {
   pub fn flush(&self) -> Result<(), String> {
     let (ack, done) = mpsc::channel();
     self.send(WriterMsg::Flush(ack))?;
-    done.recv().map_err(|_| "Log writer stopped".to_string())
+    done.recv().map_err(|e| format!("Log writer stopped: {e}"))
   }
 
   fn send(&self, msg: WriterMsg) -> Result<(), String> {
