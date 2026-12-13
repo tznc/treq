@@ -213,6 +213,7 @@ mod tests {
       merge_state_status: None,
       is_draft: draft,
       body: String::new(),
+      review_decision: None,
     }
   }
 

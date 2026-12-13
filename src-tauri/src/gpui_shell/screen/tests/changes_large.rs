@@ -159,6 +159,30 @@ fn a_large_diff_draws_only_the_rows_on_screen(cx: &mut TestAppContext) {
   assert!(!h.shows(gpui::Role::Heading, "src/module_5.rs"));
 }
 
+/// Scrolling draws rows of hunks already highlighted: their spans are
+/// read, not looked up again by hashing the whole hunk for every line.
+#[gpui::test]
+fn scrolling_a_large_diff_highlights_each_hunk_once(cx: &mut TestAppContext) {
+  let mut h = expanded(cx);
+  let at = h
+    .cx
+    .debug_bounds("changes-diff-list")
+    .expect("list")
+    .center();
+  let before = super::super::highlight::hunk_lookups();
+  for _ in 0..5 {
+    h.cx.simulate_event(gpui::ScrollWheelEvent {
+      position: at,
+      delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-100.))),
+      modifiers: Modifiers::none(),
+      touch_phase: gpui::TouchPhase::Moved,
+    });
+    frame(&mut h);
+  }
+  let lookups = super::super::highlight::hunk_lookups() - before;
+  assert!(lookups <= FILES, "{lookups} hunk lookups over 5 frames");
+}
+
 #[gpui::test]
 fn a_large_diff_scrolls_to_a_file_picked_in_the_list(cx: &mut TestAppContext) {
   let mut h = expanded(cx);

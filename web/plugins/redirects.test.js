@@ -45,9 +45,27 @@ test('moved worktree vs clone guide redirects to the concept page', () => {
   expect(rules).toContainEqual(['/learn/how-to/git-worktrees-vs-clones-for-agents/', '/learn/concepts/git/git-worktrees-vs-clones/', '301']);
 });
 
+test('merged Graphite alternative page redirects to the alternatives list', () => {
+  for (const from of ['/learn/graphite-alternative/', '/learn/graphite-alternative']) {
+    expect(rules).toContainEqual([from, '/compare/best-graphite-alternatives/', '301']);
+  }
+});
+
 test('retired AI-assisted stacked PRs page redirects to the concept page', () => {
   for (const from of ['/learn/stacked-prs/', '/learn/stacked-prs']) {
     expect(rules).toContainEqual([from, '/learn/concepts/git/stacked-prs/', '301']);
+  }
+});
+
+test('merged deleted-branch guide redirects to the restore answer', () => {
+  for (const from of ['/learn/how-to/recover-deleted-git-branch/', '/learn/how-to/recover-deleted-git-branch']) {
+    expect(rules).toContainEqual([from, '/learn/answers/git/github-restore-deleted-branch/', '301']);
+  }
+});
+
+test('merged AI code review pages redirect to the concept page', () => {
+  for (const from of ['/learn/ai-code-review/', '/learn/ai-code-review', '/learn/workflows/ai/ai-code-review/', '/learn/workflows/ai/ai-code-review']) {
+    expect(rules).toContainEqual([from, '/learn/concepts/ai-engineering/ai-code-review/', '301']);
   }
 });
 

@@ -1,8 +1,8 @@
 ---
 sidebar_position: 6
-title: "git push --force-with-lease: Safe Force Pushes"
+title: "git push --force-with-lease: Force Push Safely"
 sidebar_label: Force-with-lease
-description: "git push --force-with-lease refuses a force push when the remote branch moved past what you expect. How git force with lease works and when to use it."
+description: "git push --force-with-lease overwrites the remote branch only if it still points where your last fetch saw it. Otherwise Git rejects the push."
 ---
 
 import DefinitionCard from "@site/src/components/DefinitionCard";
@@ -11,17 +11,27 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Refuse a force push when the remote tip has moved past what you expect._
 
+`git push --force-with-lease` overwrites a remote branch only if it still points at the commit you last fetched. If someone else pushed in the meantime, Git rejects the push instead of deleting their commits.
+
 After you rewrite local history with [rebase](./merge-vs-rebase.mdx) or amend, a normal push is rejected because the remote tip is not an ancestor of your new tip. A [force push](/docs/how-to/pushing-to-remote) overwrites that remote tip. `--force-with-lease` still overwrites, but only when the remote matches the tip your repository already expects.
 
 Treq Push uses that same check. You do not pass the Git flag.
 
-## Introduction
+## Why use --force-with-lease instead of --force?
 
-`--force` updates a remote branch to your local tip with no check against concurrent work. If a collaborator pushed while you rebased, those commits disappear from the branch.
+`--force` updates a remote branch to your local tip with no check against concurrent work. If a collaborator pushed while you rebased, those commits disappear from the branch. `--force-with-lease` treats the update as conditional, so it fails instead of deleting work you have not seen.
 
-`--force-with-lease` treats the update as conditional. Git compares the live remote tip to an expected value, usually the tip stored in your remote-tracking branch. Matching hashes allow the update. Diverging hashes reject the push and leave the upstream commits in place.
+| | `--force` | `--force-with-lease` | `--force-with-lease --force-if-includes` |
+| --- | --- | --- | --- |
+| Checks the remote tip | No | Yes, against your remote-tracking branch | Yes |
+| Safe after a background fetch | No | No | Yes |
+| Overwrites a collaborator's new commits | Yes | Only if you fetched them | No |
 
-## Understanding the Concept
+`--force-with-lease` Git compares the live remote tip to an expected value, usually the tip stored in your remote-tracking branch. Matching hashes allow the update. Diverging hashes reject the push and leave the upstream commits in place.
+
+## How does --force-with-lease work?
+
+Git sends the remote the commit it expects the branch to point at, along with your new tip. The remote updates the branch only if the expected commit still matches. This is a compare-and-swap, and the expected commit is the lease.
 
 A **force push** replaces a remote branch pointer. History rewriting needs that replacement when the rewritten commits no longer descend from the previous remote tip. Unconditional force push ignores whether anyone else moved the branch.
 
@@ -52,7 +62,9 @@ The default expected value comes from your **remote-tracking branch**, such as `
 
 The `<refname>:<expect>` form hard-codes the expected hash. Scripts use it when the remote-tracking cache is unreliable or when several jobs might race on the same branch.
 
-## Applying It in Practice
+## How do you use git push --force-with-lease?
+
+Fetch, rewrite your branch, then run `git push --force-with-lease origin <branch>`. Name a ref to limit the lease to one branch, or pass `<refname>:<expect>` to pin the expected commit in scripts. If the push is rejected, fetch and inspect the remote branch before trying again.
 
 Rewrite a private feature branch, then update the remote only if nobody else pushed:
 
@@ -87,7 +99,9 @@ If you already rewrote history and the remote did not move, Sync still uses the 
 
 The Treq CLI has no force-push path. Workspace Push and Sync are the rewrite-safe remote updates.
 
-## Engineering Considerations
+## When is --force-with-lease not safe enough?
+
+When something fetches in the background. A fetch from your IDE or a cron job updates the remote-tracking branch, so the lease matches commits you never merged. Add `--force-if-includes` or pin the expected commit to close that gap.
 
 The default lease trusts your remote-tracking branch. Background `git fetch` from an IDE, terminal helper, or cron job can advance that cache to the live remote tip without merging those commits into your working branch. The lease then passes, and a force push can overwrite work you never integrated locally.
 
@@ -108,7 +122,9 @@ git push --force-with-lease --force-if-includes origin feature/my-work
 
 Do not use any force push form on protected shared branches such as `main` or release lines. Prefer lease-protected force pushes for branches with a single owner, an agreed rewrite policy, or a [dependent stack](./stacked-prs.mdx) whose owner rebases every layer together.
 
-## Scaling and Operations
+## How should teams and CI use force pushes?
+
+Give each rewritable branch one owner, block force pushes on shared branches, and pin the expected commit in automation. Treat a lease rejection as a failure to investigate, not a reason to retry.
 
 Treat rewriteable feature branches as owned resources. Document who may rebase them and whether reviewers should base follow-up work on the remote tip.
 

@@ -11,6 +11,7 @@ pub enum PreviewFeature {
   RemoteSsh,
   LinearIntegration,
   Devcontainers,
+  CloudSandboxes,
 }
 
 impl PreviewFeature {
@@ -20,7 +21,13 @@ impl PreviewFeature {
       Self::RemoteSsh => "remoteSsh",
       Self::LinearIntegration => "linearIntegration",
       Self::Devcontainers => "devcontainers",
+      Self::CloudSandboxes => "cloudSandboxes",
     }
+  }
+
+  /// Whether the feature needs a Pro plan, shown as a badge on its switch.
+  pub fn pro_only(self) -> bool {
+    matches!(self, Self::CloudSandboxes | Self::LinearIntegration)
   }
 
   pub fn setting_key(self) -> String {
@@ -115,6 +122,15 @@ mod tests {
     assert!(!package_json_default(PreviewFeature::SkillsInstallation));
     assert!(!package_json_default(PreviewFeature::RemoteSsh));
     assert!(!package_json_default(PreviewFeature::LinearIntegration));
+    assert!(!package_json_default(PreviewFeature::CloudSandboxes));
+  }
+
+  #[test]
+  fn cloud_sandboxes_and_linear_are_pro_only() {
+    assert!(PreviewFeature::CloudSandboxes.pro_only());
+    assert!(PreviewFeature::LinearIntegration.pro_only());
+    assert!(!PreviewFeature::RemoteSsh.pro_only());
+    assert!(!PreviewFeature::Devcontainers.pro_only());
   }
 
   #[test]
@@ -152,7 +168,7 @@ mod tests {
       provider: "boat".into(),
       generation: 1,
     };
-    assert!(require_remote_for_source(&db, &managed).is_ok());
+    require_remote_for_source(&db, &managed).unwrap();
   }
 
   #[test]
@@ -166,7 +182,7 @@ mod tests {
     let alias = SshEndpointSource::ExplicitAlias {
       alias: "box".into(),
     };
-    assert!(require_remote_for_source(&db, &alias).is_err());
+    require_remote_for_source(&db, &alias).unwrap_err();
   }
 
   #[test]
@@ -175,6 +191,6 @@ mod tests {
     let (_dir, db) = temp_db();
     db.set_setting(&PreviewFeature::RemoteSsh.setting_key(), "true")
       .expect("set");
-    assert!(require_remote_for_source(&db, &SshEndpointSource::UserManaged).is_ok());
+    require_remote_for_source(&db, &SshEndpointSource::UserManaged).unwrap();
   }
 }

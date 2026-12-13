@@ -1,0 +1,16 @@
+id: prose-no-em-dash
+language: markdown
+severity: error
+message: >
+  No em dashes in prose. Use a period, comma, or colon
+  (.claude/skills/explain-to-me).
+files:
+  - "web/docs/**"
+  - "web/learn/**"
+  - "web/compare/**"
+rule:
+  any:
+    - kind: inline
+    - kind: pipe_table_cell
+  # An em dash outside inline code spans and MDX comments.
+  regex: '^(?:[^`{—]|`[^`]*`|\{/\*(?:[^*]|\*+[^*/])*\*+/\}|\{[^/—]|\{/[^*—])*—'

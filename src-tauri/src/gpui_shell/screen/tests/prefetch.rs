@@ -307,6 +307,7 @@ fn the_file_picker_searches_its_empty_query_at_once(cx: &mut TestAppContext) {
     repo_path: "/repo".into(),
     workspace_id: Some(7),
     workspace_path: "/repo/.treq/workspaces/login".into(),
+    linked: Vec::new(),
     query: String::new(),
   };
   h.screen

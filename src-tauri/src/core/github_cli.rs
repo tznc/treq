@@ -119,6 +119,58 @@ pub fn pr_stack(repo_path: &str, number: u64) -> Result<Option<GhStack>, String>
   crate::github_stack::gh_pr_stack_impl(&gh, repo_path, number, &path)
 }
 
+/// Whether the `gh stack` extension is installed.
+pub fn stack_installed() -> Result<bool, String> {
+  let (gh, path) = gh()?;
+  crate::github_stack::gh_stack_installed_impl(&gh, &path)
+}
+
+pub fn install_stack() -> Result<(), String> {
+  let (gh, path) = gh()?;
+  crate::github_stack::gh_stack_install_impl(&gh, &path)
+}
+
+/// Puts pull requests `prs`, bottom first, in one stack on GitHub.
+pub fn link_stack(repo_path: &str, prs: &[u64]) -> Result<(), String> {
+  let (gh, path) = gh()?;
+  crate::github_stack::gh_stack_link_impl(&gh, repo_path, prs, &path)
+}
+
+/// Points the open pull request of each `(branch, base)` at `base`.
+pub fn retarget_prs(repo_path: &str, bases: &[(String, String)]) -> Result<(), String> {
+  let (gh, path) = gh()?;
+  let remote = remote(repo_path)?.ok_or("The repository has no GitHub remote")?;
+  let failed: Vec<String> =
+    github::gh_retarget_open_prs_impl(&gh, repo_path, &remote.full_name, bases, &path)
+      .into_iter()
+      .filter(|note| note.starts_with("Could not"))
+      .collect();
+  if failed.is_empty() {
+    Ok(())
+  } else {
+    Err(failed.join("; "))
+  }
+}
+
+pub fn unstack(repo_path: &str, number: u64) -> Result<(), String> {
+  let (gh, path) = gh()?;
+  crate::github_stack::gh_stack_unstack_impl(&gh, repo_path, number, &path)
+}
+
+/// Merges stack `number` with the merge method GitHub preselects for the
+/// viewer, else squash.
+pub fn merge_stack(repo_path: &str, number: u64) -> Result<(), String> {
+  let (gh, path) = gh()?;
+  let method = remote(repo_path)?
+    .and_then(|r| {
+      github::gh_repo_merge_settings_impl(&gh, &r.full_name, &path)
+        .inspect_err(|err| log::warn!("merge stack: repo merge settings: {err}"))
+        .ok()
+    })
+    .map_or(github::GhMergeMethod::Squash, |s| s.default_method);
+  crate::github_stack::gh_stack_merge_impl(&gh, repo_path, number, method, &path)
+}
+
 pub fn pr_checks(repo: &str, number: u64) -> Result<Option<PrCiStatus>, String> {
   let (gh, path) = gh()?;
   github::get_pr_checks_for_pr_impl(&gh, repo, number, &path)
@@ -211,6 +263,11 @@ pub fn mentionable_users(repo: &str) -> Result<Vec<String>, String> {
 pub fn set_reaction(comment_id: &str, content: &str, on: bool) -> Result<(), String> {
   let (gh, path) = gh()?;
   github::gh_set_reaction_impl(&gh, comment_id, content, on, &path)
+}
+
+/// The message for a commit that applies `login`'s review suggestion.
+pub fn suggestion_commit_message(login: &str, user_id: Option<u64>) -> String {
+  github::suggestion_commit_message(login, user_id)
 }
 
 /// Marks a pull request review thread resolved.

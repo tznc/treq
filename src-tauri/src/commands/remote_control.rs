@@ -137,7 +137,7 @@ mod tests {
     // Requests are typed, so deserializing the enum rejects an unknown tag before execution.
     let raw = serde_json::json!({ "kind": "ExecArbitraryShellCommand", "cmd": "rm -rf /" });
     let parsed = serde_json::from_value::<TreqCommandRequest>(raw);
-    assert!(parsed.is_err());
+    parsed.unwrap_err();
   }
 
   #[test]

@@ -20,6 +20,19 @@ test.describe("Skills Library (/skills)", () => {
     ).toBeVisible();
   });
 
+  test("search comes before the author list, and How skills work follows the catalog", async ({
+    page,
+  }) => {
+    const search = page.getByRole("searchbox", { name: "Search skills" });
+    const authors = page.getByRole("navigation", { name: "Skills by author" });
+    const howItWorks = page.getByRole("heading", { name: "How skills work", level: 2 });
+    const searchBox = await search.boundingBox();
+    const authorsBox = await authors.boundingBox();
+    const howBox = await howItWorks.boundingBox();
+    expect(searchBox!.y).toBeLessThan(authorsBox!.y);
+    expect(authorsBox!.y).toBeLessThan(howBox!.y);
+  });
+
   test("lists skill cards from curated sources", async ({ page }) => {
     await expect(page.getByRole("link", { name: /pdf/ }).first()).toBeVisible();
   });
@@ -193,7 +206,7 @@ test.describe("Skill detail page", () => {
     page,
   }) => {
     test.setTimeout(30_000);
-    const tabs = page.getByRole("tablist");
+    const tabs = page.getByTestId("skill-file-browser").getByRole("tablist");
     await expect(tabs.getByRole("tab", { name: "Preview" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -218,8 +231,8 @@ test.describe("Skill detail page", () => {
     await expect(
       viewerBody.getByRole("heading", { level: 1 }).first(),
     ).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("tab", { name: "Code" }).click();
-    await expect(page.getByRole("tab", { name: "Code" })).toHaveAttribute(
+    await page.getByTestId("skill-file-browser").getByRole("tab", { name: "Code" }).click();
+    await expect(page.getByTestId("skill-file-browser").getByRole("tab", { name: "Code" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

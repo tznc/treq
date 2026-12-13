@@ -11,6 +11,7 @@ import { capture } from "./capture.ts";
 import { home, mod, openTab, openWorkspace, palette, settle, xPointer } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
+const STACK_PARENT = "feat/event-ingest";
 
 test.describe.configure({ mode: "serial" });
 
@@ -62,8 +63,82 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
     expectations: [
       "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
       "Each stack row with a pull request shows its number as a green badge (#412, #418)",
+      "Each stack row ends in its diff count, then a ⋯ button, both centred in the row's height",
     ],
   });
+
+  for (const branch of [STACK_PARENT, BRANCH]) {
+    await expect(page.getByRole("status", { name: `Branch ${branch}` })).toBeVisible();
+  }
+  await capture(page, {
+    name: "03-code-stack-branches",
+    title: "Stack card: each row names its branch",
+    expectations: [
+      `Each stack row shows its branch (${STACK_PARENT}, ${BRANCH}) in muted mono text on the line under its title`,
+      "The row's second line reads: pull request badge, the branch, then the relative time",
+      "A long branch truncates with an ellipsis instead of pushing the diff count or ⋯ out of the row",
+    ],
+  });
+
+  await page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Unstack on GitHub" })).toBeVisible();
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-stack-menu",
+    title: "Stack card: the GitHub stack menu",
+    expectations: [
+      "A menu under the level button: Open on GitHub, Unstack on GitHub and Merge stack…",
+      "One line per item, with no descriptions, in the plain menu style",
+      "The menu is fully inside the stack card's column and draws over the rows",
+    ],
+  });
+
+  // Merging and reordering a GitHub stack ask first; cancel both.
+  const cancel = page.getByTestId("confirm-cancel");
+  await page.getByRole("menuitem", { name: "Merge stack…" }).click();
+  await expect(page.getByRole("dialog", { name: "Merge stack #7?", exact: true })).toBeVisible();
+  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName("Merge stack");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-stack-merge-confirm",
+    title: "Stack card: Merge stack asks first",
+    expectations: [
+      "The title asks 'Merge stack #7?' and the message says every pull request merges at once",
+      "Cancel and a 'Merge stack' button, bottom right",
+    ],
+  });
+  await cancel.click();
+  await expect(cancel).toHaveCount(0);
+
+  // Each row's ⋯ menu moves that row's workspace: here the bottom one.
+  await page.getByRole("button", { name: "More actions for feat/event-ingest" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open pull request" })).toBeVisible();
+  await settle(page, 400);
+  await capture(page, {
+    name: "03-code-stack-row-menu",
+    title: "Stack card: a row's ⋯ menu",
+    expectations: [
+      "A menu under the bottom row's ⋯ button: Open pull request, a line, Move up, Move down (greyed, the bottom), Take out of stack",
+      "One line per item, with no descriptions, in the plain menu style",
+    ],
+  });
+  await page.getByRole("menuitem", { name: "Move up" }).click();
+  const reorder = page.getByRole("dialog", { name: "Reorder stack #7 on GitHub too?", exact: true });
+  await expect(reorder).toBeVisible();
+  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName("Reorder");
+  await settle(page, 600);
+  await capture(page, {
+    name: "03-code-stack-reorder-confirm",
+    title: "Stack card: reordering a GitHub stack asks first",
+    expectations: [
+      "The title asks 'Reorder stack #7 on GitHub too?' and the message says the pull requests are stacked again",
+      "Cancel and a 'Reorder' button, bottom right",
+    ],
+  });
+  await cancel.click();
+  await expect(reorder).toHaveCount(0);
+  await page.mouse.click(1200, 1000);
+  await settle(page, 400);
 
   const alerts = page.getByRole("button", { name: /^Alerts/ });
   await alerts.click();
@@ -176,12 +251,39 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(find).toHaveCount(0);
 
+  // A click on a block comments on its source lines.
+  await page.getByRole("button", { name: "Block 2", exact: true }).click();
+  await page.getByRole("textbox", { name: "Add a comment…" }).click();
+  await page.keyboard.type("Name the alerting service");
+  await settle(page, 300);
+  await capture(page, {
+    name: "03-code-file-view-preview-draft",
+    title: "Preview: writing a comment on a block",
+    expectations: [
+      "The paragraph under the title is tinted as selected",
+      "The comment box sits under that paragraph, the blocks below it pushed down",
+    ],
+  });
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await settle(page, 600);
+  await expect(page.getByRole("status", { name: "1 comment pending" })).toBeVisible();
+  await capture(page, {
+    name: "03-code-file-view-preview-comment",
+    title: "Preview: a comment on a block",
+    expectations: [
+      "The paragraph is tinted as commented, its comment card under it",
+      "The header shows '1 comment pending'",
+    ],
+  });
   await page.getByTestId("markdown-code").click();
   await settle(page, 1000);
   await capture(page, {
     name: "03-code-file-view-markdown",
     title: "File view: README.md as code",
-    expectations: ["Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle"],
+    expectations: [
+      "Line numbers, Markdown highlighting, 'Modified … ago', Code selected in the toggle",
+      "The preview's comment shows under the paragraph's last line, those lines tinted",
+    ],
   });
 
   await page.keyboard.press(`${mod}+p`);
@@ -255,7 +357,7 @@ test("code: commit history hover", async ({ page }) => {
     ]],
   ] as const) {
     await page.mouse.move(1288, y);
-    await xPointer(page, 1288, y);
+    xPointer(1288, y);
     await settle(page, 500);
     await capture(page, { name, title: "Code tab commit history: hovered row", rest: false, expectations: [...expectations] });
   }

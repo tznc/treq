@@ -227,6 +227,30 @@ pub fn scroll_delta(row: (f32, f32), column: (f32, f32)) -> f32 {
   }
 }
 
+/// Whether a click extends the selection instead of starting one:
+/// shift+click, as in VS Code, so a block can span a scroll.
+pub fn click_extends(click_count: usize, shift: bool, has_selection: bool) -> bool {
+  click_count == 1 && shift && has_selection
+}
+
+/// The index of the column most shown in the row `row`, counted only when
+/// at least half of it (or of the row, for a column wider than it) shows.
+pub fn most_visible(
+  row: (f32, f32),
+  columns: impl IntoIterator<Item = (f32, f32)>,
+) -> Option<usize> {
+  let width = row.1 - row.0;
+  columns
+    .into_iter()
+    .enumerate()
+    .filter_map(|(i, c)| {
+      let shown = (c.1.min(row.1) - c.0.max(row.0)).max(0.);
+      (shown > 0. && shown * 2. >= (c.1 - c.0).min(width)).then_some((i, shown))
+    })
+    .max_by(|a, b| a.1.total_cmp(&b.1))
+    .map(|(i, _)| i)
+}
+
 /// How far shift+wheel scrolls the row right: down is right, whether the
 /// platform reports it vertically or already turned it horizontal.
 pub fn shift_scroll_right(dx: f32, dy: f32) -> f32 {
@@ -353,6 +377,8 @@ pub enum Shortcut {
   ToggleMaximize,
   NewAgent,
   NewShell,
+  /// Cmd+Enter: a fresh agent or shell like the focused one, in its place.
+  Duplicate,
   Close,
   /// Cmd+K, N, Shift+N or P: the app's, which the shell window forwards
   /// to React (`gpui_shell::shortcuts`), so the terminal leaves it.
@@ -368,6 +394,7 @@ pub fn shortcut(key: &str, ctrl: bool, platform: bool, shift: bool, alt: bool) -
     "j" if !shift => Shortcut::ToggleCollapse,
     "]" if !shift => Shortcut::NewAgent,
     "\\" if !shift => Shortcut::NewShell,
+    "enter" if !shift => Shortcut::Duplicate,
     "w" if !shift => Shortcut::Close,
     "k" | "n" | "p" if !shift => Shortcut::App(key.chars().next()?),
     "n" => Shortcut::App('N'),
@@ -1386,6 +1413,19 @@ impl TerminalView {
   fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
     window.focus(&self.focus, cx);
     (self.on_event)(TermEvent::Focused, cx);
+    if event.button == MouseButton::Left && event.modifiers.secondary() {
+      let link = self
+        .cell_at(event.position)
+        .and_then(|(row, col, _)| self.with_emulator(|e| e.link_at(row, col)).flatten());
+      if let Some(url) = link {
+        // `open_url` blocks, so it runs off the main thread.
+        let host = self.host.clone();
+        cx.background_executor()
+          .spawn(async move { host.open_url(&url) })
+          .detach();
+        return;
+      }
+    }
     if let Some(button) = mouse_button(event.button) {
       if self.report(button, MouseAction::Press, event.position, event.modifiers) {
         return;
@@ -1397,6 +1437,16 @@ impl TerminalView {
     let Some((row, col, right)) = self.cell_at(event.position) else {
       return;
     };
+    if click_extends(
+      event.click_count,
+      event.modifiers.shift,
+      self.with_emulator(|e| e.has_selection()).unwrap_or(false),
+    ) {
+      self.with_emulator(|e| e.select_extend(row, col, right));
+      self.selecting = true;
+      cx.notify();
+      return;
+    }
     let kind = match event.click_count {
       2 => SelectKind::Word,
       n if n >= 3 => SelectKind::Line,
@@ -2627,14 +2677,22 @@ impl TerminalPane {
       .iter()
       .any(|c| self.active.as_deref() == Some(c.id.as_str()) && self.column_key(c) == *dir);
     if moved && !self.collapsed && !active_here {
-      let id = self
+      let here: Vec<&Column> = self
         .columns
         .iter()
-        .find(|c| self.column_key(c) == *dir)
-        .map(|c| c.id.clone());
-      if id.is_some() {
-        self.reveal = id.clone();
-        self.active = id;
+        .filter(|c| self.column_key(c) == *dir)
+        .collect();
+      // A terminal of the workspace already in view goes active where it is, without a scroll.
+      let span = |b: Bounds<Pixels>| (f32::from(b.left()), f32::from(b.right()));
+      let shown = self.row.get().and_then(|row| {
+        let spans = here.iter().map(|c| c.bounds.get().map_or((0., 0.), span));
+        most_visible(span(row), spans)
+      });
+      if let Some(i) = shown {
+        self.active = Some(here[i].id.clone());
+      } else if let Some(first) = here.first() {
+        self.reveal = Some(first.id.clone());
+        self.active = Some(first.id.clone());
       }
     }
     cx.notify();
@@ -3066,6 +3124,38 @@ impl TerminalPane {
     self.send("terminal.newAgent", dir.into(), cx);
   }
 
+  /// A fresh terminal like the focused one, in its directory: an agent of
+  /// the same kind, or a shell.
+  fn duplicate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(column) = self
+      .active
+      .as_ref()
+      .and_then(|id| self.columns.iter().find(|c| &c.id == id))
+    else {
+      return;
+    };
+    match &column.kind {
+      Kind::Agent { agent, .. } => {
+        let mut value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        if let Start::Agent { start, .. } = &column.view.read(cx).start {
+          // Its profile and mode, else the permission mode it was asked for.
+          match (&start.profile, &start.mode) {
+            (Some(profile), Some(mode)) => {
+              value["profile"] = format!("{}/{}", profile.name, mode.name).into()
+            }
+            (Some(profile), None) => value["profile"] = profile.name.clone().into(),
+            (None, _) => {}
+          }
+          if let (None, Some(mode)) = (&start.mode, &start.permission_mode) {
+            value["mode"] = mode.clone().into();
+          }
+        }
+        self.send("terminal.newAgent", value, cx);
+      }
+      Kind::Shell { .. } | Kind::Remote { .. } => self.add_shell(None, window, cx),
+    }
+  }
+
   fn add_shell(&mut self, dir: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     let dir = dir.unwrap_or_else(|| self.active_dir());
     if self.route.remote_shell {
@@ -3084,8 +3174,13 @@ impl TerminalPane {
     }
     let id = terminal_data::shell_pty_id(&dir, millis);
     let start = Start::Shell { dir: dir.clone() };
+    // It joins its workspace's terminals, else the end of the row.
+    let after = self.columns.iter().rposition(|c| self.column_key(c) == dir);
     let kind = Kind::Shell { dir, title: None };
     self.push_column(id.clone(), id.clone(), kind, start, cx);
+    if let Some(index) = after {
+      self.columns[index + 1..].rotate_right(1);
+    }
     self.publish(cx);
     // The new shell takes focus at the end of the row, scrolled into view.
     self.focus_column(&id, window, cx);
@@ -3223,6 +3318,7 @@ impl TerminalPane {
           self.close(&id, window, cx);
         }
       }
+      Shortcut::Duplicate => self.duplicate(window, cx),
       Shortcut::App(_) => {}
     }
   }
@@ -3314,7 +3410,13 @@ impl TerminalPane {
 
   /// `TerminalSendPreviews`: the column's attachments over the top of its
   /// terminal, under a fade, each a thumbnail to preview, drag or dismiss.
-  fn previews(&mut self, index: usize, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+  /// A dimmed column's thumbnails stay opaque, under a veil of the terminal's background.
+  fn previews(
+    &mut self,
+    index: usize,
+    dimmed: bool,
+    cx: &mut Context<Self>,
+  ) -> Option<impl IntoElement> {
     let column = &self.columns[index];
     let assets = self.column_assets(column, cx);
     if assets.is_empty() {
@@ -3404,6 +3506,15 @@ impl TerminalPane {
         .on_click(cx.listener(move |pane, _, _, cx| pane.open_lightbox(&open_column, &open_id, cx)))
         .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
         .child(media)
+        .when(dimmed, |d| {
+          d.child(
+            div()
+              .absolute()
+              .inset_0()
+              .rounded(radius::MD)
+              .bg(bg.opacity(1. - DIMMED_OPACITY)),
+          )
+        })
         .when(shown, |d| {
           d.child(
             div()
@@ -3453,6 +3564,7 @@ impl TerminalPane {
             .inset_0()
             .flex()
             .flex_col()
+            .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
             .child(div().flex_1().bg(linear_gradient(
               180.,
               linear_color_stop(bg, 0.),
@@ -4146,11 +4258,6 @@ impl TerminalPane {
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
-    let previews = if remote {
-      None
-    } else {
-      self.previews(index, cx)
-    };
     let min = self.min_width();
     let column = &self.columns[index];
     let (id, view, bounds) = (
@@ -4177,6 +4284,12 @@ impl TerminalPane {
         "shell"
       }
     );
+    let previews = if remote {
+      None
+    } else {
+      self.previews(index, dimmed, cx)
+    };
+    let column = &self.columns[index];
     let hover_id = id.clone();
     let hover_dir = self.column_key(column);
     let focus_id = id.clone();
@@ -4242,31 +4355,18 @@ impl TerminalPane {
             d.debug_selector(|| "terminal-column-active".into())
           }),
       )
-      // The focused terminal gets a top accent over the header, which keeps its own colours.
-      .when(active, |d| {
-        d.child(
-          div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(zpx(2.))
-            .bg(p.primary),
-        )
-      })
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
+        let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
+        // Dimmed per layer, not here: a whole-element fade would make the thumbnails see-through.
         div()
           .selector(state)
-          .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
           .relative()
           .flex_1()
           .min_h_0()
           .border_r_1()
-          .border_color(p.border)
-          .bg(theme::data_color(
-            terminal_emu::scheme(self.dark).background,
-          ))
+          .border_color(p.border.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
+          .bg(bg.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
           .on_drop(move |drag: &SendAssetDrag, _, cx| {
             on_asset.update(cx, |view, cx| view.insert(&shell_quote(&drag.path), cx));
           })
@@ -4288,7 +4388,12 @@ impl TerminalPane {
               .inset_0()
           })
           // Its redraws (output, the blink) leave other terminals' drawing untouched.
-          .child(view.cached(gpui::StyleRefinement::default().size_full()))
+          .child(
+            div()
+              .size_full()
+              .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+              .child(view.cached(gpui::StyleRefinement::default().size_full())),
+          )
           .children(previews)
           // Lights up while files or an attachment hover it. A remote session takes no drops.
           .when(!remote, |d| {
@@ -4977,6 +5082,15 @@ mod tests {
   use super::*;
 
   #[test]
+  fn shift_click_extends_a_selection() {
+    assert!(click_extends(1, true, true));
+    assert!(!click_extends(1, false, true));
+    assert!(!click_extends(1, true, false));
+    // Shift+double-click still selects a word.
+    assert!(!click_extends(2, true, true));
+  }
+
+  #[test]
   fn shift_scroll_down_scrolls_right() {
     // GPUI's wheel delta is negative going down.
     assert_eq!(shift_scroll_right(0., -30.), 30.);
@@ -4993,6 +5107,19 @@ mod tests {
     assert_eq!(scroll_delta(row, (-150., 250.)), -150.);
     // Wider than the row: left edges line up.
     assert_eq!(scroll_delta(row, (300., 1500.)), 300.);
+  }
+
+  #[test]
+  fn picks_the_most_visible_column_at_least_half_shown() {
+    let row = (0., 1000.);
+    // Second column is fully shown; the first only a sliver.
+    assert_eq!(most_visible(row, [(-380., 20.), (24., 424.)]), Some(1));
+    // Only a sliver shows: none counts as in view.
+    assert_eq!(most_visible(row, [(-380., 20.), (1900., 2300.)]), None);
+    // Half or more of a column counts.
+    assert_eq!(most_visible(row, [(800., 1200.)]), Some(0));
+    // Wider than the row and filling it.
+    assert_eq!(most_visible(row, [(-100., 1500.)]), Some(0));
   }
 
   #[test]
@@ -5143,6 +5270,15 @@ mod tests {
       shortcut("n", true, false, true, false),
       Some(Shortcut::App('N'))
     );
+    assert_eq!(
+      shortcut("enter", false, true, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(
+      shortcut("enter", true, false, false, false),
+      Some(Shortcut::Duplicate)
+    );
+    assert_eq!(shortcut("enter", false, true, true, false), None);
     assert_eq!(shortcut("c", true, false, false, false), None);
     assert_eq!(shortcut("j", false, false, false, false), None);
   }

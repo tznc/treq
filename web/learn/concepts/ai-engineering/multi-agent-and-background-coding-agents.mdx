@@ -9,15 +9,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 _Three terms for three separate choices: how many agents work, whether you wait for them, and where they run._
 
-## Introduction
-
 **Multi-agent coding** means more than one [coding agent](./coding-agents.mdx) works on a codebase at the same time. **Async coding agents** and **background coding agents** take a task and work without you watching, then hand back a branch or pull request. The terms get used as if they mean the same thing. They describe different properties, and one tool can have any mix of them.
 
-This article separates the terms, names tools that fit each one, and shows where git worktrees come in. Tool facts were checked on each vendor's own docs on December 5, 2026.
+## How Do Multi-Agent, Async and Background Coding Agents Differ?
 
-## Understanding the Concept
-
-Every agent run answers three questions. How many agents work on the task? Do you wait for the result? Where does the agent's code run?
+Each term answers a different question about an agent run. Multi-agent answers how many agents work on the task. Async answers whether you wait for the result or hand it off and come back later. Background answers where the agent runs, usually out of your view and often on a cloud machine.
 
 | Question | One answer | The other answer |
 | --- | --- | --- |
@@ -46,7 +42,11 @@ Every agent run answers three questions. How many agents work on the task? Do yo
 
 These properties combine. A cloud agent is async by design. A local terminal agent is sync by default, but you can leave it running in its own window. Five cloud tasks started at once are both async and multi-agent.
 
-## Example Tools
+## Which Tools Run Async, Background and Multi-Agent Coding?
+
+Cloud agents such as Codex Cloud, Claude Code cloud sessions, GitHub Copilot, Jules and Devin run async and in parallel. Claude Code, Codex CLI, Antigravity CLI and Kiro split one task across subagents locally. Treq, Claude Squad and Conductor run many full agents side by side, each in its own checkout.
+
+Tool facts were checked on each vendor's own docs on December 5, 2026.
 
 Cloud agents that run async and in parallel:
 
@@ -65,9 +65,9 @@ Local agents that split one task across subagents:
 
 Local tools that run many full agents side by side, each in its own checkout, include Treq, [Claude Squad](/compare/treq-vs-claude-squad) and Conductor.
 
-## Applying It in Practice
+## When to Use Sync, Async or Multi-Agent Coding
 
-Pick the mode by how well you can state the task and check the result.
+Pick the mode by how well you can state the task and check the result. Steer one local agent through unclear work. Hand well-scoped tasks with tests to async cloud agents. Run several local agents when the work splits into tasks that touch different files, and give each one its own checkout.
 
 - **Sync, local, one agent.** Use it for unclear work where you need to steer: new design, a tricky bug, an unfamiliar codebase.
 - **Async, cloud.** Use it for well-scoped tasks with tests that prove them: a dependency bump, a flaky test, a docs update. Write the acceptance rule into the prompt, because nobody is watching.
@@ -75,17 +75,19 @@ Pick the mode by how well you can state the task and check the result.
 
 Async work moves the effort from watching to reviewing. An agent that ran for an hour unattended can drift far from what you meant. Ask for a plan first where the tool supports it, as Jules does, and read the diff, not the agent's summary.
 
-## Where Worktrees and Treq Fit
+## How Do Local Agents Avoid Overwriting Each Other?
 
-Agents write to files. Two local agents in one checkout overwrite each other's edits and share `HEAD`, the index and build output. Cloud agents avoid this because each run gets a fresh clone. Local multi-agent work needs the same isolation by hand, usually one [git worktree](/learn/concepts/git/git-worktrees) per agent. [Parallel coding agents](./parallel-coding-agents.mdx) covers that setup.
+Give each local agent its own [git worktree](/learn/concepts/git/git-worktrees) and branch. Agents write to files, so two agents in one checkout overwrite each other's edits and share `HEAD`, the index and build output. Cloud agents avoid this because each run gets a fresh clone. Local multi-agent work needs the same isolation set up by hand.
+
+[Parallel coding agents](./parallel-coding-agents.mdx) covers that setup.
 
 Isolation solves the collision, not the merge. When one agent's task depends on another's, the lower branch changes and every branch above it goes stale. Treq gives each local agent its own workspace and connects dependent workspaces into a stack. When a lower workspace changes, Treq rebases the ones above it and sends any conflict back to the agent. You review each layer as a diff and send comments back to the agent that wrote it. See [Workspaces](/docs/concepts/workspaces) for the details.
 
-## Engineering Considerations
+## What Limits Multi-Agent Coding?
 
-More agents produce more diffs, and review is the limit. Start as many agents as your team can review, not as many as the tool allows. [Quality gates](./quality-gates-for-agent-output.mdx) filter out broken changes before a person reads them.
+Review capacity and access control limit multi-agent coding. More agents produce more diffs, so start as many agents as your team can review, not as many as the tool allows. Cloud agents also need repository access and often test secrets, which widens what an async agent can do with nobody watching.
 
-Cloud agents need repository access and often secrets for tests. Give them the narrowest token that works. Treat text in issues and pull requests as untrusted input, because an async agent acts on it with nobody watching.
+[Quality gates](./quality-gates-for-agent-output.mdx) filter out broken changes before a person reads them. Give cloud agents the narrowest token that works. Treat text in issues and pull requests as untrusted input, because an async agent acts on it without a person checking first.
 
 ## Next Steps
 

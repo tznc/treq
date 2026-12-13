@@ -1,5 +1,5 @@
 // `treq send` file thumbnails are square chips with centered names.
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
 import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
@@ -25,6 +25,34 @@ test("send thumbnail: square chip, centered name", async ({ page }) => {
       "Each file chip is square (as wide as it is tall)",
       "privacy.md and a.txt are centered under their icons",
       "The long name shows its start and ends in an ellipsis inside the chip",
+    ],
+  });
+});
+
+test("send thumbnail: opaque over a dimmed terminal", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Commits");
+  await row(page, BRANCH).hover();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
+  await settle(page, 2500);
+  await page.mouse.click(1000, 780);
+  await page.keyboard.type("PS1='$ '; echo hi > notes.md; echo hi > a.txt\n");
+  await page.keyboard.type(`for f in notes.md a.txt; do '${appBinary}' send $f; done\n`);
+  // Text under the chips, so see-through would show it.
+  await page.keyboard.type("for i in $(seq 1 40); do echo \"line $i: the quick brown fox jumps over the lazy dog\"; done\n");
+  await settle(page, 1500);
+  // Another workspace on screen dims this one's terminal.
+  await openWorkspace(page, "feat/alerting-logs");
+  await page.mouse.move(5, 5);
+  await settle(page, 1000);
+  await expect(page.getByRole("group", { name: "Shell terminal" }).first()).toBeVisible();
+  await capture(page, {
+    name: "27-send-thumbnail-dimmed",
+    title: "Attachment chips over a dimmed terminal",
+    expectations: [
+      "The terminal behind the chips is dimmed",
+      "Each chip's background is solid: no terminal text shows through it",
+      "The chips read as dimmed too, matching the terminal",
     ],
   });
 });

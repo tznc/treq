@@ -80,6 +80,24 @@ function installCommands(skill, source) {
   return {folder, claudeCode: commands('.claude/skills'), codex: commands('.agents/skills')};
 }
 
+/**
+ * The `npx skills add` command (vercel-labs/skills CLI) that installs this one
+ * skill. A repo with one skill needs only owner/repo. In a repo with several,
+ * --skill picks it by its SKILL.md name; when two skills in the repo share
+ * that name, the folder URL picks it instead.
+ * @param {{id: string, name: string, source: string, url?: string}} skill
+ * @param {{url: string}} source
+ * @param {Array<{id: string, name: string, source: string}>} skills the whole catalog
+ */
+function skillsAddCommand(skill, source, skills) {
+  const repo = source.url.replace('https://github.com/', '');
+  const siblings = skills.filter((other) => other.source === skill.source && other.id !== skill.id);
+  if (siblings.length === 0) return `npx skills add ${repo}`;
+  if (skill.url && siblings.some((other) => other.name === skill.name)) return `npx skills add ${skill.url}`;
+  const name = /^[A-Za-z0-9._-]+$/.test(skill.name) ? skill.name : `'${skill.name.replace(/'/g, `'\\''`)}'`;
+  return `npx skills add ${repo} --skill ${name}`;
+}
+
 const TRIGGER = /\b(?:use (?:this skill |this |it )?(?:only )?(?:when|whenever|for|if|before|after)\b|when:|triggers? (?:on|when)\b)/i;
 
 /**
@@ -95,4 +113,4 @@ function triggerClause(description) {
   return truncateDescription(end === -1 ? rest : rest.slice(0, end + 1), 240);
 }
 
-module.exports = {canRedistribute, truncateDescription, relatedSkills, installCommands, triggerClause};
+module.exports = {canRedistribute, truncateDescription, relatedSkills, installCommands, skillsAddCommand, triggerClause};

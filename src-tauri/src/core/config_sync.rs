@@ -65,12 +65,22 @@ const PREVIEW_FEATURES: [PreviewFeature; 4] = [
   PreviewFeature::Devcontainers,
 ];
 
-/// Every settings key that is synced.
+/// Settings that describe this machine, such as folders on its disk: they
+/// stay on it and are never synced to another.
+const LOCAL_ONLY_SETTING_KEYS: &[&str] = &[super::projects::CLONE_DIRECTORY_SETTING];
+
+/// Whether settings key `key` is local only, never synced.
+pub fn is_local_only_setting(key: &str) -> bool {
+  LOCAL_ONLY_SETTING_KEYS.contains(&key)
+}
+
+/// Every settings key that is synced; never a local-only one.
 pub fn synced_setting_keys() -> Vec<String> {
   APP_SETTING_KEYS
     .iter()
     .map(|k| k.to_string())
     .chain(PREVIEW_FEATURES.iter().map(|f| f.setting_key()))
+    .filter(|k| !is_local_only_setting(k))
     .collect()
 }
 
@@ -751,6 +761,36 @@ mod tests {
   }
 
   #[test]
+  fn the_clone_directory_is_local_only_and_never_synced() {
+    let key = crate::core::projects::CLONE_DIRECTORY_SETTING;
+    assert!(is_local_only_setting(key));
+    assert!(!synced_setting_keys().contains(&key.to_string()));
+    let dir = tempfile::tempdir().unwrap();
+    let settings: BTreeMap<String, String> = [("theme", "dark"), (key, "/home/me/code")]
+      .into_iter()
+      .map(|(k, v)| (k.to_string(), v.to_string()))
+      .collect();
+    let files = collect_app(dir.path(), &settings);
+    let exported = String::from_utf8(files["settings.json"].clone()).unwrap();
+    assert!(!exported.contains("/home/me/code"), "{exported}");
+    // A snapshot from another machine cannot set it here either.
+    let pulled: Files = [(
+      SETTINGS_FILE.to_string(),
+      format!("{{\"{key}\": \"/other/machine\"}}").into_bytes(),
+    )]
+    .into_iter()
+    .collect();
+    assert!(settings_of(&pulled).is_empty());
+  }
+
+  #[test]
+  fn no_synced_setting_is_local_only() {
+    for key in synced_setting_keys() {
+      assert!(!is_local_only_setting(&key), "{key}");
+    }
+  }
+
+  #[test]
   fn writes_pulled_files_but_skips_denied_ones() {
     let dir = tempfile::tempdir().unwrap();
     let files = files(&[
@@ -773,7 +813,7 @@ mod tests {
     std::fs::create_dir_all(dir.path().join(".treq")).unwrap();
     std::os::unix::fs::symlink(&target, dir.path().join(".treq/send")).unwrap();
     let files = files(&[(".treq/send", "pwned")]);
-    assert!(write_files(dir.path(), &files, is_allowed_repo_path).is_err());
+    write_files(dir.path(), &files, is_allowed_repo_path).unwrap_err();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
   }
 
@@ -784,7 +824,7 @@ mod tests {
     let outside = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(outside.path(), dir.path().join(".treq")).unwrap();
     let files = files(&[(".treq/workflows/a.yaml", "pwned")]);
-    assert!(write_files(dir.path(), &files, is_allowed_repo_path).is_err());
+    write_files(dir.path(), &files, is_allowed_repo_path).unwrap_err();
     assert!(!outside.path().join("workflows/a.yaml").exists());
   }
 
@@ -865,7 +905,7 @@ mod tests {
     assert_eq!(value, json!({"a": "aGVsbG8="}));
     assert_eq!(decode(&value), files);
     let big: Files = [("a".to_string(), vec![0; MAX_SNAPSHOT_BYTES + 1])].into();
-    assert!(encode(&big).is_err());
+    encode(&big).unwrap_err();
   }
 
   #[test]

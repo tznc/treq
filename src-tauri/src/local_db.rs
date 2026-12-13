@@ -2746,9 +2746,9 @@ mod tests {
 
   #[test]
   fn refuses_remote_state_without_app_data_dir() {
-    assert!(RepoStateScope::Remote("ssh:ep:gen0:/srv")
+    RepoStateScope::Remote("ssh:ep:gen0:/srv")
       .db_path(None)
-      .is_err());
+      .unwrap_err();
   }
 
   /// The schema as the app reads it: per table, its columns (sorted by name,
@@ -2944,6 +2944,31 @@ mod tests {
     );
   }
 
+  #[test]
+  fn foreign_key_children_and_file_search_read_by_index() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let db_path = init_local_db(temp_dir.path().to_str().unwrap()).expect("init");
+    let conn = Connection::open(db_path).expect("open");
+    let plan = |sql: &str| -> String {
+      let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .expect("plan");
+      let steps = stmt
+        .query_map([], |row| row.get::<_, String>(3))
+        .expect("plan rows");
+      steps.map(|step| step.expect("step")).collect()
+    };
+    // Deleting a session or a workspace finds its children by these columns.
+    assert!(plan("SELECT id FROM prompt_history WHERE session_id = 1")
+      .contains("idx_prompt_history_session"));
+    assert!(plan("SELECT id FROM stashes WHERE workspace_id = 1").contains("idx_stashes_workspace"));
+    assert!(plan(
+      "SELECT id FROM workspace_files
+        WHERE workspace_id IS 1 AND is_directory = 0 AND relative_path LIKE '%a%' ESCAPE '^'"
+    )
+    .contains("idx_workspace_files_search"));
+  }
+
   fn open_legacy_db(temp_dir: &TempDir, schema: &str) -> (String, PathBuf) {
     let repo_path = temp_dir.path().to_str().unwrap().to_string();
     let db_path = get_local_db_path(&repo_path);
@@ -3045,9 +3070,9 @@ mod tests {
 
     let conn = Connection::open(&db_path).expect("reopen database");
     assert!(table_exists(&conn, "repo_trust"));
-    assert!(conn
+    conn
       .prepare("SELECT refreshed_at, archived FROM workspaces")
-      .is_ok());
+      .unwrap();
     assert!(all_migrations_applied(&db_path));
   }
 
@@ -3277,7 +3302,7 @@ mod tests {
        INSERT INTO pending_reviews VALUES (1, 2, NULL, NULL, 'keep', 'c', 'u');",
     );
 
-    assert!(init_local_db(&repo_path).is_err());
+    init_local_db(&repo_path).unwrap_err();
 
     let conn = Connection::open(&db_path).expect("reopen database");
     assert!(!table_exists(&conn, "pending_reviews_new"));
@@ -3692,7 +3717,7 @@ mod tests {
       .expect("row");
     assert_eq!(last_rebased_commit_of(&workspace).as_deref(), Some("abc"));
     let at = rebased_at(&workspace).expect("rebase time");
-    assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok(), "{at}");
+    chrono::DateTime::parse_from_rfc3339(&at).unwrap_or_else(|e| panic!("{at}: {e}"));
   }
 
   /// A commit records the branch's new tip without rebasing it.
@@ -3846,8 +3871,8 @@ mod tests {
       "now",
     );
 
-    assert!(added.is_err());
-    assert!(discovered.is_err());
+    added.unwrap_err();
+    discovered.unwrap_err();
     let archived = get_workspace_by_id(repo_path, archived_id)
       .expect("lookup archived")
       .expect("archived row kept");

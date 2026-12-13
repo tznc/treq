@@ -94,6 +94,8 @@ pub struct Flags {
   pub linear: bool,
   pub logs: bool,
   pub remote_ssh: bool,
+  /// The `cloudSandboxes` preview: the Treq-managed cloud workspace.
+  pub cloud_sandboxes: bool,
 }
 
 /// What the window has read.
@@ -192,6 +194,21 @@ impl Data {
       .clone()
       .filter(|b| !b.is_empty())
       .or_else(|| repo.default_branch.clone())
+  }
+
+  /// The home checkout is on a branch other than the default, so it has
+  /// commits of its own.
+  pub fn home_off_default_branch(&self, path: &str) -> bool {
+    self.repos.get(path).is_some_and(|repo| {
+      let current = repo
+        .branch
+        .as_ref()
+        .and_then(|b| b.current_branch.as_deref());
+      matches!(
+        (current, repo.default_branch.as_deref()),
+        (Some(current), Some(default)) if !current.is_empty() && current != default
+      )
+    })
   }
 
   /// `homeRepoDisplayRef`: the home row's label.

@@ -9,9 +9,10 @@ env:
   CARGO_INCREMENTAL: 0
   # Skip debug info for test binaries: faster builds, smaller artifacts
   CARGO_PROFILE_TEST_DEBUG: 0
-  # Line tables keep backtraces readable for less compile and link time.
-  # warm-caches.yml sets the same env, so its cache keys match.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info for the workspace crates either (dependencies already have
+  # none): faster codegen and links. Backtraces show function names but no
+  # line numbers. warm-caches.yml sets the same env, so its cache keys match.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 on:
   pull_request:
@@ -37,6 +38,8 @@ jobs:
       rust_changed: ${{ steps.filter.outputs.rust }}
       js_changed: ${{ steps.filter.outputs.js }}
       e2e_changed: ${{ steps.filter.outputs.e2e }}
+      deps_changed: ${{ steps.filter.outputs.deps }}
+      landing_changed: ${{ steps.filter.outputs.landing }}
     # No checkout: on pull_request, paths-filter lists the changed files
     # through the GitHub API.
     permissions:
@@ -71,9 +74,13 @@ jobs:
               - "*.{js,ts,mjs,cjs,mts,cts}"
               - "scripts/**"
               - "test/**"
+              # Unit-tested from test/demo.
+              - "web/demo/src/**"
+              - "e2e/desktop/demo/**"
               - "supabase/functions/**"
               - "package.json"
               - "package-lock.json"
+              - "tsconfig.json"
               - "biome.json"
               - "sgconfig.yml"
               - ".tool-versions"
@@ -81,6 +88,18 @@ jobs:
               - ".github/workflows/ci.yml"
             e2e:
               - "e2e/desktop/**"
+            deps:
+              - "**/Cargo.toml"
+              - "Cargo.lock"
+              - "deny.toml"
+            # What the landing capture renders: the desktop UI and the
+            # capture itself.
+            landing:
+              - "src-tauri/src/gpui_shell/**"
+              - "crates/treq-ui/**"
+              - "e2e/desktop/**"
+              - "web/src/data/landing-screenshots.json"
+              - ".github/workflows/ci.yml"
 
   # One job for the quick lint/format/type checks and the unit tests. Each
   # check takes seconds; as separate jobs each one paid ~30s of setup and its
@@ -115,6 +134,11 @@ jobs:
       - name: check:format
         if: ${{ !cancelled() && env.JS == 'true' }}
         run: npm run check:format
+
+      # vitest and jest strip types without checking them.
+      - name: typecheck
+        if: ${{ !cancelled() && env.JS == 'true' }}
+        run: npm run typecheck
 
       # lint runs ast-grep rules over src-tauri, so it also runs on Rust changes.
       - name: lint
@@ -246,8 +270,12 @@ jobs:
       # screenshot fails on the PR instead of on main. It reuses this job's
       # build rather than waiting for a runner of its own. The window renders
       # at GDK_SCALE=2, so the screen is larger than the suite's.
+      # It takes 4-12 minutes, so it runs only when the UI or the capture
+      # changes; Deploy Web still catches anything else on main. The merge
+      # queue skips it: the PR already ran it, and it was the queue's
+      # slowest step.
       - name: Capture landing screenshots under Xvfb
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.detect-changes.outputs.landing_changed == 'true' }}
         working-directory: e2e/desktop
         env:
           TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq
@@ -281,8 +309,19 @@ jobs:
         with:
           tool: cargo-deny
 
+      # A new advisory against a crate already on main would fail every PR
+      # and eject the merge queue, so advisories block only the change that
+      # touches dependencies. advisories.yml reports new ones daily, and
+      # release.yml refuses to build while one is open.
       - name: cargo deny
-        run: cargo deny --locked check
+        env:
+          DEPS: ${{ needs.detect-changes.outputs.deps_changed }}
+        run: |
+          if [ "$DEPS" = "true" ]; then
+            cargo deny --locked check
+          else
+            cargo deny --locked check bans licenses sources
+          fi
 
   test-rust:
     needs: detect-changes

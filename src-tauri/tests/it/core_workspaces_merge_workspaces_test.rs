@@ -72,8 +72,8 @@ fn test_can_rebase_and_merge_workspace() {
     .expect("Failed to run git log");
   assert_eq!(
     git_log_str.trim(),
-    "Rebase feature-rebase onto main",
-    "Git log head should be the rebase-merge commit message, got: {}",
+    "Add rebase feature",
+    "Git log head should be the rebased feature commit, got: {}",
     git_log_str
   );
 
@@ -99,8 +99,8 @@ fn test_can_rebase_and_merge_workspace() {
     .collect();
   assert_eq!(
     descriptions.len(),
-    4,
-    "Commit list should contain four commits, got {:?}",
+    3,
+    "Commit list should contain three commits, got {:?}",
     descriptions
   );
   assert!(
@@ -114,19 +114,15 @@ fn test_can_rebase_and_merge_workspace() {
   );
 
   assert_eq!(
-    commits.commits[0].description, "Rebase feature-rebase onto main",
-    "Tip should be the rebase-merge commit"
+    commits.commits[0].description, "Add rebase feature",
+    "Tip should be the rebased feature commit, with no merge commit"
   );
   assert_eq!(
-    commits.commits[1].description, "Add rebase feature",
-    "Then the rebased feature commit"
-  );
-  assert_eq!(
-    commits.commits[2].description, "Add home file",
+    commits.commits[1].description, "Add home file",
     "Then the home-repo commit from before the feature work"
   );
   assert_eq!(
-    commits.commits[3].description, "Initial commit",
+    commits.commits[2].description, "Initial commit",
     "Root should be the initial commit"
   );
 }
@@ -659,5 +655,40 @@ fn merge_preview_diff_with_rollup_covers_the_whole_stack() {
   assert_eq!(
     paths(&rolled_up),
     vec!["diff-a.txt".to_string(), "diff-b.txt".to_string()]
+  );
+}
+
+#[test]
+fn rebase_merge_into_parent_workspace_lands_commits_linearly() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let main = repo.default_branch().to_string();
+  let parent = repo
+    .create_workspace_with_commit("feat-w1", "a.txt", "a", None)
+    .expect("workspace w1");
+  let child = repo
+    .create_workspace_with_commit("feat-w2", "b.txt", "b", Some("feat-w1"))
+    .expect("workspace w2");
+  repo
+    .commit_workspace_file(&child, "b2.txt", "b2", "Add b2.txt")
+    .expect("second w2 commit");
+  repo
+    .commit_workspace_file(&parent, "a2.txt", "a2", "Add a2.txt")
+    .expect("advance w1");
+
+  treq_lib::core::merge_workspace(&repo.repo_path, child.id, "", MergeCommit::RebaseAndMerge)
+    .expect("rebase merge w2 into w1");
+
+  let parent_path = repo.workspace_full_path(&parent);
+  assert_eq!(
+    commit_descriptions(&parent_path, &format!("{main}..feat-w1")),
+    vec!["Add b2.txt", "Add b.txt", "Add a2.txt", "Add a.txt"],
+    "w1 should hold w2's commits rebased on top of its own, with no merge commit"
+  );
+  let merges =
+    TestRepo::jj_log_descriptions(&parent_path, &format!("merges() & {main}..feat-w1"), None)
+      .expect("jj log");
+  assert!(
+    merges.is_empty(),
+    "no merge commit expected, got {merges:?}"
   );
 }

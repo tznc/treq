@@ -2,14 +2,14 @@
 const fs = require('fs');
 const path = require('path');
 const matter = require('gray-matter');
-const {canRedistribute, truncateDescription, relatedSkills, installCommands, triggerClause} = require('./skillPageContent');
+const {canRedistribute, truncateDescription, relatedSkills, installCommands, skillsAddCommand, triggerClause} = require('./skillPageContent');
 
 // Registers one static route per catalogued skill (e.g. /skills/anthropic/pdf),
 // rendering a shared SkillDetailPage component with that skill's data as props.
 // This is the standard Docusaurus pattern for turning a data file into many
 // pages without hand-writing one file per route.
 /** @typedef {{id: string, name: string, url: string, stars?: number | null}} Source */
-/** @typedef {{id: string, name: string, description: string | null, source: string, category: string | null, route: string, path?: string, license?: string | null, files?: unknown[]}} Skill */
+/** @typedef {{id: string, name: string, description: string | null, source: string, category: string | null, route: string, url?: string, path?: string, license?: string | null, proprietary?: boolean, files?: unknown[]}} Skill */
 /** @typedef {{sources: Source[], skills: Skill[]}} Catalog */
 /** @typedef {Record<string, {body: string | null, licenseUrl: string | null, manualOnly: boolean}>} SkillPages */
 /** @typedef {Record<string, {description: string, body: string}>} AuthorWriteups */
@@ -86,10 +86,87 @@ function skillPageProps(skill, catalog, pages, indexed = new Set()) {
     licenseUrl: page?.licenseUrl ?? null,
     manualOnly: page?.manualOnly ?? false,
     trigger: triggerClause(skill.description),
-    install: source && skill.path ? installCommands({path: skill.path}, source) : null,
+    install:
+      source && skill.path
+        ? {...installCommands({path: skill.path}, source), skillsCli: skillsAddCommand(skill, source, catalog.skills)}
+        : null,
     related: relatedSkills(skill, catalog.skills, catalog.sources),
     noindex: !indexed.has(skill.route),
   };
+}
+
+const SITE_URL = 'https://treq.dev';
+
+/** @param {number} bytes Same format as formatBytes in SkillDetailPage/utils.ts. */
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** @param {string} commands */
+const bash = (commands) => `\`\`\`bash\n${commands}\n\`\`\``;
+
+/**
+ * A skill page as markdown, for AI crawlers: the title, description, author
+ * and source, the install steps and the file list, as SkillPageSections shows them.
+ * @param {ReturnType<typeof skillPageProps> & {install: {skillsCli?: string} | null}} props
+ */
+function skillMarkdown({skill, title, metaDescription, author, authorRoute, install}) {
+  const {name, url, license} = /** @type {Skill & {url: string}} */ (skill);
+  const files = /** @type {{path: string, size: number, githubUrl: string}[]} */ (skill.files ?? []);
+  const repoUrl = url.split('/tree/')[0] ?? url;
+  const by = authorRoute ? `[${author}](${SITE_URL}${authorRoute}/)` : author;
+  const parts = [
+    `# ${title}`,
+    skill.description ?? metaDescription,
+    `By ${by}. Source: [${repoUrl.replace('https://github.com/', '')}](${url}).${license ? ` License: ${license}.` : ''}`,
+  ];
+  if (!skill.proprietary && install) {
+    parts.push(
+      `## Install ${name}`,
+      '### In Treq',
+      [
+        `1. [Download Treq](${SITE_URL}/download/) and open it.`,
+        `2. Choose **Open in Treq** on [the skill's page](${SITE_URL}${skill.route}/). Treq opens Settings and asks whether to install ${name} for all agents. Confirm, and every repository on this machine can use it.`,
+        `3. To install it for one repository instead, open **Settings** and select the **Skills** tab. The tab appears when **Skills installation** is on under Settings → Feature Preview. Search for ${name}, choose **Install…**, then **Install for repository**. Treq writes it under \`.treq/skills/\`.`,
+      ].join('\n'),
+      `When the catalog lists a checksum, Treq refuses a download that does not match it. Each new workspace gets a copy in \`.claude/skills/\` and \`.agents/skills/\`, so Claude Code and Codex both find it. See [Installing Skills from the Library](${SITE_URL}/docs/how-to/installing-skills/).`,
+      ...(install.skillsCli
+        ? ['### With the skills CLI', 'Run it in your project, or add `-g` to install for every project.', bash(install.skillsCli)]
+        : []),
+      '### Claude Code',
+      `Copy the \`${install.folder}\` folder into \`.claude/skills/\` in your project. To use it in every project, copy it into \`~/.claude/skills/\` instead.`,
+      bash(install.claudeCode),
+      '### Codex',
+      `Codex reads skills from \`.agents/skills/\` in your repository, and from \`~/.agents/skills/\` for every repository. It detects new skills on its own. Restart Codex if ${name} does not appear.`,
+      bash(install.codex),
+    );
+  }
+  if (!skill.proprietary && files.length) {
+    parts.push('## Files', files.map((f) => `- [${f.path}](${f.githubUrl}) (${formatBytes(f.size)})`).join('\n'));
+  }
+  return `${parts.join('\n\n')}\n`;
+}
+
+/**
+ * The .md twin of each indexed skill page, and the page's HTML file. Noindex
+ * pages get none.
+ * @param {Catalog} catalog
+ * @param {SkillPages} pages
+ * @param {Set<string>} indexed
+ */
+function skillMarkdownTwins(catalog, pages, indexed) {
+  return catalog.skills
+    .filter((skill) => indexed.has(skill.route))
+    .map((skill) => {
+      const route = skill.route.replace(/^\/+|\/+$/g, '');
+      return {
+        outputPath: `${route}.md`,
+        htmlPath: `${route}/index.html`,
+        content: skillMarkdown(skillPageProps(skill, catalog, pages, indexed)),
+      };
+    });
 }
 
 /**
@@ -132,6 +209,16 @@ function skillsPlugin(context) {
         });
       }
     },
+    async postBuild({outDir, content: {pages, writeups, indexed, ...catalog}}) {
+      // Required here: rawMarkdownPlugin requires this module at load time.
+      const {addMarkdownAlternate} = require('./rawMarkdownPlugin');
+      for (const {outputPath, htmlPath, content} of skillMarkdownTwins(catalog, pages, new Set(indexed))) {
+        const htmlFile = path.join(outDir, htmlPath);
+        if (!fs.existsSync(htmlFile)) continue;
+        fs.writeFileSync(path.join(outDir, outputPath), content, 'utf8');
+        fs.writeFileSync(htmlFile, addMarkdownAlternate(fs.readFileSync(htmlFile, 'utf8'), `${SITE_URL}/${outputPath}`), 'utf8');
+      }
+    },
   };
 }
 
@@ -141,3 +228,5 @@ module.exports.loadAuthorWriteups = loadAuthorWriteups;
 module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageProps = skillPageProps;
+module.exports.skillMarkdown = skillMarkdown;
+module.exports.skillMarkdownTwins = skillMarkdownTwins;

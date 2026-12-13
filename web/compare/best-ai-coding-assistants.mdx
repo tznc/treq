@@ -1,0 +1,109 @@
+---
+sidebar_position: 32
+title: "Best AI Coding Assistants (2026): How to Choose Your First One"
+sidebar_label: Best AI Coding Assistants (2026)
+description: The best AI coding assistants in 2026, ranked for a first pick. GitHub Copilot, Claude Code, Codex, Grok Build and more on price, models and surfaces.
+---
+
+# Best AI Coding Assistants: How to Choose Your First One
+
+_Start with GitHub Copilot if you want one subscription that covers your editor, terminal and GitHub. Pick Claude Code or Codex if you want the strongest agent from one model vendor._
+
+As of December 2026, GitHub Copilot is the best first AI coding assistant for most developers. It has a free plan, Pro costs $10 per month, and it runs in your editor, your terminal and on GitHub with models from several vendors. Claude Code at $20 per month and Codex in ChatGPT Plus at $20 per month are the best agents for larger tasks, each tied to its own vendor's models. If you want an open source assistant that runs any model, use Cline.
+
+An **AI coding assistant** is a tool that drives a language model through your code. The older ones completed the next line. Almost all of them are now [coding agents](/learn/concepts/ai-engineering/coding-agents): you describe a task, and the assistant reads files, edits them and runs commands until it is done. This page is for choosing your first one. Prices and features were checked on each vendor's own pricing page and docs on December 9, 2026.
+
+## The Ranking
+
+| # | Assistant | Where it runs | Models | Price, as of December 2026 | Best for |
+| --- | --- | --- | --- | --- | --- |
+| 1 | GitHub Copilot | VS Code and other editors, CLI, github.com, cloud agent | Anthropic, OpenAI, Google, xAI, Microsoft and Kimi models | Free. Pro $10, Pro+ $39, Max $100 per month. Business $19 per seat | A first assistant that covers every surface |
+| 2 | Claude Code | Terminal, VS Code, JetBrains, desktop app, web | Claude | Pro $20 per month, Max $100, Ultra $200. Team from $25 per seat. Not on the free plan | Multi-file tasks driven from the terminal |
+| 3 | Codex | CLI, IDE extension, desktop app, web and cloud | OpenAI models | Free and Go at $8 with limited use. Plus $20, Pro from $100 per month | ChatGPT subscribers and sandboxed local runs |
+| 4 | Grok Build, formerly Cursor | Desktop app with an editor, a CLI and cloud agents | Grok models, third-party models billed separately on Premium and above | Free. Plus $8, Premium $30, Super $100, Ultra $200 per month | Developers who want an AI-first editor |
+| 5 | Google Antigravity | Desktop app, CLI, IDE extensions | Gemini 4 models, Claude Sonnet 5.5 and Opus 5.5 on paid plans | Free. Google AI Pro $19.99 per month | Gemini users who want a free start |
+| 6 | Kiro | Kiro IDE, Kiro CLI, Kiro Web | An Auto mode, or a chosen model from Anthropic, OpenAI, xAI or open-weight vendors | Free with 50 credits. Pro $20, Pro+ $40, Pro Max $100, Power $200 | Work planned from written specs |
+| 7 | Cline | Extensions for VS Code and other editors, a desktop app, CLI | Any model through your own provider, including local models | Free and open source. You pay for model use | Choosing your own model and approving each step |
+| 8 | Devin | Cloud agents, Devin Desktop | Not listed on its pricing page | Free. Pro $20, Max $200 per month. Teams $80 per month flat | Handing off whole tasks that come back as pull requests |
+
+The order weighs three things for a first-time buyer: how cheaply you can start, how many surfaces one plan covers, and how well the agent handles a real multi-file task.
+
+## Where an Assistant Runs
+
+The same assistant now ships on several surfaces, and the surface decides how you work with it.
+
+| Surface | How you work | Examples |
+| --- | --- | --- |
+| Editor | You watch edits land in open files and accept or reject them | Copilot in VS Code, Grok Build, Kiro IDE, Cline |
+| Terminal | You give a task in a shell, and the agent edits and runs commands | Claude Code, Codex CLI, Copilot CLI, Antigravity CLI |
+| Cloud | You hand off a task and come back to a branch or pull request | Copilot cloud agent, Codex cloud, Claude Code on the web, Devin |
+
+Start in the surface you already use. If you live in VS Code, an editor assistant has the shortest path. If you live in a shell, start with a terminal agent. [Agentic Coding Tools](./agentic-coding-tools.mdx) covers each surface in more depth.
+
+## 1. GitHub Copilot
+
+Copilot gives you agent mode in supported editors, a CLI and Copilot on github.com, all on the free plan. The free plan does not include the cloud agent that takes an issue and opens a pull request. That starts at Pro. Every plan offers the same list of models, from Anthropic, OpenAI, Google, xAI, Microsoft and Kimi. See [GitHub Copilot pricing](/learn/guides/github-copilot-pricing) for what each plan's AI credits cover.
+
+## 2. Claude Code
+
+Claude Code runs Claude models in your terminal, in VS Code and JetBrains, in a desktop app and on the web. It needs a paid Claude plan or an Anthropic Console account. A `CLAUDE.md` file in your repository gives it standing instructions, and [hooks](/learn/how-to/claude-code-hooks) run your own commands at points in its loop. [Claude Code pricing](/learn/guides/claude-code-pricing) compares the plans.
+
+## 3. Codex
+
+Codex is OpenAI's agent. It runs in a CLI, an IDE extension, a desktop app and the cloud, and all of them share your ChatGPT plan's usage. The Free and Go plans allow light use. Plus at $20 is the first plan with Codex usage spelled out, as a range of messages per five-hour window. You can also pay per token with an API key. See [Codex pricing](/learn/guides/codex-pricing) and [Claude Code vs Codex CLI](./claude-code-vs-codex-cli.mdx).
+
+## 4. Grok Build, Formerly Cursor
+
+Cursor is now Grok Build, and cursor.com redirects to its pricing on grok.com. It is a desktop app with an editor view and an agents view, plus a CLI and cloud agents that each get their own machine. Plus at $8 is the cheapest paid plan. Premium and above include the latest Grok models and bill third-party models separately. [Cursor pricing](/learn/guides/cursor-pricing) covers the usage pools.
+
+## 5. Google Antigravity
+
+Antigravity is Google's agent, with a desktop app, a CLI and extensions for other IDEs. The free Individual plan runs Gemini 4 Hydrogen. Google AI Pro at $19.99 per month adds the larger Gemini 4 models and Claude Sonnet 5.5 and Opus 5.5. [Claude Code vs Gemini CLI](./claude-code-vs-gemini-cli.mdx) covers how it relates to Google's older Gemini CLI.
+
+## 6. Kiro
+
+Kiro builds its agent around specs. Its site says specs "capture what you meant before code is written and verify results after." One subscription covers Kiro IDE, Kiro CLI and, on paid plans, Kiro Web. By default an Auto mode picks the model, and you can choose one yourself. The free plan includes 50 credits a month.
+
+## 7. Cline
+
+Cline is an open source agent with extensions for VS Code, Cursor, Windsurf and JetBrains, a desktop app and a CLI. You can approve every step, or turn on auto-approve. You bring your own model provider and pay only for what the model uses, which also lets you run local models. See [Cline pricing](/learn/guides/cline-pricing) and [Open Source Coding Agents](./open-source-coding-agents.mdx).
+
+## 8. Devin
+
+Devin is built for handing off whole tasks. Pro at $20 per month includes Devin Cloud agents. The free plan includes Devin Desktop with tab completions and inline edits. See [Devin pricing](/learn/guides/devin-pricing).
+
+## How to Choose
+
+Answer three questions in order.
+
+1. **Which models do you want?** If you already pay for Claude, ChatGPT or Google AI, start with that vendor's assistant, because your plan already covers it. If you want to switch models, use Copilot, Kiro or Cline.
+2. **Where do you work?** Pick the surface you already use, from the table above.
+3. **How much will you spend?** Copilot, Grok Build, Antigravity, Kiro and Devin have free plans to try first. Claude Code has none, so its entry price is $20.
+
+Try one assistant on a real task from your backlog before you pay for a higher tier. The limit you hit first tells you which plan you need. [Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares the terminal agents in more detail, and [Best LLMs for Coding Agents](./best-llms-for-coding-agents.mdx) compares the models behind them.
+
+## Where Treq Fits
+
+Treq is not an assistant. It runs the assistants on this list side by side. Treq starts Claude Code, Codex, Cursor Agent, GitHub Copilot CLI, Devin or Gemini CLI in its own [workspace](/docs/concepts/workspaces) per task, so parallel agents never edit the same files. You review each workspace as a diff and send comments back to the agent. When one task depends on another, Treq stacks the workspaces and rebases the ones above when a lower one changes.
+
+Each agent still bills through its own plan. Three Claude Code sessions use three times the Claude usage of one. [Agent Sessions](/docs/concepts/agent-sessions) lists how Treq starts each agent, and [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx) compares Treq with other managers.
+
+## Sources
+
+Checked December 9, 2026:
+
+- [GitHub Copilot plans](https://github.com/features/copilot/plans) and [plan docs](https://docs.github.com/en/copilot/get-started/plans)
+- [Claude pricing](https://claude.com/pricing) and the [Claude Code overview](https://code.claude.com/docs/en/overview)
+- [Codex pricing](https://learn.chatgpt.com/docs/pricing)
+- [Grok Build pricing](https://grok.com/pricing)
+- [Antigravity pricing](https://antigravity.google/pricing) and [Google AI plans](https://one.google.com/about/google-ai-plans/)
+- [Kiro pricing](https://kiro.dev/pricing)
+- [Cline pricing](https://cline.bot/pricing)
+- [Devin pricing](https://devin.ai/pricing)
+
+## Next Steps
+
+- [Agentic Coding Tools](./agentic-coding-tools.mdx): the four types of agent tools and how they overlap
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): terminal agents compared on permissions, sandboxes and headless modes
+- [GitHub Copilot Alternatives](./github-copilot-alternatives.mdx): where to go after Copilot
+- [Parallel Coding Agents](/learn/parallel-coding-agents): what goes wrong when several agents share a repository

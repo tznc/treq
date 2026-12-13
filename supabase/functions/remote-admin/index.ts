@@ -1,6 +1,5 @@
 // Edge function: operator actions for managed instances, billing jobs and
-// provider migrations (prds/remote-development.md Phase 7,
-// docs/design/sandbox-provider-adapter.md §9).
+// provider migrations (docs/design/sandbox-provider-adapter.md §9).
 //
 // A normal user's Supabase session can never reach it. There is no admin
 // role on a Supabase user; like every other privileged path here, the gate

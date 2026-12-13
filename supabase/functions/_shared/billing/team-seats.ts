@@ -1,4 +1,4 @@
-// Team seats (prds/billing-and-teams.md, "Organizations and seats"). The
+// Team seats. The
 // treq_team_monthly price is graduated: the first 5 units carry the flat
 // US$199 and each unit after that costs US$8. So the subscription's quantity
 // is the organization's member count, and Stripe bills the extra seats.

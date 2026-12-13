@@ -64,6 +64,38 @@ fn setup_rebase_conflict(repo: &TestRepo) -> treq_lib::local_db::Workspace {
   workspace
 }
 
+/// A clean commit under the conflicted one, so a lineage rebase moves the
+/// conflicted commit as a descendant.
+fn setup_stacked_rebase_conflict(repo: &TestRepo) -> treq_lib::local_db::Workspace {
+  let default_branch = repo.default_branch();
+  let workspace = core::create_workspace(
+    &repo.repo_path,
+    "feat/resolve-stack",
+    Some("resolve stack".to_string()),
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("create workspace");
+  let workspace_path = workspace_full_path(repo, &workspace);
+  TestRepo::write_workspace_file(&workspace_path, "base.txt", "clean\n").expect("write base");
+  core::commit_workspace(&repo.repo_path, workspace.id, "clean commit").expect("commit clean");
+  TestRepo::write_workspace_file(&workspace_path, "conflict.txt", "workspace version\n")
+    .expect("write conflict");
+  core::commit_workspace(&repo.repo_path, workspace.id, "workspace commit").expect("commit");
+
+  repo
+    .create_file("conflict.txt", "main version\n")
+    .expect("write main conflict.txt");
+  jj::jj_commit(&repo.repo_path, "main commit").expect("commit main");
+  let rebase =
+    jj::jj_rebase_workspace_bookmark_onto(&workspace_path, &workspace.branch_name, default_branch)
+      .expect("rebase");
+  assert!(rebase.success, "{}", rebase.message);
+  workspace
+}
+
 #[test]
 fn start_resolve_creates_edit_mode_workspace_without_touching_product_wc() {
   let repo = TestRepo::new().expect("test repo");
@@ -227,6 +259,47 @@ fn treq_resolve_side_two_clears_conflict_and_cleans_up_without_extra_commit() {
   let status = core::workspace_status(&repo.repo_path, Some(workspace.id)).expect("status");
   assert!(!status.partial.has_conflicts);
   assert!(status.partial.commits_ahead >= 1);
+}
+
+#[test]
+fn resolve_edits_survive_a_force_rebase() {
+  let repo = TestRepo::new().expect("test repo");
+  let workspace = setup_stacked_rebase_conflict(&repo);
+  let conflicted = core::list_commits(&repo.repo_path, Some(workspace.id), false, None, None)
+    .expect("list")
+    .commits
+    .into_iter()
+    .find(|c| c.has_conflicts && !c.on_target_only)
+    .expect("conflicted");
+  let session = core::start_resolve_conflicts(
+    &repo.repo_path,
+    Some(workspace.id),
+    Some(vec![conflicted.change_id.clone()]),
+  )
+  .expect("start");
+  let resolve_path = session.targets[0].resolve_path.clone();
+  TestRepo::write_workspace_file(&resolve_path, "conflict.txt", "resolved by agent\n")
+    .expect("edit resolve dir");
+
+  // The target moves while the resolve is open, and a force rebase runs.
+  repo
+    .create_file("other.txt", "more main\n")
+    .expect("write main");
+  jj::jj_commit(&repo.repo_path, "main moves on").expect("commit main");
+  core::check_and_rebase_workspaces(
+    &repo.repo_path,
+    Some(workspace.id),
+    Some(repo.default_branch().to_string()),
+    Some(true),
+    "git",
+  )
+  .expect("force rebase");
+  let result = core::resolve_commit(&repo.repo_path, &conflicted.change_id, &[], None)
+    .expect("resolve after rebase");
+  assert!(result.success, "{}", result.message);
+  let product = workspace_full_path(&repo, &workspace);
+  let content = fs::read_to_string(Path::new(&product).join("conflict.txt")).expect("read");
+  assert_eq!(content, "resolved by agent\n");
 }
 
 #[test]

@@ -44,13 +44,81 @@ fn workspace_header_is_what_react_drew() {
   assert_eq!(tab_row, expected.tab_row);
 }
 
+/// A push, from the header or from "Commit and push", spins Sync.
 #[test]
-fn labels_header_create_button_new_at_home_and_stack_in_a_workspace() {
-  assert_eq!(super::super::workspace::stack_label(true), "New workspace…");
-  assert_eq!(
-    super::super::workspace::stack_label(false),
-    "Stack on this…"
+fn workspace_header_spins_sync_while_pushing() {
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &feature_loaded(),
+    &open_pr(),
+    workspace_data::Pending::Push,
   );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
+/// The header's own Sync spins it.
+#[test]
+fn workspace_header_spins_sync_while_syncing() {
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &feature_loaded(),
+    &open_pr(),
+    workspace_data::Pending::Sync,
+  );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
+/// A sync the header didn't start (the sidebar's menu, opening the
+/// repository) spins it too.
+#[test]
+fn workspace_header_spins_sync_while_the_repo_syncs_elsewhere() {
+  let loaded = workspace_data::Loaded {
+    syncing: true,
+    ..feature_loaded()
+  };
+  let (header, _) = workspace_data::workspace_view(
+    route_of(&workspace_route()),
+    &loaded,
+    &open_pr(),
+    workspace_data::Pending::None,
+  );
+  let sync = header.sync.expect("sync");
+  assert!(sync.spinning && sync.disabled);
+}
+
+/// A sync started elsewhere redraws the header of its repository's
+/// windows only, from what they already read: nothing reads again.
+#[gpui::test]
+fn workspace_header_follows_syncs_of_its_own_repository(cx: &mut TestAppContext) {
+  use crate::gpui_shell::screen::workspace::RemoteSyncing;
+  use gpui_testing_library::{by, expect};
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  let reads = || {
+    host
+      .calls()
+      .iter()
+      .filter(|c| c.starts_with("read workspace"))
+      .count()
+  };
+  let before = reads();
+  let sync = |h: &mut Harness| {
+    h.rendered()
+      .get_by_role(by::role(gpui::Role::Button).name("Sync with remote: 2 to push"))
+  };
+  h.cx
+    .update(|_, cx| cx.set_global(RemoteSyncing(["/other".to_string()].into())));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_enabled();
+  h.cx
+    .update(|_, cx| cx.set_global(RemoteSyncing(["/repo".to_string()].into())));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_disabled();
+  h.cx.update(|_, cx| cx.set_global(RemoteSyncing::default()));
+  h.cx.run_until_parked();
+  expect(sync(&mut h)).to_be_enabled();
+  assert_eq!(reads(), before, "a sync's start and end read nothing again");
 }
 
 #[test]
@@ -370,12 +438,17 @@ fn home_workspace_opens_the_branch_switcher(cx: &mut TestAppContext) {
   let route = serde_json::from_value(route_json(None, "main")).expect("route");
   let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
   h.click("workspace-branch");
-  h.click("workspace-stack");
   h.cx.run_until_parked();
-  assert_eq!(
-    h.sent(),
-    vec![press("workspace.branchSwitcher"), press("workspace.stack")]
-  );
+  assert_eq!(h.sent(), vec![press("workspace.branchSwitcher")]);
+}
+
+/// Home's header has no New workspace… button.
+#[gpui::test]
+fn home_header_has_no_new_workspace_button(cx: &mut TestAppContext) {
+  let route = serde_json::from_value(route_json(None, "main")).expect("route");
+  let (mut h, _) = workspace_harness(cx, FakeHost::default(), route);
+  h.cx.run_until_parked();
+  assert!(h.cx.debug_bounds("workspace-stack").is_none());
 }
 
 /// A repeat hover-enter, as a popup window opening can send, keeps a shown

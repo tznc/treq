@@ -9,6 +9,23 @@ use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+/// `en_US.UTF-8` isn't always generated on Linux; `C.UTF-8` is.
+const UTF8_LOCALE: &str = if cfg!(target_os = "macos") {
+  "en_US.UTF-8"
+} else {
+  "C.UTF-8"
+};
+
+/// The `LANG` a shell needs when the app has no locale, as when macOS
+/// launches it from the Dock: without one, shells treat UTF-8 text such as
+/// `»` as raw bytes.
+fn default_locale(var: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+  let set = ["LC_ALL", "LC_CTYPE", "LANG"]
+    .iter()
+    .any(|name| var(name).is_some_and(|value| !value.is_empty()));
+  (!set).then_some(UTF8_LOCALE)
+}
+
 /// Receives each chunk of a session's output, as the bytes read.
 pub type PtyOutput = Box<dyn Fn(&[u8]) + Send + 'static>;
 
@@ -476,6 +493,9 @@ impl PtyManager {
       cmd.cwd(dir);
     }
     cmd.env("TERM", "xterm-256color");
+    if let Some(lang) = default_locale(|name| std::env::var(name).ok()) {
+      cmd.env("LANG", lang);
+    }
     // Lets `treq send` target the terminal pane that spawned the command.
     cmd.env("TREQ_PTY_SESSION_ID", &session_id);
 
@@ -828,6 +848,20 @@ mod tests {
   }
 
   #[test]
+  fn defaults_locale_when_none_set() {
+    assert_eq!(default_locale(|_| None), Some(UTF8_LOCALE));
+    assert_eq!(default_locale(|_| Some(String::new())), Some(UTF8_LOCALE));
+  }
+
+  #[test]
+  fn keeps_locale_when_any_set() {
+    for set in ["LANG", "LC_ALL", "LC_CTYPE"] {
+      let var = |name: &str| (name == set).then(|| "de_DE.UTF-8".to_string());
+      assert_eq!(default_locale(var), None, "{set}");
+    }
+  }
+
+  #[test]
   fn echo_filter_hides_the_prompt_and_echo_then_shows_everything() {
     let mut filter = EchoFilter::new("claude --permission-mode plan -- 'Rework the ranking'\r");
     let shown = shown(
@@ -929,7 +963,7 @@ mod tests {
       Box::new(|_| {}),
     );
 
-    assert!(duplicate.is_err());
+    duplicate.unwrap_err();
     assert!(manager.session_exists("duplicate"));
     manager.close_session("duplicate").unwrap();
   }
@@ -1176,7 +1210,7 @@ mod tests {
     } else {
       Duration::from_secs(2)
     };
-    assert!(rx.recv_timeout(timeout).is_ok());
+    rx.recv_timeout(timeout).unwrap();
     manager.close_session("bounded-filter").unwrap();
   }
 }
