@@ -51,6 +51,81 @@ pub struct Departure {
   pub similarity: f32,
 }
 
+/// A file's changed lines, sorted by what happened to them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Breakdown {
+  /// Removed lines that went to another file.
+  pub moved_out: usize,
+  /// Lines that came from elsewhere unchanged.
+  pub moved_in: usize,
+  /// Lines that came from elsewhere and changed on the way.
+  pub edited: usize,
+  /// Added and removed lines that came from and went nowhere else.
+  pub added: usize,
+  pub removed: usize,
+}
+
+/// What a review reads across files, against a plain diff.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Review {
+  /// Lines left to read: new, gone, or changed on the way.
+  pub reviewed: usize,
+  /// Every changed line, as a plain diff shows them.
+  pub plain: usize,
+  /// Lines that moved unchanged, and the originals they left.
+  pub moved_in: usize,
+  pub moved_out: usize,
+}
+
+impl Review {
+  pub fn of(files: impl IntoIterator<Item = Breakdown>) -> Review {
+    let mut r = Review::default();
+    for b in files {
+      r.reviewed += b.added + b.removed + b.edited;
+      r.plain += b.added + b.removed + b.edited + b.moved_in + b.moved_out;
+      r.moved_in += b.moved_in;
+      r.moved_out += b.moved_out;
+    }
+    r
+  }
+
+  /// How many fewer lines there are to read, in percent, rounded down.
+  pub fn fewer_percent(&self) -> usize {
+    if self.plain == 0 {
+      return 0;
+    }
+    (self.plain - self.reviewed) * 100 / self.plain
+  }
+}
+
+/// What became of a file whose lines went elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+  /// Deleted, its lines in a file that is new.
+  Moved,
+  /// Deleted, its lines in a file that was there.
+  Merged,
+  /// Its lines went to this many files.
+  Split(usize),
+}
+
+/// The declaration `line` starts, as "fn matches" or "class Rule": what a
+/// run of moved lines is called, when it starts one.
+pub fn symbol_of(line: &str) -> Option<String> {
+  const KEYWORDS: [&str; 6] = ["fn", "function", "def", "class", "struct", "impl"];
+  const MODIFIERS: [&str; 6] = ["pub", "export", "async", "default", "static", "pub(crate)"];
+  let mut words = line
+    .split_whitespace()
+    .skip_while(|w| MODIFIERS.contains(w));
+  let keyword = words.next().filter(|w| KEYWORDS.contains(w))?;
+  let name: String = words
+    .next()?
+    .chars()
+    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+    .collect();
+  (!name.is_empty()).then(|| format!("{keyword} {name}"))
+}
+
 /// Where a hunk line sits: (path, hunk index, line index).
 type At = (String, usize, usize);
 
@@ -59,6 +134,8 @@ pub struct Moves {
   arrivals: HashMap<At, Arrival>,
   departed: HashMap<At, usize>,
   departures: Vec<(String, Departure)>,
+  /// Files whose lines went to several others, with each and how many.
+  splits: HashMap<String, Vec<(String, usize)>>,
 }
 
 impl Moves {
@@ -119,6 +196,11 @@ impl Moves {
       })
     };
     let mut moves = Moves::default();
+    for e in &traced.events {
+      if let FileEvent::Split { from, into } = e {
+        moves.splits.insert(from.clone(), into.clone());
+      }
+    }
     for m in traced.moves {
       let how = if merged(&m.from.path, &m.to.path) {
         How::Merged
@@ -170,6 +252,105 @@ impl Moves {
     Some(&self.departures[*i].1)
   }
 
+  /// Which run of removed lines a removed line went with, if elsewhere in
+  /// the diff: lines of one run share it.
+  pub fn run(&self, path: &str, hunk: usize, line: usize) -> Option<usize> {
+    self.departed.get(&(path.to_string(), hunk, line)).copied()
+  }
+
+  /// The files `path` was split into, with how many lines each took.
+  pub fn split_into(&self, path: &str) -> Option<&[(String, usize)]> {
+    self.splits.get(path).map(Vec::as_slice)
+  }
+
+  /// The files merged into `path`, each with where it starts there.
+  pub fn merged_in(&self, path: &str) -> Vec<(&str, u32)> {
+    let mut sources: Vec<(&str, u32)> = Vec::new();
+    for (from, d) in &self.departures {
+      if d.to == path && d.how == How::Merged {
+        match sources.iter_mut().find(|(f, _)| f == from) {
+          Some((_, start)) => *start = (*start).min(d.start),
+          None => sources.push((from, d.start)),
+        }
+      }
+    }
+    sources
+  }
+
+  /// `path`'s added and removed line counts, sorted by what happened to
+  /// each line.
+  pub fn breakdown(&self, path: &str, (added, removed): (usize, usize)) -> Breakdown {
+    let moved_out = self.departed.keys().filter(|(p, _, _)| p == path).count();
+    let (mut arrived, mut edited) = (0, 0);
+    for ((p, _, _), a) in &self.arrivals {
+      if p == path {
+        arrived += 1;
+        edited += usize::from(a.was.is_some());
+      }
+    }
+    Breakdown {
+      moved_out,
+      moved_in: arrived - edited,
+      edited,
+      added: added.saturating_sub(arrived),
+      removed: removed.saturating_sub(moved_out),
+    }
+  }
+
+  /// What became of `path`: split into several files, or, when deleted,
+  /// moved or merged into one.
+  pub fn fate(&self, path: &str, deleted: bool) -> Option<Fate> {
+    if let Some(into) = self.split_into(path).filter(|into| into.len() > 1) {
+      return Some(Fate::Split(into.len()));
+    }
+    let first = self.departures_from(path).next().filter(|_| deleted)?;
+    Some(match first.how {
+      How::Moved => Fate::Moved,
+      How::Merged => Fate::Merged,
+    })
+  }
+
+  /// The files lines moved into `path` from (not merged), each with the
+  /// first of those lines' numbers there.
+  pub fn moved_in(&self, path: &str) -> Vec<(&str, u32)> {
+    let mut sources: Vec<(&str, u32)> = Vec::new();
+    for ((p, _, _), a) in &self.arrivals {
+      if p != path || a.how != How::Moved {
+        continue;
+      }
+      match sources.iter_mut().find(|(f, _)| *f == a.from) {
+        Some((_, line)) => *line = (*line).min(a.line),
+        None => sources.push((&a.from, a.line)),
+      }
+    }
+    sources.sort();
+    sources
+  }
+
+  /// Blocks of hunk `h` of `path` (of `len` lines) that arrived from one
+  /// file without a change, as (first line, how many): at least two lines,
+  /// none of them edited on the way.
+  pub fn unchanged_runs(&self, path: &str, h: usize, len: usize) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut l = 0;
+    while l < len {
+      let Some(first) = self.arrival(path, h, l) else {
+        l += 1;
+        continue;
+      };
+      let start = l;
+      let mut edited = false;
+      while let Some(a) = self.arrival(path, h, l).filter(|a| a.from == first.from) {
+        edited |= a.was.is_some();
+        l += 1;
+      }
+      if !edited && l - start >= 2 {
+        runs.push((start, l - start));
+      }
+    }
+    runs
+  }
+
   /// Every run of `path`'s removed lines that went elsewhere.
   pub fn departures_from<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Departure> {
     self
@@ -195,6 +376,222 @@ mod tests {
       conflict_style: Default::default(),
       conflict_regions: vec![],
     }
+  }
+
+  fn lines(prefix: &str, n: usize) -> String {
+    (0..n)
+      .map(|i| format!("pub fn {prefix}_{i}(value: u32) -> u32 {{ value * {i} + {i} }}"))
+      .collect::<Vec<_>>()
+      .join("\n")
+  }
+
+  #[test]
+  fn reads_a_split_into_every_file_that_took_lines() {
+    let (a, b, c) = (lines("alpha", 4), lines("beta", 4), lines("gamma", 4));
+    let old = [hunk("@@ -1,12 +0,0 @@", '-', &format!("{a}\n{b}\n{c}"))];
+    let to_a = [hunk("@@ -0,0 +1,4 @@", '+', &a)];
+    let to_b = [hunk("@@ -0,0 +1,4 @@", '+', &b)];
+    let to_c = [hunk("@@ -0,0 +1,4 @@", '+', &c)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "all.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "a.rs",
+        status: "A",
+        hunks: &to_a,
+      },
+      DiffFile {
+        path: "b.rs",
+        status: "A",
+        hunks: &to_b,
+      },
+      DiffFile {
+        path: "c.rs",
+        status: "A",
+        hunks: &to_c,
+      },
+    ]);
+    let into: Vec<&str> = moves
+      .split_into("all.rs")
+      .expect("split")
+      .iter()
+      .map(|(p, _)| p.as_str())
+      .collect();
+    assert_eq!(into, ["a.rs", "b.rs", "c.rs"]);
+    assert_eq!(moves.fate("all.rs", true), Some(Fate::Split(3)));
+  }
+
+  #[test]
+  fn names_the_files_merged_into_another_and_where() {
+    let body = lines("label", 5);
+    let old = [hunk("@@ -1,5 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -20,0 +21,5 @@", '+', &body)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "labels.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "filters.rs",
+        status: "M",
+        hunks: &new,
+      },
+    ]);
+    assert_eq!(moves.merged_in("filters.rs"), [("labels.rs", 21)]);
+  }
+
+  #[test]
+  fn breakdown_counts_moved_edited_and_new_lines() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let edited = format!("{}\n// new", PARSE.replace("input: &str", "input: &String"));
+    let added = [hunk("@@ -0,0 +3,8 @@", '+', &edited)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "parser.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "lexer.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    let none = Breakdown::default();
+    assert_eq!(
+      moves.breakdown("parser.rs", (0, 7)),
+      Breakdown {
+        moved_out: 7,
+        ..none
+      }
+    );
+    assert_eq!(
+      moves.breakdown("lexer.rs", (8, 0)),
+      Breakdown {
+        moved_in: 6,
+        edited: 1,
+        added: 1,
+        ..none
+      }
+    );
+  }
+
+  #[test]
+  fn symbol_names_the_declaration_a_line_starts() {
+    assert_eq!(
+      symbol_of("fn matches(pr: &Pr) -> bool {").as_deref(),
+      Some("fn matches")
+    );
+    assert_eq!(
+      symbol_of("export function matchRule(rule: Rule) {").as_deref(),
+      Some("function matchRule")
+    );
+    assert_eq!(
+      symbol_of("  pub async fn run() {").as_deref(),
+      Some("fn run")
+    );
+    assert_eq!(symbol_of("def parse(x):").as_deref(), Some("def parse"));
+    assert_eq!(symbol_of("class Rule {").as_deref(), Some("class Rule"));
+    assert_eq!(symbol_of("let x = 1;"), None);
+    assert_eq!(symbol_of("// fn not_code()"), None);
+  }
+
+  #[test]
+  fn review_counts_only_lines_left_to_read() {
+    let none = Breakdown::default();
+    let files = [
+      Breakdown {
+        moved_out: 7,
+        ..none
+      },
+      Breakdown {
+        moved_in: 6,
+        edited: 1,
+        added: 1,
+        ..none
+      },
+      Breakdown {
+        added: 3,
+        removed: 2,
+        ..none
+      },
+    ];
+    let review = Review::of(files.iter().copied());
+    assert_eq!(
+      review,
+      Review {
+        reviewed: 7,
+        plain: 20,
+        moved_in: 6,
+        moved_out: 7
+      }
+    );
+    assert_eq!(review.fewer_percent(), 65);
+    assert_eq!(Review::default().fewer_percent(), 0);
+  }
+
+  #[test]
+  fn fate_names_what_happened_to_a_deleted_file() {
+    let body = lines("label", 5);
+    let old = [hunk("@@ -1,5 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -20,0 +21,5 @@", '+', &body)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "labels.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "filters.rs",
+        status: "M",
+        hunks: &new,
+      },
+    ]);
+    assert_eq!(moves.fate("labels.rs", true), Some(Fate::Merged));
+    assert_eq!(moves.fate("filters.rs", false), None);
+  }
+
+  #[test]
+  fn unchanged_runs_are_blocks_that_moved_without_a_change() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let added = [hunk("@@ -0,0 +3,7 @@", '+', PARSE)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "lib.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "parse.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    assert_eq!(moves.unchanged_runs("parse.rs", 0, 7), [(0, 7)]);
+    assert!(moves.unchanged_runs("lib.rs", 0, 7).is_empty());
+  }
+
+  #[test]
+  fn fate_of_a_file_that_kept_some_lines_is_none() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let added = [hunk("@@ -0,0 +3,7 @@", '+', PARSE)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "parser.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "lexer.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    assert_eq!(moves.fate("parser.rs", false), None);
   }
 
   #[test]
@@ -224,6 +621,10 @@ mod tests {
       Some("fn parse(input: &str) -> Vec<Token> {")
     );
     assert_eq!(moves.arrival("parse.rs", 0, 1).expect("arrived").was, None);
+    assert_eq!(moves.moved_in("parse.rs"), [("lib.rs", 10)]);
+    // The first line changed on the way, so the block stays open.
+    assert!(moves.unchanged_runs("parse.rs", 0, 7).is_empty());
+    assert!(moves.moved_in("lib.rs").is_empty());
   }
 
   #[test]
