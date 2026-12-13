@@ -992,6 +992,12 @@ impl code_data::CodeHost for FakeHost {
 }
 
 impl changes_data::ChangesHost for FakeHost {
+  fn move_aware_diff(&self) -> bool {
+    self
+      .setting(&crate::core::feature_preview::PreviewFeature::MoveAwareDiff.setting_key())
+      .is_some_and(|v| v == "true")
+  }
+
   fn file_list_width(&self) -> Option<f32> {
     self
       .setting(changes_data::FILE_LIST_WIDTH_KEY)?
@@ -3250,6 +3256,7 @@ mod logs_explorer;
 mod logs_screen;
 mod machines_chaos;
 mod merge_screen;
+mod move_aware;
 mod onboarding_screen;
 mod open_workspaces;
 mod pr_review;
