@@ -80,6 +80,7 @@ pub mod stack_order;
 pub mod stash;
 pub mod submodules;
 pub mod supabase;
+pub mod support;
 pub mod supporting_repos;
 pub mod system_logs;
 pub mod teams;
