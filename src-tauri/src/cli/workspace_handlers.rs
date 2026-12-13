@@ -27,7 +27,7 @@ fn get_arg_value(matches: &Matches, name: &str) -> Option<String> {
   })
 }
 
-fn get_arg_flag(matches: &Matches, name: &str) -> bool {
+pub(super) fn get_arg_flag(matches: &Matches, name: &str) -> bool {
   matches
     .args
     .get(name)

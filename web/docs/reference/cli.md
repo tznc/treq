@@ -231,3 +231,17 @@ treq notify <message>
 The notification title is the workspace branch name. In the home repository it is the repository directory name. Treq shows the notification only while no Treq window is focused. Turn notifications off with **Notify when an agent finishes** in **Settings › Application**. A skipped notification still exits with `0` and prints the reason.
 
 The [bundled Treq skill](/docs/concepts/agent-sessions#bundled-treq-skill) tells agents to run `treq notify` with a one-line summary. Treq must already have this repository open.
+
+### `treq support`
+
+File a support ticket as the account signed in to the Treq app. Agents can run it to report a problem for you.
+
+```bash
+treq support <message> [--logs] [--telemetry]
+```
+
+- `message`: what went wrong.
+- `--logs`: attach the newest 500 lines of the app's log.
+- `--telemetry`: attach the app version, OS, architecture and build. Nothing about your repositories is sent.
+
+The command uses the sign-in the Treq app saved and does not renew it. When no one is signed in, or the saved sign-in has expired, it exits with `1` and asks you to open Treq and sign in, or to email support@treq.dev. On success it prints the ticket id.
