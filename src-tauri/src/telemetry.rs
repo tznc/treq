@@ -289,10 +289,8 @@ mod tests {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 2000);
     for line in lines {
-      assert!(
-        serde_json::from_str::<serde_json::Value>(line).is_ok(),
-        "corrupt line: {line}"
-      );
+      serde_json::from_str::<serde_json::Value>(line)
+        .unwrap_or_else(|e| panic!("corrupt line: {line}: {e}"));
     }
   }
 
@@ -316,11 +314,11 @@ mod tests {
         "fields"
       ]
     );
-    assert!(line["timeUnixNano"]
+    line["timeUnixNano"]
       .as_str()
       .unwrap()
       .parse::<u128>()
-      .is_ok());
+      .unwrap();
     assert_eq!(line["severityText"], "INFO");
     assert_eq!(line["target"], "treq_lib::telemetry::tests");
     assert_eq!(line["message"], format!("event 0-0 {}", "x".repeat(200)));
