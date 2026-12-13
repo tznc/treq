@@ -74,6 +74,7 @@ jobs:
               - "test/**"
               # Unit-tested from test/demo.
               - "web/demo/src/**"
+              - "e2e/desktop/demo/**"
               - "supabase/functions/**"
               - "package.json"
               - "package-lock.json"
@@ -252,10 +253,6 @@ jobs:
       - name: Type-check the suite
         working-directory: e2e/desktop
         run: npm run -s typecheck
-
-      - name: Unit-test the demo recorder
-        working-directory: e2e/desktop
-        run: node --test demo/track.test.ts
 
       - name: Run the e2e suite under Xvfb
         working-directory: e2e/desktop

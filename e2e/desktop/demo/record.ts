@@ -306,12 +306,14 @@ try {
   console.error(error);
   const failure = resolve(here, "../test-results/demo/failure.png");
   mkdirSync(dirname(failure), { recursive: true });
-  await page?.screenshot({ path: failure }).catch(() => {});
+  await page
+    ?.screenshot({ path: failure })
+    .catch((shotError: unknown) => console.error("failure screenshot failed:", shotError));
 } finally {
   try {
     if (app.pid) process.kill(-app.pid, "SIGTERM");
   } catch {
-    // ESRCH: already exited.
+    // ESRCH: the process group has already exited.
   }
 }
 process.exit(failed ? 1 : 0);

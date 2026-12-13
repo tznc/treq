@@ -19,6 +19,9 @@ ignores:
   # Functions, Auth's clock) through it. Playwright specs use `expect.poll` or
   # `toPass` instead, so e2e/** needs no helper of its own.
   - "scripts/service-qa/poll.ts"
+  # The demo recorder (not a test) paces a video: its holds set how long each
+  # step stays on screen, and every app state it waits for uses expect().
+  - "e2e/desktop/demo/record.ts"
   # Not fixed yet. The fix PRs stacked on this one remove these entries.
   - "e2e/desktop/qa/18-ssh-remote.spec.ts"
   - "e2e/desktop/qa/20-machines-chaos.spec.ts"
