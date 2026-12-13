@@ -484,10 +484,25 @@ fn follow_fetched_home_branch(repo_path: &str, branch: &str) {
   jj_sync_working_copy_if_safe(repo_path, branch).warn_on_err("follow fetched home branch");
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Remotes fetched on this thread, so tests can pin how many round trips
+  /// an operation costs.
+  static FETCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Remotes fetched on this thread so far.
+#[cfg(test)]
+pub(crate) fn fetch_count() -> usize {
+  FETCHES.with(std::cell::Cell::get)
+}
+
 fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
   if !get_git_remotes(repo_path).contains(remote_name) {
     return Ok(String::new());
   }
+  #[cfg(test)]
+  FETCHES.with(|fetches| fetches.set(fetches.get() + 1));
   let repo_lock = repo_op_lock(repo_path);
   let _guard = repo_lock
     .lock()

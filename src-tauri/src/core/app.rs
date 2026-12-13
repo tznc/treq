@@ -2,6 +2,7 @@ use crate::result_ext::ResultExt;
 use std::path::Path;
 
 use crate::auto_rebase;
+use crate::core::rebase_guard::FetchOnce;
 use crate::core::workspaces;
 use crate::db::Database;
 use crate::jj;
@@ -28,6 +29,7 @@ fn try_recover_workspace_branch_name(
   stored_branch: &str,
   workspace_full_path: &str,
   conflict_style: &str,
+  fetch: &FetchOnce,
 ) -> Result<bool, String> {
   // Import the workspace's own git state so jj-lib can see refs from its .git dir.
   let candidate =
@@ -47,8 +49,14 @@ fn try_recover_workspace_branch_name(
       .map_err(|e| format!("Failed to update workspace branch name: {}", e))?;
   }
 
-  let result =
-    auto_rebase::rebase_single_workspace(repo_path, workspace_id, "main", false, conflict_style)?;
+  let result = auto_rebase::rebase_single_workspace_with_fetch(
+    repo_path,
+    workspace_id,
+    "main",
+    false,
+    conflict_style,
+    fetch,
+  )?;
   Ok(result.is_some())
 }
 
@@ -56,6 +64,21 @@ pub fn ensure_workspace_rebased(
   repo_path: &str,
   workspace_id: i64,
   conflict_style: &str,
+) -> Result<bool, String> {
+  ensure_rebased(
+    repo_path,
+    workspace_id,
+    conflict_style,
+    &FetchOnce::default(),
+  )
+}
+
+/// [`ensure_workspace_rebased`], syncing the target through `fetch`.
+fn ensure_rebased(
+  repo_path: &str,
+  workspace_id: i64,
+  conflict_style: &str,
+  fetch: &FetchOnce,
 ) -> Result<bool, String> {
   let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)?
     .ok_or_else(|| format!("Workspace {} not found", workspace_id))?;
@@ -82,6 +105,7 @@ pub fn ensure_workspace_rebased(
         &workspace.branch_name,
         &workspace_full_path,
         conflict_style,
+        fetch,
       )?;
       if recovered {
         return Ok(true);
@@ -94,12 +118,13 @@ pub fn ensure_workspace_rebased(
     }
     jj::WorkspaceBookmarkState::Conflicted => {
       // rebase_single_workspace(force=true) resolves bookmark conflicts before any revset.
-      let result = auto_rebase::rebase_single_workspace(
+      let result = auto_rebase::rebase_single_workspace_with_fetch(
         repo_path,
         workspace_id,
         "main",
         true,
         conflict_style,
+        fetch,
       )?;
       return Ok(result.is_some());
     }
@@ -126,8 +151,14 @@ pub fn ensure_workspace_rebased(
     return Ok(false);
   }
 
-  let result =
-    auto_rebase::rebase_single_workspace(repo_path, workspace_id, "main", false, conflict_style)?;
+  let result = auto_rebase::rebase_single_workspace_with_fetch(
+    repo_path,
+    workspace_id,
+    "main",
+    false,
+    conflict_style,
+    fetch,
+  )?;
   Ok(result.is_some())
 }
 
@@ -193,7 +224,7 @@ pub fn init_git_repository(path: &str) -> Result<(), String> {
 pub fn init(repo_path: &str) -> Result<bool, InitError> {
   match init_repo_state(repo_path)? {
     Some(conflict_style) => {
-      rebase_workspaces(repo_path, &conflict_style);
+      rebase_workspaces(repo_path, &conflict_style, &FetchOnce::default());
       Ok(true)
     }
     None => Ok(false),
@@ -239,7 +270,9 @@ pub fn sync_with_remote(repo_path: &str, conflict_style: &str) -> Result<(), Str
       crate::core::rebase_guard::fast_forward_target(repo_path, target);
     }
   }
-  rebase_workspaces(repo_path, conflict_style);
+  // The rebases reuse this fetch instead of fetching again per workspace.
+  let fetch = FetchOnce::fetched(fetched.as_ref().err().cloned());
+  rebase_workspaces(repo_path, conflict_style, &fetch);
   fetched.map(drop)
 }
 
@@ -288,11 +321,12 @@ fn record_rebase_pass(repo_path: &str, operation_id: String) {
   }
 }
 
-/// Rebases each workspace that is behind its target branch.
+/// Rebases each workspace that is behind its target branch, all syncing
+/// their targets through `fetch`.
 ///
 /// One repo load classifies every workspace; only those not provably in sync
 /// go through [`ensure_workspace_rebased`], which loads per workspace.
-fn rebase_workspaces(repo_path: &str, conflict_style: &str) {
+fn rebase_workspaces(repo_path: &str, conflict_style: &str, fetch: &FetchOnce) {
   let Ok(all_workspaces) = local_db::get_workspaces(repo_path) else {
     return;
   };
@@ -327,7 +361,7 @@ fn rebase_workspaces(repo_path: &str, conflict_style: &str) {
     if snapshot.as_ref().is_some_and(|s| s.is_in_sync(index)) {
       continue;
     }
-    if let Err(err) = ensure_workspace_rebased(repo_path, workspace.id, conflict_style) {
+    if let Err(err) = ensure_rebased(repo_path, workspace.id, conflict_style, fetch) {
       clean = false;
       tracing::warn!(
         "Init rebase warning: workspace '{}' ({}) failed: {}",
