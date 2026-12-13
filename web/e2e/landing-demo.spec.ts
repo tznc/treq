@@ -19,12 +19,9 @@ test.describe('Landing demo video', () => {
     await expect(thumb).toBeVisible();
     await expect(preview).toHaveAttribute('src', /\/video\/demo\.mp4$/);
     await expect(preview).toHaveAttribute('poster', /\/video\/demo-poster\.jpg$/);
-    expect(await preview.evaluate((v: HTMLVideoElement) => [v.muted, v.loop, v.autoplay, v.playsInline])).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
+    for (const property of ['muted', 'loop', 'autoplay', 'playsInline']) {
+      await expect(preview).toHaveJSProperty(property, true);
+    }
     const heading = page.getByRole('heading', { level: 1 });
     await settled(async () => {
       const [h, t] = [await heading.boundingBox(), await thumb.boundingBox()];
@@ -51,7 +48,7 @@ test.describe('Landing demo video', () => {
     await expect(dialog).toBeVisible();
     const video = dialog.locator('video');
     await expect(video).toHaveAttribute('src', /\/video\/demo\.mp4$/);
-    expect(await video.evaluate((v: HTMLVideoElement) => v.controls)).toBe(true);
+    await expect(video).toHaveJSProperty('controls', true);
     const box = await video.boundingBox();
     expect(box?.width).toBeGreaterThan(1440 * 0.8);
     await page.keyboard.press('Escape');
@@ -73,7 +70,8 @@ test.describe('Landing demo video', () => {
     const preview = page.getByRole('button', { name: THUMB }).locator('video');
     await expect(preview).toBeVisible();
     // The preference is read after hydration.
-    await expect.poll(() => preview.evaluate((v: HTMLVideoElement) => [v.autoplay, v.paused])).toEqual([false, true]);
+    await expect(preview).toHaveJSProperty('autoplay', false);
+    await expect(preview).toHaveJSProperty('paused', true);
     await context.close();
   });
 });
