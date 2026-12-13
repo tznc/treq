@@ -1,8 +1,9 @@
 // @ts-check
 // Replaces Docusaurus's gtag client module. GA4 gets a page_view on
 // client-side navigation only after the visitor has interacted with the site
-// (window.treqEngaged, set by googleTagPlugin's head script). Crawlers that
-// run JavaScript but never scroll, click or type send nothing.
+// and stayed 2 seconds (window.treqEngaged, set by googleTagPlugin's head
+// script). Crawlers that run JavaScript but never scroll, click or type send
+// nothing.
 
 /**
  * @typedef {{pathname: string, search: string, hash: string}} RouteLocation
