@@ -57,7 +57,9 @@ pub fn follow(
   for (index, tree) in trees.iter().enumerate() {
     let found = locate(&text, &homes, prev, tree, opts);
     let kind = classify(&found, &text, &homes, prev, tree);
-    let pieces = found
+    // Less than half found is gone: the scraps left say nowhere it went.
+    let pieces = if kind == Kind::Gone { &[][..] } else { &found[..] };
+    let pieces = pieces
       .iter()
       .map(|(path, r)| Piece {
         at: Span {
@@ -280,6 +282,16 @@ mod tests {
       &AlignOptions::default(),
     );
     assert_eq!(kinds(&steps), vec![Kind::Gone]);
+  }
+
+  #[test]
+  fn follow_says_nowhere_for_a_hunk_mostly_gone() {
+    let lines = lines("let a = one();\nlet b = two();\nlet c = three();\nlet d = four();");
+    let before = tree(&[("lib.rs", &lines.join("\n"))]);
+    let after = tree(&[("lib.rs", "let d = four();")]);
+    let steps = follow(&span("lib.rs", 1, 5), &lines, &before, &[after], &AlignOptions::default());
+    assert_eq!(kinds(&steps), vec![Kind::Gone]);
+    assert!(steps[0].pieces.is_empty());
   }
 
   #[test]

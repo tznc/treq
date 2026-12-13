@@ -70,6 +70,8 @@ pub fn history(
     };
   };
   let file = last.tree.get(path).cloned().unwrap_or_default();
+  // Lines count from 1: a start of 0 means the first line.
+  let start = start.max(1);
   let end = end.min(file.len());
   let lines = file
     .get(start.saturating_sub(1)..end)
@@ -245,6 +247,13 @@ mod tests {
         entries: vec![]
       }
     );
+  }
+
+  #[test]
+  fn history_reads_a_start_of_zero_as_the_first_line() {
+    let snapshots = [snap("base", &[]), snap("#1", &[("lib.rs", "use x;")])];
+    let h = history("lib.rs", 0, 1, &snapshots, &AlignOptions::default());
+    assert_eq!(h.entries[0].place.start, 1);
   }
 
   #[test]

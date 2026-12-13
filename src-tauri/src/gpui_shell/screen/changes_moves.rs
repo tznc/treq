@@ -692,4 +692,160 @@ mod tests {
     assert_eq!(moves.arrival("b.rs", 0, 0), None);
     assert_eq!(moves.departures_from("a.rs").count(), 0);
   }
+
+  mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// A file of the diff: status letter and hunks of (sign, text) lines.
+    type Spec = (&'static str, Vec<(u32, u32, Vec<(char, String)>)>);
+
+    fn text() -> impl Strategy<Value = String> {
+      prop_oneof![
+        6 => (0..10usize, 0..2usize).prop_map(|(i, v)| format!("let value_{i} = compute({i}, {v});")),
+        1 => Just(String::new()),
+        1 => Just("}".to_string()),
+        1 => "\\PC{0,40}",
+      ]
+    }
+
+    fn file() -> impl Strategy<Value = Spec> {
+      let status = prop_oneof![Just("A"), Just("D"), Just("M")];
+      let hunk = (1..30u32, 1..30u32, prop::collection::vec((prop::sample::select(vec![' ', '-', '+']), text()), 0..12));
+      (status, prop::collection::vec(hunk, 0..3)).prop_map(|(status, hunks)| {
+        let keep = |c: char| match status {
+          "A" => c == '+',
+          "D" => c == '-',
+          _ => true,
+        };
+        let hunks = hunks
+          .into_iter()
+          .map(|(o, n, lines)| (o, n, lines.into_iter().filter(|(c, _)| keep(*c)).collect()))
+          .collect();
+        (status, hunks)
+      })
+    }
+
+    fn built(specs: &[Spec]) -> Vec<(String, Vec<JjDiffHunk>)> {
+      specs
+        .iter()
+        .enumerate()
+        .map(|(i, (_, hunks))| {
+          let hunks = hunks
+            .iter()
+            .map(|(o, n, lines)| {
+              let old = lines.iter().filter(|(c, _)| *c != '+').count();
+              let new = lines.iter().filter(|(c, _)| *c != '-').count();
+              let header = format!("@@ -{o},{old} +{n},{new} @@");
+              JjDiffHunk {
+                id: header.clone(),
+                header,
+                lines: lines.iter().map(|(c, t)| format!("{c}{t}")).collect(),
+                patch: String::new(),
+                conflict_style: Default::default(),
+                conflict_regions: vec![],
+              }
+            })
+            .collect();
+          (format!("src/f{i}.rs"), hunks)
+        })
+        .collect()
+    }
+
+    proptest! {
+      #![proptest_config(crate::test_repo::proptest_config(256))]
+
+      #[test]
+      fn every_changed_line_is_counted_once(specs in prop::collection::vec(file(), 0..6)) {
+        let files = built(&specs);
+        let diff: Vec<DiffFile> = files
+          .iter()
+          .zip(&specs)
+          .map(|((path, hunks), (status, _))| DiffFile { path, status, hunks })
+          .collect();
+        let moves = Moves::read(&diff);
+        let mut breakdowns = vec![];
+        for f in &diff {
+          let sign = |c: u8| f.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.as_bytes().first() == Some(&c)).count();
+          let (adds, dels) = (sign(b'+'), sign(b'-'));
+          let b = moves.breakdown(f.path, (adds, dels));
+          prop_assert_eq!(b.moved_in + b.edited + b.added, adds, "{}: {:?}", f.path, b);
+          prop_assert_eq!(b.moved_out + b.removed, dels, "{}: {:?}", f.path, b);
+          breakdowns.push(b);
+          for (h, hunk) in f.hunks.iter().enumerate() {
+            for (l, line) in hunk.lines.iter().enumerate() {
+              if let Some(a) = moves.arrival(f.path, h, l) {
+                prop_assert!(line.starts_with('+'), "arrival on {line:?}");
+                prop_assert_ne!(&a.from, f.path);
+              }
+              if moves.departure(f.path, h, l).is_some() {
+                prop_assert!(line.starts_with('-'), "departure on {line:?}");
+              }
+            }
+            let mut next = 0;
+            for (start, n) in moves.unchanged_runs(f.path, h, hunk.lines.len()) {
+              prop_assert!(start >= next && n >= 2 && start + n <= hunk.lines.len());
+              let from = &moves.arrival(f.path, h, start).unwrap().from;
+              for l in start..start + n {
+                let a = moves.arrival(f.path, h, l).unwrap();
+                prop_assert!(a.was.is_none() && &a.from == from);
+              }
+              next = start + n;
+            }
+          }
+          match moves.fate(f.path, f.status == "D") {
+            Some(Fate::Split(n)) => prop_assert!(n >= 2),
+            Some(_) => prop_assert_eq!(f.status, "D"),
+            None => {}
+          }
+          for d in moves.departures_from(f.path) {
+            prop_assert!(d.start <= d.end && d.to != f.path);
+          }
+        }
+        let r = Review::of(breakdowns);
+        prop_assert!(r.reviewed <= r.plain && r.fewer_percent() <= 100);
+      }
+
+      #[test]
+      fn hunks_of_any_shape_read_without_panicking(
+        hunks in prop::collection::vec((".{0,30}", prop::collection::vec(".{0,20}", 0..10)), 0..4),
+        status in prop_oneof![Just("A"), Just("D"), Just("M"), Just("")],
+      ) {
+        let hunks: Vec<JjDiffHunk> = hunks
+          .into_iter()
+          .map(|(header, lines)| JjDiffHunk {
+            id: header.clone(),
+            header,
+            lines,
+            patch: String::new(),
+            conflict_style: Default::default(),
+            conflict_regions: vec![],
+          })
+          .collect();
+        let copy = hunks.clone();
+        let moves = Moves::read(&[
+          DiffFile { path: "a.rs", status, hunks: &hunks },
+          DiffFile { path: "b.rs", status: "M", hunks: &copy },
+        ]);
+        for path in ["a.rs", "b.rs"] {
+          moves.breakdown(path, (0, 0));
+          moves.moved_in(path);
+          moves.merged_in(path);
+          moves.fate(path, true);
+          for (h, hunk) in hunks.iter().enumerate() {
+            moves.unchanged_runs(path, h, hunk.lines.len());
+          }
+        }
+      }
+
+      #[test]
+      fn a_symbol_is_a_keyword_and_a_name(line in "\\PC{0,60}") {
+        if let Some(s) = symbol_of(&line) {
+          let (keyword, name) = s.split_once(' ').unwrap();
+          prop_assert!(["fn", "function", "def", "class", "struct", "impl"].contains(&keyword));
+          prop_assert!(!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$'));
+        }
+      }
+    }
+  }
 }

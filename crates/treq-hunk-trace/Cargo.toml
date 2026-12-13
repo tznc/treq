@@ -6,3 +6,6 @@ edition = "2021"
 publish = false
 
 [dependencies]
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

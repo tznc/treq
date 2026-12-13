@@ -12733,6 +12733,9 @@ dependencies = [
 [[package]]
 name = "treq-hunk-trace"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "treq-ui"

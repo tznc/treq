@@ -9,7 +9,7 @@
 // then a working copy that moves matchRule() into filters.ts, merges
 // labels.ts into filters.ts and splits monitor.ts into three files.
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixture } from "../fixture.ts";
@@ -302,6 +302,88 @@ test("move-aware diff: line history", async ({ page }) => {
     expectations: [
       "'before the stack' is pressed in the segmented control",
       "Every line shows as added: the lines did not exist before the stack",
+    ],
+  });
+});
+
+/** mulberry32: a chaos run repeats for a seed. */
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Chaos: a seeded run of clicks on the move-aware controls (moved and merged
+// rows, links, history steps, the split label), clicks and wheel anywhere
+// over the diff and the panel, and keys. After every step the app answers,
+// the Changes tab still shows, at most one block history is open and the
+// app log has no `panicked`. `SEED` and `CHAOS_STEPS` vary the run.
+test("move-aware diff: chaos", async ({ page }) => {
+  test.setTimeout(900_000);
+  const seed = Number(process.env.SEED ?? 21);
+  const random = seeded(seed);
+  const pick = <T,>(items: T[]): T => items[Math.floor(random() * items.length)] as T;
+  const between = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo));
+  const logFile = join(fixture().root, "app.log");
+  const panics = () => (readFileSync(logFile, "utf8").match(/panicked/g) ?? []).length;
+  const before = panics();
+  const trail: string[] = [];
+  const controls = page.getByRole("button", {
+    name: /moved|merged|Split into|^Go to |^Step \d|Compare with|Close block history|^Line \d+ of /,
+  });
+  const links = page.getByRole("link", { name: /^Pick / });
+  await openWorkspace(page, CACHE);
+  await openTab(page, "Changes");
+  await workingCopyOnly(page);
+  await settle(page, 1500);
+  for (let i = 0; i < Number(process.env.CHAOS_STEPS ?? 80); i += 1) {
+    const kind = pick(["control", "control", "control", "link", "click", "wheel", "wheel", "key"]);
+    if (kind === "control" || kind === "link") {
+      const all = await (kind === "link" ? links : controls).all();
+      const visible = [];
+      for (const c of all) {
+        const box = await c.boundingBox();
+        if (box && box.y > 100 && box.y + box.height < 880 && box.width > 0) visible.push(c);
+      }
+      if (visible.length === 0) continue;
+      const target = pick(visible);
+      const name = (await target.getAttribute("aria-label").catch(() => null)) ?? (await target.textContent());
+      const shift = random() < 0.25;
+      if (shift) await page.keyboard.down("Shift");
+      await target.click({ timeout: 5000 }).catch(() => trail.push("(missed)"));
+      if (shift) await page.keyboard.up("Shift");
+      trail.push(`${shift ? "shift-" : ""}${kind} ${name}`);
+    } else if (kind === "click") {
+      const [x, y] = [between(560, 1390), between(140, 880)];
+      await page.mouse.click(x, y);
+      trail.push(`click ${x},${y}`);
+    } else if (kind === "wheel") {
+      const dy = pick([-1, 1]) * pick([200, 800, 3000]);
+      await page.mouse.move(between(600, 1300), between(200, 800));
+      await page.mouse.wheel(0, dy);
+      trail.push(`wheel ${dy}`);
+    } else {
+      const key = pick(["Escape", "Escape", "ArrowDown", "ArrowUp", "Shift+ArrowDown", "PageDown", "Home", "End"]);
+      await page.keyboard.press(key);
+      trail.push(`key ${key}`);
+    }
+    await settle(page, 250);
+    const why = `seed ${seed} after:\n${trail.join("\n")}`;
+    await expect(page.getByRole("tab", { name: "Changes" }), why).toBeVisible({ timeout: 15_000 });
+    expect(await page.getByRole("region", { name: "Block history" }).count(), why).toBeLessThanOrEqual(1);
+    expect(panics(), why).toBe(before);
+  }
+  console.log(`move-aware chaos seed=${seed}:\n${trail.join("\n")}`);
+  await capture(page, {
+    name: "21-move-aware-11-after-chaos",
+    title: "After a chaos run",
+    expectations: [
+      "The Changes tab still shows the move-aware diff: purple moved rows, the file list's counts",
+      "Nothing is clipped, overlapping or blank",
     ],
   });
 });

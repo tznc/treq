@@ -91,11 +91,7 @@ impl ChangesView {
     let p = theme::palette(self.dark);
     let (path, start, end) = &panel.picked;
     let count = end - start + 1;
-    let range = if start == end {
-      format!("{path}:{start}")
-    } else {
-      format!("{path}:{start}\u{2013}{end}")
-    };
+    let range = lines_at(path, *start as usize, *end as usize);
     let body = match &panel.result {
       None => div()
         .text_color(p.muted_foreground)
@@ -285,7 +281,7 @@ impl ChangesView {
     } else {
       label
     };
-    let place = |pl: &Place| format!("{}:{}\u{2013}{}", pl.path, pl.start, pl.end);
+    let place = |pl: &Place| lines_at(&pl.path, pl.start, pl.end);
     let against = match (panel.against_base, previous) {
       (false, Some(prev)) => format!("compared with #{step} {}", prev.title),
       _ => "compared with the code before the stack".to_string(),
@@ -434,6 +430,15 @@ fn change_label(change: &Change) -> (String, ui::Tone) {
   }
 }
 
+/// `path:start–end`, or `path:start` for one line.
+fn lines_at(path: &str, start: usize, end: usize) -> String {
+  if start == end {
+    format!("{path}:{start}")
+  } else {
+    format!("{path}:{start}\u{2013}{end}")
+  }
+}
+
 /// What a step did, in a word, for the timeline and the summary.
 fn short_word(change: &Change) -> &'static str {
   match change {
@@ -570,6 +575,12 @@ mod tests {
         lines: v(lines),
       },
     }
+  }
+
+  #[test]
+  fn lines_at_names_one_line_without_a_range() {
+    assert_eq!(lines_at("a.ts", 18, 18), "a.ts:18");
+    assert_eq!(lines_at("a.ts", 9, 16), "a.ts:9\u{2013}16");
   }
 
   #[test]
