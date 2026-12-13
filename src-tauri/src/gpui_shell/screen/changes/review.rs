@@ -1211,7 +1211,7 @@ impl ChangesView {
       .and_then(|a| a.was.as_deref())
       .map(|was| word_change(was, text));
     let tone = arrival.as_ref().map(|a| match a.how {
-      How::Moved => p.primary,
+      How::Moved => p.pr_merged,
       How::Merged => p.pr_merged,
     });
     // The characters this line changed against its pair.

@@ -928,7 +928,7 @@ impl ChangesView {
       });
     let lines = if count == 1 { "line" } else { "lines" };
     let (verb, color) = match gone.how {
-      How::Moved => ("moved to", p.primary),
+      How::Moved => ("moved to", p.pr_merged),
       How::Merged => ("merged into", p.pr_merged),
     };
     let place = if gone.start == gone.end {

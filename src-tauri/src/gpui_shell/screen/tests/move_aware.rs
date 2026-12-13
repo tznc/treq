@@ -105,6 +105,11 @@ fn shows_a_plain_diff_with_the_preview_off(cx: &mut TestAppContext) {
     "Removed line 10 of github.rs"
   ));
   assert!(shows(&mut h, gpui::Role::Button, "Line 3 of filters.rs"));
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Label,
+    "4 lines moved out of github.rs"
+  ));
 }
 
 #[gpui::test]
@@ -181,6 +186,22 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
     &mut h,
     gpui::Role::Button,
     "Line 21 of filters.rs, merged in from labels.rs line 1"
+  ));
+}
+
+#[gpui::test]
+fn labels_what_became_of_each_file(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  assert!(shows(&mut h, gpui::Role::Label, "labels.rs was merged"));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Label,
+    "5 lines moved out of labels.rs"
+  ));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Label,
+    "12 lines moved out of all.rs"
   ));
 }
 

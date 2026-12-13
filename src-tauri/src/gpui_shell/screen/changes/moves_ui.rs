@@ -6,7 +6,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::gpui_shell::screen::changes_data::line_counts;
-use crate::gpui_shell::screen::changes_moves::{Departure, How};
+use crate::gpui_shell::screen::changes_moves::{Departure, Fate, How};
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
 
 impl ChangesView {
@@ -21,20 +21,8 @@ impl ChangesView {
     let card = &self.diff.cards[c];
     let path = card.path.clone();
     let mut notes: Vec<gpui::AnyElement> = Vec::new();
-    if let Some(into) = moves.split_into(&path).filter(|into| into.len() > 1) {
-      let starts: Vec<(String, usize, u32)> = into
-        .iter()
-        .map(|(to, n)| {
-          let start = moves
-            .departures_from(&path)
-            .filter(|d| &d.to == to)
-            .map(|d| d.start)
-            .min()
-            .unwrap_or(1);
-          (to.clone(), *n, start)
-        })
-        .collect();
-      notes.push(self.split_note(&path, starts, p, cx));
+    if moves.split_into(&path).is_some_and(|into| into.len() > 1) {
+      // Said in the header, by split_label.
     } else if card.status == "D" {
       let gone: Vec<&Departure> = moves.departures_from(&path).collect();
       if let Some(first) = gone.first() {
@@ -78,6 +66,120 @@ impl ChangesView {
     (!notes.is_empty()).then(|| div().flex().flex_col().children(notes).into_any_element())
   }
 
+  /// What became of card `c`'s file, for its header: "Moved" or "Merged"
+  /// for a deleted file, or "Split into N files" with its popover.
+  pub(super) fn fate_label(
+    &self,
+    c: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<gpui::AnyElement> {
+    let card = &self.diff.cards[c];
+    let path = card.path.clone();
+    let fate = self.diff.moves.as_ref()?.fate(&path, card.status == "D")?;
+    let word = match fate {
+      Fate::Split(_) => return self.split_label(c, p, cx),
+      Fate::Moved => "Moved",
+      Fate::Merged => "Merged",
+    };
+    Some(
+      div()
+        .selector(SharedString::from(format!("fate-{path}")))
+        .role(gpui::Role::Label)
+        .aria_label(format!("{path} was {}", word.to_lowercase()))
+        .flex_none()
+        .child(ui::Badge::new(word, p).tone(ui::Tone::GitMerged))
+        .test_support()
+        .into_any_element(),
+    )
+  }
+
+  /// The changes list's counts for `path`: lines moved out (purple, with
+  /// an arrow), lines edited on the way (amber), and lines new or gone
+  /// (green and red).
+  pub(super) fn list_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.as_ref()?;
+    let d = self.shown_hunks(path)?;
+    let b = moves.breakdown(path, line_counts(&d.hunks));
+    if b.moved_out == 0 && b.edited == 0 {
+      return None;
+    }
+    let count = |n: usize, sign: &str, color: Hsla, label: String| {
+      (n > 0).then(|| {
+        div()
+          .selector(SharedString::from(label.clone()))
+          .role(gpui::Role::Label)
+          .aria_label(label)
+          .text_color(color)
+          .child(format!("{sign}{n}"))
+          .test_support()
+      })
+    };
+    let moved = (b.moved_out > 0).then(|| {
+      let lines = if b.moved_out == 1 { "line" } else { "lines" };
+      div()
+        .selector(SharedString::from(format!("moved-out-{path}")))
+        .role(gpui::Role::Label)
+        .aria_label(format!("{} {lines} moved out of {path}", b.moved_out))
+        .flex()
+        .items_center()
+        .gap_0p5()
+        .text_color(p.pr_merged)
+        .child(ui::icon(theme::ICON_ARROW_RIGHT, 11., p.pr_merged))
+        .child(b.moved_out.to_string())
+        .test_support()
+    });
+    Some(
+      ui::text(div(), ui::TextSize::Xs)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .flex_none()
+        .map(ui::mono)
+        .children(moved)
+        .children(count(
+          b.edited,
+          "±",
+          p.warning,
+          format!("{} edited on the way into {path}", b.edited),
+        ))
+        .children(count(
+          b.added,
+          "+",
+          ui::Tone::DiffAdded.text(p),
+          format!("{} added to {path}", b.added),
+        ))
+        .children(count(
+          b.removed,
+          "−",
+          ui::Tone::Danger.text(p),
+          format!("{} removed from {path}", b.removed),
+        ))
+        .into_any_element(),
+    )
+  }
+
+  /// "Split into N files" for a file whose lines went to more than one
+  /// file: a label in the card header that lists them in a popover.
+  fn split_label(&self, c: usize, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.clone()?;
+    let path = self.diff.cards[c].path.clone();
+    let into = moves.split_into(&path).filter(|into| into.len() > 1)?;
+    let starts: Vec<(String, usize, u32)> = into
+      .iter()
+      .map(|(to, n)| {
+        let start = moves
+          .departures_from(&path)
+          .filter(|d| &d.to == to)
+          .map(|d| d.start)
+          .min()
+          .unwrap_or(1);
+        (to.clone(), *n, start)
+      })
+      .collect();
+    Some(self.split_note(&path, starts, p, cx))
+  }
+
   /// "Split into N files": a label that lists the files in a popover.
   fn split_note(
     &self,
@@ -90,7 +192,7 @@ impl ChangesView {
     let trigger = format!("split-into-{path}");
     let open = self.split_open.as_deref() == Some(path);
     let file = path.to_string();
-    let color = p.primary;
+    let color = p.pr_merged;
     let button = div()
       .selector(SharedString::from(trigger.clone()))
       .role(gpui::Role::Button)
@@ -107,6 +209,7 @@ impl ChangesView {
       .hover(move |s| s.bg(color.opacity(0.2)))
       // A press outside the open popover closes it, so this only opens.
       .on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
         view.split_open = Some(file.clone());
         cx.notify();
       }))
@@ -160,20 +263,10 @@ impl ChangesView {
         .children(items)
     });
     div()
-      .flex()
-      .items_center()
-      .gap_2()
-      .px_3()
-      .py_1()
-      .border_l_2()
-      .border_color(color)
-      .bg(color.opacity(0.08))
-      .child(div().text_color(p.muted_foreground).child(ui::icon(
-        theme::ICON_ARROW_RIGHT,
-        12.,
-        color,
-      )))
-      .child(div().relative().child(button).children(popover))
+      .relative()
+      .flex_none()
+      .child(button)
+      .children(popover)
       .into_any_element()
   }
 }
@@ -193,7 +286,7 @@ fn whole_file_note(
   let edited: usize = gone.iter().map(|d| d.edited).sum();
   let (verb, color) = match first.how {
     How::Merged => ("merged into", p.pr_merged),
-    How::Moved => ("moved to", p.primary),
+    How::Moved => ("moved to", p.pr_merged),
   };
   let to = first.to.clone();
   let alike = first.similarity;

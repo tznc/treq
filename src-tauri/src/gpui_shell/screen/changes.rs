@@ -3002,12 +3002,26 @@ impl ChangesView {
     // the row's fill, and swap with it. Visibility, not display: a hover
     // that changes layout can skip a child's prepaint and then panic in
     // paint. Hidden buttons also take no clicks meant for the path.
-    let letter = div().flex_none().child(self.status_letter(
-      format!("{list:?}-{}", file.path),
-      &file.status,
-      status_color,
-      cx,
-    ));
+    let counts = self.list_counts(&file.path, p);
+    // A deleted file whose lines live on elsewhere reads as struck through.
+    let gone = file.status == "D"
+      && self
+        .diff
+        .moves
+        .as_ref()
+        .is_some_and(|m| m.fate(&file.path, true).is_some());
+    let letter = div()
+      .flex_none()
+      .flex()
+      .items_center()
+      .gap_2()
+      .children(counts)
+      .child(self.status_letter(
+        format!("{list:?}-{}", file.path),
+        &file.status,
+        status_color,
+        cx,
+      ));
     let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
@@ -3067,6 +3081,9 @@ impl ChangesView {
               .truncate()
               .font_weight(FontWeight::MEDIUM)
               .text_color(name_color)
+              .when(gone, |this| {
+                this.line_through().text_color(p.muted_foreground)
+              })
               .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
               .child(name),
           )
@@ -3274,9 +3291,15 @@ impl ChangesView {
     let (path, kind) = (card.path.clone(), card.body);
     let header = self.card_header(c, p, cx);
     let notes = self.move_notes(c, p, cx);
+    let split = self
+      .diff
+      .moves
+      .as_ref()
+      .and_then(|m| m.split_into(&path))
+      .is_some_and(|into| into.len() > 1);
     // A deleted file whose lines went elsewhere says where instead of "File deleted".
     let kind = match kind {
-      Body::Deleted if notes.is_some() => Body::Hunks,
+      Body::Deleted if notes.is_some() || split => Body::Hunks,
       kind => kind,
     };
     let card = div()
@@ -3449,6 +3472,7 @@ impl ChangesView {
     let (committed, shut, bare) = (card.committed, card.shut, card.body == Body::Bare);
     let note = card.note.clone();
     let counts = self.card_counts(c);
+    let fate = self.fate_label(c, p, cx);
     self.file_header(
       &path,
       &status,
@@ -3458,6 +3482,7 @@ impl ChangesView {
       bare,
       note.as_deref(),
       counts,
+      fate,
       p,
       cx,
     )
@@ -3477,6 +3502,7 @@ impl ChangesView {
     bare: bool,
     note: Option<&str>,
     (additions, deletions): (usize, usize),
+    fate: Option<gpui::AnyElement>,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
@@ -3666,7 +3692,16 @@ impl ChangesView {
               .flex_none()
               .test_support()
               .child(badge("Moved", Tone::Primary))
-          })),
+          }))
+          .children((renamed && !moved).then(|| badge("Renamed", Tone::Primary)))
+          .children((status == "D").then(|| {
+            div()
+              .selector("deleted-file-badge")
+              .flex_none()
+              .child(badge("Deleted", Tone::Danger))
+          }))
+          .children(super::changes_data::is_binary(path).then(|| badge("Binary", Tone::Neutral)))
+          .children(fate),
       );
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
@@ -3742,20 +3777,7 @@ impl ChangesView {
         cx,
       ),
     );
-    if renamed && !moved {
-      right = right.child(badge("Renamed", Tone::Primary));
-    }
     let deleted = status == "D";
-    if deleted {
-      right = right.child(
-        div()
-          .selector("deleted-file-badge")
-          .child(badge("Deleted", Tone::Danger)),
-      );
-    }
-    if super::changes_data::is_binary(path) {
-      right = right.child(badge("Binary", Tone::Neutral));
-    }
     if !deleted && (additions > 0 || deletions > 0) {
       right = right.child(
         div()

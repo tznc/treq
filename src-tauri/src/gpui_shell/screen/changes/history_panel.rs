@@ -357,7 +357,7 @@ fn change_label(change: &Change) -> (String, ui::Tone) {
   match change {
     Change::Unchanged => ("Unchanged".into(), ui::Tone::Neutral),
     Change::Edited => ("Edited".into(), ui::Tone::Warning),
-    Change::MovedFrom(from) => (format!("Moved from {from}"), ui::Tone::Primary),
+    Change::MovedFrom(from) => (format!("Moved from {from}"), ui::Tone::GitMerged),
     Change::MergedFrom(from) => (format!("Merged in from {from}"), ui::Tone::GitMerged),
     Change::JoinedFrom(files) => (
       format!("Brought together from {} files", files.len()),

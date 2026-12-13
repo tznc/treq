@@ -47,6 +47,29 @@ pub struct Departure {
   pub similarity: f32,
 }
 
+/// A file's changed lines, sorted by what happened to them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Breakdown {
+  /// Removed lines that went to another file.
+  pub moved_out: usize,
+  /// Lines that came from elsewhere and changed on the way.
+  pub edited: usize,
+  /// Added and removed lines that came from and went nowhere else.
+  pub added: usize,
+  pub removed: usize,
+}
+
+/// What became of a file whose lines went elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+  /// Deleted, its lines in a file that is new.
+  Moved,
+  /// Deleted, its lines in a file that was there.
+  Merged,
+  /// Its lines went to this many files.
+  Split(usize),
+}
+
 /// Where a hunk line sits: (path, hunk index, line index).
 type At = (String, usize, usize);
 
@@ -198,6 +221,38 @@ impl Moves {
     sources
   }
 
+  /// `path`'s added and removed line counts, sorted by what happened to
+  /// each line.
+  pub fn breakdown(&self, path: &str, (added, removed): (usize, usize)) -> Breakdown {
+    let moved_out = self.departed.keys().filter(|(p, _, _)| p == path).count();
+    let (mut arrived, mut edited) = (0, 0);
+    for ((p, _, _), a) in &self.arrivals {
+      if p == path {
+        arrived += 1;
+        edited += usize::from(a.was.is_some());
+      }
+    }
+    Breakdown {
+      moved_out,
+      edited,
+      added: added.saturating_sub(arrived),
+      removed: removed.saturating_sub(moved_out),
+    }
+  }
+
+  /// What became of `path`: split into several files, or, when deleted,
+  /// moved or merged into one.
+  pub fn fate(&self, path: &str, deleted: bool) -> Option<Fate> {
+    if let Some(into) = self.split_into(path).filter(|into| into.len() > 1) {
+      return Some(Fate::Split(into.len()));
+    }
+    let first = self.departures_from(path).next().filter(|_| deleted)?;
+    Some(match first.how {
+      How::Moved => Fate::Moved,
+      How::Merged => Fate::Merged,
+    })
+  }
+
   /// Every run of `path`'s removed lines that went elsewhere.
   pub fn departures_from<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Departure> {
     self
@@ -268,6 +323,7 @@ mod tests {
       .map(|(p, _)| p.as_str())
       .collect();
     assert_eq!(into, ["a.rs", "b.rs", "c.rs"]);
+    assert_eq!(moves.fate("all.rs", true), Some(Fate::Split(3)));
   }
 
   #[test]
@@ -288,6 +344,81 @@ mod tests {
       },
     ]);
     assert_eq!(moves.merged_in("filters.rs"), [("labels.rs", 21)]);
+  }
+
+  #[test]
+  fn breakdown_counts_moved_edited_and_new_lines() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let edited = format!("{}\n// new", PARSE.replace("input: &str", "input: &String"));
+    let added = [hunk("@@ -0,0 +3,8 @@", '+', &edited)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "parser.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "lexer.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    let none = Breakdown::default();
+    assert_eq!(
+      moves.breakdown("parser.rs", (0, 7)),
+      Breakdown {
+        moved_out: 7,
+        ..none
+      }
+    );
+    assert_eq!(
+      moves.breakdown("lexer.rs", (8, 0)),
+      Breakdown {
+        edited: 1,
+        added: 1,
+        ..none
+      }
+    );
+  }
+
+  #[test]
+  fn fate_names_what_happened_to_a_deleted_file() {
+    let body = lines("label", 5);
+    let old = [hunk("@@ -1,5 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -20,0 +21,5 @@", '+', &body)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "labels.rs",
+        status: "D",
+        hunks: &old,
+      },
+      DiffFile {
+        path: "filters.rs",
+        status: "M",
+        hunks: &new,
+      },
+    ]);
+    assert_eq!(moves.fate("labels.rs", true), Some(Fate::Merged));
+    assert_eq!(moves.fate("filters.rs", false), None);
+  }
+
+  #[test]
+  fn fate_of_a_file_that_kept_some_lines_is_none() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let added = [hunk("@@ -0,0 +3,7 @@", '+', PARSE)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "parser.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "lexer.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    assert_eq!(moves.fate("parser.rs", false), None);
   }
 
   #[test]

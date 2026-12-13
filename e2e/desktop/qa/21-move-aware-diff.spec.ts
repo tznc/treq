@@ -185,11 +185,12 @@ test("move-aware diff: moves, merges and splits", async ({ page }) => {
     name: "21-move-aware-02-merge-and-split",
     title: "Deleted files say where their lines went",
     expectations: [
-      "labels.ts reads 'whole file · 9 lines merged into packages/api/src/filters.ts:17–24' in purple, with a '1 edited' badge, not 'File deleted'",
-      "monitor.ts reads 'Split into 3 files' as a label with a chevron, not 'File deleted'",
-      "No green or red line rows under either deleted file",
+      "labels.ts's header shows 'Deleted' and a purple 'Merged' label right of the copy button, and the card reads 'whole file · 9 lines merged into packages/api/src/filters.ts:17–24'",
+      "monitor.ts's header shows 'Deleted' and a purple 'Split into 3 files' label with a chevron, right of the copy button",
+      "In the changes list, labels.ts and monitor.ts are struck through with a purple arrow and their moved-out line count",
     ],
   });
+  await expect(page.getByLabel("packages/api/src/labels.ts was merged")).toBeVisible();
   await page.getByRole("button", { name: "Split into 3 files" }).click();
   await settle(page, 600);
   await expect(page.getByRole("dialog", { name: "Split into 3 files" })).toBeVisible();
@@ -224,7 +225,7 @@ test("move-aware diff: a moved function", async ({ page }) => {
     name: "21-move-aware-05-moved-to",
     title: "The source of a move collapses to one row",
     expectations: [
-      "rules.ts shows one blue row '8 lines moved to packages/api/src/filters.ts:9–16' with an edited badge, instead of eight red lines",
+      "rules.ts shows one purple row '8 lines moved to packages/api/src/filters.ts:9–16' with an edited badge, instead of eight red lines",
     ],
   });
   await page.getByRole("button", { name: "8 lines moved to packages/api/src/filters.ts lines 9 to 16" }).click();
@@ -233,7 +234,7 @@ test("move-aware diff: a moved function", async ({ page }) => {
     name: "21-move-aware-06-moved-from",
     title: "The destination of a move",
     expectations: [
-      "filters.ts lines 9–16 have a blue left edge and L-numbers from rules.ts in the old-number column",
+      "filters.ts lines 9–16 have a purple left edge and L-numbers from rules.ts in the old-number column",
       "Unchanged moved lines are dimmed, not green; the edited line shows its new words in amber and the old ones struck through after it",
       "The merged-in labels.ts lines below carry a purple edge, with '← labels.ts merged in at line 17' under the header",
     ],
