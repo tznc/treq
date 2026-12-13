@@ -1842,10 +1842,22 @@ pub fn workspace_status(
     .clone()
     .filter(|target| !target.is_empty())
     .unwrap_or_else(resolve_status_default_branch);
-  let commits_ahead_of_target = if ahead_base.is_empty() {
-    Vec::new()
-  } else {
-    match jj::jj_get_commits_ahead(workspace_path_str, &ahead_base) {
+  let conflict_target = current_workspace
+    .target_branch
+    .clone()
+    .unwrap_or_else(resolve_status_default_branch);
+
+  // One load and snapshot serve every read below, as a Changes reload does.
+  let (repo, working_copy) = match jj::WorkspaceRepo::load_working_copy(workspace_path_str) {
+    Ok((repo, working_copy)) => (Some(repo), working_copy),
+    Err(e) => {
+      log::warn!("Failed to load workspace {workspace_path_str}: {e}");
+      (None, jj::WorkingCopyChanges::default())
+    }
+  };
+
+  let commits_ahead_of_target = match &repo {
+    Some(repo) if !ahead_base.is_empty() => match repo.commits_ahead(&ahead_base) {
       Ok(commits_ahead) => commits_ahead
         .commits
         .iter()
@@ -1856,55 +1868,44 @@ pub fn workspace_status(
         })
         .collect(),
       Err(_) => Vec::new(),
-    }
+    },
+    _ => Vec::new(),
   };
 
-  let has_changes = jj::jj_get_changed_files(workspace_path_str)
-    .map(|files| !files.is_empty())
-    .unwrap_or(false);
-  let conflict_target = current_workspace
-    .target_branch
-    .clone()
-    .unwrap_or_else(resolve_status_default_branch);
-  let conflicted_files = if conflict_target.is_empty() {
-    jj::get_conflicted_files(workspace_path_str, None).unwrap_or_default()
-  } else {
-    jj::get_conflicted_files(workspace_path_str, Some(&conflict_target)).unwrap_or_default()
-  };
+  let has_changes = !working_copy.files.is_empty();
+  let conflicted_files = working_copy.conflicted;
   // Tree-id and path checks can disagree (a conflicted tip under an empty child): either counts.
-  let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
+  let has_conflicts = repo
+    .as_ref()
+    .is_some_and(|repo| repo.has_unresolved_conflicts().unwrap_or(false))
     || !conflicted_files.is_empty();
 
   // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
-  let target_merge = (!conflict_target.is_empty())
-    .then(|| jj::jj_trial_merge_with_target(workspace_path_str, &conflict_target).ok())
-    .flatten();
+  let target_merge = repo
+    .as_ref()
+    .filter(|_| !conflict_target.is_empty())
+    .and_then(|repo| repo.trial_merge_with_target(&conflict_target).ok());
 
   let commits_ahead_count = commits_ahead_of_target.len();
 
-  let remote_sync = if current_workspace.not_on_remote {
-    RemoteSyncStatus::NotOnRemote
-  } else if jj::jj_is_bookmark_conflicted(workspace_path_str, &current_workspace.branch_name) {
-    match jj::jj_get_diverged_sync_counts(workspace_path_str, &current_workspace.branch_name) {
-      Ok((ahead, behind)) => RemoteSyncStatus::Diverged { ahead, behind },
-      Err(_) => RemoteSyncStatus::Diverged {
-        ahead: 0,
-        behind: 0,
-      },
+  let branch = &current_workspace.branch_name;
+  let remote_sync = match &repo {
+    _ if current_workspace.not_on_remote => RemoteSyncStatus::NotOnRemote,
+    None => RemoteSyncStatus::NotOnRemote,
+    Some(repo) if repo.is_bookmark_conflicted(branch) => {
+      let (ahead, behind) = repo.diverged_sync_counts(branch).unwrap_or((0, 0));
+      RemoteSyncStatus::Diverged { ahead, behind }
     }
-  } else {
-    match jj::jj_get_sync_status(workspace_path_str, &current_workspace.branch_name, false) {
-      Ok((ahead, behind)) => match (ahead, behind) {
-        (0, 0) => RemoteSyncStatus::InSync,
-        (a, 0) => RemoteSyncStatus::Ahead { count: a },
-        (0, b) => RemoteSyncStatus::Behind { count: b },
-        (a, b) => RemoteSyncStatus::Diverged {
-          ahead: a,
-          behind: b,
-        },
+    Some(repo) => match repo.sync_status(branch, false) {
+      Ok((0, 0)) => RemoteSyncStatus::InSync,
+      Ok((a, 0)) => RemoteSyncStatus::Ahead { count: a },
+      Ok((0, b)) => RemoteSyncStatus::Behind { count: b },
+      Ok((a, b)) => RemoteSyncStatus::Diverged {
+        ahead: a,
+        behind: b,
       },
       Err(_) => RemoteSyncStatus::NotOnRemote,
-    }
+    },
   };
 
   Ok(WorkspaceStatus {
@@ -2783,6 +2784,28 @@ mod tests {
     crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
 
     super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
+  }
+
+  #[test]
+  fn workspace_status_loads_the_workspace_repo_once() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/status", None, None, None, None, None)
+      .expect("create workspace");
+    let ws_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&ws.workspace_path);
+    fs::write(ws_dir.join("committed.txt"), "one\n").expect("write committed file");
+    super::commit_workspace(&repo_path, ws.id, "add committed file").expect("commit");
+    fs::write(ws_dir.join("dirty.txt"), "two\n").expect("write dirty file");
+    crate::jj::REPO_LOADS.with(|loads| loads.set(0));
+
+    let status = super::workspace_status(&repo_path, Some(ws.id)).expect("workspace status");
+
+    assert!(status.partial.has_changes);
+    assert_eq!(status.partial.commits_ahead, 1);
+    assert_eq!(crate::jj::REPO_LOADS.with(std::cell::Cell::get), 1);
   }
 
   #[test]

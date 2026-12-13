@@ -18,21 +18,33 @@ pub fn jj_trial_merge_with_target(
   if !Path::new(workspace_path).exists() {
     return Ok(JjTargetMergeStatus::default());
   }
-  let loaded = load_workspace_repo(workspace_path)?;
+  trial_merge_in(
+    &load_workspace_repo(workspace_path)?,
+    workspace_path,
+    target_branch,
+  )
+}
+
+/// [`jj_trial_merge_with_target`] on a loaded repository.
+pub(super) fn trial_merge_in(
+  loaded: &LoadedWorkspaceRepo,
+  workspace_path: &str,
+  target_branch: &str,
+) -> Result<JjTargetMergeStatus, JjError> {
   let target_ref = format_revset_symbol(&resolve_local_target_branch_revision(
-    &loaded,
+    loaded,
     workspace_path,
     target_branch,
   )?);
-  let behind = evaluate_revset(&loaded, &format!("@..{target_ref}"))?
+  let behind = evaluate_revset(loaded, &format!("@..{target_ref}"))?
     .iter()
     .count();
   if behind == 0 {
     return Ok(JjTargetMergeStatus::default());
   }
 
-  let head = resolve_commit_by_revision(&loaded, "@")?;
-  let target = resolve_commit_by_revision(&loaded, &target_ref)?;
+  let head = resolve_commit_by_revision(loaded, "@")?;
+  let target = resolve_commit_by_revision(loaded, &target_ref)?;
   // Conflicts the stack already holds are reported elsewhere; count only new ones.
   let existing: HashSet<String> = collect_conflict_paths_from_tree(&head.tree())
     .into_iter()

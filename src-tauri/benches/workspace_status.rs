@@ -32,7 +32,30 @@ fn create_remote_workspace(
 }
 
 fn setup_workspace_status_ahead() -> (TestRepo, i64) {
+  setup_workspace_status_ahead_in(
+    TestRepo::with_remote().expect("failed to init test repo with remote"),
+  )
+}
+
+/// [`setup_workspace_status_ahead`] in a repo of 2,000 tracked files, so
+/// each working-copy snapshot walks them all.
+fn setup_workspace_status_ahead_2000_files() -> (TestRepo, i64) {
   let repo = TestRepo::with_remote().expect("failed to init test repo with remote");
+  for index in 0..2000 {
+    repo
+      .create_file(
+        &format!("src/module_{}/file_{index}.rs", index % 40),
+        &format!("pub const VALUE: usize = {index};\n"),
+      )
+      .expect("failed to write tracked file");
+  }
+  repo
+    .commit_file("bench.md", "bench\n", "track 2,000 files")
+    .expect("failed to commit tracked files");
+  setup_workspace_status_ahead_in(repo)
+}
+
+fn setup_workspace_status_ahead_in(repo: TestRepo) -> (TestRepo, i64) {
   let (workspace, workspace_path) = create_remote_workspace(&repo, "feat-status-ahead");
   let workspace_path_str = workspace_path
     .to_str()
@@ -195,10 +218,42 @@ fn bench_sync_status_ahead_remote(c: &mut Criterion) {
   group.finish();
 }
 
+/// Status reads of one workspace in a row, as the header reloads it: the
+/// first read snapshots the new file, the rest find nothing new.
+fn bench_workspace_status_warm(c: &mut Criterion) {
+  let mut group = c.benchmark_group("workspace_status_warm");
+  group.sample_size(20);
+  for (name, setup) in [
+    (
+      "ahead_remote",
+      setup_workspace_status_ahead as fn() -> (TestRepo, i64),
+    ),
+    (
+      "ahead_remote_2000_files",
+      setup_workspace_status_ahead_2000_files,
+    ),
+  ] {
+    let (repo, workspace_id) = setup();
+    treq_lib::core::workspace_status(&repo.repo_path, Some(workspace_id))
+      .expect("workspace_status failed");
+    group.bench_function(name, |b| {
+      b.iter(|| {
+        treq_lib::core::workspace_status(
+          std::hint::black_box(&repo.repo_path),
+          std::hint::black_box(Some(workspace_id)),
+        )
+        .expect("workspace_status failed")
+      });
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_workspace_status_ahead_remote,
   bench_workspace_status_behind_remote,
-  bench_sync_status_ahead_remote
+  bench_sync_status_ahead_remote,
+  bench_workspace_status_warm
 );
 criterion_main!(benches);

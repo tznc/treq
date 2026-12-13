@@ -593,6 +593,34 @@ impl WorkspaceRepo {
     commits_ahead_in(&self.loaded, &self.path, target_branch)
   }
 
+  /// `workspace_has_unresolved_conflicts`.
+  pub fn has_unresolved_conflicts(&self) -> Result<bool, JjError> {
+    // Same tree as `get_conflicted_files` reads, so this flag and its path list agree.
+    Ok(get_workspace_wc_commit(&self.loaded)?.is_some_and(|wc| wc.tree().has_conflict()))
+  }
+
+  /// `jj_trial_merge_with_target`.
+  pub fn trial_merge_with_target(
+    &self,
+    target_branch: &str,
+  ) -> Result<JjTargetMergeStatus, JjError> {
+    trial_merge_in(&self.loaded, &self.path, target_branch)
+  }
+
+  /// `jj_get_sync_status`.
+  pub fn sync_status(
+    &self,
+    branch_name: &str,
+    not_on_remote: bool,
+  ) -> Result<(usize, usize), JjError> {
+    sync_status_in(&self.loaded, branch_name, not_on_remote)
+  }
+
+  /// `jj_get_diverged_sync_counts`.
+  pub fn diverged_sync_counts(&self, branch_name: &str) -> Result<(usize, usize), JjError> {
+    diverged_sync_counts_in(&self.loaded, branch_name)
+  }
+
   /// Loads for a whole Changes reload: brings a stale working copy up to
   /// date, snapshots it, and reads its changed files and conflicts under one
   /// working-copy lock. Queries on the result see the snapshot.
@@ -655,6 +683,7 @@ impl WorkspaceRepo {
 
 /// What a Changes reload reads from the working copy, from
 /// [`WorkspaceRepo::load_working_copy`].
+#[derive(Default)]
 pub struct WorkingCopyChanges {
   /// As [`jj_get_changed_files`] lists them.
   pub files: Vec<JjFileChange>,
@@ -4771,22 +4800,7 @@ pub fn workspace_has_unresolved_conflicts(workspace_path: &str) -> Result<bool, 
   if !Path::new(workspace_path).exists() {
     return Ok(false);
   }
-  let loaded = load_workspace_repo(workspace_path)?;
-  let Some(wc_commit_id) = loaded
-    .repo
-    .view()
-    .get_wc_commit_id(loaded.workspace.workspace_name())
-    .cloned()
-  else {
-    return Ok(false);
-  };
-  let wc_commit = loaded
-    .repo
-    .store()
-    .get_commit(&wc_commit_id)
-    .map_err(|e| JjError::IoError(format!("Failed to load working-copy commit: {}", e)))?;
-  // Same tree as `get_conflicted_files` reads, so this flag and its path list agree.
-  Ok(wc_commit.tree().has_conflict())
+  WorkspaceRepo::load(workspace_path)?.has_unresolved_conflicts()
 }
 
 fn get_workspace_wc_commit(loaded: &LoadedWorkspaceRepo) -> Result<Option<Commit>, JjError> {
