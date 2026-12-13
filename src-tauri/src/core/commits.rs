@@ -173,6 +173,10 @@ fn stacked_working_copies(
   };
   let read = &read;
   let reads: Vec<_> = std::thread::scope(|scope| {
+    #[expect(
+      clippy::needless_collect,
+      reason = "every read starts before the first is joined"
+    )]
     let handles: Vec<_> = stacked
       .iter()
       .map(|workspace| scope.spawn(move || read(workspace)))
