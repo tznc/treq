@@ -1,4 +1,9 @@
-#![expect(clippy::expect_used, reason = "test code")]
+#![expect(
+  clippy::unwrap_used,
+  clippy::let_underscore_must_use,
+  clippy::expect_used,
+  reason = "test code"
+)]
 //! The New workspaces dialog plans its text on every keystroke: 20 lines,
 //! half branch names and half titles, some stacked.
 
