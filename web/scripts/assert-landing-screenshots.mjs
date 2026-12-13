@@ -20,11 +20,15 @@ const heroPath = path.join(__dirname, "..", "static", "img", "code.png");
 if (!fs.existsSync(heroPath)) {
   missing.push("../code.png");
 }
-// The demo video, recorded and rendered by `mise run demo`.
-for (const name of ["demo.mp4", "demo-poster.jpg"]) {
-  if (!fs.existsSync(path.join(__dirname, "..", "static", "video", name))) {
-    missing.push(`../../video/${name}`);
-  }
+// The demo video, recorded and rendered by `mise run demo`. A PR preview
+// stages main's latest artifact, which predates the video until it lands.
+const video = ["demo.mp4", "demo-poster.jpg"]
+  .filter((name) => !fs.existsSync(path.join(__dirname, "..", "static", "video", name)))
+  .map((name) => `../../video/${name}`);
+if (video.length > 0 && process.env.GITHUB_EVENT_NAME === "pull_request") {
+  console.warn(`No demo video in main's landing artifact yet: ${video.join(", ")}`);
+} else {
+  missing.push(...video);
 }
 
 if (missing.length > 0) {
