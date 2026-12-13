@@ -227,6 +227,35 @@ fn terminal_draws_output_and_types_into_the_pty(cx: &mut TestAppContext) {
   );
 }
 
+/// Cmd+click (Ctrl+click off macOS) opens a URL in the output; a plain
+/// click selects as before.
+#[gpui::test]
+fn cmd_click_opens_a_url_in_the_output(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  host.output(&agent_pty(), "https://example.com/docs see");
+  h.cx.run_until_parked();
+  let terminal = h
+    .rendered()
+    .get_all_by_role(gpui_testing_library::by::role(gpui::Role::Terminal))
+    .pop()
+    .expect("a terminal");
+  let at = terminal.bounds().origin + gpui::point(gpui::px(4.), gpui::px(14.));
+  let opens = |host: &FakeHost| -> Vec<String> {
+    host
+      .calls()
+      .into_iter()
+      .filter(|c| c.starts_with("open "))
+      .collect()
+  };
+  h.cx.simulate_click(at, Modifiers::none());
+  h.cx.run_until_parked();
+  assert!(opens(&host).is_empty(), "a plain click opens nothing");
+  h.cx.simulate_click(at, Modifiers::secondary_key());
+  h.cx.run_until_parked();
+  assert_eq!(opens(&host), ["open https://example.com/docs"]);
+}
+
 /// Claude Code and the shell both read `\` then Enter as a new line.
 #[gpui::test]
 fn shift_enter_sends_a_backslash_and_enter(cx: &mut TestAppContext) {
