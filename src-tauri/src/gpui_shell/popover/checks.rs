@@ -449,10 +449,16 @@ impl Popover {
               .child(format!("GitHub checks · {}/{}", ci.passed, ci.total))
               .test_support(),
           )
-          .children(fix_prompt(ci).map(|prompt| {
+          .child({
+            let prompt = fix_prompt(ci);
             ui::IconButton::new("checks-fix", theme::ICON_SEND, "Fix failing checks", &p)
-              .on_click(cx.listener(move |this, _, _, cx| this.fix_checks(prompt.clone(), cx)))
-          })),
+              .disabled(prompt.is_none())
+              .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(prompt) = &prompt {
+                  this.fix_checks(prompt.clone(), cx);
+                }
+              }))
+          }),
       )
       .child(
         div()

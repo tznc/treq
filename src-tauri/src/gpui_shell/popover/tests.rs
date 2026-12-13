@@ -708,13 +708,19 @@ fn checks_send_failing_pull_request_checks_to_an_agent(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn checks_offer_no_fix_while_none_fail(cx: &mut TestAppContext) {
+fn checks_disable_fix_while_none_fail(cx: &mut TestAppContext) {
   let mut input = checks_input();
   let mut ci = failing_ci();
   ci.checks.retain(|c| c.bucket == "pass");
   input.ci = Some(ci);
   let mut h = Harness::new(cx, checks(input), FakeHost::default());
-  assert!(!h.shows(gpui::Role::Button, "Fix failing checks"));
+  let screen = h.rendered();
+  let fix = screen
+    .get_by_role(gpui_testing_library::by::role(gpui::Role::Button).name("Fix failing checks"));
+  screen.user().click(&fix);
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty(), "{:?}", h.sent());
+  assert!(!h.closed.get(), "the popover stays open");
 }
 
 #[gpui::test]
