@@ -215,6 +215,9 @@ pub struct ChangesView {
   pub(super) move_aware: bool,
   /// The file whose "Split into N files" list is open.
   pub(super) split_open: Option<String>,
+  /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
+  /// first line).
+  pub(super) opened_moves: HashSet<(String, usize, usize)>,
   /// The line history of the picked lines, with the move-aware diff.
   history: Option<history_panel::HistoryPanel>,
   pub(super) changeset_expanded: bool,
@@ -331,6 +334,7 @@ impl ChangesView {
       hide_generated: false,
       move_aware: false,
       split_open: None,
+      opened_moves: HashSet::new(),
       history: None,
       changeset_expanded: false,
       viewed: HashMap::new(),
@@ -2252,6 +2256,7 @@ impl ChangesView {
       .border_color(p.border)
       .bg(p.sidebar)
       .child(list)
+      .children(self.review_summary(p))
       .child(handle)
       .on_drag_move(
         cx.listener(|this, event: &gpui::DragMoveEvent<SideResize>, _, cx| {
@@ -3010,18 +3015,21 @@ impl ChangesView {
         .moves
         .as_ref()
         .is_some_and(|m| m.fate(&file.path, true).is_some());
+    // With move-aware counts, the counts say what the status letter would.
     let letter = div()
       .flex_none()
       .flex()
       .items_center()
       .gap_2()
-      .children(counts)
-      .child(self.status_letter(
-        format!("{list:?}-{}", file.path),
-        &file.status,
-        status_color,
-        cx,
-      ));
+      .when(!self.move_aware, |this| {
+        this.child(self.status_letter(
+          format!("{list:?}-{}", file.path),
+          &file.status,
+          status_color,
+          cx,
+        ))
+      })
+      .children(counts);
     let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
@@ -3779,7 +3787,10 @@ impl ChangesView {
       ),
     );
     let deleted = status == "D";
-    if !deleted && (additions > 0 || deletions > 0) {
+    let move_counts = self.header_counts(path, p);
+    let moves_counted = move_counts.is_some();
+    right = right.children(move_counts);
+    if !moves_counted && !deleted && (additions > 0 || deletions > 0) {
       right = right.child(
         div()
           .flex()

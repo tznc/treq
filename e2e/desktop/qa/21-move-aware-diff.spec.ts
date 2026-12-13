@@ -180,17 +180,16 @@ test("move-aware diff: moves, merges and splits", async ({ page }) => {
   // branch added reads against trunk, where it never existed.
   await workingCopyOnly(page);
   await settle(page, 2500);
-  await reveal(page, "labels.ts", "Whole file merged into packages/api/src/filters.ts lines 17 to 24");
+  await reveal(page, "labels.ts", "9 lines merged into packages/api/src/filters.ts lines 17 to 24");
   await capture(page, {
     name: "21-move-aware-02-merge-and-split",
     title: "Deleted files say where their lines went",
     expectations: [
-      "labels.ts's header shows 'Deleted' and a purple 'Merged' label right of the copy button, and the card reads 'whole file · 9 lines merged into packages/api/src/filters.ts:17–24'",
+      "labels.ts's header has one badge, 'Deleted', right of the copy button, and the card reads '9 lines merged into packages/api/src/filters.ts:17–24' after a merge icon, with a muted '94% alike'",
       "monitor.ts's header shows 'Deleted' and a purple 'Split into 3 files' label with a chevron, right of the copy button",
-      "In the changes list, labels.ts and monitor.ts are struck through with a purple arrow and their moved-out line count",
+      "The changes list has no A/M/D letters: each row shows counts (purple →N, amber ±N, green +N, red −N); labels.ts and monitor.ts are struck through",
     ],
   });
-  await expect(page.getByLabel("packages/api/src/labels.ts was merged")).toBeVisible();
   await page.getByRole("button", { name: "Split into 3 files" }).click();
   await settle(page, 600);
   await expect(page.getByRole("dialog", { name: "Split into 3 files" })).toBeVisible();
@@ -210,7 +209,7 @@ test("move-aware diff: moves, merges and splits", async ({ page }) => {
     title: "Picking a file scrolls to it",
     expectations: [
       "The popover is closed",
-      "monitor/poll.ts's card is at the top, its lines dimmed with L-numbers from monitor.ts in the left column",
+      "monitor/poll.ts's card is at the top, its 6 lines shown as one closed row '6 lines moved unchanged from packages/api/src/monitor.ts:10–15'",
     ],
   });
 });
@@ -225,7 +224,8 @@ test("move-aware diff: a moved function", async ({ page }) => {
     name: "21-move-aware-05-moved-to",
     title: "The source of a move collapses to one row",
     expectations: [
-      "rules.ts shows one purple row '8 lines moved to packages/api/src/filters.ts:9–16' with an edited badge, instead of eight red lines",
+      "rules.ts shows one purple row 'lines 4–11 · function matchRule moved to packages/api/src/filters.ts:9–16' instead of eight red lines",
+      "The destination range is an underlined link, '94% alike' is muted text, and there is no edited badge",
     ],
   });
   await page.getByRole("button", { name: "8 lines moved to packages/api/src/filters.ts lines 9 to 16" }).click();

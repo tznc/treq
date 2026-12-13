@@ -52,11 +52,46 @@ pub struct Departure {
 pub struct Breakdown {
   /// Removed lines that went to another file.
   pub moved_out: usize,
+  /// Lines that came from elsewhere unchanged.
+  pub moved_in: usize,
   /// Lines that came from elsewhere and changed on the way.
   pub edited: usize,
   /// Added and removed lines that came from and went nowhere else.
   pub added: usize,
   pub removed: usize,
+}
+
+/// What a review reads across files, against a plain diff.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Review {
+  /// Lines left to read: new, gone, or changed on the way.
+  pub reviewed: usize,
+  /// Every changed line, as a plain diff shows them.
+  pub plain: usize,
+  /// Lines that moved unchanged, and the originals they left.
+  pub moved_in: usize,
+  pub moved_out: usize,
+}
+
+impl Review {
+  pub fn of(files: impl IntoIterator<Item = Breakdown>) -> Review {
+    let mut r = Review::default();
+    for b in files {
+      r.reviewed += b.added + b.removed + b.edited;
+      r.plain += b.added + b.removed + b.edited + b.moved_in + b.moved_out;
+      r.moved_in += b.moved_in;
+      r.moved_out += b.moved_out;
+    }
+    r
+  }
+
+  /// How many fewer lines there are to read, in percent, rounded down.
+  pub fn fewer_percent(&self) -> usize {
+    if self.plain == 0 {
+      return 0;
+    }
+    (self.plain - self.reviewed) * 100 / self.plain
+  }
 }
 
 /// What became of a file whose lines went elsewhere.
@@ -68,6 +103,23 @@ pub enum Fate {
   Merged,
   /// Its lines went to this many files.
   Split(usize),
+}
+
+/// The declaration `line` starts, as "fn matches" or "class Rule": what a
+/// run of moved lines is called, when it starts one.
+pub fn symbol_of(line: &str) -> Option<String> {
+  const KEYWORDS: [&str; 6] = ["fn", "function", "def", "class", "struct", "impl"];
+  const MODIFIERS: [&str; 6] = ["pub", "export", "async", "default", "static", "pub(crate)"];
+  let mut words = line
+    .split_whitespace()
+    .skip_while(|w| MODIFIERS.contains(w));
+  let keyword = words.next().filter(|w| KEYWORDS.contains(w))?;
+  let name: String = words
+    .next()?
+    .chars()
+    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+    .collect();
+  (!name.is_empty()).then(|| format!("{keyword} {name}"))
 }
 
 /// Where a hunk line sits: (path, hunk index, line index).
@@ -234,6 +286,7 @@ impl Moves {
     }
     Breakdown {
       moved_out,
+      moved_in: arrived - edited,
       edited,
       added: added.saturating_sub(arrived),
       removed: removed.saturating_sub(moved_out),
@@ -268,6 +321,30 @@ impl Moves {
     }
     sources.sort();
     sources
+  }
+
+  /// Blocks of hunk `h` of `path` (of `len` lines) that arrived from one
+  /// file without a change, as (first line, how many): at least two lines,
+  /// none of them edited on the way.
+  pub fn unchanged_runs(&self, path: &str, h: usize, len: usize) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut l = 0;
+    while l < len {
+      let Some(first) = self.arrival(path, h, l) else {
+        l += 1;
+        continue;
+      };
+      let start = l;
+      let mut edited = false;
+      while let Some(a) = self.arrival(path, h, l).filter(|a| a.from == first.from) {
+        edited |= a.was.is_some();
+        l += 1;
+      }
+      if !edited && l - start >= 2 {
+        runs.push((start, l - start));
+      }
+    }
+    runs
   }
 
   /// Every run of `path`'s removed lines that went elsewhere.
@@ -391,11 +468,66 @@ mod tests {
     assert_eq!(
       moves.breakdown("lexer.rs", (8, 0)),
       Breakdown {
+        moved_in: 6,
         edited: 1,
         added: 1,
         ..none
       }
     );
+  }
+
+  #[test]
+  fn symbol_names_the_declaration_a_line_starts() {
+    assert_eq!(
+      symbol_of("fn matches(pr: &Pr) -> bool {").as_deref(),
+      Some("fn matches")
+    );
+    assert_eq!(
+      symbol_of("export function matchRule(rule: Rule) {").as_deref(),
+      Some("function matchRule")
+    );
+    assert_eq!(
+      symbol_of("  pub async fn run() {").as_deref(),
+      Some("fn run")
+    );
+    assert_eq!(symbol_of("def parse(x):").as_deref(), Some("def parse"));
+    assert_eq!(symbol_of("class Rule {").as_deref(), Some("class Rule"));
+    assert_eq!(symbol_of("let x = 1;"), None);
+    assert_eq!(symbol_of("// fn not_code()"), None);
+  }
+
+  #[test]
+  fn review_counts_only_lines_left_to_read() {
+    let none = Breakdown::default();
+    let files = [
+      Breakdown {
+        moved_out: 7,
+        ..none
+      },
+      Breakdown {
+        moved_in: 6,
+        edited: 1,
+        added: 1,
+        ..none
+      },
+      Breakdown {
+        added: 3,
+        removed: 2,
+        ..none
+      },
+    ];
+    let review = Review::of(files.iter().copied());
+    assert_eq!(
+      review,
+      Review {
+        reviewed: 7,
+        plain: 20,
+        moved_in: 6,
+        moved_out: 7
+      }
+    );
+    assert_eq!(review.fewer_percent(), 65);
+    assert_eq!(Review::default().fewer_percent(), 0);
   }
 
   #[test]
@@ -417,6 +549,26 @@ mod tests {
     ]);
     assert_eq!(moves.fate("labels.rs", true), Some(Fate::Merged));
     assert_eq!(moves.fate("filters.rs", false), None);
+  }
+
+  #[test]
+  fn unchanged_runs_are_blocks_that_moved_without_a_change() {
+    let removed = [hunk("@@ -10,7 +9,0 @@", '-', PARSE)];
+    let added = [hunk("@@ -0,0 +3,7 @@", '+', PARSE)];
+    let moves = Moves::read(&[
+      DiffFile {
+        path: "lib.rs",
+        status: "M",
+        hunks: &removed,
+      },
+      DiffFile {
+        path: "parse.rs",
+        status: "A",
+        hunks: &added,
+      },
+    ]);
+    assert_eq!(moves.unchanged_runs("parse.rs", 0, 7), [(0, 7)]);
+    assert!(moves.unchanged_runs("lib.rs", 0, 7).is_empty());
   }
 
   #[test]
@@ -466,6 +618,8 @@ mod tests {
     );
     assert_eq!(moves.arrival("parse.rs", 0, 1).expect("arrived").was, None);
     assert_eq!(moves.moved_in("parse.rs"), [("lib.rs", 10)]);
+    // The first line changed on the way, so the block stays open.
+    assert!(moves.unchanged_runs("parse.rs", 0, 7).is_empty());
     assert!(moves.moved_in("lib.rs").is_empty());
   }
 

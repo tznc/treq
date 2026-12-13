@@ -6,7 +6,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::gpui_shell::screen::changes_data::line_counts;
-use crate::gpui_shell::screen::changes_moves::{Departure, Fate, How};
+use crate::gpui_shell::screen::changes_moves::{Departure, Fate, How, Review};
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
 
 impl ChangesView {
@@ -104,8 +104,8 @@ impl ChangesView {
     out
   }
 
-  /// What became of card `c`'s file, for its header: "Moved" or "Merged"
-  /// for a deleted file, or "Split into N files" with its popover.
+  /// "Split into N files", with its popover, for the header of a file whose
+  /// lines went to several others.
   pub(super) fn fate_label(
     &self,
     c: usize,
@@ -114,22 +114,11 @@ impl ChangesView {
   ) -> Option<gpui::AnyElement> {
     let card = &self.diff.cards[c];
     let path = card.path.clone();
-    let fate = self.diff.moves.as_ref()?.fate(&path, card.status == "D")?;
-    let word = match fate {
-      Fate::Split(_) => return self.split_label(c, p, cx),
-      Fate::Moved => "Moved",
-      Fate::Merged => "Merged",
-    };
-    Some(
-      div()
-        .selector(SharedString::from(format!("fate-{path}")))
-        .role(gpui::Role::Label)
-        .aria_label(format!("{path} was {}", word.to_lowercase()))
-        .flex_none()
-        .child(ui::Badge::new(word, p).tone(ui::Tone::GitMerged))
-        .test_support()
-        .into_any_element(),
-    )
+    // One badge per header: "Deleted" says the rest; a split keeps its list.
+    match self.diff.moves.as_ref()?.fate(&path, card.status == "D")? {
+      Fate::Split(_) => self.split_label(c, p, cx),
+      Fate::Moved | Fate::Merged => None,
+    }
   }
 
   /// The changes list's counts for `path`: lines moved out (purple, with
@@ -139,9 +128,6 @@ impl ChangesView {
     let moves = self.diff.moves.as_ref()?;
     let d = self.shown_hunks(path)?;
     let b = moves.breakdown(path, line_counts(&d.hunks));
-    if b.moved_out == 0 && b.edited == 0 {
-      return None;
-    }
     let count = |n: usize, sign: &str, color: Hsla, label: String| {
       (n > 0).then(|| {
         div()
@@ -193,6 +179,129 @@ impl ChangesView {
           ui::Tone::Danger.text(p),
           format!("{} removed from {path}", b.removed),
         ))
+        .into_any_element(),
+    )
+  }
+
+  /// Card `c`'s header counts by what happened to each line: "+1 · ±1 ·
+  /// 8 merged in" for a destination, "→9" for a source.
+  pub(super) fn header_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.as_ref()?;
+    let d = self.shown_hunks(path)?;
+    let b = moves.breakdown(path, line_counts(&d.hunks));
+    let came = if moves.merged_in(path).is_empty() {
+      "moved in"
+    } else {
+      "merged in"
+    };
+    let parts: Vec<(String, Hsla)> = [
+      (
+        b.added,
+        format!("+{}", b.added),
+        ui::Tone::DiffAdded.text(p),
+      ),
+      (b.edited, format!("\u{b1}{}", b.edited), p.warning),
+      (b.moved_in, format!("{} {came}", b.moved_in), p.pr_merged),
+      (
+        b.removed,
+        format!("\u{2212}{}", b.removed),
+        ui::Tone::Danger.text(p),
+      ),
+      (b.moved_out, format!("\u{2192}{}", b.moved_out), p.pr_merged),
+    ]
+    .into_iter()
+    .filter(|(n, _, _)| *n > 0)
+    .map(|(_, text, color)| (text, color))
+    .collect();
+    if parts.is_empty() {
+      return None;
+    }
+    let label = format!(
+      "{path}: {}",
+      parts
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+    );
+    let mut row = div()
+      .selector(SharedString::from(format!("header-counts-{path}")))
+      .role(gpui::Role::Label)
+      .aria_label(label)
+      .flex()
+      .items_center()
+      .gap_1()
+      .map(ui::mono);
+    for (i, (text, color)) in parts.into_iter().enumerate() {
+      if i > 0 {
+        row = row.child(div().text_color(p.muted_foreground).child("\u{b7}"));
+      }
+      row = row.child(div().text_color(color).child(text));
+    }
+    Some(row.test_support().into_any_element())
+  }
+
+  /// The changes list's footer: how many lines are left to read against a
+  /// plain diff, and how many fewer that is.
+  pub(super) fn review_summary(&self, p: &Palette) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.as_ref()?;
+    let review = Review::of(self.files().iter().filter_map(|f| {
+      let d = self.shown_hunks(&f.path)?;
+      Some(moves.breakdown(&f.path, line_counts(&d.hunks)))
+    }));
+    if review.moved_in + review.moved_out == 0 {
+      return None;
+    }
+    let lines = |n: usize| if n == 1 { "line" } else { "lines" };
+    let label = format!(
+      "Reviewing {} {} instead of {}, {}% fewer",
+      review.reviewed,
+      lines(review.reviewed),
+      review.plain,
+      review.fewer_percent()
+    );
+    Some(
+      div()
+        .selector("review-summary")
+        .role(gpui::Role::Label)
+        .aria_label(label)
+        .m_3()
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .rounded(zpx(8.))
+        .border_1()
+        .border_color(p.pr_merged.opacity(0.35))
+        .bg(p.pr_merged.opacity(0.08))
+        .child(
+          div()
+            .flex()
+            .items_baseline()
+            .gap_2()
+            .child(
+              ui::text(div(), ui::TextSize::Lg)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.pr_merged)
+                .child(format!("{}% fewer", review.fewer_percent())),
+            )
+            .child(
+              div()
+                .text_color(p.muted_foreground)
+                .child("lines to review"),
+            ),
+        )
+        .child(ui::text(div(), ui::TextSize::Sm).child(format!(
+          "{} {} instead of {}: {} moved {} and the {} {} they replaced are collapsed.",
+          review.reviewed,
+          lines(review.reviewed),
+          review.plain,
+          review.moved_in,
+          lines(review.moved_in),
+          review.moved_out,
+          lines(review.moved_out),
+        )))
+        .test_support()
         .into_any_element(),
     )
   }
@@ -321,10 +430,9 @@ fn whole_file_note(
 ) -> gpui::AnyElement {
   let start = gone.iter().map(|d| d.start).min().unwrap_or(first.start);
   let end = gone.iter().map(|d| d.end).max().unwrap_or(first.end);
-  let edited: usize = gone.iter().map(|d| d.edited).sum();
-  let (verb, color) = match first.how {
-    How::Merged => ("merged into", p.pr_merged),
-    How::Moved => ("moved to", p.pr_merged),
+  let (verb, icon, color) = match first.how {
+    How::Merged => ("merged into", theme::ICON_MERGE, p.pr_merged),
+    How::Moved => ("moved to", theme::ICON_ARROW_RIGHT, p.pr_merged),
   };
   let to = first.to.clone();
   let alike = first.similarity;
@@ -333,7 +441,9 @@ fn whole_file_note(
   div()
     .selector(SharedString::from(format!("whole-file-{path}")))
     .role(gpui::Role::Button)
-    .aria_label(format!("Whole file {verb} {to} lines {start} to {end}"))
+    .aria_label(format!(
+      "{lines} {line_word} {verb} {to} lines {start} to {end}"
+    ))
     .flex()
     .flex_wrap()
     .items_center()
@@ -346,17 +456,15 @@ fn whole_file_note(
     .cursor_pointer()
     .hover(move |s| s.bg(color.opacity(0.16)))
     .on_click(cx.listener(move |view, _, _, cx| view.go_to_new_line(&to, start, cx)))
-    .child(
-      div()
-        .map(ui::mono)
-        .child(format!("whole file \u{b7} {lines} {line_word}")),
-    )
+    .child(ui::icon(icon, 14., color))
+    .child(div().map(ui::mono).child(format!("{lines} {line_word}")))
     .child(div().text_color(p.muted_foreground).child(verb))
     .child(div().map(ui::mono).text_color(color).child(place))
-    .when(edited > 0, |this| {
-      this.child(ui::Badge::new(format!("{edited} edited"), p).tone(Tone::Warning))
-    })
-    .child(ui::Badge::new(format!("{:.0}% alike", alike * 100.), p))
+    .child(
+      div()
+        .text_color(p.muted_foreground)
+        .child(format!("{:.0}% alike", alike * 100.)),
+    )
     .test_support()
     .into_any_element()
 }

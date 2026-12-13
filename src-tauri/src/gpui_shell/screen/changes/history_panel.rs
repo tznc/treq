@@ -90,6 +90,7 @@ impl ChangesView {
     let panel = self.history.as_ref()?;
     let p = theme::palette(self.dark);
     let (path, start, end) = &panel.picked;
+    let count = end - start + 1;
     let range = if start == end {
       format!("{path}:{start}")
     } else {
@@ -110,38 +111,61 @@ impl ChangesView {
         .into_any_element(),
       Some(Ok(h)) => self.history_steps(h, panel, &p, cx),
     };
+    let muted = p.muted_foreground;
+    let close = div()
+      .selector("history-close")
+      .role(gpui::Role::Button)
+      .aria_label("Close block history")
+      .p_1()
+      .rounded(zpx(4.))
+      .cursor_pointer()
+      .hover(move |s| s.bg(p.hover()))
+      .on_click(cx.listener(|view, _, _, cx| {
+        view.review.selection = None;
+        view.history = None;
+        cx.notify();
+      }))
+      .child(ui::icon(theme::ICON_X, 14., muted))
+      .test_support();
+    let lines = if count == 1 { "line" } else { "lines" };
     Some(
       div()
         .selector("line-history")
         .role(gpui::Role::Region)
-        .aria_label("Line history")
+        .aria_label("Block history")
         .w(zpx(WIDTH))
         .flex_none()
         .h_full()
         .flex()
         .flex_col()
-        .gap_3()
-        .p_3()
+        .gap_4()
+        .p_4()
         .border_l_1()
         .border_color(p.border)
-        .bg(p.background)
+        .bg(p.sidebar)
         .child(
           div()
             .flex()
-            .items_center()
-            .gap_2()
+            .flex_col()
+            .gap_1()
             .child(
               div()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Line history"),
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                  div()
+                    .flex_1()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(format!("Block history \u{b7} {count} {lines}")),
+                )
+                .child(close),
             )
             .child(
               div()
-                .flex_1()
-                .min_w_0()
                 .truncate()
                 .map(ui::mono)
-                .text_color(p.muted_foreground)
+                .text_color(muted)
                 .child(range),
             ),
         )
@@ -161,187 +185,230 @@ impl ChangesView {
     let n = h.entries.len();
     let step = panel.step.min(n - 1);
     let entry = &h.entries[step];
+    let previous = step.checked_sub(1).map(|i| &h.entries[i]);
     let older: Option<&Place> = if panel.against_base {
       h.before.as_ref()
     } else {
-      step
-        .checked_sub(1)
-        .map(|i| &h.entries[i].place)
-        .or(h.before.as_ref())
+      previous.map(|e| &e.place).or(h.before.as_ref())
     };
-    let (label, tone) = change_label(&entry.change);
-    let stepper = div()
-      .flex()
-      .items_center()
-      .gap_2()
-      .child(
-        Button::new("history-prev", p)
-          .variant(Variant::Outline)
-          .size(Size::Sm)
-          .icon(theme::ICON_CHEVRON_LEFT, 12.)
-          .aria_label("Previous step")
-          .disabled(step == 0)
-          .on_click(cx.listener(|view, _, _, cx| view.move_step(-1, cx))),
-      )
-      .child(
-        div()
-          .selector("history-step")
-          .role(gpui::Role::Status)
-          .aria_label(format!("Step {} of {n}", step + 1))
-          .flex_1()
-          .text_center()
-          .text_color(p.muted_foreground)
-          .child(format!("Step {} of {n}", step + 1)),
-      )
-      .child(
-        Button::new("history-next", p)
-          .variant(Variant::Outline)
-          .size(Size::Sm)
-          .icon(theme::ICON_CHEVRON_RIGHT, 12.)
-          .aria_label("Next step")
-          .disabled(step + 1 >= n)
-          .on_click(cx.listener(|view, _, _, cx| view.move_step(1, cx))),
+    let muted = p.muted_foreground;
+    let fg = p.foreground;
+    // One dot a step, coloured by what it did; "Before" for the code the
+    // stack started from.
+    let stop = |label: String, word: String, color: gpui::Hsla, current: bool| {
+      div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .child(
+          div()
+            .size(zpx(14.))
+            .flex_none()
+            .rounded_full()
+            .border_2()
+            .border_color(color)
+            .bg(if current { color } else { p.sidebar }),
+        )
+        .child(
+          ui::text(div(), ui::TextSize::Xs)
+            .text_color(if current { fg } else { muted })
+            .child(label),
+        )
+        .child(
+          ui::text(div(), ui::TextSize::Xs)
+            .text_color(color)
+            .child(word),
+        )
+    };
+    let mut stops: Vec<AnyElement> = Vec::new();
+    if h.before.is_some() {
+      stops.push(
+        stop(
+          "Before".into(),
+          "Written".into(),
+          ui::Tone::DiffAdded.color(p),
+          false,
+        )
+        .into_any_element(),
       );
-    let steps = div()
-      .flex()
-      .flex_col()
-      .gap_0p5()
-      .children(h.entries.iter().enumerate().map(|(i, e)| {
-        let current = i == step;
-        let (what, color) = change_label(&e.change);
-        let color = tone_color(color, p);
-        div()
+    }
+    for (i, e) in h.entries.iter().enumerate() {
+      let word = short_word(&e.change);
+      let color = tone_color(change_label(&e.change).1, p);
+      stops.push(
+        stop(format!("#{}", i + 1), capitalized(word), color, i == step)
           .selector(SharedString::from(format!("history-entry-{i}")))
           .role(gpui::Role::Button)
-          .aria_label(format!("{}: {what}", e.title))
-          .flex()
-          .items_center()
-          .gap_2()
-          .px_2()
-          .py_1()
-          .rounded(zpx(4.))
-          .when(current, |this| this.bg(p.selected()))
+          .aria_label(format!("Step {} of {n}: {}, {word}", i + 1, e.title))
           .cursor_pointer()
-          .hover(move |s| s.bg(p.hover()))
           .on_click(cx.listener(move |view, _, _, cx| {
             if let Some(panel) = view.history.as_mut() {
               panel.step = i;
               cx.notify();
             }
           }))
-          .child(div().size_2().flex_none().rounded_full().bg(color))
-          .child(div().flex_1().min_w_0().truncate().child(e.title.clone()))
-          .child(div().flex_none().text_color(color).child(what))
           .test_support()
-      }));
-    let compare = div()
+          .into_any_element(),
+      );
+    }
+    let timeline = div()
+      .selector("history-timeline")
+      .relative()
       .flex()
-      .items_center()
-      .gap_1()
+      .items_start()
+      // The line the dots sit on.
       .child(
         div()
-          .text_color(p.muted_foreground)
-          .mr_1()
-          .child("Compare with"),
+          .absolute()
+          .top(zpx(6.))
+          .left(zpx(24.))
+          .right(zpx(24.))
+          .h(zpx(2.))
+          .bg(p.border),
       )
-      .child(
-        Button::new("history-against-step", p)
-          .variant(Variant::Outline)
-          .size(Size::Sm)
-          .label("Previous step")
-          .aria_label("Compare with the previous step")
-          .pressed(!panel.against_base)
-          .on_click(cx.listener(|view, _, _, cx| view.compare_base(false, cx))),
-      )
-      .child(
-        Button::new("history-against-base", p)
-          .variant(Variant::Outline)
-          .size(Size::Sm)
-          .label("Before the stack")
-          .aria_label("Compare with the code before the stack")
-          .pressed(panel.against_base)
-          .on_click(cx.listener(|view, _, _, cx| view.compare_base(true, cx))),
-      );
-    let place = |pl: &Place| format!("{}:{}\u{2013}{}", pl.path, pl.start, pl.end);
+      .children(stops);
     let diff_rows = line_diff(
       older.map_or(&[][..], |o| o.lines.as_slice()),
       &entry.place.lines,
+    );
+    let edited = diff_rows.iter().any(|(s, _)| *s != ' ');
+    let (label, tone) = change_label(&entry.change);
+    let moved = matches!(
+      entry.change,
+      Change::MovedFrom(_) | Change::MergedFrom(_) | Change::JoinedFrom(_)
+    );
+    let label = if moved && edited && !panel.against_base {
+      format!("{label} \u{b7} edited")
+    } else {
+      label
+    };
+    let place = |pl: &Place| format!("{}:{}\u{2013}{}", pl.path, pl.start, pl.end);
+    let against = match (panel.against_base, previous) {
+      (false, Some(prev)) => format!("compared with #{step} {}", prev.title),
+      _ => "compared with the code before the stack".to_string(),
+    };
+    let heading = div()
+      .selector("history-step")
+      .role(gpui::Role::Status)
+      .aria_label(format!("Step {} of {n}", step + 1))
+      .flex()
+      .flex_col()
+      .gap_0p5()
+      .child(
+        div()
+          .flex()
+          .flex_wrap()
+          .items_baseline()
+          .gap_2()
+          .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(format!(
+            "#{} {}",
+            step + 1,
+            entry.title
+          )))
+          .child(div().text_color(tone_color(tone, p)).child(label)),
+      )
+      .child(
+        ui::text(div(), ui::TextSize::Sm)
+          .text_color(muted)
+          .child(format!("{} \u{b7} {against}", place(&entry.place))),
+      );
+    let segment =
+      |id: &'static str, text: &'static str, aria: &'static str, on: bool, base: bool| {
+        Button::new(id, p)
+          .variant(if on { Variant::Default } else { Variant::Ghost })
+          .size(Size::Sm)
+          .label(text)
+          .aria_label(aria)
+          .pressed(on)
+          .on_click(cx.listener(move |view, _, _, cx| view.compare_base(base, cx)))
+      };
+    let compare = div()
+      .flex()
+      .items_center()
+      .gap_2()
+      .child(div().text_color(muted).child("Compare with"))
+      .child(
+        div()
+          .flex()
+          .rounded(zpx(6.))
+          .border_1()
+          .border_color(p.border)
+          .overflow_hidden()
+          .child(segment(
+            "history-against-step",
+            "previous step",
+            "Compare with the previous step",
+            !panel.against_base,
+            false,
+          ))
+          .child(segment(
+            "history-against-base",
+            "before the stack",
+            "Compare with the code before the stack",
+            panel.against_base,
+            true,
+          )),
+      );
+    let rows = numbered(
+      older.map_or(entry.place.start, |o| o.start) as u32,
+      entry.place.start as u32,
+      diff_rows,
     );
     let diff = div()
       .selector("history-diff")
       .flex()
       .flex_col()
+      .py_1()
       .rounded(zpx(6.))
       .border_1()
       .border_color(p.border)
+      .bg(p.background)
       .overflow_hidden()
       .map(ui::mono)
-      .child(
-        div()
-          .px_2()
-          .py_1()
-          .bg(p.muted.opacity(0.6))
-          .text_color(p.muted_foreground)
-          .truncate()
-          .child(match older {
-            Some(o) if o.path != entry.place.path => {
-              format!("{} \u{2192} {}", place(o), place(&entry.place))
-            }
-            _ => place(&entry.place),
-          }),
-      )
-      .children(diff_rows.into_iter().map(|(sign, text)| {
-        let (bg, fg) = match sign {
-          '-' => (Some(ui::Tone::DiffRemoved.tint(p)), p.foreground),
-          '+' => (Some(ui::Tone::DiffAdded.tint(p)), p.foreground),
-          _ => (None, p.muted_foreground),
+      .children(rows.into_iter().map(|(number, sign, text)| {
+        let bg = match sign {
+          '-' => Some(ui::Tone::DiffRemoved.tint(p)),
+          '+' => Some(ui::Tone::DiffAdded.tint(p)),
+          _ => None,
         };
         div()
           .flex()
           .px_2()
           .when_some(bg, |this, bg| this.bg(bg))
-          .text_color(fg)
-          .child(div().w_4().flex_none().child(sign.to_string()))
+          .child(
+            div()
+              .w(zpx(28.))
+              .flex_none()
+              .text_color(muted)
+              .child(number.to_string()),
+          )
+          .child(
+            div()
+              .w_4()
+              .flex_none()
+              .text_color(muted)
+              .child(sign.to_string()),
+          )
           .child(div().whitespace_nowrap().child(text))
       }));
     div()
       .flex()
       .flex_col()
-      .gap_3()
+      .gap_4()
       .min_h_0()
-      .child(stepper)
-      .child(
-        div()
-          .flex()
-          .flex_col()
-          .gap_1()
-          .child(
-            div()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .truncate()
-              .child(entry.title.clone()),
-          )
-          .child(div().text_color(tone_color(tone, p)).child(label)),
-      )
+      .child(timeline)
+      .child(heading)
       .child(compare)
       .child(diff)
-      .child(steps)
+      .child(
+        ui::text(div(), ui::TextSize::Sm)
+          .text_color(muted)
+          .child(summary(h)),
+      )
       .into_any_element()
-  }
-
-  fn move_step(&mut self, by: isize, cx: &mut Context<Self>) {
-    if let Some(panel) = self.history.as_mut() {
-      let n = panel
-        .result
-        .as_ref()
-        .and_then(|r| r.as_ref().ok())
-        .map_or(0, |h| h.entries.len());
-      panel.step = panel
-        .step
-        .saturating_add_signed(by)
-        .min(n.saturating_sub(1));
-      cx.notify();
-    }
   }
 
   fn compare_base(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -365,6 +432,81 @@ fn change_label(change: &Change) -> (String, ui::Tone) {
     ),
     Change::Added => ("Added".into(), ui::Tone::DiffAdded),
   }
+}
+
+/// What a step did, in a word, for the timeline and the summary.
+fn short_word(change: &Change) -> &'static str {
+  match change {
+    Change::Unchanged => "unchanged",
+    Change::Edited => "edited",
+    Change::MovedFrom(_) => "moved",
+    Change::MergedFrom(_) => "merged",
+    Change::JoinedFrom(_) => "joined",
+    Change::Added => "added",
+  }
+}
+
+fn capitalized(word: &str) -> String {
+  let mut chars = word.chars();
+  chars
+    .next()
+    .map(|c| c.to_uppercase().chain(chars).collect())
+    .unwrap_or_default()
+}
+
+/// "Through the stack: written, moved, edited · edited in 1 commit": each
+/// step in a word, and how many commits changed the lines.
+pub(super) fn summary(h: &History) -> String {
+  let words: Vec<&str> = h
+    .before
+    .iter()
+    .map(|_| "written")
+    .chain(h.entries.iter().map(|e| short_word(&e.change)))
+    .collect();
+  let mut before = h.before.as_ref();
+  let mut edits = 0;
+  for e in &h.entries {
+    if let Some(old) = before {
+      if e.change != Change::Added && old.lines != e.place.lines {
+        edits += 1;
+      }
+    }
+    before = Some(&e.place);
+  }
+  let mut out = format!("Through the stack: {}", words.join(", "));
+  if edits > 0 {
+    let commits = if edits == 1 { "commit" } else { "commits" };
+    out.push_str(&format!(" \u{b7} edited in {edits} {commits}"));
+  }
+  out
+}
+
+/// Diff rows with their line numbers: the old one for a removed line, the
+/// new one for the rest.
+pub(super) fn numbered(
+  old_start: u32,
+  new_start: u32,
+  rows: Vec<(char, String)>,
+) -> Vec<(u32, char, String)> {
+  let (mut old, mut new) = (old_start, new_start);
+  rows
+    .into_iter()
+    .map(|(sign, text)| match sign {
+      '-' => {
+        old += 1;
+        (old - 1, sign, text)
+      }
+      '+' => {
+        new += 1;
+        (new - 1, sign, text)
+      }
+      _ => {
+        old += 1;
+        new += 1;
+        (new - 1, sign, text)
+      }
+    })
+    .collect()
 }
 
 fn tone_color(tone: ui::Tone, p: &Palette) -> gpui::Hsla {
@@ -414,6 +556,64 @@ mod tests {
     let diff = line_diff(&v(&["a", "b", "c"]), &v(&["a", "B", "c", "d"]));
     let signs: String = diff.iter().map(|(s, _)| *s).collect();
     assert_eq!(signs, " -+ +");
+  }
+
+  fn entry(change: Change, start: usize, lines: &[&str]) -> treq_hunk_trace::history::Entry {
+    treq_hunk_trace::history::Entry {
+      snapshot: 1,
+      title: "step".into(),
+      change,
+      place: Place {
+        path: "a.rs".into(),
+        start,
+        end: start + lines.len() - 1,
+        lines: v(lines),
+      },
+    }
+  }
+
+  #[test]
+  fn numbered_gives_each_row_its_line() {
+    let rows = numbered(10, 3, line_diff(&v(&["a", "b"]), &v(&["a", "c"])));
+    assert_eq!(
+      rows,
+      vec![
+        (3, ' ', "a".to_string()),
+        (11, '-', "b".to_string()),
+        (4, '+', "c".to_string())
+      ]
+    );
+  }
+
+  #[test]
+  fn summary_reads_the_steps_in_order() {
+    let base = Place {
+      path: "a.rs".into(),
+      start: 1,
+      end: 1,
+      lines: v(&["a"]),
+    };
+    let h = History {
+      before: Some(base),
+      entries: vec![
+        entry(Change::MovedFrom("b.rs".into()), 5, &["a"]),
+        entry(Change::Edited, 5, &["A"]),
+        entry(Change::Unchanged, 5, &["A"]),
+      ],
+    };
+    assert_eq!(
+      summary(&h),
+      "Through the stack: written, moved, edited, unchanged \u{b7} edited in 1 commit"
+    );
+  }
+
+  #[test]
+  fn summary_of_lines_the_stack_wrote_says_added() {
+    let h = History {
+      before: None,
+      entries: vec![entry(Change::Added, 1, &["a"])],
+    };
+    assert_eq!(summary(&h), "Through the stack: added");
   }
 
   #[test]
