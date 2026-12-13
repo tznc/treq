@@ -212,6 +212,8 @@ pub struct ChangesView {
   pub(super) hide_generated: bool,
   /// The `moveAwareDiff` preview, read with each snapshot.
   pub(super) move_aware: bool,
+  /// The file whose "Split into N files" list is open.
+  pub(super) split_open: Option<String>,
   /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
   /// first line).
   pub(super) opened_moves: HashSet<(String, usize, usize)>,
@@ -334,6 +336,7 @@ impl ChangesView {
       loaded_generated: HashSet::new(),
       hide_generated: false,
       move_aware: false,
+      split_open: None,
       opened_moves: HashSet::new(),
       changeset_expanded: false,
       viewed: HashMap::new(),
@@ -3424,6 +3427,8 @@ impl ChangesView {
     let (committed, shut, bare) = (card.committed, card.shut, card.body == Body::Bare);
     let note = card.note.clone();
     let counts = self.card_counts(c);
+    let mut labels: Vec<gpui::AnyElement> = self.fate_label(c, p, cx).into_iter().collect();
+    labels.extend(self.source_labels(c, p, cx));
     self.file_header(
       &path,
       &status,
@@ -3433,6 +3438,7 @@ impl ChangesView {
       bare,
       note.as_deref(),
       counts,
+      labels,
       p,
       cx,
     )
@@ -3452,6 +3458,7 @@ impl ChangesView {
     bare: bool,
     note: Option<&str>,
     (additions, deletions): (usize, usize),
+    labels: Vec<gpui::AnyElement>,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> impl IntoElement {
@@ -3563,6 +3570,7 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_1p5()
+          .overflow_hidden()
           .child(
             self
               .tips
@@ -3641,7 +3649,16 @@ impl ChangesView {
               .flex_none()
               .test_support()
               .child(badge("Moved", Tone::Primary))
-          })),
+          }))
+          .children((renamed && !moved).then(|| badge("Renamed", Tone::Primary)))
+          .children((status == "D").then(|| {
+            div()
+              .selector("deleted-file-badge")
+              .flex_none()
+              .child(badge("Deleted", Tone::Danger))
+          }))
+          .children(super::changes_data::is_binary(path).then(|| badge("Binary", Tone::Neutral)))
+          .children(labels),
       );
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
@@ -3717,21 +3734,11 @@ impl ChangesView {
         cx,
       ),
     );
-    if renamed && !moved {
-      right = right.child(badge("Renamed", Tone::Primary));
-    }
     let deleted = status == "D";
-    if deleted {
-      right = right.child(
-        div()
-          .selector("deleted-file-badge")
-          .child(badge("Deleted", Tone::Danger)),
-      );
-    }
-    if super::changes_data::is_binary(path) {
-      right = right.child(badge("Binary", Tone::Neutral));
-    }
-    if !deleted && (additions > 0 || deletions > 0) {
+    let move_counts = self.header_counts(path, p);
+    let moves_counted = move_counts.is_some();
+    right = right.children(move_counts);
+    if !moves_counted && !deleted && (additions > 0 || deletions > 0) {
       right = right.child(
         div()
           .flex()

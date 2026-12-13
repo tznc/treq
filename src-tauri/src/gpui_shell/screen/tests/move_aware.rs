@@ -178,6 +178,11 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
     gpui::Role::Button,
     "5 lines merged into filters.rs lines 21 to 25"
   ));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "labels.rs merged in at line 21"
+  ));
   click(
     &mut h,
     gpui::Role::Button,
@@ -207,6 +212,25 @@ fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
 }
 
 #[gpui::test]
+fn names_where_moved_lines_came_from_in_the_header(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Moved in from github.rs line 10"
+  ));
+}
+
+#[gpui::test]
+fn labels_what_became_of_each_file(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  // One badge per header: "Deleted" says enough.
+  assert!(!shows(&mut h, gpui::Role::Label, "labels.rs was merged"));
+  assert!(shows(&mut h, gpui::Role::Label, "filters.rs: 5 merged in"));
+  assert!(shows(&mut h, gpui::Role::Label, "labels.rs: \u{2192}5"));
+}
+
+#[gpui::test]
 fn collapses_a_block_that_moved_unchanged_into_one_row(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
   let row = "4 lines moved unchanged from all.rs lines 1 to 4";
@@ -224,4 +248,23 @@ fn open_moved_block(h: &mut Harness) {
     "4 lines moved unchanged from github.rs lines 10 to 13",
     false,
   );
+}
+
+#[gpui::test]
+fn lists_the_files_of_a_split_in_a_popover(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  assert!(!shows(&mut h, gpui::Role::Button, "Go to a.rs"));
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Split into 3 files")));
+  h.cx.run_until_parked();
+  assert!(shows(&mut h, gpui::Role::Dialog, "Split into 3 files"));
+  for file in ["a.rs", "b.rs", "c.rs"] {
+    assert!(
+      shows(&mut h, gpui::Role::Button, &format!("Go to {file}")),
+      "{file}"
+    );
+  }
 }
