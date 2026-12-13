@@ -9,11 +9,13 @@ type Props = {
   size?: number;
   delay?: number;
   align?: "left" | "center";
+  /** Keeps the muted words on the title's line. */
+  inline?: boolean;
   style?: CSSProperties;
 };
 
 /** Kinetic headline: each word springs up out of a blur, staggered. */
-export function Headline({ eyebrow, title, mute, size = 84, delay = 0, align = "left", style }: Props) {
+export function Headline({ eyebrow, title, mute, size = 84, delay = 0, align = "left", inline = false, style }: Props) {
   const words = [
     ...title.split(" ").map((text) => ({ text, mute: false })),
     ...(mute ? mute.split(" ").map((text) => ({ text, mute: true })) : []),
@@ -29,12 +31,12 @@ export function Headline({ eyebrow, title, mute, size = 84, delay = 0, align = "
           lineHeight: 1.04,
           letterSpacing: "-0.04em",
           color: C.fg,
-          marginTop: eyebrow ? 20 : 0,
+          marginTop: eyebrow ? (inline ? 10 : 20) : 0,
         }}
       >
         {words.map((word, i) => (
           <span key={i}>
-            {i === breakAt ? <br /> : null}
+            {i === breakAt && !inline ? <br /> : null}
             <Word text={word.text} mute={word.mute} delay={delay + 4 + i * 2} />{" "}
           </span>
         ))}
