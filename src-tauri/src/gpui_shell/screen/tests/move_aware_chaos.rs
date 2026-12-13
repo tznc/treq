@@ -205,7 +205,8 @@ fn check(h: &mut Harness, host: &FakeHost, log: &[String]) {
         "open ",
         "launch ",
         "notify ",
-        "viewed",
+        "mark viewed",
+        "unmark viewed",
         "set setting",
       ]
       .iter()
@@ -234,4 +235,81 @@ fn the_move_aware_diff_survives_chaos() {
       }
     },
   );
+}
+
+/// Found by chaos: with the block history open at 150%, the header's
+/// "moved in from" label ran under the Viewed checkbox, so clicking it
+/// marked the file viewed.
+#[gpui::test]
+fn header_labels_stay_clear_of_the_header_controls(cx: &mut gpui::TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, host(), changes_route());
+  // Picking a line docks the block history, which narrows the diff.
+  {
+    let screen = h.rendered();
+    let line = screen.get_by_role(
+      by::role(gpui::Role::Button).name("Line 3 of filters.rs, moved from github.rs line 10"),
+    );
+    screen.user().click(&line);
+  }
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_role(by::role(gpui::Role::Region).name("Block history"))
+    .is_some());
+  for zoom in [100u16, 150, 200] {
+    h.cx.update(|window, _| {
+      window.set_rem_size(gpui::px(
+        crate::gpui_shell::ui::BASE_REM * zoom as f32 / 100.,
+      ));
+      window.refresh();
+    });
+    h.cx.run_until_parked();
+    h.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let mut checked = 0;
+    for _ in 0..30 {
+      for (path, from) in [("poll.rs", "monitor.rs"), ("filters.rs", "github.rs")] {
+        let (Some(label), Some(viewed)) = (
+          h.cx.debug_bounds(leak(format!("moved-in-{path}-{from}"))),
+          h.cx.debug_bounds(leak(format!("viewed-{path}"))),
+        ) else {
+          continue;
+        };
+        checked += 1;
+        let right = h
+          .cx
+          .debug_bounds(leak(format!("add-file-comment-{path}")))
+          .map_or(viewed.left(), |b| b.left());
+        assert!(
+          label.size.width == gpui::px(0.) || label.right() <= right,
+          "at {zoom}% {path}'s label {label:?} runs under the header controls from {right:?}"
+        );
+      }
+      let Some(list) = h.cx.debug_bounds("changes-diff-list") else {
+        break;
+      };
+      h.cx.simulate_event(gpui::ScrollWheelEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-150.))),
+        modifiers: gpui::Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+      });
+      h.cx.run_until_parked();
+      h.cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert!(checked > 0, "no header label drawn at {zoom}%");
+    let Some(list) = h.cx.debug_bounds("changes-diff-list") else {
+      continue;
+    };
+    h.cx.simulate_event(gpui::ScrollWheelEvent {
+      position: list.center(),
+      delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(100_000.))),
+      modifiers: gpui::Modifiers::none(),
+      touch_phase: gpui::TouchPhase::Moved,
+    });
+    h.cx.run_until_parked();
+  }
+}
+
+fn leak(s: String) -> &'static str {
+  Box::leak(s.into_boxed_str())
 }

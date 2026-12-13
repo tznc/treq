@@ -55,7 +55,10 @@ impl ChangesView {
         .role(gpui::Role::Button)
         .aria_label(aria)
         .flex()
-        .flex_none()
+        // Shrinks before it runs under the header's controls.
+        .flex_shrink(1.)
+        .min_w_0()
+        .overflow_hidden()
         .items_center()
         .gap_1()
         .px_1()
@@ -64,8 +67,8 @@ impl ChangesView {
         .hover(move |s| s.bg(color.opacity(0.16)))
         .map(ui::mono)
         .child(ui::icon(theme::ICON_ARROW_LEFT, 12., color))
-        .child(div().text_color(color).child(from))
-        .child(div().text_color(muted).child(rest))
+        .child(div().min_w_0().truncate().text_color(color).child(from))
+        .child(div().min_w_0().truncate().text_color(muted).child(rest))
         .test_support()
     };
     let mut out: Vec<gpui::AnyElement> = Vec::new();

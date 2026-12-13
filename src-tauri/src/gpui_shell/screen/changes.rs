@@ -3623,6 +3623,7 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_1p5()
+          .overflow_hidden()
           .child(
             self
               .tips
