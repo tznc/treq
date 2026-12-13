@@ -665,7 +665,15 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Repository loads on this thread, for tests that pin how many a call makes.
+  pub(crate) static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
@@ -2715,6 +2723,8 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let mut workspace = Workspace::load(
     &settings,
     path,
@@ -2724,6 +2734,14 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
   .map_err(|e| JjError::InitFailed(format!("Failed to load workspace: {}", e)))?;
   let repo = block_on(workspace.repo_loader().load_at_head())
     .map_err(|e| JjError::InitFailed(format!("Failed to load repo: {}", e)))?;
+  workspace_is_stale(&mut workspace, &repo)
+}
+
+/// [`is_workspace_stale`] on a loaded workspace.
+fn workspace_is_stale(
+  workspace: &mut Workspace,
+  repo: &Arc<ReadonlyRepo>,
+) -> Result<bool, JjError> {
   let workspace_name = workspace.workspace_name().to_owned();
   let wc_commit_id = match repo.view().get_wc_commit_id(&workspace_name) {
     Some(id) => id.clone(),
@@ -2739,7 +2757,7 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
   let freshness = block_on(WorkingCopyFreshness::check_stale(
     locked_ws.locked_wc(),
     &wc_commit,
-    &repo,
+    repo,
   ))
   .map_err(|e| JjError::InitFailed(format!("Failed to check staleness: {}", e)))?;
   // `Updated`: `repo` is stale, not the working copy (see `reconcile_loaded_workspace`).
@@ -3635,10 +3653,11 @@ fn merge_target_into_bookmark(
   })
 }
 
-/// Get list of conflicted files in the workspace
+/// Get list of conflicted files in the workspace: the working copy's own,
+/// whatever `_target_branch` names.
 pub fn get_conflicted_files(
   workspace_path: &str,
-  target_branch: Option<&str>,
+  _target_branch: Option<&str>,
 ) -> Result<Vec<String>, JjError> {
   // Validate workspace path
   if workspace_path.is_empty() {
@@ -3660,8 +3679,9 @@ pub fn get_conflicted_files(
     )));
   }
 
-  // 1. Proactively check and update if stale
-  if let Ok(true) = is_workspace_stale(workspace_path) {
+  // 1. Proactively check and update if stale; a fresh working copy keeps this load.
+  let mut loaded = load_workspace_repo(workspace_path)?;
+  if let Ok(true) = workspace_is_stale(&mut loaded.workspace, &loaded.repo) {
     if let Err(update_err) = jj_workspace_update_stale(workspace_path) {
       tracing::warn!(
         "Failed to update stale workspace in get_conflicted_files for {}: {}",
@@ -3669,20 +3689,8 @@ pub fn get_conflicted_files(
         update_err
       );
     }
+    loaded = load_workspace_repo(workspace_path)?;
   }
-
-  let effective_target = match target_branch {
-    Some(branch) => branch.to_string(),
-    None => get_default_branch(&workspace_repo_path(workspace_path))?,
-  };
-  get_conflicted_files_from_branch_diff(workspace_path, &effective_target)
-}
-
-fn get_conflicted_files_from_branch_diff(
-  workspace_path: &str,
-  _target_branch: &str,
-) -> Result<Vec<String>, JjError> {
-  let mut loaded = load_workspace_repo(workspace_path)?;
   conflicted_files_in(&mut loaded, workspace_path, true)
 }
 
@@ -5631,6 +5639,19 @@ mod tests {
       !finished_while_held,
       "fetch ran while another op held the lock"
     );
+  }
+
+  #[test]
+  fn conflicted_files_load_the_repo_once() {
+    let temp = TempDir::new().expect("tempdir");
+    init_jj_repo(&temp);
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    REPO_LOADS.with(|loads| loads.set(0));
+
+    let conflicted = get_conflicted_files(repo_path, None).expect("conflicted files");
+
+    assert!(conflicted.is_empty());
+    assert_eq!(REPO_LOADS.with(std::cell::Cell::get), 1);
   }
 
   #[test]

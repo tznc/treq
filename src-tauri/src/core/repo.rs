@@ -15,6 +15,9 @@ use super::workspaces::RemoteSyncStatus;
 pub struct RepoStatus {
   pub has_changes: bool,
   pub has_conflicts: bool,
+  /// The conflicted paths `has_conflicts` counts.
+  #[serde(default)]
+  pub conflicted_files: Vec<String>,
   pub remote_sync: RemoteSyncStatus,
   pub fetch_error: Option<String>,
 }
@@ -131,9 +134,9 @@ pub fn repo_status(repo_path: &str) -> Result<RepoStatus, String> {
     .unwrap_or(false);
 
   // Step 4: conflicts
-  let has_conflicts = jj::get_conflicted_files(repo_path, Some(&default_branch))
-    .map(|files| !files.is_empty())
-    .unwrap_or(false);
+  let conflicted_files =
+    jj::get_conflicted_files(repo_path, Some(&default_branch)).unwrap_or_default();
+  let has_conflicts = !conflicted_files.is_empty();
 
   // Step 5: sync status for HEAD's branch. `@-` bookmarks can lag on the default-branch tip.
   let checked_out_branch = jj::resolve_home_repo_branch(repo_path)
@@ -158,6 +161,7 @@ pub fn repo_status(repo_path: &str) -> Result<RepoStatus, String> {
   Ok(RepoStatus {
     has_changes,
     has_conflicts,
+    conflicted_files,
     remote_sync,
     fetch_error,
   })
