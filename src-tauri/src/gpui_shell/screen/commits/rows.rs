@@ -34,7 +34,8 @@ use crate::{
 
 /// A commit the list shows, and where.
 pub(super) struct Entry {
-  pub(super) commit: JjLogCommit,
+  /// Shared, so a row drawn each frame takes it without copying it.
+  pub(super) commit: Rc<JjLogCommit>,
   pub(super) kind: Kind,
   pub(super) label: Option<String>,
 }
@@ -332,7 +333,7 @@ impl CommitsView {
       .map(|c| (c.target.file_path.clone(), c.target.at));
     let state = self.diffs.get_mut(&commit.commit_id);
     feed.entries.push(Entry {
-      commit,
+      commit: Rc::new(commit),
       kind,
       label,
     });
@@ -784,7 +785,7 @@ impl CommitsView {
   )]
   fn line(
     &self,
-    commit: &JjLogCommit,
+    commit: &Rc<JjLogCommit>,
     path: &str,
     hunk: &JjDiffHunk,
     at: (usize, usize),
@@ -879,8 +880,10 @@ impl CommitsView {
       .text
       .as_ref()
       .filter(|t| t.commit_id == commit.commit_id && t.path == path)
-      .zip(self.file_diff(&commit.commit_id, path))
-      .and_then(|(t, f)| selected_range(&f.hunks, t.anchor, t.head, at))
+      .and_then(|t| {
+        let f = self.file_diff(&commit.commit_id, path)?;
+        selected_range(&f.hunks, t.anchor, t.head, at)
+      })
       .filter(|r| !r.is_empty())
       .map(|r| (r, p.selected()))
       .into_iter()

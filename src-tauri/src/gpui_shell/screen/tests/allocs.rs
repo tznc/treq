@@ -60,6 +60,14 @@ fn allocs_commits_large(cx: &mut TestAppContext) {
   print_frame("commits, large commit open", &mut h);
 }
 
+/// The list of 2,000 commits, none open: the rows on screen each frame.
+#[gpui::test]
+#[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
+fn allocs_commits_history(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, commits_large::history_host(), commits_route());
+  print_frame("commits, 2000 listed", &mut h);
+}
+
 #[gpui::test]
 #[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
 fn allocs_code(cx: &mut TestAppContext) {

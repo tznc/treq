@@ -1870,7 +1870,7 @@ impl CommitsView {
 impl CommitsView {
   fn commit(
     &mut self,
-    commit: &JjLogCommit,
+    commit: &Rc<JjLogCommit>,
     kind: Kind,
     label: Option<&String>,
     p: &Palette,

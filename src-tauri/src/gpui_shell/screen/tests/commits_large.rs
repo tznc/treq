@@ -288,7 +288,7 @@ fn commits_steady_perf(cx: &mut TestAppContext) {
 }
 
 /// 2,000 commits over 100 days, the first one's large diff aside.
-fn history_host() -> FakeHost {
+pub(super) fn history_host() -> FakeHost {
   let mut host = large_host();
   let commits: Vec<_> = (0..2000)
     .map(|i| {
