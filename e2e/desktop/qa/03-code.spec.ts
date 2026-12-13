@@ -11,6 +11,7 @@ import { capture } from "./capture.ts";
 import { home, mod, openTab, openWorkspace, palette, settle, xPointer } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
+const STACK_PARENT = "feat/event-ingest";
 
 test.describe.configure({ mode: "serial" });
 
@@ -63,6 +64,19 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) 
       "The stack card's header ends in a GitHub-mark button reading the level from the bottom, as 'N/M'",
       "Each stack row with a pull request shows its number as a green badge (#412, #418)",
       "Each stack row ends in its diff count, then a ⋯ button, both centred in the row's height",
+    ],
+  });
+
+  for (const branch of [STACK_PARENT, BRANCH]) {
+    await expect(page.getByRole("status", { name: `Branch ${branch}` })).toBeVisible();
+  }
+  await capture(page, {
+    name: "03-code-stack-branches",
+    title: "Stack card: each row names its branch",
+    expectations: [
+      `Each stack row shows its branch (${STACK_PARENT}, ${BRANCH}) in muted mono text on the line under its title`,
+      "The row's second line reads: pull request badge, the branch, then the relative time",
+      "A long branch truncates with an ellipsis instead of pushing the diff count or ⋯ out of the row",
     ],
   });
 

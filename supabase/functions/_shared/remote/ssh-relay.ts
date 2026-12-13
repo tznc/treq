@@ -170,8 +170,7 @@ export async function authorizeRelayRequest(
   }
 
   // Connecting wakes a stopped machine, so this is what keeps the cloud
-  // workspace of an owner whose Pro ended stopped (prds/billing-and-teams.md,
-  // "Enforcement").
+  // workspace of an owner whose Pro ended stopped.
   if (!(await deps.store.hasPro(ownerUserId))) {
     throw new RelayError(
       PRO_REQUIRED_MESSAGES.cloudWorkspace,

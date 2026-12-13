@@ -79,6 +79,13 @@
   color: var(--ifm-color-emphasis-600);
 }
 
+.contactText {
+  flex: 1;
+  margin: 0 0 1.5rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
 .featureList {
   list-style: none;
   margin: 0 0 1.5rem;
