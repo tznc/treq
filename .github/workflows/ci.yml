@@ -9,9 +9,10 @@ env:
   CARGO_INCREMENTAL: 0
   # Skip debug info for test binaries: faster builds, smaller artifacts
   CARGO_PROFILE_TEST_DEBUG: 0
-  # Line tables keep backtraces readable for less compile and link time.
-  # warm-caches.yml sets the same env, so its cache keys match.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info for the workspace crates either (dependencies already have
+  # none): faster codegen and links. Backtraces show function names but no
+  # line numbers. warm-caches.yml sets the same env, so its cache keys match.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 on:
   pull_request:
