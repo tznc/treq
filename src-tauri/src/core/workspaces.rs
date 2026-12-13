@@ -1769,7 +1769,7 @@ pub fn workspace_status(
       refreshed_at: None,
       metadata: None,
       target_branch: None,
-      title: home_branch.clone(),
+      title: home_branch,
       description: None,
       moved_files: None,
       not_on_remote: matches!(rs.remote_sync, RemoteSyncStatus::NotOnRemote),
