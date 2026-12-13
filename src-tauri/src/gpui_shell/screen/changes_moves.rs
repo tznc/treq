@@ -1,9 +1,5 @@
 //! Code the Changes tab's diff moves between files or merges into another,
 //! line by line, so the diff can show where each line came from or went.
-#![allow(
-  dead_code,
-  reason = "the Changes screen draws these from the next change on"
-)]
 
 use std::collections::HashMap;
 
