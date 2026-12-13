@@ -81,11 +81,12 @@ struct FakeHost {
   watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
   /// The watched workspace databases, each with the sender that reports a write.
   db_watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
-  /// How long each workspaces read takes, as a remote round trip does.
-  read_delay: Mutex<Option<std::time::Duration>>,
+  /// When set, each workspaces read waits until another one runs alongside
+  /// it, or this long, as overlapping remote round trips do.
+  await_overlap: Mutex<Option<std::time::Duration>>,
   /// Workspaces reads running now, and the most that ever ran at once.
-  reading: std::sync::atomic::AtomicUsize,
-  most_reading: std::sync::atomic::AtomicUsize,
+  reading: Mutex<(usize, usize)>,
+  reading_changed: std::sync::Condvar,
 }
 
 impl FakeHost {
@@ -121,13 +122,17 @@ impl WindowHost for FakeHost {
     {
       panic!("state() called before manage()");
     }
-    let delay = *self.read_delay.lock().unwrap();
-    if let Some(delay) = delay {
-      use std::sync::atomic::Ordering::SeqCst;
-      let now = self.reading.fetch_add(1, SeqCst) + 1;
-      self.most_reading.fetch_max(now, SeqCst);
-      std::thread::sleep(delay);
-      self.reading.fetch_sub(1, SeqCst);
+    let wait = *self.await_overlap.lock().unwrap();
+    if let Some(wait) = wait {
+      let mut reading = self.reading.lock().unwrap();
+      reading.0 += 1;
+      reading.1 = reading.1.max(reading.0);
+      self.reading_changed.notify_all();
+      let (mut reading, _) = self
+        .reading_changed
+        .wait_timeout_while(reading, wait, |(_, most)| *most < 2)
+        .unwrap();
+      reading.0 -= 1;
     }
     Ok(
       self
@@ -2277,11 +2282,11 @@ fn polls_the_supporting_repositories_side_by_side(cx: &mut TestAppContext) {
   let _window = Window::open(cx, host.clone(), Some("/code/main"));
   cx.run_until_parked();
 
-  *host.read_delay.lock().unwrap() = Some(std::time::Duration::from_millis(50));
+  *host.await_overlap.lock().unwrap() = Some(std::time::Duration::from_secs(5));
   cx.executor().advance_clock(POLL);
   cx.run_until_parked();
 
-  let most = host.most_reading.load(std::sync::atomic::Ordering::SeqCst);
+  let (_, most) = *host.reading.lock().unwrap();
   assert!(most >= 2, "at most {most} read at once");
 }
 
