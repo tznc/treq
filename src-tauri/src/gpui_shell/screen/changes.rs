@@ -590,6 +590,17 @@ impl ChangesView {
   /// [`Self::visible_committed`], by index into the snapshot's committed
   /// files.
   fn visible_committed_at(&self) -> Vec<usize> {
+    // Only the filtered list keeps the conflicted files.
+    let conflicted = match self.options.show_committed {
+      None => self.conflicted(),
+      Some(_) => Vec::new(),
+    };
+    self.visible_committed_among(&conflicted)
+  }
+
+  /// [`Self::visible_committed_at`], given [`Self::conflicted`]. The
+  /// sidebar lays out each frame, so the paths are borrowed, not copied.
+  fn visible_committed_among(&self, conflicted: &[String]) -> Vec<usize> {
     let Some(snapshot) = &self.snapshot else {
       return Vec::new();
     };
@@ -598,14 +609,14 @@ impl ChangesView {
     }
     let show = self.show_committed();
     // Only a filtered list needs the files that stay in it.
-    let always: HashSet<String> = if show {
+    let always: HashSet<&str> = if show {
       HashSet::new()
     } else {
       snapshot
         .files
         .iter()
-        .map(|f| f.path.clone())
-        .chain(self.conflicted())
+        .map(|f| f.path.as_str())
+        .chain(conflicted.iter().map(String::as_str))
         .collect()
     };
     visible_committed_at(&snapshot.committed, show, &always)
@@ -2151,7 +2162,7 @@ impl ChangesView {
       let flush = rows.last() == Some(&SideRow::Empty);
       rows.push(SideRow::CommittedHeader { flush });
       if !self.committed_collapsed && !committed_hidden {
-        data.committed = self.visible_committed_at();
+        data.committed = self.visible_committed_among(&data.conflicted);
         rows.extend((0..data.committed.len()).map(SideRow::Committed));
       }
     }

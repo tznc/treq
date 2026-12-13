@@ -632,12 +632,12 @@ impl Snapshot {
 pub fn visible_committed_at(
   committed: &[JjFileChange],
   show: bool,
-  always: &HashSet<String>,
+  always: &HashSet<&str>,
 ) -> Vec<usize> {
   committed
     .iter()
     .enumerate()
-    .filter(|(_, f)| show || always.contains(&f.path))
+    .filter(|(_, f)| show || always.contains(f.path.as_str()))
     .map(|(ix, _)| ix)
     .collect()
 }
@@ -1972,7 +1972,7 @@ mod tests {
     let committed: Vec<&str> = snap.committed.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(committed, ["done.rs", "clash.rs"]);
     assert_eq!(snap.committed[1].status, "C");
-    let always = set(&["dirty.rs", "clash.rs"]);
+    let always = HashSet::from(["dirty.rs", "clash.rs"]);
     let visible: Vec<&str> = visible_committed_at(&snap.committed, false, &always)
       .iter()
       .map(|&ix| snap.committed[ix].path.as_str())

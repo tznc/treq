@@ -60,6 +60,45 @@ fn allocs_commits_large(cx: &mut TestAppContext) {
   print_frame("commits, large commit open", &mut h);
 }
 
+/// `n` changed files in the working copy and `committed` on the branch
+/// only, each with a three-line diff.
+fn many_files_host(n: usize, committed: usize) -> FakeHost {
+  let mut host = code_host();
+  let file = |path: String| {
+    serde_json::json!({
+      "path": path, "status": "M", "previous_path": null,
+      "changed_line_count": 2, "diff_deferred": false,
+    })
+  };
+  let hunks = |path: String| {
+    serde_json::json!({
+      "path": path,
+      "hunks": [{"id": "h", "header": "@@ -1,2 +1,2 @@", "lines": ["-a", "+b", " c"], "patch": ""}],
+    })
+  };
+  let working: Vec<String> = (0..n)
+    .map(|i| format!("src/dir_{}/file_{i}.rs", i % 20))
+    .collect();
+  let done: Vec<String> = (0..committed).map(|i| format!("lib/done_{i}.rs")).collect();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": done.iter().cloned().map(file).collect::<Vec<_>>(),
+    "uncommitted_files": working.iter().cloned().map(file).collect::<Vec<_>>(),
+    "hunks_by_file": working.iter().chain(&done).cloned().map(hunks).collect::<Vec<_>>(),
+    "too_large_to_render": false
+  }))
+  .ok();
+  host
+}
+
+/// 400 changed files and 40 committed ones: the sidebar's rows and the
+/// diff on screen.
+#[gpui::test]
+#[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
+fn allocs_changes_many_files(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, many_files_host(400, 40), changes_route());
+  print_frame("changes, 400+40 files", &mut h);
+}
+
 #[gpui::test]
 #[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
 fn allocs_code(cx: &mut TestAppContext) {
