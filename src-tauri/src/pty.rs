@@ -350,10 +350,12 @@ impl PtySession {
     } else {
       data.to_vec()
     };
-    self
-      .input
-      .send(data)
-      .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "PTY writer stopped"))
+    self.input.send(data).map_err(|e| {
+      std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        format!("PTY writer stopped: {e}"),
+      )
+    })
   }
 
   pub fn resize(&mut self, rows: u16, cols: u16) -> std::io::Result<()> {
