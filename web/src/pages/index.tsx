@@ -138,7 +138,10 @@ function DemoVideo(): ReactNode {
     const player = playerRef.current;
     if (player) {
       player.currentTime = 0;
-      player.play().catch(() => {});
+      player.play().catch((error: unknown) => {
+        // Autoplay blocked or interrupted by a quick close: the controls still play it.
+        if (!(error instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(error.name))) throw error;
+      });
     }
   };
   const close = () => dialogRef.current?.close();
