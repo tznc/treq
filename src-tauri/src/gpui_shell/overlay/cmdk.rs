@@ -370,7 +370,7 @@ mod tests {
 
   #[test]
   fn scores_transpositions_and_each_value_of_a_list_alone() {
-    assert_eq!(command_score("ab", "ba"), SCORE_TRANSPOSITION);
+    assert_eq!(command_score("xy", "yx"), SCORE_TRANSPOSITION);
     // A long value scored before a short one leaves nothing behind for it.
     let values = [
       "feature/ABC-0042-some-descriptive-slug@origin",
