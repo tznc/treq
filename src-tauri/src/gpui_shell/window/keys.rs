@@ -16,7 +16,6 @@ pub fn from_app(found: AppShortcut) -> Shortcut {
   match found {
     AppShortcut::Palette => Shortcut::Palette,
     AppShortcut::Key("i") => Shortcut::AgentPrompt,
-    AppShortcut::Key("N") => Shortcut::Stack,
     AppShortcut::Key("p") => Shortcut::FilePicker,
     AppShortcut::Key("?") => Shortcut::ToggleShortcuts,
     AppShortcut::Key(_) => Shortcut::NewWorkspace,
@@ -63,7 +62,6 @@ mod tests {
   fn maps_dashboards_shortcuts() {
     assert_eq!(from_app(AppShortcut::Palette), Shortcut::Palette);
     assert_eq!(from_app(AppShortcut::Key("n")), Shortcut::NewWorkspace);
-    assert_eq!(from_app(AppShortcut::Key("N")), Shortcut::Stack);
     assert_eq!(from_app(AppShortcut::Key("?")), Shortcut::ToggleShortcuts);
   }
 

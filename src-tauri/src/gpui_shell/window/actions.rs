@@ -34,8 +34,6 @@ use crate::{
 pub enum Shortcut {
   /// Cmd+N.
   NewWorkspace,
-  /// Cmd+Shift+N.
-  Stack,
   /// Cmd+K.
   Palette,
   /// Cmd+I.
@@ -91,7 +89,6 @@ impl Model {
     let free = !self.dialogs.any_open();
     match shortcut {
       Shortcut::NewWorkspace if repo && free => self.new_workspaces(None),
-      Shortcut::Stack if repo && free => return self.stack(data),
       Shortcut::Palette if free => self.dialogs.palette = true,
       Shortcut::AgentPrompt if repo && free => self.open_agent_prompt(),
       Shortcut::FilePicker if repo && free => self.open_file_picker(String::new()),
@@ -1935,11 +1932,6 @@ mod tests {
     let (mut model, data) = (model(), data());
     model.shortcut(Shortcut::NewWorkspace, &data);
     assert_eq!(model.dialogs.open_workspaces, Some(None));
-    // Stacking opens the same dialog.
-    model.dialogs.open_workspaces = None;
-    model.shortcut(Shortcut::Stack, &data);
-    assert!(model.dialogs.open_workspaces.is_some());
-    assert!(model.dialogs.workspace_dialog.is_none());
     model.dialogs.open_workspaces = None;
     model.shortcut(Shortcut::ToggleShortcuts, &data);
     assert!(model.dialogs.shortcuts);
@@ -1962,13 +1954,12 @@ mod tests {
   fn shortcuts_do_not_open_a_dialog_over_another() {
     let (mut model, data) = (model(), data());
     model.selected = Some(2);
-    model.shortcut(Shortcut::Stack, &data);
+    model.stack(&data);
     let stack = model.dialogs.open_workspaces.clone();
     assert!(stack.is_some());
     for shortcut in [
       Shortcut::AgentPrompt,
       Shortcut::NewWorkspace,
-      Shortcut::Stack,
       Shortcut::Palette,
       Shortcut::FilePicker,
       Shortcut::ToggleShortcuts,
