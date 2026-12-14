@@ -8,15 +8,7 @@
 // seed deterministic).
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./capture.ts";
-import {
-  home,
-  mod,
-  openTab,
-  openWorkspace,
-  palette,
-  settle,
-  xPointer,
-} from "./helpers.ts";
+import { home, mod, openTab, openWorkspace, palette, settle, xPointer } from "./helpers.ts";
 
 const BRANCH = "feat/empty-event-message";
 const STACK_PARENT = "feat/event-ingest";
@@ -33,19 +25,13 @@ async function overview(page: Page) {
   }
 }
 
-test("code: workspace Code tab, action row, alerts and Agent", async ({
-  page,
-}) => {
+test("code: workspace Code tab, action row, alerts and Agent", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Code");
   await overview(page);
   await settle(page, 2000);
-  await expect(
-    page.getByRole("textbox", { name: "Describe a task…" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("alert", { name: "1 file has conflicts" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Describe a task…" })).toHaveCount(0);
+  await expect(page.getByRole("alert", { name: "1 file has conflicts" })).toHaveCount(0);
   await capture(page, {
     name: "03-code-workspace",
     title: "Code tab of a stacked workspace with a conflict",
@@ -69,9 +55,7 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
 
   // The fake gh puts the demo's stacked pull requests in GitHub stack #7.
   await expect(
-    page.getByRole("button", {
-      name: /^Stack level \d+ of \d+, GitHub stack #7$/,
-    }),
+    page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ }),
   ).toBeVisible();
   await capture(page, {
     name: "03-code-stack-github",
@@ -84,9 +68,7 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
   });
 
   for (const branch of [STACK_PARENT, BRANCH]) {
-    await expect(
-      page.getByRole("status", { name: `Branch ${branch}` }),
-    ).toBeVisible();
+    await expect(page.getByRole("status", { name: `Branch ${branch}` })).toBeVisible();
   }
   await capture(page, {
     name: "03-code-stack-branches",
@@ -98,12 +80,8 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
     ],
   });
 
-  await page
-    .getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ })
-    .click();
-  await expect(
-    page.getByRole("menuitem", { name: "Unstack on GitHub" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: /^Stack level \d+ of \d+, GitHub stack #7$/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Unstack on GitHub" })).toBeVisible();
   await settle(page, 400);
   await capture(page, {
     name: "03-code-stack-menu",
@@ -118,12 +96,8 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
   // Merging and reordering a GitHub stack ask first; cancel both.
   const cancel = page.getByTestId("confirm-cancel");
   await page.getByRole("menuitem", { name: "Merge stack…" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Merge stack #7?", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName(
-    "Merge stack",
-  );
+  await expect(page.getByRole("dialog", { name: "Merge stack #7?", exact: true })).toBeVisible();
+  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName("Merge stack");
   await settle(page, 600);
   await capture(page, {
     name: "03-code-stack-merge-confirm",
@@ -137,12 +111,8 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
   await expect(cancel).toHaveCount(0);
 
   // Each row's ⋯ menu moves that row's workspace: here the bottom one.
-  await page
-    .getByRole("button", { name: "More actions for feat/event-ingest" })
-    .click();
-  await expect(
-    page.getByRole("menuitem", { name: "Open pull request" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "More actions for feat/event-ingest" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open pull request" })).toBeVisible();
   await settle(page, 400);
   await capture(page, {
     name: "03-code-stack-row-menu",
@@ -153,14 +123,9 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
     ],
   });
   await page.getByRole("menuitem", { name: "Move up" }).click();
-  const reorder = page.getByRole("dialog", {
-    name: "Reorder stack #7 on GitHub too?",
-    exact: true,
-  });
+  const reorder = page.getByRole("dialog", { name: "Reorder stack #7 on GitHub too?", exact: true });
   await expect(reorder).toBeVisible();
-  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName(
-    "Reorder",
-  );
+  await expect(page.getByTestId("confirm-confirm")).toHaveAccessibleName("Reorder");
   await settle(page, 600);
   await capture(page, {
     name: "03-code-stack-reorder-confirm",
@@ -191,17 +156,12 @@ test("code: workspace Code tab, action row, alerts and Agent", async ({
   await page.keyboard.press("Escape");
   await expect(conflicts).toHaveCount(0);
 
-  await page
-    .getByRole("button", { name: "Start an agent", exact: true })
-    .click();
-  const title = (p: Page) =>
-    p.getByRole("dialog", { name: "Start a new agent session" });
+  await page.getByRole("button", { name: "Start an agent", exact: true }).click();
+  const title = (p: Page) => p.getByRole("dialog", { name: "Start a new agent session" });
   await expect(title(page)).toBeVisible();
   const dialog = page;
   await expect(dialog.getByRole("button", { name: "Send" })).toBeVisible();
-  await expect(
-    dialog.getByRole("button", { name: "More submit options" }),
-  ).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "More submit options" })).toHaveCount(0);
   await settle(page, 800);
   await capture(page, {
     name: "03-code-agent-prompt",
@@ -254,9 +214,7 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await page.keyboard.press("Enter");
   await settle(page, 1500);
   // Markdown opens in its preview.
-  await expect(
-    page.getByRole("tab", { name: "Preview", selected: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Preview", selected: true })).toBeVisible();
   await capture(page, {
     name: "03-code-file-view-preview",
     title: "File view: README.md opens in its Markdown preview",
@@ -308,9 +266,7 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   });
   await page.getByRole("button", { name: "Add comment" }).click();
   await settle(page, 600);
-  await expect(
-    page.getByRole("status", { name: "1 comment pending" }),
-  ).toBeVisible();
+  await expect(page.getByRole("status", { name: "1 comment pending" })).toBeVisible();
   await capture(page, {
     name: "03-code-file-view-preview-comment",
     title: "Preview: a comment on a block",
@@ -352,9 +308,7 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await capture(page, {
     name: "03-code-file-view-path-copied",
     title: "File view: file path copied",
-    expectations: [
-      "The Copy file path button beside the path shows a green check",
-    ],
+    expectations: ["The Copy file path button beside the path shows a green check"],
   });
   await settle(page, 2500);
   await capture(page, {
@@ -394,31 +348,18 @@ test("code: commit history hover", async ({ page }) => {
   await openTab(page, "Code");
   await settle(page, 1500);
   for (const [name, y, expectations] of [
-    [
-      "03-code-history-hover-first",
-      210,
-      [
-        "Hovered first commit: one even card, no shadow showing through its fill",
-        "Card fill matches the row highlight behind the dot (no darker inner card)",
-      ],
-    ],
-    [
-      "03-code-history-hover-other",
-      295,
-      [
-        "Hovered second commit: row highlight behind dot and text, same tone throughout",
-      ],
-    ],
+    ["03-code-history-hover-first", 210, [
+      "Hovered first commit: one even card, no shadow showing through its fill",
+      "Card fill matches the row highlight behind the dot (no darker inner card)",
+    ]],
+    ["03-code-history-hover-other", 295, [
+      "Hovered second commit: row highlight behind dot and text, same tone throughout",
+    ]],
   ] as const) {
     await page.mouse.move(1288, y);
     xPointer(1288, y);
     await settle(page, 500);
-    await capture(page, {
-      name,
-      title: "Code tab commit history: hovered row",
-      rest: false,
-      expectations: [...expectations],
-    });
+    await capture(page, { name, title: "Code tab commit history: hovered row", rest: false, expectations: [...expectations] });
   }
 });
 
@@ -447,7 +388,7 @@ test("code: workspace title in the header, edited inline", async ({ page }) => {
     screen: true,
     rest: false,
     expectations: [
-      'A tooltip reading "Edit title" shows just below the pencil',
+      "A tooltip reading \"Edit title\" shows just below the pencil",
       "The pencil shows its ghost hover background",
     ],
   });
@@ -486,8 +427,7 @@ test("code: part of the header title selects and copies", async ({ page }) => {
   const y = pencil.y + pencil.height / 2;
   await page.mouse.move(pencil.x - 6, y);
   await page.mouse.down();
-  for (let dx = 20; dx <= 80; dx += 20)
-    await page.mouse.move(pencil.x - 6 - dx, y);
+  for (let dx = 20; dx <= 80; dx += 20) await page.mouse.move(pencil.x - 6 - dx, y);
   await page.mouse.up();
   await settle(page, 300);
   await capture(page, {
@@ -502,16 +442,12 @@ test("code: part of the header title selects and copies", async ({ page }) => {
   await page.keyboard.press(`${mod}+c`);
   await palette(page);
   await page.keyboard.press(`${mod}+v`);
-  const search = page.getByRole("textbox", {
-    name: "Type a command or search…",
-  });
+  const search = page.getByRole("textbox", { name: "Type a command or search…" });
   const pasted = await search.inputValue();
   await capture(page, {
     name: "03-code-title-pasted",
     title: "The copied part pasted into the palette",
-    expectations: [
-      "The palette's search box holds only the selected tail of the workspace title",
-    ],
+    expectations: ["The palette's search box holds only the selected tail of the workspace title"],
   });
   expect(pasted.length).toBeGreaterThan(0);
   expect(pasted.length).toBeLessThan(title.length);
