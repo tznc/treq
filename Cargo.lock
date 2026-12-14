@@ -12629,6 +12629,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "treq-gateway",
+ "treq-hunk-trace",
  "treq-ui",
  "two-face",
  "url",
