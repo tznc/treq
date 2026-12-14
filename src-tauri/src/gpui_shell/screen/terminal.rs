@@ -5265,10 +5265,7 @@ mod tests {
       shortcut("k", true, false, false, false),
       Some(Shortcut::App('k'))
     );
-    assert_eq!(
-      shortcut("n", true, false, true, false),
-      None
-    );
+    assert_eq!(shortcut("n", true, false, true, false), None);
     assert_eq!(
       shortcut("enter", false, true, false, false),
       Some(Shortcut::Duplicate)
