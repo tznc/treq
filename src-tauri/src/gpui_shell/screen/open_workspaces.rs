@@ -1610,10 +1610,17 @@ impl OpenWorkspacesDialog {
         pr_list_stacks::Group::Stack(members) => {
           let stack: Vec<GhPullRequest> =
             members.iter().map(|(ix, _)| listed[*ix].clone()).collect();
-          rows.push(self.stack_row(stack, p, cx).into_any_element());
-          for (ix, depth) in members {
-            rows.push(self.pr_row(listed[ix], depth + 1, p, cx).into_any_element());
-          }
+          // A rail down the left edge shows where the stack ends.
+          let group = div()
+            .border_l_2()
+            .border_color(stack_rail(p))
+            .child(self.stack_row(stack, p, cx))
+            .children(
+              members
+                .into_iter()
+                .map(|(ix, depth)| self.pr_row(listed[ix], depth + 1, p, cx)),
+            );
+          rows.push(group.into_any_element());
         }
       }
     }
@@ -1727,6 +1734,11 @@ impl OpenWorkspacesDialog {
       }
     }))
   }
+}
+
+/// The rail beside a stack of pull requests.
+pub(super) fn stack_rail(p: &Palette) -> gpui::Hsla {
+  p.muted_foreground.opacity(0.5)
 }
 
 /// A tab's heading, search with an optional filter beside it, and list.
