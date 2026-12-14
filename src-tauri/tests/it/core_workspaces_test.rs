@@ -2368,7 +2368,7 @@ fn test_apply_workspace_target_branch_merges_target_into_a_pushed_branch() {
 }
 
 #[test]
-fn test_apply_workspace_target_branch_keeps_earlier_merges_from_the_target() {
+fn test_apply_workspace_target_branch_drops_earlier_merges_from_the_target() {
   let repo = TestRepo::new().unwrap();
   repo.commit_file("base.txt", "base", "base").unwrap();
   let target = repo.default_branch().to_string();
@@ -2381,14 +2381,12 @@ fn test_apply_workspace_target_branch_keeps_earlier_merges_from_the_target() {
   jj_in(&dir, &["new", "feat/merged", &target, "-m", "merge target"]);
   jj_in(&dir, &["bookmark", "set", "feat/merged", "-r", "@"]);
   jj_in(&dir, &["new", "feat/merged"]);
-  let branch_commits = revset_ids(&dir, &format!("{target}..feat/merged"));
   repo.commit_file("up2.txt", "up2", "up2").unwrap();
   jj_in(&dir, &["git", "import"]);
 
   treq_lib::core::apply_workspace_target_branch(&repo.repo_path, ws.id, &target).unwrap();
 
-  for commit in &branch_commits {
-    assert_in_branch(&dir, "feat/merged", commit);
-  }
-  assert_in_branch(&dir, "feat/merged", &target);
+  // Linear: only the workspace's own commit, directly on the target.
+  assert_eq!(revset_ids(&dir, &format!("{target}..feat/merged")).len(), 1);
+  assert_eq!(revset_ids(&dir, "feat/merged-"), revset_ids(&dir, &target),);
 }

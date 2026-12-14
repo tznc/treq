@@ -402,8 +402,9 @@ fn workspace_bookmark_rebase() {
   assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
 }
 
-/// A workspace that merged its target before gets a merge of the target on
-/// its tip instead of a rebase. Home's HEAD stays on its branch.
+/// A workspace whose earlier merge of the target has changes of its own gets
+/// a merge of the target on its tip instead of a rebase. Home's HEAD stays on
+/// its branch.
 #[test]
 fn workspace_bookmark_update_merges_target() {
   let (repo, _) = home_on_feature();
@@ -413,6 +414,7 @@ fn workspace_bookmark_update_merges_target() {
   let ws_path = repo.workspace_full_path(&ws);
   let f1 = jj::jj_get_commit_id(&ws_path, "feature-").expect("resolve f1");
   TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch", &f1, "-m", "merge f1"]).expect("merge");
+  TestRepo::write_workspace_file(&ws_path, "merge.txt", "made in the merge\n").expect("write");
   TestRepo::run_jj_cli(&ws_path, &["bookmark", "set", "ws-branch", "-r", "@"]).expect("bookmark");
   TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch"]).expect("new");
 

@@ -3342,6 +3342,17 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
       &target_commit,
     )?
   {
+    if let Some(result) = linearize_onto_target(
+      &mut loaded,
+      workspace_branch,
+      target_branch,
+      &branch_only_commits,
+      &target_commit,
+      old_wc_commit.as_ref(),
+      checkout_mode,
+    )? {
+      return Ok(result);
+    }
     return merge_target_into_bookmark(
       loaded,
       workspace_branch,
@@ -3579,6 +3590,7 @@ pub fn jj_merge_target_if_history_kept(
     &branch_only_commits,
     &target,
     old_wc_commit.as_ref(),
+    CheckoutMode::Immediate,
   )? {
     return Ok(Some(result));
   }
@@ -3606,11 +3618,24 @@ fn linearize_onto_target(
   branch_only_commits: &[Commit],
   target: &Commit,
   old_wc_commit: Option<&Commit>,
+  checkout_mode: CheckoutMode,
 ) -> Result<Option<JjRebaseResult>, JjError> {
   let io = |what: &str, e: &dyn std::fmt::Display| JjError::IoError(format!("{what}: {e}"));
   let store = loaded.repo.store().clone();
   let ids: HashSet<_> = branch_only_commits.iter().map(|c| c.id().clone()).collect();
   let chain: Vec<&Commit> = branch_only_commits.iter().rev().collect();
+  let Some(tip) = chain.last() else {
+    return Ok(None);
+  };
+  // Already contains the target: nothing to update.
+  if loaded
+    .repo
+    .index()
+    .is_ancestor(target.id(), tip.id())
+    .map_err(|e| io("Failed ancestry check", &e))?
+  {
+    return Ok(None);
+  }
 
   // One chain, oldest first, whose only merges bring in the target unchanged.
   let target_ancestors = evaluate_revset(loaded, &format!("::{}", target.id().hex()))?;
@@ -3730,7 +3755,7 @@ fn linearize_onto_target(
   git::export_refs(tx.repo_mut()).warn_on_err("export refs");
   let new_repo = block_on(tx.commit("linearize workspace bookmark"))
     .map_err(|e| io("Failed to commit linearize transaction", &e))?;
-  update_workspace_after_history_edit(loaded, &new_repo, old_wc_commit, CheckoutMode::Immediate)?;
+  update_workspace_after_history_edit(loaded, &new_repo, old_wc_commit, checkout_mode)?;
 
   Ok(Some(JjRebaseResult {
     success: true,
