@@ -296,6 +296,7 @@ impl Model {
       "openWorkspaces.close" => self.dialogs.open_workspaces = None,
       "workspaceDeletion.close" => self.dialogs.deletion = false,
       "saveProject.close" => self.dialogs.save_project = None,
+      "cloneRepo.close" => self.dialogs.clone_repo = false,
       "projectHome.changes" | "projectHome.commits" => {
         self.page = Page::Workspace;
         let effects = self.sidebar_action(
@@ -326,6 +327,10 @@ impl Model {
       }
       "saveProject.saved" => {
         self.dialogs.save_project = None;
+        return with(Effect::Refresh { revision: false });
+      }
+      "cloneRepo.done" => {
+        self.dialogs.clone_repo = false;
         return with(Effect::Refresh { revision: false });
       }
       "changeMove.done" => {
@@ -997,6 +1002,10 @@ impl Model {
         self.dialogs.deletion = true;
         Vec::new()
       }
+      "clone-repository" => {
+        self.dialogs.clone_repo = true;
+        Vec::new()
+      }
       "start-agent-with-prompt" => {
         self.open_agent_prompt();
         Vec::new()
@@ -1324,6 +1333,22 @@ mod tests {
       &data,
     );
     assert_eq!(model.selected, None);
+  }
+
+  #[test]
+  fn the_palette_clone_command_opens_the_dialog_and_cloning_rereads() {
+    let (mut model, data) = (model(), data());
+    model.dialogs.palette = true;
+    model.overlay_action(&press("palette.clone-repository"), &data);
+    assert!(model.dialogs.clone_repo);
+    assert!(!model.dialogs.palette);
+    assert!(model.dialogs.any_open());
+    let effects = model.screen_action(&press("cloneRepo.done"), &data);
+    assert!(!model.dialogs.clone_repo);
+    assert!(format!("{effects:?}").contains("Refresh"));
+    model.dialogs.clone_repo = true;
+    model.screen_action(&press("cloneRepo.close"), &data);
+    assert!(!model.dialogs.clone_repo);
   }
 
   #[test]

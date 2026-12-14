@@ -70,6 +70,16 @@ impl Command {
   }
 }
 
+/// Clone repository: after Go to file, so it keeps its place in view.
+fn clone_repository() -> Command {
+  Command::new(
+    "clone-repository",
+    "Clone repository",
+    Some("Clone a repository into a project's clone folder"),
+    theme::ICON_FOLDER_PLUS,
+  )
+}
+
 /// Opens the workspace's pull request in the browser; GPUI runs it.
 pub const OPEN_PR_IN_BROWSER: &str = "open-workspace-pr-browser";
 /// Opens the pull request too: in the browser, as there is no in-app page.
@@ -98,7 +108,9 @@ pub fn commands(
       theme::ICON_APP_WINDOW,
     ),
   ];
-  if !route.repo_path.is_empty() {
+  if route.repo_path.is_empty() {
+    list.push(clone_repository());
+  } else {
     list.extend([
       Command::new(
         "switch-branch",
@@ -107,6 +119,7 @@ pub fn commands(
         theme::ICON_BRANCH,
       ),
       Command::action("search-files", GO_TO_FILE, theme::ICON_FILE_SEARCH),
+      clone_repository(),
       Command::new(
         "go-to-workspace",
         "Go to workspace",
@@ -251,7 +264,8 @@ mod tests {
         "dashboard",
         "settings",
         "open-repository",
-        "open-repository-new-window"
+        "open-repository-new-window",
+        "clone-repository"
       ]
     );
   }
@@ -264,6 +278,7 @@ mod tests {
       [
         "switch-branch",
         "search-files",
+        "clone-repository",
         "go-to-workspace",
         "create-workspace",
         "delete-workspace",
@@ -339,7 +354,7 @@ mod tests {
     };
     let list = commands(&route, Some(&checks), Some(&pr));
     assert_eq!(
-      ids(&list)[13..],
+      ids(&list)[14..],
       [
         "toggle-terminal",
         "maximize-terminal",
@@ -351,16 +366,16 @@ mod tests {
         OPEN_PR_HERE
       ]
     );
-    let run = &list[16];
+    let run = &list[17];
     assert!(run.keys.is_empty());
     assert_eq!(run.label, "Run checks…");
     assert_eq!(
       run.description.as_deref(),
       Some("Run all 1 workflows in this workspace")
     );
-    assert_eq!(list[17].label, "Run check: CI");
+    assert_eq!(list[18].label, "Run check: CI");
     assert_eq!(
-      list[19].description.as_deref(),
+      list[20].description.as_deref(),
       Some("Open PR #12 on GitHub")
     );
   }

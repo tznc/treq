@@ -350,6 +350,13 @@ fn workspace_modal(model: &Model, data: &Data) -> Option<Value> {
       "branchName": branch,
     }));
   }
+  if dialogs.clone_repo {
+    // This window's saved project is picked first.
+    return Some(json!({
+      "kind": "cloneRepo",
+      "projectId": data.project().map(|p| p.id.clone()),
+    }));
+  }
   if let (Some(closing), false) = (dialogs.save_project, repo.is_empty()) {
     let repos: Vec<String> = std::iter::once(model.main_repo.clone())
       .chain(
@@ -779,6 +786,16 @@ mod tests {
     assert!(view.contains("label: \"repo\""), "{view}");
     assert!(view.contains("path: \"/src/lib\""), "{view}");
     assert!(view.contains("missing: true"), "{view}");
+  }
+
+  #[test]
+  fn builds_the_clone_dialog_for_this_windows_project() {
+    let mut model = Model::new(Some("/r/web".into()));
+    let data = data();
+    model.dialogs.clone_repo = true;
+    let modal = format!("{:?}", screen(&model, &data).unwrap().modal.expect("modal"));
+    assert!(modal.starts_with("CloneRepo"), "{modal}");
+    assert!(modal.contains("project_id: None"), "{modal}");
   }
 
   #[test]

@@ -1391,3 +1391,113 @@ fn save_project_assigns_the_team_picked(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert_eq!(project_calls(&host), ["save project \"web + api\" to o1"]);
 }
+
+// The palette's Clone repository dialog.
+
+fn clone_screen(project_id: Option<&str>) -> ScreenSnapshot {
+  serde_json::from_value(serde_json::json!({
+    "kind": "projectHome",
+    "dark": false,
+    "name": null,
+    "repos": [
+      {"path": "/r/web", "label": "web", "homeRef": "main", "missing": false, "workspaces": []},
+    ],
+    "revision": 1,
+    "modal": {"kind": "cloneRepo", "projectId": project_id},
+  }))
+  .expect("snapshot")
+}
+
+fn clone_host(failing: Vec<&'static str>) -> Arc<FakeHost> {
+  use super::super::workspace_dialog_data::CloneTarget;
+  Arc::new(FakeHost {
+    clone_targets: vec![
+      CloneTarget {
+        id: "p1".into(),
+        name: "Checkout".into(),
+        dir: "~/.treq/repos".into(),
+      },
+      CloneTarget {
+        id: "p2".into(),
+        name: "Billing".into(),
+        dir: "~/billing".into(),
+      },
+    ],
+    failing,
+    ..FakeHost::default()
+  })
+}
+
+fn clone_calls(host: &FakeHost) -> Vec<String> {
+  host
+    .calls()
+    .into_iter()
+    .filter(|c| c.starts_with("clone "))
+    .collect()
+}
+
+#[gpui::test]
+fn clone_dialog_clones_into_this_windows_project_and_shows_where(cx: &mut TestAppContext) {
+  let host = clone_host(Vec::new());
+  let mut h = Harness::with_host(cx, clone_screen(Some("p2")), host.clone());
+  assert!(h.shows(gpui::Role::Dialog, "Clone repository"));
+  h.cx.simulate_input("acme/api");
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_text("Clones into ~/billing/acme/api")
+    .is_some());
+  h.click("clone-repo-submit");
+  h.cx.run_until_parked();
+  assert_eq!(clone_calls(&host), ["clone acme/api into p2"]);
+  assert!(h.sent().contains(&press("cloneRepo.done")));
+}
+
+#[gpui::test]
+fn clone_dialog_lets_you_pick_another_project(cx: &mut TestAppContext) {
+  let host = clone_host(Vec::new());
+  let mut h = Harness::with_host(cx, clone_screen(None), host.clone());
+  h.cx.simulate_input("git@github.com:acme/web.git");
+  h.click("clone-repo-project");
+  h.click("clone-repo-project-p2");
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_text("Clones into ~/billing/acme/web")
+    .is_some());
+  h.click("clone-repo-submit");
+  h.cx.run_until_parked();
+  assert_eq!(
+    clone_calls(&host),
+    ["clone git@github.com:acme/web.git into p2"]
+  );
+}
+
+#[gpui::test]
+fn clone_dialog_keeps_the_error_and_stays_open(cx: &mut TestAppContext) {
+  let host = clone_host(vec!["clone_into_project"]);
+  let mut h = Harness::with_host(cx, clone_screen(Some("p1")), host);
+  h.cx.simulate_input("acme/missing");
+  h.click("clone-repo-submit");
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_text("git clone failed: repository not found")
+    .is_some());
+  assert!(!h.sent().contains(&press("cloneRepo.done")));
+  assert!(h.shows(gpui::Role::Dialog, "Clone repository"));
+}
+
+#[gpui::test]
+fn clone_dialog_without_saved_projects_asks_to_save_one(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let mut h = Harness::with_host(cx, clone_screen(None), host.clone());
+  h.cx.simulate_input("acme/api");
+  h.click("clone-repo-submit");
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_text("Save a project first, then clone into it.")
+    .is_some());
+  assert!(clone_calls(&host).is_empty());
+}
