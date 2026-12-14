@@ -1649,12 +1649,11 @@ impl OpenWorkspacesDialog {
       .density(ui::RowDensity::Default)
       .w_full()
       .px_3()
-      .py_1p5()
+      .py_1()
       .border_b_1()
       .border_color(p.border)
       .rounded_none()
       .items_center()
-      .bg(p.muted)
       .leading(
         ui::Checkbox::new(SharedString::from(format!("{id}-check")), p)
           .checked(state)
