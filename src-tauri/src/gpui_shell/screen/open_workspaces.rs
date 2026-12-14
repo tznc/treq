@@ -1646,7 +1646,7 @@ impl OpenWorkspacesDialog {
         ui::CheckState::Off => gpui::accesskit::Toggled::False,
         ui::CheckState::Mixed => gpui::accesskit::Toggled::Mixed,
       })
-      .density(ui::RowDensity::Default)
+      .density(ui::RowDensity::Compact)
       .w_full()
       .px_3()
       .py_1()
