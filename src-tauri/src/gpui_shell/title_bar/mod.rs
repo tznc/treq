@@ -64,3 +64,18 @@ fn drag_area_with(id: &'static str, host: Rc<dyn TitleBarHost>) -> impl IntoElem
       }
     })
 }
+
+/// Makes `el` zoom the window when its background is double-clicked, as
+/// the title bar does. A double-click on a button inside it does not zoom.
+pub fn zoom_on_double_click<E: InteractiveElement>(el: E) -> E {
+  zoom_on_double_click_with(el, Rc::new(NativeWindow))
+}
+
+fn zoom_on_double_click_with<E: InteractiveElement>(el: E, host: Rc<dyn TitleBarHost>) -> E {
+  el.on_mouse_down(MouseButton::Left, move |event, window, _| {
+    // Buttons prevent the default on press, so a press they took is not the background's.
+    if event.click_count == 2 && !window.default_prevented() {
+      host.double_click(window);
+    }
+  })
+}
