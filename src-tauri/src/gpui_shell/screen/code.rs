@@ -981,7 +981,7 @@ impl CodeView {
       .map(|text| self.edit_button(text, p, cx));
     Some(
       div()
-        .debug_selector(|| "workspace-pr-header".into())
+        .selector("workspace-pr-header")
         .flex()
         .items_center()
         .justify_between()
