@@ -335,8 +335,7 @@ impl WorkspaceHost for Backend {
     match pushed {
       Ok(_) => Outcome::ok("Pushed to remote", "Changes pushed".to_string()),
       Err(err)
-        if self.remote(repo_path).is_none()
-          && crate::jj::is_conflicted_commit_push_refusal(&err) =>
+        if self.remote(repo_path).is_none() && core::is_conflicted_commit_push_refusal(&err) =>
       {
         Outcome::conflicts_to_confirm("Push failed")
       }
@@ -387,8 +386,7 @@ impl WorkspaceHost for Backend {
         "Fetched and pushed changes".to_string(),
       ),
       Err(err)
-        if self.remote(repo_path).is_none()
-          && crate::jj::is_conflicted_commit_push_refusal(&err) =>
+        if self.remote(repo_path).is_none() && core::is_conflicted_commit_push_refusal(&err) =>
       {
         Outcome::conflicts_to_confirm("Sync failed")
       }
