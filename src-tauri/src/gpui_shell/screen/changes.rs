@@ -212,6 +212,9 @@ pub struct ChangesView {
   pub(super) hide_generated: bool,
   /// The `moveAwareDiff` preview, read with each snapshot.
   pub(super) move_aware: bool,
+  /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
+  /// first line).
+  pub(super) opened_moves: HashSet<(String, usize, usize)>,
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
@@ -331,6 +334,7 @@ impl ChangesView {
       loaded_generated: HashSet::new(),
       hide_generated: false,
       move_aware: false,
+      opened_moves: HashSet::new(),
       changeset_expanded: false,
       viewed: HashMap::new(),
       previews: HashSet::new(),

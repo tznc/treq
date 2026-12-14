@@ -79,6 +79,9 @@ pub(super) enum Row {
   /// Removed lines that moved elsewhere in the diff, as one row, by the
   /// hunk and the run's first line.
   Departed(usize, usize, usize),
+  /// Lines that arrived unchanged from one file, as one row that opens
+  /// them, by the hunk, the block's first line and how many.
+  Arrived(usize, usize, usize, usize),
   /// The space under the last card.
   End,
 }
@@ -92,7 +95,8 @@ impl Row {
       | Row::Line(c, ..)
       | Row::Conflict(c, _)
       | Row::Below(c, _)
-      | Row::Departed(c, ..) => Some(c),
+      | Row::Departed(c, ..)
+      | Row::Arrived(c, ..) => Some(c),
       Row::End => None,
     }
   }
@@ -418,7 +422,27 @@ impl ChangesView {
         rows.push(Row::HunkHeader(c, h, above.is_some()));
       }
       rows.extend((0..before).map(|i| Row::Context(c, h, Dir::Before, i)));
+      // Unchanged moved blocks show their first line until opened.
+      let unchanged: HashMap<usize, usize> = self
+        .diff
+        .moves
+        .as_ref()
+        .map(|m| m.unchanged_runs(path, h, hunk.lines.len()))
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+      let mut skip_to = 0;
       for l in 0..hunk.lines.len() {
+        if l < skip_to {
+          continue;
+        }
+        if let Some(&n) = unchanged.get(&l) {
+          rows.push(Row::Arrived(c, h, l, n));
+          if !self.opened_moves.contains(&(path.to_string(), h, l)) {
+            skip_to = l + n;
+            continue;
+          }
+        }
         let new = prep.numbers[h].get(l).and_then(|n| n.1);
         if let Some(region) = new.and_then(|n| in_region.get(&(n as usize)).copied()) {
           if card.regions[region].region.start_line == new.unwrap_or(0) as usize
@@ -482,6 +506,26 @@ impl ChangesView {
           .collect()
       })
       .unwrap_or_default();
+    // Picked lines in a closed block that moved unchanged open it.
+    let opened: Vec<(String, usize, usize)> = match self.diff.moves.as_ref() {
+      Some(moves) => lines
+        .iter()
+        .filter_map(|&(h, l)| {
+          let len = self.shown_hunks(path)?.hunks.get(h)?.lines.len();
+          let (start, _) = moves
+            .unchanged_runs(path, h, len)
+            .into_iter()
+            .find(|(start, n)| (*start..start + n).contains(&l))?;
+          Some((path.to_string(), h, start))
+        })
+        .collect(),
+      None => Vec::new(),
+    };
+    for key in opened {
+      if self.opened_moves.insert(key) {
+        self.layout_gen += 1;
+      }
+    }
     if let (Some(&first), Some(&last)) = (lines.first(), lines.last()) {
       self.review.selection = Some(super::review::LineSelection {
         path: path.to_string(),
@@ -578,9 +622,19 @@ impl ChangesView {
 
   /// The row of a diff line.
   pub(super) fn line_row(&self, path: &str, (h, l): (usize, usize)) -> Option<usize> {
-    self.diff.rows.iter().position(
-      |r| matches!(r, Row::Line(c, rh, rl) if (*rh, *rl) == (h, l) && self.diff.cards[*c].path == path),
-    )
+    let on_path = |c: &usize| self.diff.cards[*c].path == path;
+    // A closed unchanged moved block's row draws its lines.
+    self
+      .diff
+      .rows
+      .iter()
+      .position(|r| matches!(r, Row::Line(c, rh, rl) if (*rh, *rl) == (h, l) && on_path(c)))
+      .or_else(|| {
+        self.diff.rows.iter().position(|r| {
+          matches!(r, Row::Arrived(c, rh, start, n)
+            if *rh == h && (*start..start + n).contains(&l) && on_path(c))
+        })
+      })
   }
 
   /// The row of a conflict card, by the conflict's id.
@@ -747,7 +801,8 @@ impl ChangesView {
       | Row::Context(c, h, ..)
       | Row::Line(c, h, _)
       | Row::Below(c, h)
-      | Row::Departed(c, h, _) => (c, h),
+      | Row::Departed(c, h, _)
+      | Row::Arrived(c, h, ..) => (c, h),
       Row::Conflict(c, region) => {
         return self
           .conflict_card(&self.diff.cards[c].regions[region], p, cx)
@@ -940,8 +995,85 @@ impl ChangesView {
         .into_any_element()
       }
       Row::Departed(_, _, l) => self.departed_line(path, h, l, p, cx),
+      Row::Arrived(_, _, l, n) => self.arrived_line(path, h, l, n, p, cx),
       Row::Head(..) | Row::Conflict(..) | Row::End => div().into_any_element(),
     }
+  }
+
+  /// A block that arrived unchanged, as one row: "▸ 22 lines moved
+  /// unchanged from filters.rs:1–22", which a click opens or closes.
+  fn arrived_line(
+    &self,
+    path: &str,
+    h: usize,
+    l: usize,
+    n: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
+    let Some(first) = self.diff.moves.as_ref().and_then(|m| m.arrival(path, h, l)) else {
+      return div().into_any_element();
+    };
+    let last = self
+      .diff
+      .moves
+      .as_ref()
+      .and_then(|m| m.arrival(path, h, l + n - 1))
+      .map_or(first.line, |a| a.line);
+    let verb = match first.how {
+      How::Moved => "moved",
+      How::Merged => "merged in",
+    };
+    let open = self.opened_moves.contains(&(path.to_string(), h, l));
+    let color = p.pr_merged;
+    let key = (path.to_string(), h, l);
+    div()
+      .selector(SharedString::from(format!("arrived-{path}-{h}-{l}")))
+      .role(gpui::Role::Button)
+      .aria_label(format!(
+        "{n} lines {verb} unchanged from {} lines {} to {last}",
+        first.from, first.line
+      ))
+      .aria_expanded(open)
+      .flex()
+      .items_center()
+      .gap_2()
+      .px_3()
+      .py_1()
+      .border_l_2()
+      .border_color(color)
+      .bg(color.opacity(0.08))
+      .cursor_pointer()
+      .hover(move |s| s.bg(p.hover()))
+      .on_click(cx.listener(move |view, _, _, cx| {
+        if !view.opened_moves.remove(&key) {
+          view.opened_moves.insert(key.clone());
+        }
+        view.layout_gen += 1;
+        cx.notify();
+      }))
+      .child(ui::icon(
+        if open {
+          theme::ICON_CHEVRON_DOWN
+        } else {
+          theme::ICON_CHEVRON_RIGHT
+        },
+        12.,
+        color,
+      ))
+      .child(
+        div()
+          .text_color(color)
+          .child(format!("{n} lines {verb} unchanged from")),
+      )
+      .child(
+        div()
+          .map(ui::mono)
+          .text_color(color)
+          .child(format!("{}:{}\u{2013}{last}", first.from, first.line)),
+      )
+      .test_support()
+      .into_any_element()
   }
 
   /// A run of removed lines that moved, as one line: how many, and where
