@@ -318,8 +318,7 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
   let (mut h, host) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Label, "Synced with PR #42"));
-  // No status text: a warning pip on the Local draft tab says it, its
-  // tooltip the full sentence.
+  // No status text: the Local draft tab's pip and tooltip say it.
   assert!(!h.shows(gpui::Role::Label, "Not synced with PR #42"));
   assert!(h.shows(
     gpui::Role::Image,
@@ -332,8 +331,7 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
     "{pip:?} {draft_tab:?}"
   );
   assert!(!h.shows(gpui::Role::Button, "Sync"));
-  // The sync state is the card's header, the menu and edit at its right,
-  // above the description so long text never runs under them.
+  // Header above the description, edit and menu at its right.
   let header = h.cx.debug_bounds("workspace-pr-header").unwrap();
   let more = h.cx.debug_bounds("workspace-description-more").unwrap();
   let edit = h.cx.debug_bounds("workspace-description-edit").unwrap();

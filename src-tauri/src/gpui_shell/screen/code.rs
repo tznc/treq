@@ -973,8 +973,7 @@ impl CodeView {
         ))
         .mr_1()
     });
-    // Edit lives here while the description shows, not under the GitHub tab
-    // or while its editor is open.
+    // Edit shows only on the draft, outside its editor.
     let edit = (self.about_tab == AboutTab::Draft && self.description_draft.is_none())
       .then(|| self.parent.workspace.as_ref().and_then(description))
       .flatten()
