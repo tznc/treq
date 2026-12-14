@@ -3274,7 +3274,7 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
 
-  let mut loaded = load_workspace_repo_for_history_edit(workspace_path)?;
+  let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(workspace_path)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
   let workspace_revision =
     resolve_local_target_branch_revision(&loaded, workspace_path, workspace_branch)?;
@@ -3290,14 +3290,15 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
     lineage_base = format!("({lineage_base} | {})", old_commit.id().hex());
   }
 
-  // The bookmark's own ancestry, stopping at the target's.
+  // Stop at the target's and default branch's ancestry, or a child on newer trunk copies trunk.
   let branch_only_commits = evaluate_revset(
     &loaded,
     // Other working copies stay: a child stacked on one moves onto the parent's bookmark instead.
     &format!(
-      "({}..{}) ~ (working_copies() ~ @)",
+      "({}..{}) ~ ::({}) ~ (working_copies() ~ @)",
       lineage_base,
-      workspace_tip_commit.id().hex()
+      workspace_tip_commit.id().hex(),
+      trunk_revset(workspace_path)
     ),
   )?
   .iter()
@@ -3443,6 +3444,21 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
     success: true,
     message: summarize_rebase_stats(&stats),
   })
+}
+
+/// The repo's default branch, local and on origin. Its commits are shared by every workspace.
+fn trunk_revset(workspace_path: &str) -> String {
+  let repo_path =
+    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
+  let branch = get_default_branch(&repo_path).unwrap_or_else(|error| {
+    tracing::warn!(%error, repo_path, "default branch unknown; protecting main");
+    "main".to_string()
+  });
+  format!(
+    "present({}) | present({})",
+    format_revset_symbol(&branch),
+    format_revset_symbol(&format!("{branch}@origin"))
+  )
 }
 
 /// Whether the branch's history must not be rewritten: origin already has some
@@ -4066,7 +4082,7 @@ pub fn jj_rebase_with_revset(
   _branch_name: &str,
   _conflict_marker_style: &str,
 ) -> Result<JjRebaseResult, JjError> {
-  let mut loaded = load_workspace_repo_for_history_edit(working_dir)?;
+  let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(working_dir)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
   let commits = {
     let normalized_revset = strip_mutable_revset_filter(revset);
@@ -4740,6 +4756,23 @@ fn load_workspace_repo_for_history_edit(
   let mut loaded = load_workspace_repo(workspace_path)?;
   import_colocated_git_state(&mut loaded, workspace_path)?;
   Ok(loaded)
+}
+
+/// [`load_workspace_repo_for_history_edit`] under a lock shared by every
+/// process on the repo. Two rebases that load the same operation and both
+/// rewrite a commit leave jj with both rewrites: the change goes divergent.
+/// Hold the lock until the transaction is committed.
+fn load_workspace_repo_for_rebase(
+  workspace_path: &str,
+) -> Result<(FileLock, LoadedWorkspaceRepo), JjError> {
+  let repo_dir = load_workspace_repo(workspace_path)?
+    .workspace
+    .repo_path()
+    .to_path_buf();
+  let lock = FileLock::lock(repo_dir.join("treq_rebase.lock"))
+    .map_err(|e| JjError::IoError(format!("Failed to lock rebase: {e}")))?;
+  // Load after the lock, so the edit starts from the other process's result.
+  Ok((lock, load_workspace_repo_for_history_edit(workspace_path)?))
 }
 
 pub fn workspace_has_unresolved_conflicts(workspace_path: &str) -> Result<bool, JjError> {
