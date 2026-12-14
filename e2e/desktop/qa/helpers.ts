@@ -112,6 +112,34 @@ export async function screenChanged(box: Box, from: Buffer): Promise<Buffer> {
   return last;
 }
 
+type Clip = { x: number; y: number; width: number; height: number };
+
+/** The terminal pane under the tabs, in the 1400x900 window. */
+export const TERMINAL: Clip = { x: 280, y: 603, width: 1120, height: 297 };
+
+/**
+ * Waits until the window's pixels in `clip` hold still from one screenshot
+ * to the next, and differ from `before` when given: for what the app draws
+ * but does not expose as an element, such as terminal output. Returns the
+ * last screenshot.
+ */
+export async function drawn(page: Page, clip: Clip, before?: Buffer): Promise<Buffer> {
+  let last: Buffer | undefined;
+  let now: Buffer = Buffer.alloc(0);
+  await expect
+    .poll(
+      async () => {
+        const previous = last;
+        now = await page.screenshot({ clip });
+        last = now;
+        return !!previous && now.equals(previous) && !before?.equals(now);
+      },
+      { message: "the window draws and holds still", intervals: [100] },
+    )
+    .toBe(true);
+  return now;
+}
+
 /**
  * The open menu (context menu or dropdown), drawn in the repo window, in
  * its logical pixels, or null when none is. The same box `popupBox` gave
@@ -129,6 +157,30 @@ export async function menuBox(
       return null;
     });
   return box && { x: box.x, y: box.y, w: box.width, h: box.height };
+}
+
+/**
+ * Polls `probe` until it holds or `ms` passes, and says whether it held: for
+ * the chaos runs, which record a state that never comes as a finding rather
+ * than fail on it.
+ */
+export async function eventually(
+  probe: () => Promise<boolean>,
+  ms: number,
+  interval = 2000,
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  let held = false;
+  await expect
+    .poll(
+      async () => {
+        held = await probe();
+        return held || Date.now() >= deadline;
+      },
+      { intervals: [interval], timeout: ms + 60_000 },
+    )
+    .toBe(true);
+  return held;
 }
 
 /**

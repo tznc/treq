@@ -1,0 +1,28 @@
+name: Advisories
+
+# New RustSec advisories against crates already in Cargo.lock. ci.yml checks
+# advisories only on PRs that change dependencies, so this daily run is
+# where a new one shows up: a failed run here, not a blocked merge queue.
+on:
+  schedule:
+    - cron: "41 6 * * *" # 06:41 UTC daily, off the hour to avoid schedule delays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: cargo-deny advisories
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-deny
+
+      - name: cargo deny advisories
+        run: cargo deny --locked check advisories
