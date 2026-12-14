@@ -452,34 +452,33 @@ fn new_target(
   })
 }
 
-/// The Linear issues to offer: with no search, the user's own that are not
-/// done, or everyone's when they have none; with one, everyone's that match
-/// by identifier or title. Says whether the list is the user's own.
-pub fn issue_list<'a>(
-  issues: &'a [LinearIssue],
-  viewer: Option<&str>,
-  query: &str,
-) -> (Vec<&'a LinearIssue>, bool) {
+/// The Linear issues to offer, as indices into `issues`: with no search,
+/// the user's own that are not done, or everyone's when they have none; with
+/// one, everyone's that match by identifier or title. Says whether the list
+/// is the user's own.
+pub fn issue_list(issues: &[LinearIssue], viewer: Option<&str>, query: &str) -> (Vec<usize>, bool) {
   let query = query.trim().to_lowercase();
   let open = issues
     .iter()
-    .filter(|i| !matches!(i.state.state_type.as_str(), "completed" | "canceled"));
+    .enumerate()
+    .filter(|(_, i)| !matches!(i.state.state_type.as_str(), "completed" | "canceled"));
   if !query.is_empty() {
     let matching = open
-      .filter(|i| {
+      .filter(|(_, i)| {
         i.identifier.to_lowercase().contains(&query) || i.title.to_lowercase().contains(&query)
       })
+      .map(|(ix, _)| ix)
       .collect();
     return (matching, false);
   }
-  let open: Vec<&LinearIssue> = open.collect();
-  let mine: Vec<&LinearIssue> = open
+  let open: Vec<(usize, &LinearIssue)> = open.collect();
+  let mine: Vec<usize> = open
     .iter()
-    .copied()
-    .filter(|i| viewer.is_some_and(|v| i.assignee.as_ref().is_some_and(|a| a.id == v)))
+    .filter(|(_, i)| viewer.is_some_and(|v| i.assignee.as_ref().is_some_and(|a| a.id == v)))
+    .map(|(ix, _)| *ix)
     .collect();
   if mine.is_empty() {
-    (open, false)
+    (open.into_iter().map(|(ix, _)| ix).collect(), false)
   } else {
     (mine, true)
   }
@@ -563,10 +562,6 @@ mod tests {
       "project": null,
     }))
     .expect("issue")
-  }
-
-  fn ids(list: &[&LinearIssue]) -> Vec<String> {
-    list.iter().map(|i| i.id.clone()).collect()
   }
 
   fn sub_issue(id: &str, parent: &str) -> LinearIssue {
@@ -663,14 +658,9 @@ mod tests {
       issue("2", "completed", Some("me")),
       issue("3", "unstarted", Some("you")),
     ];
-    let (list, mine) = issue_list(&issues, Some("me"), "");
-    assert_eq!((ids(&list), mine), (vec!["1".to_string()], true));
-
-    let (list, mine) = issue_list(&issues, Some("nobody"), "");
-    assert_eq!((ids(&list), mine), (vec!["1".into(), "3".into()], false));
-
-    let (list, mine) = issue_list(&issues, Some("me"), "eng-3");
-    assert_eq!((ids(&list), mine), (vec!["3".to_string()], false));
+    assert_eq!(issue_list(&issues, Some("me"), ""), (vec![0], true));
+    assert_eq!(issue_list(&issues, Some("nobody"), ""), (vec![0, 2], false));
+    assert_eq!(issue_list(&issues, Some("me"), "eng-3"), (vec![2], false));
   }
 
   #[test]
