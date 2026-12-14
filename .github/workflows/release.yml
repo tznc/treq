@@ -188,6 +188,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # tauri-bundler skips the Finder step that lays out the DMG window
+          # (background, icon positions) when CI=true; run it anyway.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         with:
           tagName: v__VERSION__
           releaseName: "v__VERSION__"
