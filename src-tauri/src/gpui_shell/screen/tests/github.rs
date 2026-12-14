@@ -13,7 +13,7 @@ use crate::{
   },
   gpui_shell::screen::{
     github::GithubView,
-    github_data::{GithubHost, IssueChange, LogLine, PrChange, TreqChecks},
+    github_data::{ChecksHost, GithubHost, IssueChange, LogLine, PrChange, TreqChecks},
   },
 };
 
@@ -119,6 +119,32 @@ impl FakeHost {
     } else {
       Ok(())
     }
+  }
+}
+
+impl ChecksHost for FakeHost {
+  fn run_checks(
+    &self,
+    target: &crate::core::running_checks::ChecksTarget,
+    run: &crate::core::running_checks::CheckRun,
+  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
+    self.record(format!(
+      "run {} in {}",
+      run.key(target.workspace_id),
+      target.workspace_path
+    ));
+    if self.failing.contains(&"run_checks") {
+      return Err("no runner".into());
+    }
+    Ok(vec![crate::core::checks::JobResult {
+      job_id: "test".into(),
+      steps: vec![],
+      success: !self.failing.contains(&"checks_fail"),
+    }])
+  }
+  fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
+    self.record(format!("trust {repo_path}"));
+    Ok(())
   }
 }
 
@@ -292,33 +318,8 @@ impl GithubHost for FakeHost {
     ])
   }
 
-  fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
-    self.record(format!("trust {repo_path}"));
-    Ok(())
-  }
-
   fn acts_locally(&self, _: &str) -> bool {
     !self.react_actions
-  }
-
-  fn run_checks(
-    &self,
-    target: &crate::core::running_checks::ChecksTarget,
-    run: &crate::core::running_checks::CheckRun,
-  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
-    self.record(format!(
-      "run {} in {}",
-      run.key(target.workspace_id),
-      target.workspace_path
-    ));
-    if self.failing.contains(&"run_checks") {
-      return Err("no runner".into());
-    }
-    Ok(vec![crate::core::checks::JobResult {
-      job_id: "test".into(),
-      steps: vec![],
-      success: !self.failing.contains(&"checks_fail"),
-    }])
   }
 }
 
