@@ -104,6 +104,19 @@ pub fn is_resolve_workspace(workspace: &local_db::Workspace) -> bool {
     .is_some_and(|meta| meta.kind == RESOLVE_METADATA_KIND)
 }
 
+/// Whether a resolve session is open for commits of `workspace_id`. Rewriting
+/// those commits would leave the resolve directories stale.
+pub fn has_open_resolve(repo_path: &str, workspace_id: i64) -> bool {
+  local_db::get_workspaces(repo_path)
+    .unwrap_or_default()
+    .iter()
+    .filter_map(|w| w.metadata.as_deref())
+    .filter_map(|raw| serde_json::from_str::<ResolveWorkspaceMeta>(raw).ok())
+    .any(|meta| {
+      meta.kind == RESOLVE_METADATA_KIND && meta.source_workspace_id == Some(workspace_id)
+    })
+}
+
 fn resolve_workspace_slug(repo_path: &str, workspace_id: Option<i64>) -> String {
   if let Some(id) = workspace_id {
     if let Ok(Some(ws)) = local_db::get_workspace_by_id(repo_path, id) {

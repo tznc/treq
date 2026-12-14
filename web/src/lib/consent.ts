@@ -1,6 +1,6 @@
 export type ConsentChoice = 'granted' | 'denied';
 
-// Keep in sync with CONSENT_STORAGE_KEY in plugins/googleTagPlugin.js.
+// plugins/googleTagPlugin.js reads it too, in the head script.
 export const CONSENT_STORAGE_KEY = 'treq-analytics-consent';
 export const OPEN_CONSENT_EVENT = 'treq:open-consent';
 
