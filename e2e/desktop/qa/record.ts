@@ -5,7 +5,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { outDir, theme } from "./capture.ts";
 
 /** How many times slower the app runs its transitions. */
@@ -21,7 +21,7 @@ export interface Recording {
 }
 
 /** Records the terminal pane while `act` runs, and the transition after it. */
-export async function recordPane(page: Page, rec: Recording, act: () => Promise<void>) {
+export async function recordPane(rec: Recording, act: () => Promise<void>) {
   const name = `${rec.name}-${slow > 1 ? `x${slow}-` : ""}${theme}`;
   const video = join(outDir, `${name}.mp4`);
   const [x, y, w, h] = windowGeometry();

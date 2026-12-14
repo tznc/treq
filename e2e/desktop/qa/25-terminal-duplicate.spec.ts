@@ -92,7 +92,7 @@ test("terminal duplicate: the new column eases in", async ({ page }) => {
   await settle(page, 2500);
   await page.getByRole("group", { name: "Shell terminal" }).first().click();
   await settle(page, 800);
-  await recordPane(page, {
+  await recordPane({
     name: "25-terminal-duplicate-04-enter",
     title: "Ctrl+Enter: the new shell column slides in",
     ms: 220,

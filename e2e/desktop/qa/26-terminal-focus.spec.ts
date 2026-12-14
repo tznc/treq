@@ -18,7 +18,7 @@ test("terminal focus: moving focus between columns eases over", async ({ page })
   await settle(page, 2500);
   await expect(shells).toHaveCount(2);
 
-  await recordPane(page, {
+  await recordPane({
     name: "26-terminal-focus-01-click",
     title: "Clicking the left shell moves focus from the right one",
     ms: 150,
