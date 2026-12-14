@@ -4339,8 +4339,7 @@ impl TerminalPane {
   }
 
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-    // A terminal the user opens widens from nothing as its header and
-    // terminal fade and slide in from the right inside it.
+    // A new terminal widens from nothing as its header and body fade and slide in from the right.
     let enter = self.columns[index].enter_progress();
     let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
