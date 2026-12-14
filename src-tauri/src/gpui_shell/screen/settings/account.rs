@@ -24,6 +24,7 @@ use tauri_plugin_gpui::gpui::{
 };
 
 use super::{help, SettingsView, Tab};
+use crate::gpui_shell::screen::plural;
 use crate::gpui_shell::{
   form,
   native::{self, NativeEvent},
@@ -760,10 +761,6 @@ fn format_bytes(bytes: f64) -> String {
   }
 }
 
-fn plural(count: u64, singular: &str, plural: &str) -> String {
-  format!("{count} {}", if count == 1 { singular } else { plural })
-}
-
 /// A JS number as `${n}` prints it.
 fn js_number(n: f64) -> String {
   if n.fract() == 0. {
@@ -1143,8 +1140,7 @@ impl SettingsView {
     };
     let subscription = account.subscription.as_ref();
     let pro = is_pro(subscription);
-    // Cloud sandboxes, and the billing and keys that serve them, sit behind
-    // the `cloudSandboxes` preview.
+    // Cloud sandboxes, and their billing and keys, sit behind the `cloudSandboxes` preview.
     let sandboxes = self.preview_on(crate::core::feature_preview::PreviewFeature::CloudSandboxes);
     // Bring your own sandbox shows only for Pro.
     let byos = pro && sandboxes;

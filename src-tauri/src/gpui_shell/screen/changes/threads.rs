@@ -103,8 +103,7 @@ impl ChangesView {
   pub(super) fn end_pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.end_drag(cx);
     self.threads.selected = gpui_kit::base::TextSelection::selected_text(window, cx);
-    // Selected text without a copy of its own (a local comment's) copies
-    // through the diff's keys.
+    // Selected text without its own copy (a local comment's) copies through the diff's keys.
     if !self.threads.selected.trim().is_empty() {
       window.focus(&self.focus, cx);
     }
