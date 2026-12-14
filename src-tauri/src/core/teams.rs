@@ -40,6 +40,14 @@ pub struct Profile {
   pub full_name: Option<String>,
 }
 
+/// The signed-in user's `profiles.can_own_team`, set by an admin
+/// (083_team_owner_flag.sql).
+#[derive(Debug, Deserialize)]
+struct OwnProfile {
+  #[serde(default)]
+  can_own_team: bool,
+}
+
 /// An invite not yet accepted, revoked or expired.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Invite {
@@ -68,6 +76,8 @@ pub struct TeamData {
   pub profiles: Vec<Profile>,
   pub invites: Vec<Invite>,
   pub subscriptions: Vec<TeamSubscription>,
+  /// Whether the signed-in user may create, and so own, a team.
+  pub can_own_team: bool,
 }
 
 /// `loadTeamData`: the user's organizations, their members and profiles,
@@ -89,6 +99,8 @@ pub async fn load(supabase: &Supabase, user_id: &str) -> Result<TeamData, ApiErr
     let query = format!("select=id,email,full_name&id=in.({})", ids.join(","));
     supabase.select("profiles", &query).await
   };
+  let own_query = format!("select=can_own_team&id=eq.{user_id}");
+  let own = supabase.select::<Vec<OwnProfile>>("profiles", &own_query);
   let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
   let invites_query = format!(
     "select=id,org_id,email,expires_at&accepted_at=is.null&revoked_at=is.null&expires_at=gt.{now}&order=created_at"
@@ -98,13 +110,15 @@ pub async fn load(supabase: &Supabase, user_id: &str) -> Result<TeamData, ApiErr
     "billing_subscriptions",
     "select=owner_id,status,current_period_end,cancel_at_period_end&owner_type=eq.organization&status=in.(trialing,active,past_due)",
   );
-  let (profiles, invites, subscriptions) = tokio::try_join!(profiles, invites, subscriptions)?;
+  let (profiles, own, invites, subscriptions) =
+    tokio::try_join!(profiles, own, invites, subscriptions)?;
   Ok(TeamData {
     user_id: user_id.to_string(),
     memberships,
     profiles,
     invites,
     subscriptions,
+    can_own_team: own.first().is_some_and(|p| p.can_own_team),
   })
 }
 
@@ -133,6 +147,18 @@ mod tests {
       .await;
   }
 
+  /// The signed-in user's own `can_own_team`, read by `id=eq.u1`.
+  async fn own_profile(server: &MockServer, can_own_team: bool) {
+    Mock::given(method("GET"))
+      .and(path("/rest/v1/profiles"))
+      .and(query_param("id", "eq.u1"))
+      .respond_with(
+        ResponseTemplate::new(200).set_body_json(json!([{"can_own_team": can_own_team}])),
+      )
+      .mount(server)
+      .await;
+  }
+
   #[tokio::test]
   async fn loads_organizations_members_invites_and_team_subscriptions() {
     let server = MockServer::start().await;
@@ -156,6 +182,7 @@ mod tests {
       ])))
       .mount(&server)
       .await;
+    own_profile(&server, true).await;
     get(
       &server,
       "organization_invites",
@@ -182,17 +209,20 @@ mod tests {
     assert_eq!(data.profiles[1].email.as_deref(), Some("bob@acme.dev"));
     assert_eq!(data.invites[0].email, "cy@acme.dev");
     assert_eq!(data.subscriptions[0].owner_id, "o1");
+    assert!(data.can_own_team);
   }
 
   #[tokio::test]
   async fn loads_nothing_more_without_organizations() {
     let server = MockServer::start().await;
     get(&server, "organization_members", json!([])).await;
+    own_profile(&server, false).await;
     get(&server, "organization_invites", json!([])).await;
     get(&server, "billing_subscriptions", json!([])).await;
     let (supabase, _) = client(&server.uri());
     let data = load(&supabase, "u1").await.unwrap();
     assert!(data.memberships.is_empty() && data.profiles.is_empty());
+    assert!(!data.can_own_team);
   }
 
   #[tokio::test]

@@ -1496,6 +1496,19 @@ mod repo_root_detection {
   }
 
   #[test]
+  fn a_resolve_change_dir_resolves_to_its_home_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    let change = dir.path().join(".treq/resolve/feat-a/mottnuxqlonl");
+    fs::create_dir_all(change.join(".jj")).unwrap();
+    fs::create_dir_all(change.join("src")).unwrap();
+    assert_eq!(
+      find_repo_root(&change.join("src")),
+      Some(dir.path().to_path_buf())
+    );
+  }
+
+  #[test]
   fn no_repo_markers_means_no_root() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(find_repo_root(dir.path()), None);

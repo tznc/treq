@@ -30,7 +30,6 @@ gui = [
   "dep:tauri-plugin-keystore",
   "dep:keyring",
   "dep:tauri-plugin-biometric",
-  "dep:tauri-plugin-cli",
   "dep:tauri-plugin-single-instance",
 ]
 # Desktop repo windows open in a GPUI shell, which draws the workspace sidebar.
@@ -170,12 +169,10 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }
 
-# Desktop-only crates. `tauri-plugin-cli` has no Android/iOS support, and the
-# `treq` command-line entry point it backs only exists on desktop, so mobile
-# builds leave it out entirely (see `#[cfg(desktop)]` on `mod cli` in lib.rs).
+# Desktop-only crates. The `treq` command-line entry point only exists on
+# desktop, so mobile builds leave it out (see `#[cfg(desktop)]` on `mod cli` in lib.rs).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-cli = { version = "2.4.1", optional = true }
-# Parses CLI args before Tauri starts (see `cli::args`); same version the plugin uses.
+# Parses CLI args before Tauri starts (see `cli::args`).
 clap = { version = "4", features = ["string"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
 # GPUI renderer for Tauri windows; the mobile app takes the same source with
@@ -273,7 +270,6 @@ anyhow = { version = "1", optional = true }
 rust-embed = { version = "8.13", features = ["debug-embed"], optional = true }
 
 [dev-dependencies]
-mockall = "0.14.0"
 tempfile = "3"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 getrandom = "0.4"

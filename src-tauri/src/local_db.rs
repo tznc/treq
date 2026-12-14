@@ -2944,6 +2944,31 @@ mod tests {
     );
   }
 
+  #[test]
+  fn foreign_key_children_and_file_search_read_by_index() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let db_path = init_local_db(temp_dir.path().to_str().unwrap()).expect("init");
+    let conn = Connection::open(db_path).expect("open");
+    let plan = |sql: &str| -> String {
+      let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .expect("plan");
+      let steps = stmt
+        .query_map([], |row| row.get::<_, String>(3))
+        .expect("plan rows");
+      steps.map(|step| step.expect("step")).collect()
+    };
+    // Deleting a session or a workspace finds its children by these columns.
+    assert!(plan("SELECT id FROM prompt_history WHERE session_id = 1")
+      .contains("idx_prompt_history_session"));
+    assert!(plan("SELECT id FROM stashes WHERE workspace_id = 1").contains("idx_stashes_workspace"));
+    assert!(plan(
+      "SELECT id FROM workspace_files
+        WHERE workspace_id IS 1 AND is_directory = 0 AND relative_path LIKE '%a%' ESCAPE '^'"
+    )
+    .contains("idx_workspace_files_search"));
+  }
+
   fn open_legacy_db(temp_dir: &TempDir, schema: &str) -> (String, PathBuf) {
     let repo_path = temp_dir.path().to_str().unwrap().to_string();
     let db_path = get_local_db_path(&repo_path);

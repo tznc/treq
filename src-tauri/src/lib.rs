@@ -21,8 +21,7 @@ mod agent_runtime;
 pub mod auto_rebase;
 pub mod auto_review;
 pub mod binary_paths;
-// The `treq` command-line entry point is desktop-only: it is backed by
-// `tauri-plugin-cli`, which has no Android/iOS implementation.
+// The `treq` command-line entry point is desktop-only.
 #[cfg(desktop)]
 mod cli;
 #[cfg(feature = "gui")]
@@ -723,8 +722,6 @@ pub fn run() {
       .plugin(tauri_plugin_biometric::init());
     builder
   };
-  #[cfg(desktop)]
-  let builder = builder.plugin(tauri_plugin_cli::init());
   builder
     .on_window_event(|window, event| {
       // Any window counts toward the app being in front, a modal one too.
