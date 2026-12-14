@@ -748,7 +748,10 @@ impl OpenWorkspacesDialog {
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
     let run = cx.background_spawn(async move {
       plan.run(&*host, targets, &|done| {
-        tx.unbounded_send(done).ok();
+        // The receiver goes only with the dialog: no one is left to show it.
+        if let Err(err) = tx.unbounded_send(done) {
+          log::debug!("open workspaces: progress not shown: {err}");
+        }
       })
     });
     cx.spawn(async move |this, cx| {
