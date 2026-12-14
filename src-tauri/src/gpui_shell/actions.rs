@@ -25,15 +25,9 @@ pub const NEW_WORKSPACE: Action = Action {
   keys: &[SECONDARY, "N"],
 };
 
-pub const STACK_ON_THIS: Action = Action {
-  label: "Stack on this…",
-  description: Some("Create a workspace stacked on the one on screen"),
-  keys: &[],
-};
-
 /// File > New Window: a window on the start screen.
 pub const NEW_WINDOW: Action = Action {
-  label: "New Window",
+  label: "New window",
   description: Some("Open a new window"),
   keys: &[SECONDARY, SHIFT, "N"],
 };
@@ -82,9 +76,7 @@ mod tests {
   fn names_each_action_once() {
     assert_eq!(GO_TO_FILE.label, "Go to file");
     assert_eq!(GO_TO_FILE.keys, &[SECONDARY, "P"]);
-    assert_eq!(STACK_ON_THIS.label, "Stack on this…");
-    assert!(STACK_ON_THIS.keys.is_empty());
-    assert_eq!(NEW_WINDOW.label, "New Window");
+    assert_eq!(NEW_WINDOW.label, "New window");
     assert_eq!(NEW_WINDOW.keys, &[SECONDARY, SHIFT, "N"]);
     assert_eq!(NEW_WORKSPACE.label, "New workspace…");
     assert_eq!(NEW_AGENT_SESSION.label, "New agent session");

@@ -14,6 +14,7 @@ function treqWindows(): string[] {
       .split("\n")
       .filter(Boolean);
   } catch {
+    // xdotool exits 1 when no window matches.
     return [];
   }
 }
@@ -23,7 +24,7 @@ test("new-window: the shortcut sheet lists New Window", async ({ page }) => {
   await page.keyboard.press("Shift+?");
   const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByText("New Window", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("New window", { exact: true })).toBeVisible();
   await expect(sheet.getByText("Stack on this…")).toHaveCount(0);
   await settle(page, 800);
   await capture(page, {
@@ -32,7 +33,7 @@ test("new-window: the shortcut sheet lists New Window", async ({ page }) => {
     screen: true,
     rest: false,
     expectations: [
-      "Global lists New Window with Ctrl Shift N",
+      "Global lists New window with Ctrl Shift N",
       "Stack on this is not on the sheet",
     ],
   });
