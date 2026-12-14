@@ -84,6 +84,13 @@ Treq remembers the target commit behind each rebase. That is how it spots a targ
 
 **Pushed branches** are the one case where an update does not keep history linear. After a pull request is squash-merged, the target holds a copy of the branch's first commits under a new hash. A rebase applies those commits a second time, and every commit above them conflicts. The rebase also rewrites commits that origin already has, so the next push is not a fast-forward. Treq avoids both: it adds one merge commit that brings the target into the branch, and leaves the branch's existing commits as they are. Automatic rebases and updates you start from the workspace use the same rule.
 
+<ThemeAwareImage
+  src="/img/docs/pushed-branch-update.svg"
+  alt="Three commit graphs. First, a pushed branch with commits A and B and merge X, where the target holds S, a squash of A, then E. Second, a rebase copies A, B and X onto E and every copy conflicts. Third, Treq adds one merge of E on top of X instead."
+  caption="A rebase applies A a second time and conflicts every commit above it. A merge of the target keeps the pushed commits and stays clean."
+  invertInDarkMode
+/>
+
 A workspace opened from a pull request targets the pull request's base branch. When another workspace holds that base, the new workspace stacks on it. When none does, the workspace still targets the base branch, and its commit count and diff are measured against that branch, not the default branch.
 
 Treq keeps these stacks in step with GitHub as it polls pull request status:
