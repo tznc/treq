@@ -519,3 +519,34 @@ fn resolve_workspace_conflict() {
   assert!(result.success, "{}", result.message);
   assert!(assert_git_head_follows_wc_parent(&repo, Some(&main)).is_empty());
 }
+
+/// `main` adds f2.txt too, so rebasing `feature` onto it leaves f2 a jj
+/// conflict; the push rewrite turns it into Git markers in place.
+#[test]
+fn materialize_conflicts_for_push() {
+  let (repo, main) = home_on_feature();
+  git(&repo, &["checkout", &main]);
+  repo
+    .commit_file("f2.txt", "main\n", "main adds f2")
+    .expect("commit main f2");
+  git(&repo, &["checkout", "feature"]);
+  jj::jj_rebase_home_repo_branch(&repo.repo_path, "feature", &main).expect("rebase");
+  let conflicted = |repo: &TestRepo| {
+    TestRepo::run_jj_cli(
+      &repo.repo_path,
+      &["log", "-r", "conflicts()", "--no-graph", "-T", "commit_id"],
+    )
+    .expect("list conflicts")
+  };
+  assert!(
+    !conflicted(&repo).trim().is_empty(),
+    "rebase should conflict"
+  );
+
+  let rewritten =
+    jj::jj_materialize_conflicts_for_push(&repo.repo_path, "feature").expect("materialize");
+  assert!(rewritten > 0);
+  assert!(conflicted(&repo).trim().is_empty());
+  assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
+  assert!(git(&repo, &["show", "HEAD:f2.txt"]).contains("<<<<<<<"));
+}

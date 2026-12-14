@@ -5,6 +5,7 @@ use super::*;
 /// instead. Every commit from the first conflicted one up keeps its snapshot,
 /// and commits above the branch (the working copy) are rebased onto it.
 /// Returns how many commits were rewritten.
+// home-head-test: materialize_conflicts_for_push
 pub fn jj_materialize_conflicts_for_push(
   workspace_path: &str,
   branch_name: &str,
