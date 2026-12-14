@@ -46,11 +46,11 @@ use super::{
   changes_data::{
     body, check_message, commit_label, conflict_lines, conflicts, context_ranges, deleted_sides,
     diff_summary, discarded, draws_hunks, full_path, gap_ranges, hunks_hash, markdown_runs,
-    path_tip, pending_label, renamed_to, review_prompt, section_label, select_all_label,
-    split_path, stashed, total_lines, visible_committed_at, with_moved_from, Body, BodyInput,
-    ChangedFile, ChangesHost, CommitAction, Conflict, ContextReads, EditorApps, FileHunks, Host,
-    List, Run, Snapshot, Staging, BATCH, EXPAND_ALL_MAX, FIRST_BATCH, HOME_ENDPOINT,
-    LARGE_CHANGESET_LINES,
+    path_tip, pending_label, reads_hunks, renamed_to, review_prompt, section_label,
+    select_all_label, split_path, stashed, total_lines, visible_committed_at, with_moved_from,
+    Body, BodyInput, ChangedFile, ChangesHost, CommitAction, Conflict, ContextReads, EditorApps,
+    FileHunks, Host, List, Run, Snapshot, Staging, BATCH, EXPAND_ALL_MAX, FIRST_BATCH,
+    HOME_ENDPOINT, LARGE_CHANGESET_LINES,
   },
   code::Parent,
   commits_data::{line_kind, line_numbers, LineKind},
@@ -209,6 +209,8 @@ pub struct ChangesView {
   pub(super) loaded_generated: HashSet<String>,
   /// The file list's filter: generated files left out of the list and diff.
   pub(super) hide_generated: bool,
+  /// The `moveAwareDiff` preview, read with each snapshot.
+  pub(super) move_aware: bool,
   pub(super) changeset_expanded: bool,
   /// Files marked viewed, with the diff's hash then.
   pub(super) viewed: HashMap<String, String>,
@@ -327,6 +329,7 @@ impl ChangesView {
       expanded_large: HashSet::new(),
       loaded_generated: HashSet::new(),
       hide_generated: false,
+      move_aware: false,
       changeset_expanded: false,
       viewed: HashMap::new(),
       previews: HashSet::new(),
@@ -693,11 +696,15 @@ impl ChangesView {
     };
     let before = marks(self);
     self.staging.retain(&snapshot.files);
+    if self.host.move_aware_diff() != self.move_aware {
+      self.move_aware = !self.move_aware;
+      self.layout_gen += 1;
+    }
     // Generated files are read only once "Load diff" asks.
     let paths: Vec<String> = snapshot
       .files
       .iter()
-      .filter(|f| draws_hunks(&f.path, &f.status))
+      .filter(|f| reads_hunks(&f.path, &f.status, self.move_aware))
       .map(|f| f.path.clone())
       .filter(|p| !snapshot.generated.contains(p) || self.loaded_generated.contains(p))
       .collect();

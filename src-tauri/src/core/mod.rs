@@ -35,6 +35,7 @@ pub mod github_http;
 pub mod github_issues;
 pub mod github_user_token;
 pub mod idempotency_store;
+pub mod line_history;
 pub mod linear_review;
 pub mod managed;
 pub mod merge_preview;
