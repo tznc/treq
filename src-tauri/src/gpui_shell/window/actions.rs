@@ -1116,7 +1116,7 @@ impl Model {
           Vec::new()
         }
       }
-      NativeEvent::Toast { .. } => Vec::new(),
+      NativeEvent::Toast { .. } | NativeEvent::ToastProgress { .. } => Vec::new(),
     }
   }
 
