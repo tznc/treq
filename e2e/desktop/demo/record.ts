@@ -13,6 +13,7 @@ import { port } from "../env.ts";
 import { fixture } from "../fixture.ts";
 import { serverUp } from "../harness.ts";
 import { CACHE, CACHE_EDIT, FEED_SRC, MARKETING, writeInWorkspace } from "../landing/seed.ts";
+import { clipArgs } from "./encode.ts";
 import { type Log, type Point, type Rect, path, toTrack } from "./track.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -115,9 +116,7 @@ class Recorder {
       "-show_entries", "packet=pts_time", "-of", "csv=p=0", mkv]).toString().trim().split("\n").map(Number);
     const startMs = Math.min(...pts) * 1000;
     const duration = Math.round((Math.max(...pts) - Math.min(...pts)) * 1000 + 1000 / FPS) / 1000;
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", mkv, "-vf", "setpts=PTS-STARTPTS", "-fps_mode", "cfr",
-      "-r", String(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
-      "-movflags", "+faststart", join(outDir, `${this.id}.mp4`)]);
+    execFileSync("ffmpeg", clipArgs(mkv, join(outDir, `${this.id}.mp4`), FPS));
     const track = toTrack(this.log, { startMs, duration });
     writeFileSync(join(outDir, `${this.id}.json`), `${JSON.stringify(track)}\n`);
     console.log(`[demo] ${this.id}: ${duration}s`);
