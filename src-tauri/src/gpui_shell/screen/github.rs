@@ -85,6 +85,21 @@ fn stack_heading(first: u64, count: usize, p: &Palette) -> gpui::AnyElement {
     .into_any_element()
 }
 
+/// `row` with the rail that runs down a stack's left edge to where it ends.
+fn on_stack_rail(row: impl IntoElement, p: &Palette) -> gpui::AnyElement {
+  div()
+    .w_full()
+    .flex()
+    .child(
+      div()
+        .flex_none()
+        .w(zpx(2.))
+        .bg(super::open_workspaces::stack_rail(p)),
+    )
+    .child(div().flex_1().min_w_0().child(row))
+    .into_any_element()
+}
+
 /// How often the open PR's GitHub checks are read again (`usePrChecksForPr`).
 const CHECKS_POLL: Duration = Duration::from_secs(30);
 /// How often a pending or running setup script's status is read again.
@@ -2037,7 +2052,7 @@ impl GithubView {
           return div().into_any_element();
         };
         let selected = self.route.selected;
-        self
+        let row = self
           .row(
             format!("github-pr-{n}"),
             &pr.title,
@@ -2051,10 +2066,14 @@ impl GithubView {
           )
           .when(indent > 0, |row| row.pl(zpx(12. + 20. * indent as f32)))
           .child(parts::pr_list_item(pr, branches, &p))
-          .child(chevron(&p))
-          .into_any_element()
+          .child(chevron(&p));
+        if indent > 0 {
+          on_stack_rail(row, &p)
+        } else {
+          row.into_any_element()
+        }
       }
-      ListRow::Stack { first, count } => stack_heading(first, count, &p),
+      ListRow::Stack { first, count } => on_stack_rail(stack_heading(first, count, &p), &p),
       ListRow::NoMatch => ui::EmptyState::new(
         "github-no-matching-prs",
         "No pull requests match",
