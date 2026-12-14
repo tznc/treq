@@ -303,6 +303,36 @@ fn resolve_edits_survive_a_force_rebase() {
 }
 
 #[test]
+fn resolve_session_survives_workspace_sync() {
+  let repo = TestRepo::new().expect("test repo");
+  let workspace = setup_rebase_conflict(&repo);
+  let conflicted = core::list_commits(&repo.repo_path, Some(workspace.id), false, None, None)
+    .expect("list")
+    .commits
+    .into_iter()
+    .find(|c| c.has_conflicts && !c.on_target_only)
+    .expect("conflicted");
+  core::start_resolve_conflicts(
+    &repo.repo_path,
+    Some(workspace.id),
+    Some(vec![conflicted.change_id.clone()]),
+  )
+  .expect("start");
+
+  // `treq resolve` runs `core::init`, which syncs workspace rows with disk.
+  core::sync_workspaces(&repo.repo_path).expect("sync");
+
+  let result = core::resolve_commit(
+    &repo.repo_path,
+    &conflicted.change_id,
+    &[core::ResolveSide::Side2],
+    None,
+  )
+  .expect("resolve after sync");
+  assert!(result.success, "{}", result.message);
+}
+
+#[test]
 fn resolve_commit_with_stdin_replacements_rewrites_tree() {
   let repo = TestRepo::new().expect("test repo");
   let workspace = setup_rebase_conflict(&repo);

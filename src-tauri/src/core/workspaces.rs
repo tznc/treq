@@ -1467,6 +1467,10 @@ pub fn sync_workspaces(repo_path: &str) -> Result<(), String> {
     .map(|names| names.into_iter().collect());
 
   for ws in workspaces {
+    // Resolve workspaces live under `.treq/resolve/`; `resolve` cleans them up.
+    if crate::core::resolve::is_resolve_workspace(&ws) {
+      continue;
+    }
     let full_path = Path::new(repo_path)
       .join(".treq")
       .join("workspaces")
