@@ -32,7 +32,7 @@ use crate::{
         bare_note, body, committed_hunks, conflict_lines, conflicts, context_row_numbers, is_bare,
         is_collapsed, line_counts, Body, BodyInput, Conflict, FileHunks,
       },
-      changes_moves::{DiffFile, Moves},
+      changes_moves::{DiffFile, How, Moves},
       changes_review::FILE_HUNK,
       commits_data::{line_number, line_numbers},
       highlight, intraline,
@@ -57,7 +57,7 @@ pub(super) struct Card {
   /// Hunks of a branch diff already committed, by index.
   settled: HashSet<usize>,
   regions: Vec<Conflict>,
-  prepared: Option<Rc<Prepared>>,
+  pub(super) prepared: Option<Rc<Prepared>>,
 }
 
 /// One row of the list, by card index.
@@ -76,6 +76,9 @@ pub(super) enum Row {
   Conflict(usize, usize),
   /// "Show more lines below" under a hunk.
   Below(usize, usize),
+  /// Removed lines that moved elsewhere in the diff, as one row, by the
+  /// hunk and the run's first line.
+  Departed(usize, usize, usize),
   /// The space under the last card.
   End,
 }
@@ -88,17 +91,18 @@ impl Row {
       | Row::Context(c, ..)
       | Row::Line(c, ..)
       | Row::Conflict(c, _)
-      | Row::Below(c, _) => Some(c),
+      | Row::Below(c, _)
+      | Row::Departed(c, ..) => Some(c),
       Row::End => None,
     }
   }
 }
 
 /// Line numbers and character marks of one file's hunks.
-struct Prepared {
+pub(super) struct Prepared {
   /// The hunks these were derived from; a reload swaps the `Arc`.
   source: Option<Arc<Vec<JjDiffHunk>>>,
-  numbers: Vec<Vec<(Option<u32>, Option<u32>)>>,
+  pub(super) numbers: Vec<Vec<(Option<u32>, Option<u32>)>>,
   changed: Vec<HashMap<usize, Vec<Range<usize>>>>,
   spans: highlight::FileSpans,
 }
@@ -424,12 +428,91 @@ impl ChangesView {
           }
           continue;
         }
+        if let Some(gone) = self.departed(path, h, l) {
+          // The run's later lines are drawn by its first.
+          let same_run = l > 0 && self.departed(path, h, l - 1).is_some_and(|d| d == gone);
+          if !same_run {
+            rows.push(Row::Departed(c, h, l));
+          }
+          continue;
+        }
         rows.push(Row::Line(c, h, l));
       }
       rows.extend((0..read(h, Dir::After)).map(|i| Row::Context(c, h, Dir::After, i)));
       if below.is_some() {
         rows.push(Row::Below(c, h));
       }
+    }
+  }
+
+  /// The run of moved lines removed line `l` of `path`'s hunk `h` went
+  /// with, with the move-aware diff.
+  fn departed(&self, path: &str, h: usize, l: usize) -> Option<usize> {
+    self.diff.moves.as_ref()?.run(path, h, l)
+  }
+
+  /// Scrolls to line `new` of `path`'s card, as numbered after the change.
+  /// Picks lines `start..=end` of `path`'s new side, as a gutter drag
+  /// would, and scrolls to them: their history opens.
+  pub(super) fn pick_new_lines(
+    &mut self,
+    path: &str,
+    start: u32,
+    end: u32,
+    cx: &mut Context<Self>,
+  ) {
+    let lines: Vec<(usize, usize)> = self
+      .diff
+      .cards
+      .iter()
+      .find(|c| c.path == path)
+      .and_then(|card| card.prepared.as_ref())
+      .map(|prep| {
+        prep
+          .numbers
+          .iter()
+          .enumerate()
+          .flat_map(|(h, lines)| {
+            lines
+              .iter()
+              .enumerate()
+              .filter(|(_, n)| n.1.is_some_and(|n| (start..=end).contains(&n)))
+              .map(move |(l, _)| (h, l))
+          })
+          .collect()
+      })
+      .unwrap_or_default();
+    if let (Some(&first), Some(&last)) = (lines.first(), lines.last()) {
+      self.review.selection = Some(super::review::LineSelection {
+        path: path.to_string(),
+        anchor: first,
+        head: last,
+        lines,
+        dragging: false,
+      });
+    }
+    self.go_to_new_line(path, start, cx);
+  }
+
+  pub(super) fn go_to_new_line(&mut self, path: &str, new: u32, cx: &mut Context<Self>) {
+    let at = self
+      .diff
+      .cards
+      .iter()
+      .find(|c| c.path == path)
+      .and_then(|card| {
+        let prep = card.prepared.as_ref()?;
+        prep.numbers.iter().enumerate().find_map(|(h, lines)| {
+          let l = lines.iter().position(|n| n.1 == Some(new))?;
+          Some((h, l))
+        })
+      });
+    if let Some(ix) = at
+      .and_then(|at| self.line_row(path, at))
+      .or_else(|| self.card_row(path))
+    {
+      self.scroll_to_row(ix);
+      cx.notify();
     }
   }
 
@@ -660,9 +743,11 @@ impl ChangesView {
   /// A row below a card's head.
   fn body_line(&self, row: Row, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
     let (c, h) = match row {
-      Row::HunkHeader(c, h, _) | Row::Context(c, h, ..) | Row::Line(c, h, _) | Row::Below(c, h) => {
-        (c, h)
-      }
+      Row::HunkHeader(c, h, _)
+      | Row::Context(c, h, ..)
+      | Row::Line(c, h, _)
+      | Row::Below(c, h)
+      | Row::Departed(c, h, _) => (c, h),
       Row::Conflict(c, region) => {
         return self
           .conflict_card(&self.diff.cards[c].regions[region], p, cx)
@@ -854,8 +939,134 @@ impl ChangesView {
         .test_support()
         .into_any_element()
       }
+      Row::Departed(_, _, l) => self.departed_line(path, h, l, p, cx),
       Row::Head(..) | Row::Conflict(..) | Row::End => div().into_any_element(),
     }
+  }
+
+  /// A run of removed lines that moved, as one line: how many, and where
+  /// they went, which a click scrolls to.
+  fn departed_line(
+    &self,
+    path: &str,
+    h: usize,
+    l: usize,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
+    let Some(moves) = self.diff.moves.as_ref() else {
+      return div().into_any_element();
+    };
+    let (Some(run), Some(gone)) = (moves.run(path, h, l), moves.departure(path, h, l)) else {
+      return div().into_any_element();
+    };
+    let count = self
+      .shown_hunks(path)
+      .and_then(|d| d.hunks.get(h))
+      .map_or(1, |hunk| {
+        (l..hunk.lines.len())
+          .take_while(|&i| moves.run(path, h, i) == Some(run))
+          .count()
+      });
+    let lines = if count == 1 { "line" } else { "lines" };
+    let (verb, color) = match gone.how {
+      How::Moved => ("moved to", p.pr_merged),
+      How::Merged => ("merged into", p.pr_merged),
+    };
+    let place = if gone.start == gone.end {
+      format!("{}:{}", gone.to, gone.start)
+    } else {
+      format!("{}:{}\u{2013}{}", gone.to, gone.start, gone.end)
+    };
+    let spoken = if gone.start == gone.end {
+      format!("{count} {lines} {verb} {} line {}", gone.to, gone.start)
+    } else {
+      format!(
+        "{count} {lines} {verb} {} lines {} to {}",
+        gone.to, gone.start, gone.end
+      )
+    };
+    let (to, start) = (gone.to.clone(), gone.start);
+    let muted = p.muted_foreground;
+    // The run's own lines: "lines 7–21 · fn matches".
+    let (from_range, symbol) = self
+      .diff
+      .cards
+      .iter()
+      .find(|c| c.path == path)
+      .and_then(|card| {
+        let prep = card.prepared.as_ref()?;
+        let numbers = prep.numbers.get(h)?;
+        let first = numbers.get(l)?.0?;
+        let last = numbers
+          .get(l + count - 1)
+          .and_then(|n| n.0)
+          .unwrap_or(first);
+        let hunk = self.shown_hunks(path)?.hunks.get(h)?;
+        let symbol = (l..l + count)
+          .filter_map(|i| hunk.lines.get(i))
+          .map(|t| t.get(1..).unwrap_or(""))
+          .find(|t| !t.trim().is_empty())
+          .and_then(crate::gpui_shell::screen::changes_moves::symbol_of);
+        let range = if first == last {
+          format!("line {first}")
+        } else {
+          format!("lines {first}\u{2013}{last}")
+        };
+        Some((range, symbol))
+      })
+      .unwrap_or_else(|| (format!("{count} {lines}"), None));
+    let what = match symbol {
+      Some(symbol) => format!("{from_range} \u{b7} {symbol}"),
+      None => from_range,
+    };
+    // The place is a link: it picks the lines there, which opens their history.
+    let (pick_path, pick_start, pick_end) = (gone.to.clone(), gone.start, gone.end);
+    let pick_label = if gone.start == gone.end {
+      format!("Pick {} line {}", gone.to, gone.start)
+    } else {
+      format!("Pick {} lines {} to {}", gone.to, gone.start, gone.end)
+    };
+    let link = div()
+      .selector(SharedString::from(format!("departed-link-{path}-{h}-{l}")))
+      .role(gpui::Role::Link)
+      .aria_label(pick_label)
+      .text_color(color)
+      .underline()
+      .cursor_pointer()
+      .on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
+        view.pick_new_lines(&pick_path, pick_start, pick_end, cx);
+      }))
+      .child(place)
+      .test_support();
+    div()
+      .selector(SharedString::from(format!("departed-{path}-{h}-{l}")))
+      .role(gpui::Role::Button)
+      .aria_label(spoken)
+      .flex()
+      .flex_wrap()
+      .items_center()
+      .gap_2()
+      .px_3()
+      .py_1()
+      .border_l_2()
+      .border_color(color)
+      .bg(color.opacity(0.08))
+      .cursor_pointer()
+      .hover(move |s| s.bg(p.hover()))
+      .on_click(cx.listener(move |view, _, _, cx| view.go_to_new_line(&to, start, cx)))
+      .child(ui::icon(theme::ICON_ARROW_RIGHT, 12., color))
+      .child(div().map(ui::mono).child(what))
+      .child(div().text_color(muted).child(verb))
+      .child(link)
+      .child(
+        div()
+          .text_color(muted)
+          .child(format!("{:.0}% alike", gone.similarity * 100.)),
+      )
+      .test_support()
+      .into_any_element()
   }
 
   /// "Expand all (N lines)": reads the whole gap in one click.

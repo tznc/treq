@@ -91,3 +91,109 @@ fn shows_a_plain_diff_with_the_preview_off(cx: &mut TestAppContext) {
   ));
   assert!(shows(&mut h, gpui::Role::Button, "Line 3 of filters.rs"));
 }
+
+#[gpui::test]
+fn collapses_moved_lines_into_one_row_at_their_source(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "4 lines moved to filters.rs lines 3 to 6"
+  ));
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 10 of github.rs"
+  ));
+}
+
+#[gpui::test]
+fn the_moved_to_row_goes_to_the_destination(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "4 lines moved to filters.rs lines 3 to 6",
+    false,
+  );
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Line 3 of filters.rs, moved from github.rs line 10"
+  ));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Link,
+    "Pick filters.rs lines 3 to 6"
+  ));
+}
+
+fn body(prefix: &str, n: usize, sign: char) -> Vec<String> {
+  (0..n)
+    .map(|i| format!("{sign}pub fn {prefix}_{i}(value: u32) -> u32 {{ value * {i} + {i} }}"))
+    .collect()
+}
+
+/// `labels.rs` merges into `filters.rs`, and `all.rs` splits into three.
+fn merges_host() -> FakeHost {
+  let mut host = code_host();
+  let mut all = body("alpha", 4, '-');
+  all.extend(body("beta", 4, '-'));
+  all.extend(body("gamma", 4, '-'));
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "labels.rs", "status": "D", "previous_path": null, "changed_line_count": 5, "diff_deferred": false},
+      {"path": "filters.rs", "status": "M", "previous_path": null, "changed_line_count": 5, "diff_deferred": false},
+      {"path": "all.rs", "status": "D", "previous_path": null, "changed_line_count": 12, "diff_deferred": false},
+      {"path": "a.rs", "status": "A", "previous_path": null, "changed_line_count": 4, "diff_deferred": false},
+      {"path": "b.rs", "status": "A", "previous_path": null, "changed_line_count": 4, "diff_deferred": false},
+      {"path": "c.rs", "status": "A", "previous_path": null, "changed_line_count": 4, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "labels.rs", "hunks": [{"id": "h", "header": "@@ -1,5 +0,0 @@", "lines": body("label", 5, '-'), "patch": ""}]},
+      {"path": "filters.rs", "hunks": [{"id": "h", "header": "@@ -20,0 +21,5 @@", "lines": body("label", 5, '+'), "patch": ""}]},
+      {"path": "all.rs", "hunks": [{"id": "h", "header": "@@ -1,12 +0,0 @@", "lines": all, "patch": ""}]},
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -0,0 +1,4 @@", "lines": body("alpha", 4, '+'), "patch": ""}]},
+      {"path": "b.rs", "hunks": [{"id": "h", "header": "@@ -0,0 +1,4 @@", "lines": body("beta", 4, '+'), "patch": ""}]},
+      {"path": "c.rs", "hunks": [{"id": "h", "header": "@@ -0,0 +1,4 @@", "lines": body("gamma", 4, '+'), "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host.settings.lock().unwrap().insert(
+    crate::core::feature_preview::PreviewFeature::MoveAwareDiff.setting_key(),
+    Some("true".into()),
+  );
+  host
+}
+
+#[gpui::test]
+fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "5 lines merged into filters.rs lines 21 to 25"
+  ));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Line 21 of filters.rs, merged in from labels.rs line 1"
+  ));
+}
+
+fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
+  use gpui_testing_library::{by, prelude::*};
+  let screen = h.rendered();
+  let node = screen.get_by_role(by::role(role).name(name));
+  let user = screen.user();
+  if shift {
+    user.keyboard("{Shift>}");
+    user.click(&node);
+    user.keyboard("{/Shift}");
+  } else {
+    user.click(&node);
+  }
+  h.cx.run_until_parked();
+}

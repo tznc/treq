@@ -8,6 +8,7 @@
 //! [`changes_data`]: super::changes_data
 
 mod keys;
+mod moves_ui;
 pub(in crate::gpui_shell::screen) mod pr;
 mod review;
 mod rows;
@@ -3237,8 +3238,21 @@ impl ChangesView {
     let card = &self.diff.cards[c];
     let (path, kind) = (card.path.clone(), card.body);
     let header = self.card_header(c, p, cx);
+    let notes = self.move_notes(c, p, cx);
+    let split = self
+      .diff
+      .moves
+      .as_ref()
+      .and_then(|m| m.split_into(&path))
+      .is_some_and(|into| into.len() > 1);
+    // A deleted file whose lines went elsewhere says where instead of "File deleted".
+    let kind = match kind {
+      Body::Deleted if notes.is_some() || split => Body::Hunks,
+      kind => kind,
+    };
     let card = div()
       .child(div().when(pinned, |this| this.invisible()).child(header))
+      .children(notes)
       .children(self.file_comments(&path, p, cx));
     let muted = p.muted_foreground;
     let placeholder = |el: ObservedElement<gpui::Stateful<Div>>| div().map(ui::mono).child(el);
