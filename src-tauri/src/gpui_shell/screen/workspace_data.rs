@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use super::{
   checklist::ToolsHost,
+  plural,
   workspace::{
     Checks, CommitsLabel, CreatePr, Disabled, Header, HomeTarget, Linear, Loc, Merge, Pill,
     PrState, Rebase, Rebased, Sync, Tab, TabRow, Target, Tone, Tooltip, ViewPr,
@@ -386,7 +387,10 @@ impl WorkspaceHost for Backend {
     match core::reset_workspace_to_remote(repo_path, workspace_id) {
       Ok(dropped) => Outcome::ok(
         "Reset to remote",
-        format!("Dropped {}", plural(dropped, "local commit")),
+        format!(
+          "Dropped {}",
+          plural(dropped, "local commit", "local commits")
+        ),
       ),
       Err(err) => Outcome::failed("Reset failed", err),
     }
@@ -598,10 +602,6 @@ struct Metadata {
   last_rebased_at: Option<String>,
 }
 
-fn plural(n: usize, word: &str) -> String {
-  format!("{n} {word}{}", if n == 1 { "" } else { "s" })
-}
-
 /// The branch must be pushed before a pull request can be made for it:
 /// it is not on the remote, or has commits the remote lacks.
 pub fn needs_push(loaded: &Loaded) -> bool {
@@ -681,7 +681,7 @@ pub fn workspace_view(
       } else {
         format!(
           "Rebase {branch} onto {default_branch} ({})",
-          plural(loaded.home_ahead, "new commit")
+          plural(loaded.home_ahead, "new commit", "new commits")
         )
       },
       rebasing: pending == Pending::HomeRebase,
@@ -858,7 +858,7 @@ pub fn workspace_view(
         } else {
           format!(
             "Resolve conflicts to merge ({})",
-            plural(conflict_count, "conflict")
+            plural(conflict_count, "conflict", "conflicts")
           )
         }
       }),

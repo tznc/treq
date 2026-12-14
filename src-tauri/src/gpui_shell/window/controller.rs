@@ -535,6 +535,7 @@ impl WindowController {
         repo_path,
         workspace_id,
         agent,
+        profile,
         prompt,
         mode,
         name,
@@ -548,7 +549,7 @@ impl WindowController {
           agent,
           session_name: name,
           link: None,
-          profile: None,
+          profile,
           review: false,
         };
         self.background(

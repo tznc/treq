@@ -34,6 +34,7 @@ use super::{
   integrations_cache::cache,
   linear,
   open_workspaces_data::{self as data, Checked, Line, OpenWorkspacesHost, Route, Target},
+  plural,
   workspace_data::WorkspaceHost,
   workspace_dialog_data::{self as dialog_data, WorkspaceDialogHost},
   workspace_modal::{field_hint, field_label, press},
@@ -1001,7 +1002,7 @@ impl OpenWorkspacesDialog {
       .filter(|(_, c)| matches!(c, Some(Err(_))))
       .count();
     let status = if unchecked > 0 {
-      format!("Checking {}…", plural(unchecked, "1 line", "lines"))
+      format!("Checking {}…", plural(unchecked, "line", "lines"))
     } else {
       data::preview(&targets)
     };
@@ -1138,7 +1139,7 @@ impl OpenWorkspacesDialog {
           .test_support(),
       )
       .when(invalid > 0, |this| {
-        let invalid = plural(invalid, "1 line can't be opened", "lines can't be opened");
+        let invalid = plural(invalid, "line can't be opened", "lines can't be opened");
         this.child(
           ui::text(div(), TextSize::Sm)
             .id("open-workspaces-invalid")
@@ -1748,26 +1749,17 @@ impl Plan {
   }
 }
 
-/// `n` as "1 thing" or "n things".
-fn plural(n: usize, one: &str, many: &str) -> String {
-  if n == 1 {
-    one.to_string()
-  } else {
-    format!("{n} {many}")
-  }
-}
-
 /// What the dialog opened.
 fn summary(created: usize, reused: usize) -> String {
   match (created, reused) {
-    (c, 0) => format!("Created {}.", plural(c, "1 workspace", "workspaces")),
+    (c, 0) => format!("Created {}.", plural(c, "workspace", "workspaces")),
     (0, r) => format!(
       "Opened {}.",
-      plural(r, "1 existing workspace", "existing workspaces")
+      plural(r, "existing workspace", "existing workspaces")
     ),
     (c, r) => format!(
       "Created {}, opened {r} existing.",
-      plural(c, "1 workspace", "workspaces")
+      plural(c, "workspace", "workspaces")
     ),
   }
 }

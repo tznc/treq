@@ -3269,3 +3269,10 @@ mod virtual_chaos;
 mod virtual_lists;
 mod workspace_actions;
 mod workspace_dialogs;
+
+#[test]
+fn plural_picks_the_noun_by_count() {
+  assert_eq!(plural(0usize, "commit", "commits"), "0 commits");
+  assert_eq!(plural(1usize, "commit", "commits"), "1 commit");
+  assert_eq!(plural(2u64, "repository", "repositories"), "2 repositories");
+}
