@@ -7,7 +7,7 @@ pub enum AppShortcut {
   /// Cmd+K: the command palette.
   Palette,
   /// Another of Dashboard's shortcuts, as the key React's `KeyboardEvent`
-  /// carries: "i", "n", "p" or "?".
+  /// carries: "i", "n", "p", "N" (Ctrl+Shift+N, not on macOS) or "?".
   Key(&'static str),
 }
 
@@ -35,6 +35,9 @@ pub fn app_shortcut(
     ("k", false) => AppShortcut::Palette,
     ("i", false) if !in_terminal => AppShortcut::Key("i"),
     ("n", false) => AppShortcut::Key("n"),
+    // New window. On macOS the File menu's accelerator takes it; elsewhere
+    // the native menu never reaches a GPUI window.
+    ("n", true) if !cfg!(target_os = "macos") => AppShortcut::Key("N"),
     ("p", false) => AppShortcut::Key("p"),
     _ => return None,
   })
@@ -59,8 +62,10 @@ mod tests {
     assert_eq!(cmd("k", false), Some(AppShortcut::Palette));
     assert_eq!(cmd("i", false), Some(AppShortcut::Key("i")));
     assert_eq!(cmd("n", false), Some(AppShortcut::Key("n")));
-    // Cmd+Shift+N is the New Window menu item's.
-    assert_eq!(cmd("n", true), None);
+    // On macOS File > New Window's accelerator takes Cmd+Shift+N; elsewhere
+    // the native menu never reaches a GPUI window, so the app takes it.
+    let new_window = (!cfg!(target_os = "macos")).then_some(AppShortcut::Key("N"));
+    assert_eq!(cmd("n", true), new_window);
     assert_eq!(cmd("p", false), Some(AppShortcut::Key("p")));
     assert_eq!(cmd("c", false), None);
     assert_eq!(cmd("k", true), None);

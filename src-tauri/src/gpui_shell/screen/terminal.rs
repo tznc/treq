@@ -380,7 +380,7 @@ pub enum Shortcut {
   /// Cmd+Enter: a fresh agent or shell like the focused one, in its place.
   Duplicate,
   Close,
-  /// Cmd+K, N or P: the app's, which the shell window forwards
+  /// Cmd+K, N, P or (off macOS) Shift+N: the app's, which the shell window forwards
   /// to React (`gpui_shell::shortcuts`), so the terminal leaves it.
   App(char),
 }
@@ -397,6 +397,7 @@ pub fn shortcut(key: &str, ctrl: bool, platform: bool, shift: bool, alt: bool) -
     "enter" if !shift => Shortcut::Duplicate,
     "w" if !shift => Shortcut::Close,
     "k" | "n" | "p" if !shift => Shortcut::App(key.chars().next()?),
+    "n" if !cfg!(target_os = "macos") => Shortcut::App('N'),
     _ => return None,
   })
 }
@@ -5265,7 +5266,10 @@ mod tests {
       shortcut("k", true, false, false, false),
       Some(Shortcut::App('k'))
     );
-    assert_eq!(shortcut("n", true, false, true, false), None);
+    assert_eq!(
+      shortcut("n", true, false, true, false),
+      (!cfg!(target_os = "macos")).then_some(Shortcut::App('N'))
+    );
     assert_eq!(
       shortcut("enter", false, true, false, false),
       Some(Shortcut::Duplicate)

@@ -34,6 +34,8 @@ use crate::{
 pub enum Shortcut {
   /// Cmd+N.
   NewWorkspace,
+  /// Ctrl+Shift+N off macOS, where File > New Window can't reach the window.
+  NewWindow,
   /// Cmd+K.
   Palette,
   /// Cmd+I.
@@ -89,6 +91,7 @@ impl Model {
     let free = !self.dialogs.any_open();
     match shortcut {
       Shortcut::NewWorkspace if repo && free => self.new_workspaces(None),
+      Shortcut::NewWindow => return vec![Effect::NewWindow],
       Shortcut::Palette if free => self.dialogs.palette = true,
       Shortcut::AgentPrompt if repo && free => self.open_agent_prompt(),
       Shortcut::FilePicker if repo && free => self.open_file_picker(String::new()),
@@ -1948,6 +1951,15 @@ mod tests {
     );
     model.shortcut(Shortcut::ToggleTerminal, &data);
     assert_eq!(model.commands.last().unwrap()["kind"], "toggleCollapse");
+  }
+
+  #[test]
+  fn new_window_opens_a_start_screen_window() {
+    let (mut model, data) = (model(), data());
+    assert_eq!(
+      model.shortcut(Shortcut::NewWindow, &data),
+      [Effect::NewWindow]
+    );
   }
 
   #[test]

@@ -54,6 +54,7 @@ fn id() -> impl Strategy<Value = i64> {
 fn shortcut() -> impl Strategy<Value = Shortcut> {
   prop_oneof![
     Just(Shortcut::NewWorkspace),
+    Just(Shortcut::NewWindow),
     Just(Shortcut::Palette),
     Just(Shortcut::AgentPrompt),
     Just(Shortcut::FilePicker),

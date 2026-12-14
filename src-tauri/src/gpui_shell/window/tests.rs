@@ -240,6 +240,10 @@ impl WindowHost for FakeHost {
     self.record(format!("new window {path}"));
   }
 
+  fn open_blank_window(&self) {
+    self.record("blank window");
+  }
+
   fn add_supporting(&self, _: &str, path: &str) -> Result<String, String> {
     self.record(format!("add {path}"));
     self.supporting.lock().unwrap().push(SupportingRepo {
@@ -737,6 +741,17 @@ fn declining_to_initialize_a_folder_leaves_it_alone(cx: &mut TestAppContext) {
   assert_eq!(host.count("open /plain"), 0);
   assert_eq!(host.count("toast Not a Git repository"), 1);
   assert_eq!(window.asked(), None);
+}
+
+#[gpui::test]
+fn the_new_window_shortcut_opens_a_start_screen_window(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  window
+    .controller
+    .update(cx, |c, cx| c.shortcut(Shortcut::NewWindow, cx));
+  cx.run_until_parked();
+  assert_eq!(host.count("blank window"), 1);
 }
 
 #[gpui::test]
