@@ -19,8 +19,8 @@ test("pr-stacks: the dialog picks a stack with one toggle", async ({ page }) => 
     name: "21-pr-stacks-dialog",
     title: "New workspace dialog: a stack of pull requests",
     expectations: [
-      "A grey 'Stack of 2 pull requests' row with a layers icon and an empty checkbox",
-      "#415 then #424 sit indented beneath it",
+      "A slim, unfilled 'Stack of 2 pull requests' row with a layers icon and an empty checkbox",
+      "#415 then #424 sit indented beneath it; a grey rail runs down the stack's left edge and ends after #424",
     ],
   });
 
@@ -58,7 +58,7 @@ test("pr-stacks: the GitHub list groups a stack", async ({ page }) => {
     name: "21-pr-stacks-github",
     title: "GitHub view: stacked pull requests",
     expectations: [
-      "A grey 'Stack of 2 pull requests' heading with a layers icon",
+      "A slim, unfilled 'Stack of 2 pull requests' heading with a layers icon; a grey rail runs down each stack's left edge to its last PR",
       "#415 then #424 indented beneath it; other PRs flush left in their usual order",
       "The seeded #412 / #418 stack is grouped the same way",
     ],
