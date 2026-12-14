@@ -1,6 +1,5 @@
-// Checkout Session parameters for Pro and Team (prds/billing-and-teams.md,
-// "Edge functions"). Kept pure so the ownership rules are unit
-// tested without Stripe.
+// Checkout Session parameters for Pro and Team. Kept pure so the ownership
+// rules are unit tested without Stripe.
 
 import type { BillingPlan } from "./plans.ts";
 import type { StripeParams } from "./stripe-api.ts";

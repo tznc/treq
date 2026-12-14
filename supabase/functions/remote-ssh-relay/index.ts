@@ -1,6 +1,5 @@
 // Edge function: WebSocket relay from a Treq client to sshd on the user's
-// managed machine (prds/remote-development.md, "SSH identity and
-// certificates" > "Managed VM certificate flow").
+// managed machine, authenticated with a managed VM certificate.
 //
 // GET wss://<project>/functions/v1/remote-ssh-relay?endpoint_id=<id>&key_id=<id>
 //   Authorization: Bearer <Supabase session JWT>

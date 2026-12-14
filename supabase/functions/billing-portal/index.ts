@@ -1,6 +1,5 @@
 // Returns a Stripe customer portal URL for the signed-in user's customer, or
-// with `organization_id` for an organization they own
-// (prds/billing-and-teams.md, "Edge functions"). Called by the web dashboard
+// with `organization_id` for an organization they own. Called by the web dashboard
 // with the user's Supabase JWT. The logic lives in lib.ts.
 // Env: STRIPE_SECRET_KEY, and WEB_URL for the return URL (default
 // https://treq.dev).

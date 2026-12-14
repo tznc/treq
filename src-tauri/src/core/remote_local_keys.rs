@@ -1,7 +1,6 @@
 //! Enumerates the user's existing local SSH public key identities for the
-//! Phase 6 remote-setup UI (prds/remote-development.md, "Treq-managed VM": "The user
-//! selects: ... an existing local public/private key identity"; "Treq does
-//! not create a private key").
+//! remote-setup UI. The user selects an existing key pair. Treq never creates
+//! a private key.
 //!
 //! This only ever reads `*.pub` files under `~/.ssh` - a public key and its
 //! comment - and computes the SHA256 fingerprint the UI shows before
@@ -67,8 +66,7 @@ pub fn list_local_ssh_identities() -> Result<Vec<LocalSshIdentity>, String> {
 
 /// Reads the raw OpenSSH public-key text for a previously listed identity,
 /// so the managed-VM setup flow can register it with the control plane
-/// (prds/remote-development.md, "Client key policy": "Users select an existing key
-/// identity ... Private keys remain on the user's device").
+/// Private keys stay on the user's device.
 ///
 /// `reference` must be exactly a `reference` value returned by
 /// [`list_local_ssh_identities`] (an absolute path to a `*.pub` file under

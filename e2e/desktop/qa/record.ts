@@ -5,7 +5,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { outDir, theme } from "./capture.ts";
 
 /** How many times slower the app runs its transitions. */
@@ -31,12 +31,19 @@ export async function recordPane(page: Page, rec: Recording, act: () => Promise<
   const ffmpeg = spawn("ffmpeg", [
     "-y", "-loglevel", "error", "-f", "x11grab", "-framerate", "60",
     "-video_size", `${pane.w}x${pane.h}`, "-i", `${process.env.DISPLAY}+${pane.x},${pane.y}`,
-    "-pix_fmt", "yuv420p", video,
-  ], { stdio: ["pipe", "inherit", "inherit"] });
+    "-pix_fmt", "yuv420p", "-progress", "pipe:1", video,
+  ], { stdio: ["pipe", "pipe", "inherit"] });
   const done = new Promise((resolve) => ffmpeg.on("exit", resolve));
-  await page.waitForTimeout(400);
+  // How much ffmpeg has recorded, in ms, from its progress reports.
+  let recorded = 0;
+  ffmpeg.stdout.on("data", (chunk: Buffer) => {
+    for (const [, us] of chunk.toString().matchAll(/out_time_us=(\d+)/g)) recorded = Number(us) / 1000;
+  });
+  // A still lead-in, then the action and the whole transition after it.
+  await expect.poll(() => recorded, { timeout: 15_000 }).toBeGreaterThan(400);
   await act();
-  await page.waitForTimeout(900 + rec.ms * slow);
+  const acted = recorded;
+  await expect.poll(() => recorded - acted, { timeout: 30_000 }).toBeGreaterThan(900 + rec.ms * slow);
   ffmpeg.stdin.write("q");
   await done;
 

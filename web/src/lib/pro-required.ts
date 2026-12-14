@@ -1,6 +1,5 @@
-// The server refuses a Pro feature with HTTP 402 and `code: "pro_required"`
-// (prds/billing-and-teams.md, "Enforcement"). Keep in sync with the desktop
-// app's src/lib/pro-required.ts.
+// The server refuses a Pro feature with HTTP 402 and `code: "pro_required"`.
+// Keep in sync with the desktop app's src/lib/pro-required.ts.
 
 /**
  * The server's message when a `supabase.functions.invoke` error is a Pro
