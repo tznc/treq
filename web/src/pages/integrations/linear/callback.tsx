@@ -1,10 +1,13 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import Layout from "@theme/Layout";
-import BrowserOnly from "@docusaurus/BrowserOnly";
-import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import { supabase } from "../../../lib/supabase";
-import { signInHrefFor } from "../../../lib/utils";
+import {
+  CallbackFailed,
+  CallbackLoading,
+  CallbackSignIn,
+  IntegrationCallbackPage,
+  callbackStyles as styles,
+} from "../../../components/IntegrationCallback";
 
 type State = "loading" | "success" | "error" | "unauthenticated";
 
@@ -71,12 +74,7 @@ function CallbackContent() {
 
   return (
     <div style={styles.container}>
-      {state === "loading" && (
-        <>
-          <div style={styles.spinner} />
-          <p style={styles.text}>Connecting Linear…</p>
-        </>
-      )}
+      {state === "loading" && <CallbackLoading text="Connecting Linear…" />}
 
       {state === "success" && (
         <>
@@ -87,85 +85,17 @@ function CallbackContent() {
         </>
       )}
 
-      {state === "error" && (
-        <>
-          <div style={{ ...styles.icon, color: "var(--treq-danger)" }}>✕</div>
-          <p style={{ ...styles.text, color: "var(--treq-danger)" }}>
-            Connection failed: {message}
-          </p>
-          <a href="/dashboard?tab=integrations" style={styles.link}>
-            Return to dashboard
-          </a>
-        </>
-      )}
+      {state === "error" && <CallbackFailed message={message} />}
 
-      {state === "unauthenticated" && (
-        <>
-          <p style={styles.text}>You need to be signed in to link Linear.</p>
-          <a
-            href={signInHrefFor(window.location.pathname + window.location.search)}
-            style={styles.link}
-          >
-            Sign in
-          </a>
-        </>
-      )}
+      {state === "unauthenticated" && <CallbackSignIn what="Linear" />}
     </div>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: "60vh",
-    gap: "1rem",
-  },
-  spinner: {
-    width: "32px",
-    height: "32px",
-    border: "3px solid var(--ifm-color-emphasis-200)",
-    borderTopColor: "var(--ifm-color-primary)",
-    borderRadius: "50%",
-    animation: "spin 0.8s linear infinite",
-  },
-  icon: {
-    fontSize: "3rem",
-    color: "var(--treq-ok)",
-    fontWeight: 500,
-  },
-  text: {
-    fontSize: "1rem",
-    textAlign: "center",
-    maxWidth: "480px",
-  },
-  link: {
-    color: "var(--treq-link)",
-    textDecoration: "underline",
-    cursor: "pointer",
-  },
-};
-
 export default function LinearCallbackPage(): React.ReactNode {
-  const { siteConfig } = useDocusaurusContext();
-  const flags = siteConfig.customFields?.featureFlags as { pro?: boolean } | undefined;
-
-  if (!flags?.pro) {
-    return (
-      <BrowserOnly>
-        {() => {
-          window.location.href = "/";
-          return null;
-        }}
-      </BrowserOnly>
-    );
-  }
-
   return (
-    <Layout title="Linear Integration" description="Connecting your Linear workspace">
-      <BrowserOnly>{() => <CallbackContent />}</BrowserOnly>
-    </Layout>
+    <IntegrationCallbackPage title="Linear Integration" description="Connecting your Linear workspace">
+      {() => <CallbackContent />}
+    </IntegrationCallbackPage>
   );
 }
