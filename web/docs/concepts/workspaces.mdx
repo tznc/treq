@@ -82,9 +82,9 @@ When a lower workspace changes, Treq rebases the ones above it onto the new targ
 
 Treq remembers the target commit behind each rebase. That is how it spots a target that has moved and a workspace that needs updating again.
 
-**Pushed branches** need care after a pull request is squash-merged. The target then holds a copy of the branch's first commits under a new hash. A plain rebase applies those commits a second time, and every commit above them conflicts. When Treq rebases a pushed branch automatically, it drops the commits whose changes are already on the target and any merges of the target, then rebases the rest. History stays linear, and the next push replaces the branch on origin.
+**Pushed branches** need care after a pull request is squash-merged. The target then holds a copy of the branch's first commits under a new hash. A plain rebase applies those commits a second time, and every commit above them conflicts. When Treq rebases or updates a pushed branch, it drops the commits whose changes are already on the target and any merges of the target, then rebases the rest. History stays linear, and the next push replaces the branch on origin.
 
-Treq merges the target in instead, and keeps the branch's commits as they are, when it cannot drop them safely. That happens when a merge of the target holds changes of its own, when the rebased commits would conflict, or when none of the branch has landed and it never merged the target. Updates you start from the workspace always merge the target into a pushed branch.
+Treq merges the target in instead, and keeps the branch's commits as they are, when it cannot drop them safely. That happens when a merge of the target holds changes of its own, when the rebased commits would conflict, or when none of the branch has landed and it never merged the target. Updates you start from the workspace follow the same rules.
 
 <ThemeAwareImage
   src="/img/docs/pushed-branch-update.svg"

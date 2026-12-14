@@ -637,3 +637,24 @@ fn auto_rebase_merges_target_when_branch_merge_has_its_own_changes() {
     result.message
   );
 }
+
+/// Updating a workspace onto its target from the workspace keeps the branch
+/// linear the same way.
+#[test]
+fn workspace_update_linearizes_pushed_branch_whose_first_commit_landed() {
+  let (_repo, _ws, workspace_path, target) = pushed_branch_after_squash(false);
+
+  let result = jj::jj_update_workspace_bookmark(&workspace_path, "feat/pushed", &target).unwrap();
+
+  assert!(result.success, "{}", result.message);
+  assert_no_conflicts(&workspace_path, &result.message);
+  let own =
+    jj::jj_log_revset_commit_ids(&workspace_path, &format!("{target}..feat/pushed")).unwrap();
+  assert_eq!(own.len(), 1, "only B should remain: {}", result.message);
+  assert_eq!(
+    jj::jj_get_commit_id(&workspace_path, "feat/pushed-").unwrap(),
+    jj::jj_get_commit_id(&workspace_path, &target).unwrap(),
+    "B should sit on the target: {}",
+    result.message
+  );
+}
