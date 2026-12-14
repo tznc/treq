@@ -10,6 +10,17 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 
+pub use crate::core::projects::AddedRepo;
+
+/// A saved project a repository can be cloned into.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloneTarget {
+  pub id: String,
+  pub name: String,
+  /// The folder clones land in: the project's own, else the app's.
+  pub dir: String,
+}
+
 use super::{
   changes_data::ChangesHost, code_data::apply_branch_name_pattern, merge::full_path,
   workspace_data::WorkspaceHost,
@@ -53,6 +64,16 @@ pub trait WorkspaceDialogHost: ChangesHost {
   /// rename.
   fn save_project(&self, _name: &str, _org_id: Option<&str>) -> Result<(), String> {
     Err("Projects are not available here".into())
+  }
+  /// Saved projects a repository can be cloned into, each with the folder
+  /// it clones into (its own, else the app's).
+  fn clone_targets(&self) -> Vec<CloneTarget> {
+    Vec::new()
+  }
+  /// Blocks: puts `spec` in project `id`, cloning it unless this machine
+  /// has it already (`core::projects::clone_into_project`).
+  fn clone_into_project(&self, _id: &str, _spec: &str) -> Result<AddedRepo, String> {
+    Err("Cloning is not available here".into())
   }
   /// Closes this window without asking to save again.
   fn close_window(&self) {}
@@ -126,6 +147,33 @@ impl WorkspaceDialogHost for Backend {
           .collect()
       })
       .unwrap_or_default()
+  }
+
+  fn clone_targets(&self) -> Vec<CloneTarget> {
+    use crate::core::projects;
+    self
+      .with_db(|db| {
+        let app = projects::clone_dir(db);
+        projects::list(db.conn()).map(|all| {
+          all
+            .into_iter()
+            .map(|p| {
+              let own = projects::project_clone_dir(db, &p.id).unwrap_or_default();
+              CloneTarget {
+                dir: if own.is_empty() { app.clone() } else { own },
+                id: p.id,
+                name: p.name,
+              }
+            })
+            .collect()
+        })
+      })
+      .unwrap_or_default()
+  }
+
+  fn clone_into_project(&self, id: &str, spec: &str) -> Result<AddedRepo, String> {
+    use crate::core::projects;
+    self.with_db(|db| projects::clone_into_project(db, id, spec, &projects::clone_dir(db)))
   }
 
   fn save_project(&self, name: &str, org_id: Option<&str>) -> Result<(), String> {

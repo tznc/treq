@@ -36,6 +36,8 @@ struct FakeHost {
   listings: std::sync::atomic::AtomicUsize,
   /// Team organizations the save-project dialog offers, as (id, name).
   project_teams: Vec<(String, String)>,
+  /// Saved projects the Clone repository dialog offers.
+  clone_targets: Vec<workspace_dialog_data::CloneTarget>,
   /// Repositories whose folder is gone from disk (Home shows them missing).
   gone: Vec<&'static str>,
   /// Saving repository settings fails, as a full disk would.
@@ -3019,6 +3021,26 @@ impl Harness {
 impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
   fn project_teams(&self) -> Vec<(String, String)> {
     self.project_teams.clone()
+  }
+
+  fn clone_targets(&self) -> Vec<workspace_dialog_data::CloneTarget> {
+    self.clone_targets.clone()
+  }
+
+  fn clone_into_project(
+    &self,
+    id: &str,
+    spec: &str,
+  ) -> Result<workspace_dialog_data::AddedRepo, String> {
+    self.record(format!("clone {spec} into {id}"));
+    if self.failing.contains(&"clone_into_project") {
+      return Err("git clone failed: repository not found".into());
+    }
+    Ok(workspace_dialog_data::AddedRepo {
+      path: format!("/code/{spec}"),
+      cloned: true,
+      added: true,
+    })
   }
 
   fn save_project(&self, name: &str, org_id: Option<&str>) -> Result<(), String> {
