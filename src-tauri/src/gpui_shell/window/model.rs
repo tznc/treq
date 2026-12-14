@@ -322,6 +322,8 @@ pub enum Effect {
   /// Opens the folder at this path in a new window, first offering to
   /// initialize a repository in it if it has none.
   OpenInNewWindow(String),
+  /// Opens a window on the start screen.
+  NewWindow,
   /// Initializes a Git repository in the folder at `path` (confirmed),
   /// then opens it here or in a new window.
   InitRepo {

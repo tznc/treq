@@ -559,6 +559,21 @@ fn pick_folder_and_open_new_window(app: AppHandle) {
     });
 }
 
+/// File > New Window: a window on the start screen.
+#[cfg(feature = "gui")]
+#[cfg(desktop)]
+fn open_new_window(app: &AppHandle) {
+  let label = open_new_window::new_repo_window_label();
+  let handle = app.clone();
+  app
+    .run_on_main_thread(move || {
+      if let Err(err) = open_repo_window(&handle, &label, None, "Treq") {
+        log::error!("failed to open window: {err}");
+      }
+    })
+    .ignore_closed();
+}
+
 /// Go > Overview: always a new window on the start screen, the machines
 /// and recent repositories.
 #[cfg(feature = "gui")]
@@ -968,6 +983,10 @@ pub fn run() {
             .build()?;
 
           // File menu items
+          let new_window_item = MenuItemBuilder::with_id("new_window", "New Window")
+            .accelerator("CmdOrCtrl+Shift+N")
+            .build(app)?;
+
           let open_item = MenuItemBuilder::with_id("open", "Open...")
             .accelerator("CmdOrCtrl+O")
             .build(app)?;
@@ -985,6 +1004,8 @@ pub fn run() {
             MenuItemBuilder::with_id("add_repository", "Add Repository...").build(app)?;
 
           let file_menu = SubmenuBuilder::new(app, "File")
+            .item(&new_window_item)
+            .separator()
             .item(&open_item)
             .item(&open_new_window_item)
             .item(&open_ssh_item)
@@ -1091,6 +1112,10 @@ pub fn run() {
         #[cfg(not(target_os = "macos"))]
         {
           // File menu items
+          let new_window_item = MenuItemBuilder::with_id("new_window", "New Window")
+            .accelerator("CmdOrCtrl+Shift+N")
+            .build(app)?;
+
           let open_item = MenuItemBuilder::with_id("open", "Open...")
             .accelerator("CmdOrCtrl+O")
             .build(app)?;
@@ -1108,6 +1133,8 @@ pub fn run() {
             MenuItemBuilder::with_id("add_repository", "Add Repository...").build(app)?;
 
           let file_menu = SubmenuBuilder::new(app, "File")
+            .item(&new_window_item)
+            .separator()
             .item(&open_item)
             .item(&open_new_window_item)
             .item(&open_ssh_item)
@@ -1179,6 +1206,7 @@ pub fn run() {
         // Handle menu events: only the focused window's
         app.on_menu_event(move |app, event| match event.id().as_ref() {
           "overview" => open_overview_window(app),
+          "new_window" => open_new_window(app),
           "dashboard" => menu_to_focused(app, "navigate-to-dashboard"),
           "settings" => menu_to_focused(app, "navigate-to-settings"),
           "open" => schedule_open_repo(app.clone()),
