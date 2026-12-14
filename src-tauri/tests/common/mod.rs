@@ -913,6 +913,13 @@ impl TestRepo {
     fs::write(path, content.as_ref()).map_err(|e| e.to_string())
   }
 
+  /// Set a file's Unix permission bits (avoids `fs::set_permissions` in `*_test.rs`).
+  #[cfg(unix)]
+  pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path.as_ref(), fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+  }
+
   /// Rename a file or directory (avoids `fs::rename` in `*_test.rs`).
   pub fn rename_path(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<(), String> {
     fs::rename(from.as_ref(), to.as_ref()).map_err(|e| e.to_string())
