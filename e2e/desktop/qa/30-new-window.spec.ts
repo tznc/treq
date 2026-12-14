@@ -14,8 +14,6 @@ test("new-window: the shortcut sheet lists New window", async ({ page }) => {
   await capture(page, {
     name: "30-new-window-01-shortcut-sheet",
     title: "Keyboard shortcuts sheet",
-    screen: true,
-    rest: false,
     expectations: [
       "Global lists New window with Ctrl Shift N",
       "Stack on this is not on the sheet",

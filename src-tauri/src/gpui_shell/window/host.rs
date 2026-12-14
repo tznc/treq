@@ -532,16 +532,13 @@ impl WindowHost for Backend {
   }
 
   fn open_blank_window(&self) {
-    let label = crate::open_new_window::new_repo_window_label();
-    let app = self.app().clone();
-    self
-      .app()
-      .run_on_main_thread(move || {
-        if let Err(err) = crate::gpui_shell::open_window(&app, &label, None, "Treq") {
-          log::error!("failed to open window: {err}");
-        }
-      })
-      .ignore_closed();
+    // In a GPUI update `run_on_main_thread` runs at once and the window can't attach.
+    crate::gpui_shell::defer_main(self.app(), |app| {
+      let label = crate::open_new_window::new_repo_window_label();
+      if let Err(err) = crate::gpui_shell::open_window(app, &label, None, "Treq") {
+        log::error!("failed to open window: {err}");
+      }
+    });
   }
 
   fn add_supporting(&self, main_repo: &str, path: &str) -> Result<String, String> {
