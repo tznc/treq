@@ -66,6 +66,7 @@ mod reactions;
 pub(in crate::gpui_shell) mod rows;
 mod selectable_code;
 pub(super) use onboarding::open_repo_at;
+mod clone_repo_dialog;
 mod onboarding_remote;
 mod pr_review;
 mod pr_review_data;

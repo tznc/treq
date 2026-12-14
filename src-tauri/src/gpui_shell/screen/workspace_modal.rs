@@ -16,6 +16,7 @@ use tauri_plugin_gpui::gpui::{
 
 use super::{
   change_move::{ChangeMoveDialog, ChangeMoveRoute},
+  clone_repo_dialog::{CloneRepoDialog, CloneRepoRoute},
   open_workspaces::OpenWorkspacesDialog,
   open_workspaces_data,
   project_context_dialog::{ProjectContextDialog, ProjectContextRoute},
@@ -49,6 +50,8 @@ pub enum ModalRoute {
   SaveProject(SaveProjectRoute),
   /// The project menu's Project Instructions….
   ProjectContext(ProjectContextRoute),
+  /// The palette's Clone repository.
+  CloneRepo(CloneRepoRoute),
 }
 
 impl ModalRoute {
@@ -63,6 +66,7 @@ impl ModalRoute {
       ModalRoute::OpenWorkspaces(route) => (4, route.repo_path.clone()),
       ModalRoute::SaveProject(route) => (5, route.closing.to_string()),
       ModalRoute::ProjectContext(_) => (6, String::new()),
+      ModalRoute::CloneRepo(_) => (7, String::new()),
     }
   }
 }
@@ -76,6 +80,7 @@ pub enum Modal {
   OpenWorkspaces(Entity<OpenWorkspacesDialog>),
   SaveProject(Entity<SaveProjectDialog>),
   ProjectContext(Entity<ProjectContextDialog>),
+  CloneRepo(Entity<CloneRepoDialog>),
 }
 
 /// A dialog and the route it was opened for.
@@ -111,6 +116,9 @@ impl OpenModal {
       ),
       ModalRoute::SaveProject(route) => {
         Modal::SaveProject(cx.new(|cx| SaveProjectDialog::new(route, dialogs, sink, dark, cx)))
+      }
+      ModalRoute::CloneRepo(route) => {
+        Modal::CloneRepo(cx.new(|cx| CloneRepoDialog::new(route, dialogs, sink, dark, cx)))
       }
       ModalRoute::ConfirmChangeMove(route) => {
         Modal::ConfirmChangeMove(cx.new(|cx| ChangeMoveDialog::new(route, dialogs, sink, dark, cx)))
@@ -151,6 +159,9 @@ impl OpenModal {
       (Modal::SaveProject(view), ModalRoute::SaveProject(_)) => {
         view.update(cx, |view, cx| view.set_dark(dark, cx))
       }
+      (Modal::CloneRepo(view), ModalRoute::CloneRepo(_)) => {
+        view.update(cx, |view, cx| view.set_dark(dark, cx))
+      }
       _ => {}
     }
   }
@@ -166,6 +177,7 @@ impl OpenModal {
       Modal::OpenWorkspaces(view) => !view.read(cx).dismissed,
       Modal::SaveProject(view) => !view.read(cx).dismissed,
       Modal::ProjectContext(view) => !view.read(cx).dismissed,
+      Modal::CloneRepo(view) => !view.read(cx).dismissed,
     }
   }
 
@@ -178,6 +190,7 @@ impl OpenModal {
       Modal::OpenWorkspaces(view) => view.clone().into_any_element(),
       Modal::SaveProject(view) => view.clone().into_any_element(),
       Modal::ProjectContext(view) => view.clone().into_any_element(),
+      Modal::CloneRepo(view) => view.clone().into_any_element(),
     }
   }
 }
