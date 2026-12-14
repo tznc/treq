@@ -418,3 +418,65 @@ fn commit_and_create_pr_creates_the_pull_request(cx: &mut TestAppContext) {
     ]
   );
 }
+
+fn conflicted_push_host() -> FakeHost {
+  FakeHost {
+    push_conflicted: true,
+    ..feature_host()
+  }
+}
+
+/// Clicks Sync on a branch whose push is refused for jj conflicts, and
+/// returns the confirmation it opens.
+fn sync_into_conflicts(h: &mut Harness) -> gpui_testing_library::Screen {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Sync with remote: 2 to push")));
+  h.cx.run_until_parked();
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Dialog).name("Push conflicts as Git markers?")))
+    .to_be_visible();
+  screen
+}
+
+#[gpui::test]
+fn sync_asks_then_only_pushes_conflicts_as_git_markers(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = workspace_harness(cx, conflicted_push_host(), workspace_route());
+  let screen = sync_into_conflicts(&mut h);
+  assert_eq!(
+    calls_starting(&host, &["sync", "push", "notify toast"]),
+    ["sync Some(7)"],
+    "asks instead of toasting the refusal"
+  );
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Push with markers")));
+  h.cx.run_until_parked();
+  assert_eq!(
+    calls_starting(&host, &["sync", "push", "notify toast"]),
+    [
+      "sync Some(7)",
+      "push markers Some(7)",
+      "notify toast Pushed with conflict markers",
+    ]
+  );
+}
+
+#[gpui::test]
+fn keeps_jj_conflicts_local_when_declined(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = workspace_harness(cx, conflicted_push_host(), workspace_route());
+  let screen = sync_into_conflicts(&mut h);
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Cancel")));
+  h.cx.run_until_parked();
+  assert!(h
+    .rendered()
+    .query_by_role(by::role(gpui::Role::Dialog))
+    .is_none());
+  assert!(calls_starting(&host, &["push markers"]).is_empty());
+}

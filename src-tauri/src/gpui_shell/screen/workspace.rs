@@ -1041,15 +1041,19 @@ impl WorkspaceView {
           if pending == Pending::Sync && outcome.ok && view.route.key() == key {
             view.refresh_checks_later(cx);
           }
-          view.host.notify(NativeEvent::from(Toast::new(
-            match (outcome.ok, outcome.warning) {
-              (false, _) => ToastTone::Error,
-              (true, true) => ToastTone::Warning,
-              (true, false) => ToastTone::Success,
-            },
-            outcome.title,
-            outcome.description,
-          )));
+          if outcome.confirm_conflicts {
+            view.ask_push_conflicts_as_markers(cx);
+          } else {
+            view.host.notify(NativeEvent::from(Toast::new(
+              match (outcome.ok, outcome.warning) {
+                (false, _) => ToastTone::Error,
+                (true, true) => ToastTone::Warning,
+                (true, false) => ToastTone::Success,
+              },
+              outcome.title,
+              outcome.description,
+            )));
+          }
           // The window rereads and bumps the revision, which reloads the header (`set_route`).
           view
             .host

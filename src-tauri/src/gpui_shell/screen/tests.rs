@@ -73,6 +73,8 @@ struct FakeHost {
   pr: workspace_data::PrCache,
   /// Syncing with the remote succeeds.
   synced: bool,
+  /// Pushing is refused for jj-conflicted commits.
+  push_conflicted: bool,
   /// Pull requests by branch, over `pr` (the stack card's rows).
   branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
   /// The native GitHub stack the pull request is in.
@@ -630,8 +632,20 @@ impl workspace_data::WorkspaceHost for FakeHost {
     workspace_data::Outcome::ok("Pushed to remote", "Changes pushed".into())
   }
 
+  fn push_conflicts_as_markers(
+    &self,
+    _: &str,
+    workspace_id: Option<i64>,
+  ) -> workspace_data::Outcome {
+    self.record(format!("push markers {workspace_id:?}"));
+    workspace_data::Outcome::ok("Pushed with conflict markers", "Changes pushed".into())
+  }
+
   fn sync(&self, _: &str, workspace_id: Option<i64>) -> workspace_data::Outcome {
     self.record(format!("sync {workspace_id:?}"));
+    if self.push_conflicted {
+      return workspace_data::Outcome::conflicts_to_confirm("Sync failed");
+    }
     if self.synced {
       return workspace_data::Outcome::ok("Synced", "Fetched and pushed".into());
     }
