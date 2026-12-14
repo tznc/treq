@@ -1367,6 +1367,10 @@ pub fn push_workspace_to_remote(
   push_workspace(repo_path, workspace_id, false)
 }
 
+/// Whether a push error is the refusal of jj-conflicted commits, which
+/// [`push_workspace_to_remote_materializing_conflicts`] can lift.
+pub use crate::jj::is_conflicted_commit_push_refusal;
+
 /// [`push_workspace_to_remote`], after rewriting jj-conflicted commits on the
 /// branch to Git conflict markers, so the remote only gets Git-native trees.
 /// The local commits are rewritten too and stop being jj conflicts.
