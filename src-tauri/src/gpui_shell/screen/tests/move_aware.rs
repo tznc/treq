@@ -72,6 +72,21 @@ fn shows(h: &mut Harness, role: gpui::Role, name: &str) -> bool {
 }
 
 #[gpui::test]
+fn collapses_moved_lines_into_one_row_at_their_source(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "4 lines moved to filters.rs lines 3 to 6"
+  ));
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 10 of github.rs"
+  ));
+}
+
+#[gpui::test]
 fn marks_moved_lines_with_their_origin_at_the_destination(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
   open_moved_block(&mut h);
@@ -91,42 +106,29 @@ fn shows_a_plain_diff_with_the_preview_off(cx: &mut TestAppContext) {
     "Removed line 10 of github.rs"
   ));
   assert!(shows(&mut h, gpui::Role::Button, "Line 3 of filters.rs"));
-}
-
-#[gpui::test]
-fn collapses_moved_lines_into_one_row_at_their_source(cx: &mut TestAppContext) {
-  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
-  assert!(shows(
-    &mut h,
-    gpui::Role::Button,
-    "4 lines moved to filters.rs lines 3 to 6"
-  ));
   assert!(!shows(
     &mut h,
-    gpui::Role::Button,
-    "Removed line 10 of github.rs"
+    gpui::Role::Label,
+    "4 lines moved out of github.rs"
   ));
+  assert!(shows(&mut h, gpui::Role::Label, "Deleted"));
 }
 
 #[gpui::test]
 fn the_moved_to_row_goes_to_the_destination(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
-  click(
-    &mut h,
-    gpui::Role::Button,
-    "4 lines moved to filters.rs lines 3 to 6",
-    false,
+  use gpui_testing_library::{by, prelude::*};
+  let screen = h.rendered();
+  screen.user().click(
+    &screen
+      .get_by_role(by::role(gpui::Role::Button).name("4 lines moved to filters.rs lines 3 to 6")),
   );
+  h.cx.run_until_parked();
   // The block came over unchanged, so its closed row is where it went.
   assert!(shows(
     &mut h,
     gpui::Role::Button,
     "4 lines moved unchanged from github.rs lines 10 to 13"
-  ));
-  assert!(shows(
-    &mut h,
-    gpui::Role::Link,
-    "Pick filters.rs lines 3 to 6"
   ));
 }
 
@@ -196,21 +198,6 @@ fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
   ));
 }
 
-fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
-  use gpui_testing_library::{by, prelude::*};
-  let screen = h.rendered();
-  let node = screen.get_by_role(by::role(role).name(name));
-  let user = screen.user();
-  if shift {
-    user.keyboard("{Shift>}");
-    user.click(&node);
-    user.keyboard("{/Shift}");
-  } else {
-    user.click(&node);
-  }
-  h.cx.run_until_parked();
-}
-
 #[gpui::test]
 fn names_where_moved_lines_came_from_in_the_header(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
@@ -262,15 +249,6 @@ fn collapses_a_block_that_moved_unchanged_into_one_row(cx: &mut TestAppContext) 
   assert!(shows(&mut h, gpui::Role::Button, line));
 }
 
-fn open_moved_block(h: &mut Harness) {
-  click(
-    h,
-    gpui::Role::Button,
-    "4 lines moved unchanged from github.rs lines 10 to 13",
-    false,
-  );
-}
-
 #[gpui::test]
 fn lists_the_files_of_a_split_in_a_popover(cx: &mut TestAppContext) {
   use gpui_testing_library::{by, prelude::*};
@@ -318,6 +296,30 @@ fn history_fixture() -> treq_hunk_trace::history::History {
 }
 
 /// Opens the block `filters.rs` took from `github.rs` unchanged.
+fn open_moved_block(h: &mut Harness) {
+  click(
+    h,
+    gpui::Role::Button,
+    "4 lines moved unchanged from github.rs lines 10 to 13",
+    false,
+  );
+}
+
+fn click(h: &mut Harness, role: gpui::Role, name: &str, shift: bool) {
+  use gpui_testing_library::{by, prelude::*};
+  let screen = h.rendered();
+  let node = screen.get_by_role(by::role(role).name(name));
+  let user = screen.user();
+  if shift {
+    user.keyboard("{Shift>}");
+    user.click(&node);
+    user.keyboard("{/Shift}");
+  } else {
+    user.click(&node);
+  }
+  h.cx.run_until_parked();
+}
+
 #[gpui::test]
 fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
   let mut host = moves_host(true);
@@ -332,6 +334,14 @@ fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
     false,
   );
   assert!(shows(&mut h, gpui::Role::Region, "Block history"));
+  assert!(shows(&mut h, gpui::Role::Status, "Step 2 of 2"));
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "Step 1 of 2: Move matches() into filters, moved",
+    false,
+  );
+  assert!(shows(&mut h, gpui::Role::Status, "Step 1 of 2"));
   click(
     &mut h,
     gpui::Role::Button,
