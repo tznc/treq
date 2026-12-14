@@ -6,7 +6,10 @@ const ROOT = join(import.meta.dirname, "../..");
 const conf = JSON.parse(
   readFileSync(join(ROOT, "src-tauri/tauri.conf.json"), "utf8"),
 );
-const release = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
+const release = readFileSync(
+  join(ROOT, ".github/workflows/release.yml"),
+  "utf8",
+);
 
 // The DMG window layout (background, icon positions) is written by a Finder
 // AppleScript that tauri-bundler skips when CI=true unless told otherwise.
