@@ -471,6 +471,39 @@ pub fn set_project_clone_dir(db: &crate::db::Database, id: &str, dir: &str) -> R
     .map_err(|e| e.to_string())
 }
 
+/// A repository `clone_into_project` put in a project.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AddedRepo {
+  pub path: String,
+  /// This call cloned it; else an existing folder or clone was reused.
+  pub cloned: bool,
+  /// It was new to the project.
+  pub added: bool,
+}
+
+/// Puts `spec` (a folder, URL or `owner/name`) in project `id`, cloning it
+/// into the project's clone folder, else `app_dir`, unless a folder or a
+/// known clone of it is already on this machine ([`ensure_repo`]).
+pub fn clone_into_project(
+  db: &crate::db::Database,
+  id: &str,
+  spec: &str,
+  app_dir: &str,
+) -> Result<AddedRepo, String> {
+  exists(db.conn(), id)?;
+  let own = project_clone_dir(db, id)?;
+  let dir = if own.is_empty() { app_dir } else { &own };
+  let known = all_repos(db.conn())?;
+  let (path, cloned) = ensure_repo(spec, dir, &known)?;
+  crate::core::init(&path).map_err(|e| e.to_string())?;
+  let added = add_repo(db.conn(), id, &path)?;
+  Ok(AddedRepo {
+    path,
+    cloned,
+    added,
+  })
+}
+
 /// Where Treq clones `url` inside folder `dir`: `<dir>/<owner>/<repo>`, the
 /// owner holding every group between host and name. `None` for anything
 /// that is not a repository URL.
@@ -1261,6 +1294,53 @@ mod tests {
     // The project row, which syncs, holds no folder.
     let row = get(db.conn(), &p.id).unwrap().unwrap();
     assert!(!format!("{row:?}").contains("/proj"));
+  }
+
+  #[test]
+  fn clone_into_project_uses_the_project_folder_over_the_app_one() {
+    let (_dir, db) = app_db();
+    let (_src, url) = local_origin();
+    let p = save(db.conn(), "a", &repos(&["/r/one"])).unwrap();
+    let (app, own) = (
+      tempfile::TempDir::new().unwrap(),
+      tempfile::TempDir::new().unwrap(),
+    );
+    set_project_clone_dir(&db, &p.id, &own.path().display().to_string()).unwrap();
+    let added = clone_into_project(&db, &p.id, &url, &app.path().display().to_string()).unwrap();
+    assert!(added.cloned && added.added);
+    assert!(
+      Path::new(&added.path).starts_with(own.path()),
+      "{}",
+      added.path
+    );
+    assert_eq!(std::fs::read_dir(app.path()).unwrap().count(), 0);
+    let listed = get(db.conn(), &p.id).unwrap().unwrap().repos;
+    assert!(listed.contains(&added.path), "{listed:?}");
+    // Again: the clone is reused and the project keeps one entry.
+    let again = clone_into_project(&db, &p.id, &url, &app.path().display().to_string()).unwrap();
+    assert!(!again.cloned && !again.added);
+    assert_eq!(again.path, added.path);
+  }
+
+  #[test]
+  fn clone_into_project_falls_back_to_the_app_folder() {
+    let (_dir, db) = app_db();
+    let (_src, url) = local_origin();
+    let p = save(db.conn(), "a", &repos(&["/r/one"])).unwrap();
+    let app = tempfile::TempDir::new().unwrap();
+    let added = clone_into_project(&db, &p.id, &url, &app.path().display().to_string()).unwrap();
+    assert!(added.cloned);
+    assert!(
+      Path::new(&added.path).starts_with(app.path()),
+      "{}",
+      added.path
+    );
+  }
+
+  #[test]
+  fn clone_into_project_needs_an_existing_project() {
+    let (_dir, db) = app_db();
+    clone_into_project(&db, "nope", "tznc/treq", "/unused").expect_err("no such project");
   }
 
   #[test]

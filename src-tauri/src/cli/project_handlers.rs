@@ -140,13 +140,11 @@ fn run(
         "invalid_arguments: add-repo needs a folder, URL or owner/name".to_string()
       })?;
       let project = current_project(db, repo_path)?;
-      // The project's own clone folder, else the app's.
-      let own = projects::project_clone_dir(db, &project.id)?;
-      let dir = if own.is_empty() { clone_dir } else { &own };
-      let known = projects::all_repos(db.conn())?;
-      let (path, cloned) = projects::ensure_repo(spec, dir, &known)?;
-      core::init(&path).map_err(|e| e.to_string())?;
-      let added = projects::add_repo(db.conn(), &project.id, &path)?;
+      let projects::AddedRepo {
+        path,
+        cloned,
+        added,
+      } = projects::clone_into_project(db, &project.id, spec, clone_dir)?;
       match format {
         OutputFormat::Json => write_json(
           out,
