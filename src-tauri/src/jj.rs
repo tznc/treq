@@ -3546,8 +3546,9 @@ fn keeps_history(
   Ok(false)
 }
 
-/// Merges the target into `branch` when its history must be kept (see
-/// `keeps_history`). Returns `None` when a rebase is safe.
+/// For a branch whose history `keeps_history` protects: drops what is already
+/// on the target and rebases the rest (see `linearize_onto_target`), or else
+/// merges the target in. Returns `None` when a plain rebase is safe.
 pub fn jj_merge_target_if_history_kept(
   working_dir: &str,
   branch: &str,
@@ -3569,7 +3570,18 @@ pub fn jj_merge_target_if_history_kept(
   if !keeps_history(&loaded, branch, &branch_only_commits, &target)? {
     return Ok(None);
   }
+  let mut loaded = loaded;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
+  if let Some(result) = linearize_onto_target(
+    &mut loaded,
+    branch,
+    target_branch,
+    &branch_only_commits,
+    &target,
+    old_wc_commit.as_ref(),
+  )? {
+    return Ok(Some(result));
+  }
   merge_target_into_bookmark(
     loaded,
     branch,
@@ -3580,6 +3592,154 @@ pub fn jj_merge_target_if_history_kept(
     CheckoutMode::Immediate,
   )
   .map(Some)
+}
+
+/// Keeps a pushed branch linear when part of it is redundant: commits whose
+/// changes landed on the target (a squash merge) are dropped, merges of the
+/// target are dropped, and the remaining commits are rebased onto the target.
+/// `None`, with nothing changed, when there is nothing to drop, the branch is
+/// not one chain, a merge has changes of its own, or the rebase would conflict.
+fn linearize_onto_target(
+  loaded: &mut LoadedWorkspaceRepo,
+  branch: &str,
+  target_branch: &str,
+  branch_only_commits: &[Commit],
+  target: &Commit,
+  old_wc_commit: Option<&Commit>,
+) -> Result<Option<JjRebaseResult>, JjError> {
+  let io = |what: &str, e: &dyn std::fmt::Display| JjError::IoError(format!("{what}: {e}"));
+  let store = loaded.repo.store().clone();
+  let ids: HashSet<_> = branch_only_commits.iter().map(|c| c.id().clone()).collect();
+  let chain: Vec<&Commit> = branch_only_commits.iter().rev().collect();
+
+  // One chain, oldest first, whose only merges bring in the target unchanged.
+  let target_ancestors = evaluate_revset(loaded, &format!("::{}", target.id().hex()))?;
+  let in_target = target_ancestors.containing_fn();
+  let mut merges = HashSet::new();
+  for (i, commit) in chain.iter().enumerate() {
+    let inside: Vec<_> = commit
+      .parent_ids()
+      .iter()
+      .filter(|p| ids.contains(*p))
+      .collect();
+    let in_chain = match i {
+      0 => inside.is_empty(),
+      _ => inside.len() == 1 && inside[0] == chain[i - 1].id(),
+    };
+    if !in_chain {
+      return Ok(None);
+    }
+    if commit.parent_ids().len() < 2 {
+      continue;
+    }
+    if i == 0 {
+      return Ok(None);
+    }
+    for parent in commit.parent_ids().iter().filter(|p| !ids.contains(*p)) {
+      if !in_target(parent).map_err(|e| io("Failed to check merge parent", &e))? {
+        return Ok(None);
+      }
+    }
+    let parents = commit
+      .parent_ids()
+      .iter()
+      .map(|id| store.get_commit(id))
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| io("Failed to load merge parents", &e))?;
+    let auto_merged = block_on(merge_commit_trees(loaded.repo.as_ref(), &parents))
+      .map_err(|e| io("Failed to merge parents", &e))?;
+    if auto_merged.tree_ids() != commit.tree_ids() {
+      return Ok(None);
+    }
+    merges.insert(commit.id().clone());
+  }
+  drop(in_target);
+  drop(target_ancestors);
+  let own: Vec<&Commit> = chain
+    .iter()
+    .copied()
+    .filter(|c| !merges.contains(c.id()))
+    .collect();
+  let Some(first) = own.first() else {
+    return Ok(None);
+  };
+
+  // The longest run of first commits whose net diff is already in some target
+  // commit that the branch does not have (the squash).
+  let base = store
+    .get_commit(&first.parent_ids()[0])
+    .map_err(|e| io("Failed to load branch base", &e))?;
+  let candidates = evaluate_revset(
+    loaded,
+    &format!("::{} ~ ::{}", target.id().hex(), base.id().hex()),
+  )?
+  .iter()
+  .commits(&store)
+  .take(500)
+  .collect::<Result<Vec<_>, _>>()
+  .map_err(|e| io("Failed to read target commits", &e))?;
+  let mut landed = 0;
+  'prefix: for len in (1..=own.len()).rev() {
+    let end = own[len - 1];
+    for candidate in &candidates {
+      let applied = block_on(MergedTree::merge(Merge::from_diffs(
+        (candidate.tree(), candidate.conflict_label()),
+        vec![Diff::new(
+          (base.tree(), base.conflict_label()),
+          (end.tree(), end.conflict_label()),
+        )],
+      )))
+      .map_err(|e| io("Failed to apply branch diff", &e))?;
+      if applied.tree_ids() == candidate.tree_ids() {
+        landed = len;
+        break 'prefix;
+      }
+    }
+  }
+  if (landed == 0 && merges.is_empty()) || landed == own.len() {
+    return Ok(None);
+  }
+  let landed: HashSet<_> = own[..landed].iter().map(|c| c.id().clone()).collect();
+
+  let mut tx = loaded.repo.start_transaction();
+  let mut parent = target.id().clone();
+  let mut rebased = 0;
+  for commit in &chain {
+    if landed.contains(commit.id()) || merges.contains(commit.id()) {
+      tx.repo_mut()
+        .record_abandoned_commit_with_parents(commit.id().clone(), [parent.clone()]);
+      continue;
+    }
+    let new_commit = block_on(rewrite::rebase_commit(
+      tx.repo_mut(),
+      (*commit).clone(),
+      vec![parent.clone()],
+    ))
+    .map_err(|e| io("Failed to rebase commit", &e))?;
+    if new_commit.has_conflict() {
+      // Dropping the transaction leaves the repo untouched; the caller merges.
+      return Ok(None);
+    }
+    parent = new_commit.id().clone();
+    rebased += 1;
+  }
+  block_on(tx.repo_mut().rebase_descendants())
+    .map_err(|e| io("Failed to rebase descendants", &e))?;
+  tx.repo_mut()
+    .set_local_bookmark_target(RefName::new(branch), RefTarget::normal(parent));
+  git::export_refs(tx.repo_mut()).warn_on_err("export refs");
+  let new_repo = block_on(tx.commit("linearize workspace bookmark"))
+    .map_err(|e| io("Failed to commit linearize transaction", &e))?;
+  update_workspace_after_history_edit(loaded, &new_repo, old_wc_commit, CheckoutMode::Immediate)?;
+
+  Ok(Some(JjRebaseResult {
+    success: true,
+    message: format!(
+      "Dropped {} commit(s) already on '{target_branch}' and {} merge(s) of it; rebased {rebased} commit(s) onto it",
+      landed.len(),
+      merges.len()
+    ),
+  }))
 }
 
 /// Brings the target into the branch with a merge commit on its tip, so no

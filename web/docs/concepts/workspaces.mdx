@@ -77,17 +77,19 @@ When a lower workspace changes, Treq rebases the ones above it onto the new targ
 |---|---|
 | Already current | Treq skips a rebase when the workspace already descends from the target |
 | Pending changes affect synchronization | Treq can skip working-copy synchronization after a rebase when the working copy contains changes |
-| Pushed or merged history is kept | Treq merges the target in instead of rebasing when origin already has some of the workspace's commits, or the workspace merged the target before. The paragraph below the table explains why. |
+| Pushed history stays linear | For a workspace that origin already has commits from, or that merged the target before, Treq drops what the target already has and rebases the rest. When that is not safe, it merges the target in. The paragraphs below the table explain when. |
 | Stack order matters | Updating a lower branch affects every workspace above it. Resolve lower conflicts before reviewing higher workspaces. |
 
 Treq remembers the target commit behind each rebase. That is how it spots a target that has moved and a workspace that needs updating again.
 
-**Pushed branches** are the one case where an update does not keep history linear. After a pull request is squash-merged, the target holds a copy of the branch's first commits under a new hash. A rebase applies those commits a second time, and every commit above them conflicts. The rebase also rewrites commits that origin already has, so the next push is not a fast-forward. Treq avoids both: it adds one merge commit that brings the target into the branch, and leaves the branch's existing commits as they are. Automatic rebases and updates you start from the workspace use the same rule.
+**Pushed branches** need care after a pull request is squash-merged. The target then holds a copy of the branch's first commits under a new hash. A plain rebase applies those commits a second time, and every commit above them conflicts. When Treq rebases a pushed branch automatically, it drops the commits whose changes are already on the target and any merges of the target, then rebases the rest. History stays linear, and the next push replaces the branch on origin.
+
+Treq merges the target in instead, and keeps the branch's commits as they are, when it cannot drop them safely. That happens when a merge of the target holds changes of its own, when the rebased commits would conflict, or when none of the branch has landed and it never merged the target. Updates you start from the workspace always merge the target into a pushed branch.
 
 <ThemeAwareImage
   src="/img/docs/pushed-branch-update.svg"
-  alt="Three commit graphs. First, a pushed branch with commits A and B and merge X, where the target holds S, a squash of A, then E. Second, a rebase copies A, B and X onto E and every copy conflicts. Third, Treq adds one merge of E on top of X instead."
-  caption="A rebase applies A a second time and conflicts every commit above it. A merge of the target keeps the pushed commits and stays clean."
+  alt="Three commit graphs. First, a pushed branch with commits A and B and merge X, where the target holds S, a squash of A, then E. Second, a plain rebase copies A, B and X onto E and every copy conflicts. Third, Treq drops A and X and rebases only B onto E."
+  caption="A plain rebase applies A a second time and conflicts every commit above it. Treq drops what the target already has and rebases the rest."
   invertInDarkMode
 />
 
