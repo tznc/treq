@@ -4287,8 +4287,7 @@ impl TerminalPane {
   }
 
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-    // A terminal the user opens widens from nothing as its header and
-    // terminal fade and slide in from the right inside it.
+    // A new terminal widens from nothing as its header and body fade and slide in from the right.
     let enter = self.columns[index].enter_progress();
     let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
@@ -4401,8 +4400,7 @@ impl TerminalPane {
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
         let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
-        // Dimmed per layer, not here: GPUI fades each primitive on its own, so
-        // the thumbnails would turn see-through over the terminal's text.
+        // Dimmed per layer, not here: a whole-element fade would make the thumbnails see-through.
         div()
           .selector(state)
           .relative()
