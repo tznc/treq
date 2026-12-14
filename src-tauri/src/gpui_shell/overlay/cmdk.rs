@@ -148,6 +148,8 @@ pub struct Entry {
   pub value: String,
   pub group: Option<usize>,
   pub disabled: bool,
+  /// cmdk's `keywords`: more words the search matches, never shown.
+  pub keywords: Vec<String>,
 }
 
 /// The items cmdk shows for `search`, as indexes into `entries`, in the
@@ -159,7 +161,14 @@ pub fn visible(entries: &[Entry], search: &str) -> Vec<usize> {
   }
   let scores: Vec<f64> = entries
     .iter()
-    .map(|e| command_score(e.value.trim(), search))
+    .map(|e| {
+      let mut value = e.value.clone();
+      for keyword in &e.keywords {
+        value.push(' ');
+        value.push_str(keyword);
+      }
+      command_score(value.trim(), search)
+    })
     .collect();
   let mut matched: Vec<usize> = (0..entries.len()).filter(|&i| scores[i] > 0.).collect();
   matched.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
@@ -301,6 +310,7 @@ mod tests {
       value: value.into(),
       group: None,
       disabled: false,
+      keywords: Vec::new(),
     }
   }
 
@@ -335,6 +345,19 @@ mod tests {
     }
     assert_eq!(command_score("Go to Settings", "zz"), 0.);
     assert_eq!(command_score("Settings", "Settings"), 1.);
+  }
+
+  #[test]
+  fn matches_keywords_like_cmdk() {
+    let entries = [
+      entry("Go to Home"),
+      Entry {
+        keywords: vec!["checkout".into()],
+        ..entry("Switch branch")
+      },
+    ];
+    assert_eq!(visible(&entries, "checkout"), vec![1]);
+    assert_eq!(visible(&entries, "branch"), vec![1]);
   }
 
   #[test]

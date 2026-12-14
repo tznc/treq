@@ -384,6 +384,7 @@ impl Overlay {
           value: c.label.clone(),
           group: None,
           disabled: false,
+          keywords: c.keywords.iter().map(|k| (*k).into()).collect(),
         })
         .collect(),
       Body::Workspaces(rows) => rows
@@ -393,6 +394,7 @@ impl Overlay {
           value: w.branch_name.clone(),
           group: None,
           disabled: false,
+          keywords: Vec::new(),
         })
         .collect(),
       Body::Branches {
@@ -405,6 +407,7 @@ impl Overlay {
           value: row.branch.name.clone(),
           group: Some(row.group),
           disabled: *switching,
+          keywords: Vec::new(),
         })
         .collect(),
       Body::Branches { .. } => Vec::new(),
