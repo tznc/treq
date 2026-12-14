@@ -13,6 +13,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::core::review::{selected_range, selected_row, selected_text, word_at, TextPoint};
+use crate::gpui_shell::screen::changes_moves::How;
 use crate::gpui_shell::screen::{
   changes_review::{
     commented_text, comments_under, count_label, is_outdated, line_has_comment, line_location,
@@ -55,8 +56,10 @@ pub(in crate::gpui_shell::screen) struct TextSelection {
 }
 
 /// Each drawn line's text layout, for finding the character under the mouse.
+/// Each drawn line's text layout, with the old text drawn into it, if
+/// any: where it starts and how long it is.
 pub(in crate::gpui_shell::screen) type Layouts =
-  Rc<RefCell<HashMap<(String, LineRef), TextLayout>>>;
+  Rc<RefCell<HashMap<(String, LineRef), (TextLayout, Option<(usize, usize)>)>>>;
 
 /// A text box and the subscription that keeps its text.
 pub(in crate::gpui_shell::screen) struct Input {
@@ -300,8 +303,9 @@ impl ChangesView {
   /// The byte of `at`'s code under `position`, once the line was drawn.
   fn text_index(&self, path: &str, at: LineRef, position: Point<Pixels>) -> Option<usize> {
     let layouts = self.review.layouts.borrow();
-    let layout = layouts.get(&(path.to_string(), at))?;
-    Some(layout.index_for_position(position).unwrap_or_else(|i| i))
+    let (layout, inserted) = layouts.get(&(path.to_string(), at))?;
+    let i = layout.index_for_position(position).unwrap_or_else(|i| i);
+    Some(source_index(i, *inserted))
   }
 
   /// A press on the code: one click starts a text selection, two pick the
@@ -429,7 +433,7 @@ impl ChangesView {
     layouts
       .iter()
       .filter(|((p, _), _)| p == path)
-      .map(|((_, at), layout)| {
+      .map(|((_, at), (layout, _))| {
         let b = layout.bounds();
         let off = if y < b.top() {
           b.top() - y
@@ -1175,6 +1179,14 @@ impl ChangesView {
       .as_ref()
       .is_some_and(|s| s.path == path && s.head == (h, l));
     let kind = line_kind(line);
+    // An added line that came from elsewhere in the diff reads as moved, not new.
+    let arrival = self
+      .diff
+      .moves
+      .as_ref()
+      .and_then(|m| m.arrival(path, h, l))
+      .filter(|_| kind == LineKind::Added)
+      .cloned();
     let has_comment = line_has_comment(
       &self.review.comments,
       path,
@@ -1189,7 +1201,23 @@ impl ChangesView {
       .as_ref()
       .filter(|t| t.path == path)
       .is_some_and(|t| selected_row(hunks, t.anchor, t.head, (h, l)));
-    let bg = row_fill(selected || text_row, has_comment, kind, p);
+    let bg = match &arrival {
+      Some(a) if !(selected || text_row || has_comment) => {
+        a.was.as_ref().map(|_| p.warning.opacity(0.08))
+      }
+      _ => row_fill(selected || text_row, has_comment, kind, p),
+    };
+    let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
+    // What changed on the way: the old words struck, then the new ones marked.
+    let edit = arrival
+      .as_ref()
+      .and_then(|a| a.was.as_deref())
+      .map(|was| word_change(was, text));
+    // A line that changed on the way has an amber edge; one that did not, purple.
+    let tone = arrival.as_ref().map(|a| match a.was {
+      Some(_) => p.warning,
+      None => p.pr_merged,
+    });
     // The characters this line changed against its pair.
     let mark = match kind {
       LineKind::Removed => p.diff_removed_mark(),
@@ -1203,12 +1231,41 @@ impl ChangesView {
       .filter(|t| t.path == path)
       .and_then(|t| selected_range(hunks, t.anchor, t.head, (h, l)))
       .filter(|r| !text_row && !r.is_empty());
+    let line_spans = spans.as_ref().and_then(|s| s.get(l)).cloned();
+    // The old words go into the drawn text, right before the new ones.
+    let inserted = edit
+      .as_ref()
+      .filter(|(_, was)| !was.trim().is_empty())
+      .map(|(r, was)| (r.start, was.clone()));
+    let (shown, shown_spans, struck) = match &inserted {
+      Some((at, was)) => {
+        let (shown, shifted, struck) = with_was(
+          text,
+          line_spans.as_deref().map_or(&[], |s| s.as_slice()),
+          *at,
+          was,
+        );
+        (shown, Some(Rc::new(shifted)), Some(struck))
+      }
+      None => (text.to_string(), line_spans, None),
+    };
+    let shift = inserted.as_ref().map(|(at, was)| (*at, was.len()));
+    let moved_mark = edit.as_ref().map(|(r, _)| shifted_range(r.clone(), shift));
+    // Lines that arrived unchanged need no reading again.
+    let settled = arrival.as_ref().is_some_and(|a| a.was.is_none());
     let changed: Vec<(Range<usize>, Hsla)> = picked
-      .map(|r| (r, p.selected()))
+      .map(|r| (shifted_range(r, shift), p.selected()))
       .into_iter()
-      .chain(changed.iter().map(|r| (r.clone(), mark)))
+      .chain(match arrival {
+        Some(_) => moved_mark
+          .into_iter()
+          .map(|r| (r, p.warning.opacity(0.35)))
+          .collect::<Vec<_>>(),
+        None => changed.iter().map(|r| (r.clone(), mark)).collect(),
+      })
       .collect();
     let marker = match kind {
+      LineKind::Added if arrival.is_some() => " ",
       LineKind::Added => "+",
       LineKind::Removed => "-",
       LineKind::Context => " ",
@@ -1219,7 +1276,6 @@ impl ChangesView {
       .as_ref()
       .is_some_and(|s| s.lines.len() > 1);
     let border = p.border.opacity(0.4);
-    let text = line.get(1..).filter(|t| !t.is_empty()).unwrap_or(" ");
     let at = (h, l);
     let (press, drag, add) = (path.to_string(), path.to_string(), path.to_string());
     let (code_path, layout_path) = (path.to_string(), path.to_string());
@@ -1247,6 +1303,7 @@ impl ChangesView {
         )
       })
       .when_some(bg, |this, bg| this.bg(bg))
+      .when_some(tone, |this, tone| this.border_l_2().border_color(tone))
       .when(!conflicted, |this| {
         this.on_mouse_move(cx.listener(move |view, e: &MouseMoveEvent, _, cx| {
           view.drag_line(&drag, at, cx);
@@ -1257,9 +1314,18 @@ impl ChangesView {
         div()
           .selector(SharedString::from(format!("gutter-{path}-{h}-{l}")))
           .role(gpui::Role::Button)
-          .aria_label(match new {
-            Some(n) => format!("Line {n} of {path}"),
-            None => format!("Removed line {} of {path}", old.unwrap_or_default()),
+          .aria_label(match (new, &arrival) {
+            (Some(n), Some(a)) => format!(
+              "Line {n} of {path}, {} {} line {}",
+              match a.how {
+                How::Moved => "moved from",
+                How::Merged => "merged in from",
+              },
+              a.from,
+              a.line
+            ),
+            (Some(n), None) => format!("Line {n} of {path}"),
+            (None, _) => format!("Removed line {} of {path}", old.unwrap_or_default()),
           })
           .w(zpx(112.))
           .flex_none()
@@ -1290,7 +1356,12 @@ impl ChangesView {
               .mr_1()
               .flex()
               .justify_end()
-              .child(old.map(|n| n.to_string()).unwrap_or_default()),
+              .when_some(tone, |this, tone| this.text_color(tone))
+              .child(match &arrival {
+                // Its number in the file it came from.
+                Some(a) => format!("L{}", a.line),
+                None => old.map(|n| n.to_string()).unwrap_or_default(),
+              }),
           )
           .child(
             div()
@@ -1364,6 +1435,7 @@ impl ChangesView {
           .min_w_0()
           .px_2()
           .py_0p5()
+          .when(settled, |this| this.opacity(0.6))
           .cursor_text()
           .when(!conflicted, |this| {
             this.on_mouse_down(
@@ -1376,13 +1448,14 @@ impl ChangesView {
           })
           .child(self.marked_text(
             super::search::MatchKey::Line(path.to_string(), h, l),
-            text,
-            spans.as_ref().and_then(|s| s.get(l)),
+            &shown,
+            shown_spans.as_ref(),
             &changed,
+            struck.map(|r| (r, p.destructive)),
             Some(Rc::new(move |layout| {
               layouts
                 .borrow_mut()
-                .insert((layout_path.clone(), at), layout);
+                .insert((layout_path.clone(), at), (layout, shift));
             })),
           )),
       )
@@ -2531,6 +2604,99 @@ pub(super) fn row_fill(
   }
 }
 
+/// A syntax span of a line.
+type TokenSpan = (Range<usize>, super::highlight::Token);
+
+/// `text` with `was` drawn in at byte `at`, before what replaced it: the
+/// text, its syntax spans moved past it, and where it sits.
+pub(super) fn with_was(
+  text: &str,
+  spans: &[TokenSpan],
+  at: usize,
+  was: &str,
+) -> (String, Vec<TokenSpan>, Range<usize>) {
+  let at = (0..=at.min(text.len()))
+    .rev()
+    .find(|&i| text.is_char_boundary(i))
+    .unwrap_or(0);
+  let (head, tail) = text.split_at(at);
+  let n = was.len();
+  let mut shifted = Vec::with_capacity(spans.len() + 1);
+  for (r, token) in spans {
+    if r.end <= at {
+      shifted.push((r.clone(), *token));
+    } else if r.start >= at {
+      shifted.push((r.start + n..r.end + n, *token));
+    } else {
+      shifted.push((r.start..at, *token));
+      shifted.push((at + n..r.end + n, *token));
+    }
+  }
+  (format!("{head}{was}{tail}"), shifted, at..at + n)
+}
+
+/// A byte of the drawn text, as a byte of the line's own text: the old
+/// text drawn in at `inserted` counts as where it was put.
+pub(super) fn source_index(i: usize, inserted: Option<(usize, usize)>) -> usize {
+  match inserted {
+    Some((at, n)) if i >= at + n => i - n,
+    Some((at, _)) if i > at => at,
+    _ => i,
+  }
+}
+
+/// A range of the line's own text, in the drawn text.
+fn shifted_range(r: Range<usize>, inserted: Option<(usize, usize)>) -> Range<usize> {
+  let at = |i: usize| match inserted {
+    Some((at, n)) if i >= at => i + n,
+    _ => i,
+  };
+  at(r.start)..at(r.end)
+}
+
+/// Where `now` differs from `was`, by whole words: the changed bytes of
+/// `now` and the text they replaced.
+pub(super) fn word_change(was: &str, now: &str) -> (Range<usize>, String) {
+  let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+  let head = |i: usize| now.get(..i).unwrap_or("");
+  let rest = |i: usize| now.get(i..).unwrap_or("");
+  let mut start = was
+    .char_indices()
+    .zip(now.chars())
+    .find(|((_, a), b)| a != b)
+    .map_or(was.len().min(now.len()), |((i, _), _)| i);
+  // Back to the start of the word the difference is in.
+  while start > 0
+    && head(start).chars().next_back().is_some_and(word)
+    && rest(start).chars().next().is_some_and(word)
+  {
+    start -= head(start).chars().next_back().map_or(1, char::len_utf8);
+  }
+  let common_tail = was
+    .chars()
+    .rev()
+    .zip(now.chars().rev())
+    .take_while(|(a, b)| a == b)
+    .map(|(a, _)| a.len_utf8())
+    .sum::<usize>();
+  let mut tail = common_tail.min(was.len() - start).min(now.len() - start);
+  // Forward to the end of the word the difference is in.
+  while tail > 0
+    && now.len() - tail > start
+    && rest(now.len() - tail).chars().next().is_some_and(word)
+    && head(now.len() - tail).chars().next_back().is_some_and(word)
+  {
+    tail -= rest(now.len() - tail)
+      .chars()
+      .next()
+      .map_or(1, char::len_utf8);
+  }
+  (
+    start..now.len() - tail,
+    was.get(start..was.len() - tail).unwrap_or("").to_string(),
+  )
+}
+
 /// Behind the comments under a line: the plain background, so the row's
 /// highlight stops at the row and does not wash over the comments.
 pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
@@ -2570,6 +2736,56 @@ fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
 #[cfg(test)]
 mod row_paint_tests {
   use super::*;
+
+  #[test]
+  fn with_was_puts_the_old_text_before_the_new() {
+    use super::super::highlight::Token;
+    let spans = vec![(0..6, Token::Keyword), (7..12, Token::Function)];
+    let (shown, shifted, struck) = with_was("pub fn label_text()", &spans, 7, "chip_");
+    assert_eq!(shown, "pub fn chip_label_text()");
+    assert_eq!(struck, 7..12);
+    assert_eq!(
+      shifted,
+      vec![(0..6, Token::Keyword), (12..17, Token::Function)]
+    );
+  }
+
+  #[test]
+  fn with_was_splits_a_span_across_the_old_text() {
+    use super::super::highlight::Token;
+    let spans = vec![(0..9, Token::Function)];
+    let (_, shifted, _) = with_was("label_txt", &spans, 6, "old");
+    assert_eq!(
+      shifted,
+      vec![(0..6, Token::Function), (9..12, Token::Function)]
+    );
+  }
+
+  #[test]
+  fn source_index_skips_the_old_text() {
+    let inserted = (7, 5);
+    assert_eq!(source_index(3, Some(inserted)), 3);
+    assert_eq!(source_index(9, Some(inserted)), 7);
+    assert_eq!(source_index(14, Some(inserted)), 9);
+    assert_eq!(source_index(14, None), 14);
+  }
+
+  #[test]
+  fn word_change_marks_whole_words() {
+    let (range, was) = word_change(
+      "  if luma > 140.0 { Rgb::BLACK } else { Rgb::WHITE }",
+      "  if luma > 128.0 { Rgb::BLACK } else { Rgb::WHITE }",
+    );
+    assert_eq!(range, 12..17);
+    assert_eq!(was, "140.0");
+  }
+
+  #[test]
+  fn word_change_of_a_dropped_qualifier() {
+    let (range, was) = word_change("pub(crate) fn pr(n: u32) {", "fn pr(n: u32) {");
+    assert_eq!(range, 0..0);
+    assert_eq!(was, "pub(crate) ");
+  }
 
   #[test]
   fn selection_beats_diff_tint_on_every_kind() {

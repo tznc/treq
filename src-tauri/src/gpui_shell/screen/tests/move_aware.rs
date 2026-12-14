@@ -64,3 +64,30 @@ fn leaves_deleted_files_unread_with_the_preview_off(cx: &mut TestAppContext) {
   let (_h, host) = workspace_harness(cx, moves_host(false), changes_route());
   assert!(!read_deleted(&host), "{:?}", host.calls());
 }
+
+fn shows(h: &mut Harness, role: gpui::Role, name: &str) -> bool {
+  h.rendered()
+    .query_by_role(gpui_testing_library::by::role(role).name(name))
+    .is_some()
+}
+
+#[gpui::test]
+fn marks_moved_lines_with_their_origin_at_the_destination(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Line 3 of filters.rs, moved from github.rs line 10"
+  ));
+}
+
+#[gpui::test]
+fn shows_a_plain_diff_with_the_preview_off(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(false), changes_route());
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 10 of github.rs"
+  ));
+  assert!(shows(&mut h, gpui::Role::Button, "Line 3 of filters.rs"));
+}

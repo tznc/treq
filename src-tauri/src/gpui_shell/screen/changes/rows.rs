@@ -32,6 +32,7 @@ use crate::{
         bare_note, body, committed_hunks, conflict_lines, conflicts, context_row_numbers, is_bare,
         is_collapsed, line_counts, Body, BodyInput, Conflict, FileHunks,
       },
+      changes_moves::{DiffFile, Moves},
       changes_review::FILE_HUNK,
       commits_data::{line_number, line_numbers},
       highlight, intraline,
@@ -143,6 +144,9 @@ pub(super) struct DiffRows {
   /// The card whose header is pinned this frame. Read while the list lays
   /// out its rows, when its state can't be borrowed.
   pinned: Option<usize>,
+  /// Where moved and merged lines came from and went, with the
+  /// move-aware diff.
+  pub(super) moves: Option<Rc<Moves>>,
 }
 
 /// Every input of `layout_rows`. The snapshot, the hunks and the lines read
@@ -187,6 +191,7 @@ impl Default for DiffRows {
       revision: 0,
       layout_cost: Duration::ZERO,
       pinned: None,
+      moves: None,
     }
   }
 }
@@ -300,6 +305,20 @@ impl ChangesView {
         .into_iter()
         .map(|f| (f.path, f.status, f.previous_path, f.mode_change, true)),
     );
+    self.diff.moves = self.move_aware.then(|| {
+      let diff: Vec<DiffFile> = files
+        .iter()
+        .filter_map(|(path, status, ..)| {
+          let data = self.shown_hunks(path).filter(|d| !d.loading)?;
+          Some(DiffFile {
+            path,
+            status,
+            hunks: &data.hunks,
+          })
+        })
+        .collect();
+      Rc::new(Moves::read(&diff))
+    });
     let mut prepared = std::mem::take(&mut self.diff.prepared);
     let mut kept = HashMap::new();
     let mut cards = Vec::with_capacity(files.len());
