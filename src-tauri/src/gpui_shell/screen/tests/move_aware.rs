@@ -228,6 +228,27 @@ fn labels_what_became_of_each_file(cx: &mut TestAppContext) {
   assert!(!shows(&mut h, gpui::Role::Label, "labels.rs was merged"));
   assert!(shows(&mut h, gpui::Role::Label, "filters.rs: 5 merged in"));
   assert!(shows(&mut h, gpui::Role::Label, "labels.rs: \u{2192}5"));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Label,
+    "5 lines moved out of labels.rs"
+  ));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Label,
+    "12 lines moved out of all.rs"
+  ));
+}
+
+#[gpui::test]
+fn the_changes_list_counts_lines_instead_of_lettering_status(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  assert!(!shows(&mut h, gpui::Role::Label, "Added"));
+  assert!(shows(
+    &mut h,
+    gpui::Role::Label,
+    "Reviewing 0 lines instead of 34, 100% fewer"
+  ));
 }
 
 #[gpui::test]

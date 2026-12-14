@@ -6,7 +6,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::gpui_shell::screen::changes_data::line_counts;
-use crate::gpui_shell::screen::changes_moves::{Departure, Fate, How};
+use crate::gpui_shell::screen::changes_moves::{Departure, Fate, How, Review};
 use crate::gpui_shell::ui::{radius, zpx, DismissExt as _};
 
 impl ChangesView {
@@ -124,6 +124,69 @@ impl ChangesView {
     }
   }
 
+  /// The changes list's counts for `path`: lines moved out (purple, with
+  /// an arrow), lines edited on the way (amber), and lines new or gone
+  /// (green and red).
+  pub(super) fn list_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.as_ref()?;
+    let d = self.shown_hunks(path)?;
+    let b = moves.breakdown(path, line_counts(&d.hunks));
+    let count = |n: usize, sign: &str, color: Hsla, label: String| {
+      (n > 0).then(|| {
+        div()
+          .selector(SharedString::from(label.clone()))
+          .role(gpui::Role::Label)
+          .aria_label(label)
+          .text_color(color)
+          .child(format!("{sign}{n}"))
+          .test_support()
+      })
+    };
+    let moved = (b.moved_out > 0).then(|| {
+      let lines = if b.moved_out == 1 { "line" } else { "lines" };
+      div()
+        .selector(SharedString::from(format!("moved-out-{path}")))
+        .role(gpui::Role::Label)
+        .aria_label(format!("{} {lines} moved out of {path}", b.moved_out))
+        .flex()
+        .items_center()
+        .gap_0p5()
+        .text_color(p.pr_merged)
+        .child(ui::icon(theme::ICON_ARROW_RIGHT, 11., p.pr_merged))
+        .child(b.moved_out.to_string())
+        .test_support()
+    });
+    Some(
+      // Line counts. ast-grep-ignore: gpui-text-xs-short-label-only
+      ui::text(div(), ui::TextSize::Xs)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .flex_none()
+        .map(ui::mono)
+        .children(moved)
+        .children(count(
+          b.edited,
+          "±",
+          p.warning,
+          format!("{} edited on the way into {path}", b.edited),
+        ))
+        .children(count(
+          b.added,
+          "+",
+          ui::Tone::DiffAdded.text(p),
+          format!("{} added to {path}", b.added),
+        ))
+        .children(count(
+          b.removed,
+          "−",
+          ui::Tone::Danger.text(p),
+          format!("{} removed from {path}", b.removed),
+        ))
+        .into_any_element(),
+    )
+  }
+
   /// Card `c`'s header counts by what happened to each line: "+1 · ±1 ·
   /// 8 merged in" for a destination, "→9" for a source.
   pub(super) fn header_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
@@ -180,6 +243,71 @@ impl ChangesView {
       row = row.child(div().text_color(color).child(text));
     }
     Some(row.test_support().into_any_element())
+  }
+
+  /// The changes list's footer: how many lines are left to read against a
+  /// plain diff, and how many fewer that is.
+  pub(super) fn review_summary(&self, p: &Palette) -> Option<gpui::AnyElement> {
+    let moves = self.diff.moves.as_ref()?;
+    let review = Review::of(self.files().iter().filter_map(|f| {
+      let d = self.shown_hunks(&f.path)?;
+      Some(moves.breakdown(&f.path, line_counts(&d.hunks)))
+    }));
+    if review.moved_in + review.moved_out == 0 {
+      return None;
+    }
+    let lines = |n: usize| if n == 1 { "line" } else { "lines" };
+    let label = format!(
+      "Reviewing {} {} instead of {}, {}% fewer",
+      review.reviewed,
+      lines(review.reviewed),
+      review.plain,
+      review.fewer_percent()
+    );
+    Some(
+      div()
+        .selector("review-summary")
+        .role(gpui::Role::Label)
+        .aria_label(label)
+        .m_3()
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(p.pr_merged.opacity(0.35))
+        .bg(p.pr_merged.opacity(0.08))
+        .child(
+          div()
+            .flex()
+            .items_baseline()
+            .gap_2()
+            .child(
+              ui::text(div(), ui::TextSize::Lg)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.pr_merged)
+                .child(format!("{}% fewer", review.fewer_percent())),
+            )
+            .child(
+              div()
+                .text_color(p.muted_foreground)
+                .child("lines to review"),
+            ),
+        )
+        .child(ui::text(div(), ui::TextSize::Sm).child(format!(
+          "{} {} instead of {}: {} moved {} and the {} {} they replaced are collapsed.",
+          review.reviewed,
+          lines(review.reviewed),
+          review.plain,
+          review.moved_in,
+          lines(review.moved_in),
+          review.moved_out,
+          lines(review.moved_out),
+        )))
+        .test_support()
+        .into_any_element(),
+    )
   }
 
   /// "Split into N files" for a file whose lines went to more than one

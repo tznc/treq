@@ -2243,6 +2243,7 @@ impl ChangesView {
       .border_color(p.border)
       .bg(p.sidebar)
       .child(list)
+      .children(self.review_summary(p))
       .child(handle)
       .on_drag_move(
         cx.listener(|this, event: &gpui::DragMoveEvent<SideResize>, _, cx| {
@@ -2989,12 +2990,29 @@ impl ChangesView {
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
     // Hidden by visibility, not display, while the buttons show: a layout change can panic in paint.
-    let letter = div().flex_none().child(self.status_letter(
-      format!("{list:?}-{}", file.path),
-      &file.status,
-      status_color,
-      cx,
-    ));
+    let counts = self.list_counts(&file.path, p);
+    // A deleted file whose lines live on elsewhere reads as struck through.
+    let gone = file.status == "D"
+      && self
+        .diff
+        .moves
+        .as_ref()
+        .is_some_and(|m| m.fate(&file.path, true).is_some());
+    // With move-aware counts, the counts say what the status letter would.
+    let letter = div()
+      .flex_none()
+      .flex()
+      .items_center()
+      .gap_2()
+      .when(!self.move_aware, |this| {
+        this.child(self.status_letter(
+          format!("{list:?}-{}", file.path),
+          &file.status,
+          status_color,
+          cx,
+        ))
+      })
+      .children(counts);
     let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
@@ -3054,6 +3072,9 @@ impl ChangesView {
               .truncate()
               .font_weight(FontWeight::MEDIUM)
               .text_color(name_color)
+              .when(gone, |this| {
+                this.line_through().text_color(p.muted_foreground)
+              })
               .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
               .child(name),
           )
