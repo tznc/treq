@@ -3644,7 +3644,9 @@ mod tests {
     );
 
     update_workspace_target_branch(repo_path, b.id, "main").expect("retarget");
-    assert!(get_workspace_stack_parents(repo_path).expect("read").is_empty());
+    assert!(get_workspace_stack_parents(repo_path)
+      .expect("read")
+      .is_empty());
   }
 
   #[test]

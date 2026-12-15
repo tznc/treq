@@ -366,7 +366,10 @@ mod tests {
         ws(2, "feat/b", Some("feat/a")),
         ws(3, "feat/c", Some("main")),
       ],
-      &prs([pr("feat/a", "main", "MERGED"), pr("feat/c", "feat/a", "OPEN")]),
+      &prs([
+        pr("feat/a", "main", "MERGED"),
+        pr("feat/c", "feat/a", "OPEN"),
+      ]),
       &seen([(3, "main")]),
       "main",
     );

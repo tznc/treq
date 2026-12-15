@@ -3682,7 +3682,12 @@ impl MergeLandingPlan {
     let deepest = self
       .retargeted
       .iter()
-      .filter_map(|r| self.landed_branches.iter().position(|b| *b == r.from_branch))
+      .filter_map(|r| {
+        self
+          .landed_branches
+          .iter()
+          .position(|b| *b == r.from_branch)
+      })
       .max();
     deepest.map_or_else(Vec::new, |i| self.landed_branches[..=i].to_vec())
   }
@@ -3802,7 +3807,12 @@ fn finish_merge_landing(
     local_db::set_workspace_stack_parent(repo_path, retarget.workspace_id, &retarget.from_branch)?;
   }
   let kept = plan.kept_landed_branches();
-  for branch in plan.landed_branches.iter().rev().filter(|b| !kept.contains(b)) {
+  for branch in plan
+    .landed_branches
+    .iter()
+    .rev()
+    .filter(|b| !kept.contains(b))
+  {
     let Some(landed) = local_db::get_workspace_by_branch(repo_path, branch)
       .map_err(|e| format!("Failed to get workspace by branch: {}", e))?
     else {

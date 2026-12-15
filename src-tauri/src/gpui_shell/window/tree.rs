@@ -207,7 +207,11 @@ fn whole_subtree(nodes: &[TreeNode], holds: impl Fn(&Workspace) -> bool) -> Vec<
     let own = holds(&nodes[i].row.status.current);
     // Provisional, so a cycle ends.
     memo[i] = Some(own);
-    let value = own && nodes[i].children.iter().all(|&c| visit(c, nodes, holds, memo));
+    let value = own
+      && nodes[i]
+        .children
+        .iter()
+        .all(|&c| visit(c, nodes, holds, memo));
     memo[i] = Some(value);
     value
   }
