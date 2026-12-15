@@ -21,8 +21,9 @@ pub(super) struct HistoryPanel {
   result: Option<Result<History, String>>,
   /// The entry shown.
   step: usize,
-  /// Compare with the code before the stack, not the step before.
-  against_base: bool,
+  /// The step compared with, counting the code before the stack as the
+  /// first when there is one; none for the step just before the shown one.
+  against: Option<usize>,
 }
 
 impl ChangesView {
@@ -57,7 +58,7 @@ impl ChangesView {
       picked: picked.clone(),
       result: None,
       step: 0,
-      against_base: false,
+      against: None,
     });
     let (path, start, end) = picked.clone();
     self.run_changed(
@@ -192,12 +193,19 @@ impl ChangesView {
     let n = h.entries.len();
     let step = panel.step.min(n - 1);
     let entry = &h.entries[step];
-    let previous = step.checked_sub(1).map(|i| &h.entries[i]);
-    let older: Option<&Place> = if panel.against_base {
-      h.before.as_ref()
-    } else {
-      previous.map(|e| &e.place).or(h.before.as_ref())
+    // Steps as drawn: the code before the stack first, when there is one.
+    let off = usize::from(h.before.is_some());
+    let cur = step + off;
+    let from = panel.against.filter(|&a| a < cur).or(cur.checked_sub(1));
+    let place_of = |s: usize| match s.checked_sub(off) {
+      None => h.before.as_ref(),
+      Some(i) => h.entries.get(i).map(|e| &e.place),
     };
+    let title_of = |s: usize| match s.checked_sub(off) {
+      None => "the code before the stack".to_string(),
+      Some(i) => format!("#{} {}", i + 1, h.entries[i].title),
+    };
+    let older: Option<&Place> = from.and_then(place_of);
     let muted = p.muted_foreground;
     let fg = p.foreground;
     // One dot a step, coloured by what it did; "Before" is the stack's base.
@@ -255,6 +263,7 @@ impl ChangesView {
           .on_click(cx.listener(move |view, _, _, cx| {
             if let Some(panel) = view.history.as_mut() {
               panel.step = i;
+              panel.against = None;
               cx.notify();
             }
           }))
@@ -262,6 +271,7 @@ impl ChangesView {
           .into_any_element(),
       );
     }
+    let count = stops.len();
     let timeline = div()
       .selector("history-timeline")
       .relative()
@@ -288,16 +298,16 @@ impl ChangesView {
       entry.change,
       Change::MovedFrom(_) | Change::MergedFrom(_) | Change::JoinedFrom(_)
     );
-    let label = if moved && edited && !panel.against_base {
+    let label = if moved && edited && from == cur.checked_sub(1) {
       format!("{label} \u{b7} edited")
     } else {
       label
     };
     let place = |pl: &Place| lines_at(&pl.path, pl.start, pl.end);
-    let against = match (panel.against_base, previous) {
-      (false, Some(prev)) => format!("compared with #{step} {}", prev.title),
-      _ => "compared with the code before the stack".to_string(),
-    };
+    let against = format!(
+      "compared with {}",
+      from.map_or_else(|| "the code before the stack".to_string(), title_of)
+    );
     let heading = div()
       .selector("history-step")
       .role(gpui::Role::Status)
@@ -323,43 +333,7 @@ impl ChangesView {
           .text_color(muted)
           .child(format!("{} \u{b7} {against}", place(&entry.place))),
       );
-    let segment =
-      |id: &'static str, text: &'static str, aria: &'static str, on: bool, base: bool| {
-        Button::new(id, p)
-          .variant(if on { Variant::Default } else { Variant::Ghost })
-          .size(Size::Sm)
-          .label(text)
-          .aria_label(aria)
-          .pressed(on)
-          .on_click(cx.listener(move |view, _, _, cx| view.compare_base(base, cx)))
-      };
-    let compare = div()
-      .flex()
-      .items_center()
-      .gap_2()
-      .child(div().text_color(muted).child("Compare with"))
-      .child(
-        div()
-          .flex()
-          .rounded(radius::MD)
-          .border_1()
-          .border_color(p.border)
-          .overflow_hidden()
-          .child(segment(
-            "history-against-step",
-            "previous step",
-            "Compare with the previous step",
-            !panel.against_base,
-            false,
-          ))
-          .child(segment(
-            "history-against-base",
-            "before the stack",
-            "Compare with the code before the stack",
-            panel.against_base,
-            true,
-          )),
-      );
+    let compare = compare_arrow(count, cur, from, &title_of, p, cx);
     let rows = numbered(
       older.map_or(entry.place.start, |o| o.start) as u32,
       entry.place.start as u32,
@@ -408,8 +382,8 @@ impl ChangesView {
       .gap_4()
       .min_h_0()
       .child(timeline)
-      .child(heading)
       .child(compare)
+      .child(heading)
       .child(diff)
       .child(
         ui::text(div(), ui::TextSize::Sm)
@@ -418,13 +392,127 @@ impl ChangesView {
       )
       .into_any_element()
   }
+}
 
-  fn compare_base(&mut self, on: bool, cx: &mut Context<Self>) {
-    if let Some(panel) = self.history.as_mut() {
-      panel.against_base = on;
+/// The comparison arrow's tail being dragged along the steps.
+#[derive(Clone, Copy)]
+struct CompareDrag;
+
+impl Render for CompareDrag {
+  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    gpui::Empty
+  }
+}
+
+/// Under the steps, a dotted arrow from the step compared with (`from`) to
+/// the one shown (`cur`), out of `count` drawn. Its tail drags, or a click
+/// under an earlier step moves it there.
+fn compare_arrow(
+  count: usize,
+  cur: usize,
+  from: Option<usize>,
+  title_of: &dyn Fn(usize) -> String,
+  p: &Palette,
+  cx: &mut Context<ChangesView>,
+) -> AnyElement {
+  let color = p.pr_merged;
+  let pick = move |view: &mut ChangesView, s: usize, cx: &mut Context<ChangesView>| {
+    if let Some(panel) = view
+      .history
+      .as_mut()
+      .filter(|panel| panel.against != Some(s))
+    {
+      panel.against = Some(s);
       cx.notify();
     }
-  }
+  };
+  let slots = (0..count).map(|s| {
+    let slot = div().flex_1().h_full();
+    if s >= cur {
+      return slot.into_any_element();
+    }
+    slot
+      .selector(SharedString::from(format!("history-compare-{s}")))
+      .role(gpui::Role::Button)
+      .aria_label(format!("Compare with {}", title_of(s)))
+      .cursor_pointer()
+      .on_click(cx.listener(move |view, _, _, cx| pick(view, s, cx)))
+      .test_support()
+      .into_any_element()
+  });
+  let arrow = from.map(|from| {
+    let at = |s: usize| (s as f32 + 0.5) / count as f32;
+    let (tail, head) = (at(from), at(cur));
+    let line = gpui::canvas(
+      |_, _, _| {},
+      move |bounds, _, window, _| {
+        let x = |share: f32| bounds.left() + bounds.size.width * share;
+        let y = bounds.center().y;
+        let size = gpui::px(5.);
+        let mut dots =
+          gpui::PathBuilder::stroke(gpui::px(1.5)).dash_array(&[gpui::px(3.), gpui::px(3.)]);
+        dots.move_to(gpui::point(x(tail), y));
+        dots.line_to(gpui::point(x(head) - size, y));
+        if let Ok(path) = dots.build() {
+          window.paint_path(path, color);
+        }
+        let mut tip = gpui::PathBuilder::fill();
+        tip.move_to(gpui::point(x(head), y));
+        tip.line_to(gpui::point(x(head) - size * 1.6, y - size));
+        tip.line_to(gpui::point(x(head) - size * 1.6, y + size));
+        tip.close();
+        if let Ok(path) = tip.build() {
+          window.paint_path(path, color);
+        }
+      },
+    )
+    .absolute()
+    .size_full();
+    let handle = div()
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .left(gpui::relative(tail))
+      .w(gpui::px(0.))
+      .flex()
+      .items_center()
+      .justify_center()
+      .child(
+        div()
+          .selector("history-compare-tail")
+          .role(gpui::Role::Slider)
+          .aria_label(format!("Compare with {}", title_of(from)))
+          .flex_none()
+          .size(zpx(12.))
+          .rounded_full()
+          .border_2()
+          .border_color(color)
+          .bg(p.sidebar)
+          .cursor_ew_resize()
+          .on_drag(CompareDrag, |drag, _, _, cx| cx.new(|_| *drag))
+          .test_support(),
+      );
+    (line, handle)
+  });
+  let (line, handle) = arrow.unzip();
+  div()
+    .selector("history-compare")
+    .relative()
+    .h(zpx(20.))
+    .flex()
+    .children(slots)
+    .children(line)
+    .children(handle)
+    .on_drag_move(cx.listener(
+      move |view, event: &gpui::DragMoveEvent<CompareDrag>, _, cx| {
+        let bounds = event.bounds;
+        let share =
+          f32::from(event.event.position.x - bounds.left()) / f32::from(bounds.size.width);
+        let s = (share * count as f32).floor().max(0.) as usize;
+        pick(view, s.min(cur.saturating_sub(1)), cx);
+      },
+    ))
+    .into_any_element()
 }
 
 /// What a step did, and its colour.
