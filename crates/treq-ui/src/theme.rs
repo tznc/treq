@@ -64,6 +64,8 @@ icons! {
   ICON_CODE => "code-xml",
   ICON_COMMIT => "git-commit-horizontal",
   ICON_COMPARE => "git-compare-arrows",
+  // Lines from several places converging into one file.
+  ICON_CONVERGE => "merge",
   ICON_COPY => "copy",
   ICON_DATABASE => "database",
   ICON_EXTERNAL_LINK => "external-link",
@@ -116,6 +118,7 @@ icons! {
   ICON_ZOOM_OUT => "zoom-out",
   ICON_MINUS => "minus",
   ICON_CHEVRON_UP => "chevron-up",
+  ICON_SPLIT => "split",
   ICON_SQUARE => "square",
   ICON_MESSAGE => "message-square",
   ICON_MESSAGE_PLUS => "message-square-plus",
