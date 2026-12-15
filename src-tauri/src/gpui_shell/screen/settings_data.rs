@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::core::{
   agent_modes,
   agent_profiles::{self, AgentProfile},
+  linear_key,
 };
 
 use super::{account_data::AccountHost, checklist::ToolsHost, settings::RepositoryFields};
@@ -136,9 +137,16 @@ impl SettingsHost for Backend {
     self.with_db(|db| {
       keys
         .iter()
-        .map(|key| Ok((key.clone(), db.get_repo_setting(repo_path, key)?)))
-        .collect::<rusqlite::Result<Values>>()
-        .map_err(|e| e.to_string())
+        .map(|key| {
+          let value = if key == linear_key::SETTING {
+            linear_key::load(db, repo_path)?
+          } else {
+            db.get_repo_setting(repo_path, key)
+              .map_err(|e| e.to_string())?
+          };
+          Ok((key.clone(), value))
+        })
+        .collect::<Result<Values, String>>()
     })
   }
 
@@ -765,8 +773,12 @@ pub fn save_repo_settings(
   values: &[(String, String)],
 ) -> Result<(), String> {
   for (key, value) in values {
-    db.set_repo_setting(repo_path, key, value)
-      .map_err(|e| e.to_string())?;
+    if key == linear_key::SETTING {
+      linear_key::save(db, repo_path, value)?;
+    } else {
+      db.set_repo_setting(repo_path, key, value)
+        .map_err(|e| e.to_string())?;
+    }
   }
   Ok(())
 }
