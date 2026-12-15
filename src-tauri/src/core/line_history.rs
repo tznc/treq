@@ -13,7 +13,9 @@ use crate::jj;
 /// Commits looked at, newest first: a deeper stack keeps its newest.
 const MAX_COMMITS: usize = 30;
 
-/// The history of lines `start..=end` of `path` in the working copy.
+/// The history of lines `start..=end` of `path` in the working copy, or,
+/// for a file the stack deletes, in the last commit that had it. An `end`
+/// past the file's last line stops there.
 pub fn line_history(
   repo_path: &str,
   workspace_id: Option<i64>,
@@ -63,6 +65,10 @@ pub fn line_history(
     title: "Working copy".into(),
     tree: read_disk(&dir, &files),
   });
+  // A deleted file's lines read as they were in the last tree that had it.
+  if let Some(last) = snapshots.iter().rposition(|s| s.tree.contains_key(path)) {
+    snapshots.truncate(last + 1);
+  }
   Ok(history(
     path,
     start,

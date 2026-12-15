@@ -453,6 +453,25 @@ fn the_comparison_arrow_moves_between_earlier_steps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn picking_a_file_header_opens_the_file_history(cx: &mut TestAppContext) {
+  let mut host = moves_host(true);
+  host.line_history = Some(history_fixture());
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  assert!(!shows(&mut h, gpui::Role::Region, "Block history"));
+  click(&mut h, gpui::Role::Heading, "filters.rs", false);
+  assert!(shows(&mut h, gpui::Role::Region, "Block history"));
+  let whole = format!("line history filters.rs:1-{}", u32::MAX);
+  assert!(host.calls().contains(&whole), "{:?}", host.calls());
+}
+
+#[gpui::test]
+fn no_file_history_with_the_preview_off(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(false), changes_route());
+  click(&mut h, gpui::Role::Heading, "filters.rs", false);
+  assert!(!shows(&mut h, gpui::Role::Region, "Block history"));
+}
+
+#[gpui::test]
 fn the_moved_to_link_picks_the_destination_lines(cx: &mut TestAppContext) {
   let mut host = moves_host(true);
   host.line_history = Some(history_fixture());
