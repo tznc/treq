@@ -1,5 +1,5 @@
--- Team projects from 080_organization_projects.sql: members of an
--- organization read and write its projects; outsiders see nothing.
+-- Team projects from 080_organization_projects.sql: owners write an
+-- organization's projects (085: members only read them); outsiders see nothing.
 begin;
 select plan(13);
 
@@ -17,15 +17,15 @@ select ok((select relrowsecurity from pg_class where oid = 'public.organization_
   'RLS enabled on organization_projects');
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000053a2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000053a1","role":"authenticated"}', true);
 select lives_ok(
   $$ insert into public.organization_projects (id, org_id, name, repos)
      values ('00000000-0000-0000-0000-0000000053c1', '00000000-0000-0000-0000-0000000053b1', 'Web', '["acme/web"]') $$,
-  'a member creates a team project');
-select is((select count(*)::int from public.organization_projects where name = 'Web'), 1, 'a member lists team projects');
+  'an owner creates a team project');
+select is((select count(*)::int from public.organization_projects where name = 'Web'), 1, 'an owner lists team projects');
 select lives_ok(
   $$ update public.organization_projects set name = 'Web app' where id = '00000000-0000-0000-0000-0000000053c1' $$,
-  'a member renames a team project');
+  'an owner renames a team project');
 
 select lives_ok(
   $$ insert into public.organization_projects (org_id, name, repos)
