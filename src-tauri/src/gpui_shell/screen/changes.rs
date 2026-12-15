@@ -213,6 +213,8 @@ pub struct ChangesView {
   pub(super) hide_generated: bool,
   /// The `moveAwareDiff` preview, read with each snapshot.
   pub(super) move_aware: bool,
+  /// A file picked whole from its header, for its history.
+  pub(super) picked_file: Option<String>,
   /// The file whose "Split into N files" (or "Merged into", "Moved to")
   /// list is open.
   pub(super) fate_open: Option<String>,
@@ -347,6 +349,7 @@ impl ChangesView {
       fate_open: None,
       opened_moved_files: HashSet::new(),
       review_open: false,
+      picked_file: None,
       opened_moves: HashSet::new(),
       history: None,
       changeset_expanded: false,
@@ -3600,7 +3603,17 @@ impl ChangesView {
       .inset_0()
     };
     let copy_path = path.to_string();
+    let picked = path.to_string();
     let left = div()
+      .id(SharedString::from(format!("file-header-{path}")))
+      // A click on the path or the space around it reads the file's history.
+      .when(self.move_aware, |this| {
+        this
+          .role(gpui::Role::Button)
+          .aria_label(format!("Show the history of {path}"))
+          .cursor_pointer()
+          .on_click(cx.listener(move |view, _, _, cx| view.pick_file(&picked, cx)))
+      })
       .flex()
       .items_center()
       .gap_2()
@@ -3703,7 +3716,8 @@ impl ChangesView {
           }))
           .children(super::changes_data::is_binary(path).then(|| badge("Binary", Tone::Neutral)))
           .children(labels),
-      );
+      )
+      .test_support();
     let mut right = div().flex().items_center().gap_2();
     if !self.read_only() {
       right = right.child(

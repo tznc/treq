@@ -15,6 +15,9 @@ const WIDTH: f32 = 380.;
 /// The lines a panel shows: path, then first and last new line number.
 type Picked = (String, u32, u32);
 
+/// The last line of a file picked whole: the read stops at its end.
+const WHOLE: u32 = u32::MAX;
+
 pub(super) struct HistoryPanel {
   picked: Picked,
   /// `None` while it is read.
@@ -29,7 +32,9 @@ pub(super) struct HistoryPanel {
 impl ChangesView {
   /// The lines the selection covers, by their number after the change.
   fn picked_lines(&self) -> Option<Picked> {
-    let sel = self.review.selection.as_ref()?;
+    let Some(sel) = self.review.selection.as_ref() else {
+      return self.picked_file.clone().map(|path| (path, 1, WHOLE));
+    };
     let card = self.diff.cards.iter().find(|c| c.path == sel.path)?;
     let prep = card.prepared.as_ref()?;
     let numbers: Vec<u32> = sel
@@ -44,8 +49,19 @@ impl ChangesView {
     ))
   }
 
+  /// Picks `path` whole, from its header, in place of any picked lines.
+  pub(super) fn pick_file(&mut self, path: &str, cx: &mut Context<Self>) {
+    self.review.selection = None;
+    self.picked_file = Some(path.to_string());
+    cx.notify();
+  }
+
   /// Reads the history of the picked lines when they change.
   pub(super) fn sync_history(&mut self, cx: &mut Context<Self>) {
+    // Picked lines take the place of a picked file.
+    if self.review.selection.is_some() {
+      self.picked_file = None;
+    }
     let picked = self.move_aware.then(|| self.picked_lines()).flatten();
     let Some(picked) = picked else {
       self.history = None;
@@ -91,8 +107,13 @@ impl ChangesView {
     let panel = self.history.as_ref()?;
     let p = theme::palette(self.dark);
     let (path, start, end) = &panel.picked;
+    let whole = *end == WHOLE;
     let count = end - start + 1;
-    let range = lines_at(path, *start as usize, *end as usize);
+    let range = if whole {
+      path.clone()
+    } else {
+      lines_at(path, *start as usize, *end as usize)
+    };
     let body = match &panel.result {
       None => ui::Loading::new("history-loading", &p)
         .label("Reading the stack\u{2026}")
@@ -130,6 +151,7 @@ impl ChangesView {
       .hover(move |s| s.bg(p.hover()))
       .on_click(cx.listener(|view, _, _, cx| {
         view.review.selection = None;
+        view.picked_file = None;
         view.history = None;
         cx.notify();
       }))
@@ -165,7 +187,11 @@ impl ChangesView {
                   div()
                     .flex_1()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("Block history \u{b7} {count} {lines}")),
+                    .child(if whole {
+                      "File history".to_string()
+                    } else {
+                      format!("Block history \u{b7} {count} {lines}")
+                    }),
                 )
                 .child(close),
             )
