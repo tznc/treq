@@ -3,7 +3,9 @@
 set -euo pipefail
 
 BASE="${SUPABASE_URL:-http://127.0.0.1:54321}"
-SERVICE="${SERVICE_ROLE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU}"
+ENV_FILE="$(dirname "$0")/.env"
+SERVICE="${SERVICE_ROLE_KEY:-$(sed -n 's/^SERVICE_ROLE_KEY=//p' "${ENV_FILE}" 2>/dev/null)}"
+: "${SERVICE:?set SERVICE_ROLE_KEY or run generate-env.sh}"
 
 echo "== health =="
 curl -sf "${BASE}/health"
@@ -22,6 +24,7 @@ code="$(curl -s -o /tmp/treq-fn.json -w '%{http_code}' \
   -X POST "${BASE}/functions/v1/exchange-desktop-token" \
   -H "Content-Type: application/json" \
   -H "apikey: ${SERVICE}" \
+  -H "Authorization: Bearer ${SERVICE}" \
   -d '{}')"
 echo "HTTP ${code}"
 test "${code}" = "400" -o "${code}" = "422"
