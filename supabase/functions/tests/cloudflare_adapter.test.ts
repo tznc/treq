@@ -179,7 +179,7 @@ Deno.test("ensureService runs a pidfile supervisor and fails when it fails", asy
   const { providerResourceId: id } = await provider.createInstance(PARAMS);
   await provider.ensureService(id, "sshd", { cmd: "/usr/sbin/sshd", args: ["-D"] });
   const argv = (defined(fake.requests.at(-1)).body as { argv: string[] }).argv;
-  assert(defined(argv[2]).includes("sshd.pid"));
+  assert(defined(argv[2]).includes("/var/run/treq/sshd.pid"), argv[2]);
   fake.commandResult = { exitCode: 1, stdout: "", stderr: "boom" };
   await assertRejects(() => provider.ensureService(id, "sshd", { cmd: "/usr/sbin/sshd", args: [] }), ProviderError);
 });
