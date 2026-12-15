@@ -2618,7 +2618,7 @@ mod tests {
       "[{approved},{}]",
       listed_pr(4, "feat/b", "OPEN", false, "[]")
     );
-    let listing = super::parse_pr_list_for(json.as_bytes(), None).unwrap();
+    let listing = super::parse_pr_list_for(json.as_bytes(), None, &HashSet::new()).unwrap();
     assert_eq!(
       listing.by_branch["feat/a"].0.review_decision.as_deref(),
       Some("APPROVED")
