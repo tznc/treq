@@ -2650,8 +2650,7 @@ mod tests {
         &format!("\"headRepositoryOwner\":{{\"login\":\"{owner}\"}},\"isCrossRepository\""),
       )
     };
-    // Opened from Ziinc's fork; the same contributor's `main` and another
-    // contributor's PR were not.
+    // Only Ziinc's fix/typo was opened from a fork here.
     let json = format!(
       "[{},{},{}]",
       fork(21, "Ziinc", "fix/typo"),
