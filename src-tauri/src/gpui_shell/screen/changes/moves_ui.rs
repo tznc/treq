@@ -6,7 +6,7 @@ use treq_ui::SelectorExt as _;
 
 use super::*;
 use crate::gpui_shell::screen::changes_data::line_counts;
-use crate::gpui_shell::screen::changes_moves::{Departure, Fate, Moves, Review};
+use crate::gpui_shell::screen::changes_moves::{Breakdown, Departure, Fate, Moves, Review};
 use crate::gpui_shell::ui::{radius, zpx, DismissExt as _};
 
 impl ChangesView {
@@ -268,67 +268,80 @@ impl ChangesView {
     Some(row.test_support().into_any_element())
   }
 
-  /// The changes list's footer: how many lines are left to read against a
-  /// plain diff, and how many fewer that is.
-  pub(super) fn review_summary(&self, p: &Palette) -> Option<gpui::AnyElement> {
+  /// The changes list's footer: a donut of how much of a plain diff is
+  /// left to read, "88% less lines to review", and on a click what took
+  /// the rest away.
+  pub(super) fn review_summary(
+    &self,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<gpui::AnyElement> {
     let moves = self.diff.moves.as_ref()?;
-    let review = Review::of(self.files().iter().filter_map(|f| {
-      let d = self.shown_hunks(&f.path)?;
-      Some(moves.breakdown(&f.path, line_counts(&d.hunks)))
-    }));
+    let files: Vec<(String, Breakdown)> = self
+      .files()
+      .iter()
+      .filter_map(|f| {
+        let d = self.shown_hunks(&f.path)?;
+        Some((
+          f.path.clone(),
+          moves.breakdown(&f.path, line_counts(&d.hunks)),
+        ))
+      })
+      .collect();
+    let review = Review::of(files.iter().map(|(_, b)| *b));
     if review.moved_in + review.moved_out == 0 {
       return None;
     }
-    let lines = |n: usize| if n == 1 { "line" } else { "lines" };
-    let label = format!(
-      "Reviewing {} {} instead of {}, {}% fewer",
-      review.reviewed,
-      lines(review.reviewed),
-      review.plain,
-      review.fewer_percent()
-    );
+    let label = format!("{}% less lines to review", review.fewer_percent());
+    let saved = 1. - review.reviewed as f32 / review.plain.max(1) as f32;
+    let color = p.pr_merged;
+    let button = div()
+      .selector("review-summary")
+      .role(gpui::Role::Button)
+      .aria_label(label)
+      .m_2()
+      .px_2()
+      .py_1p5()
+      .flex()
+      .items_center()
+      .gap_2()
+      .rounded(radius::MD)
+      .cursor_pointer()
+      .hover(move |s| s.bg(p.hover()))
+      // A press outside the open popover closes it, so this only opens.
+      .on_click(cx.listener(|view, _, _, cx| {
+        cx.stop_propagation();
+        view.review_open = true;
+        cx.notify();
+      }))
+      .child(donut(saved, 18., color, p.border))
+      .child(
+        div()
+          .flex()
+          .items_baseline()
+          .gap_1()
+          .child(
+            div()
+              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .text_color(color)
+              .child(format!("{}%", review.fewer_percent())),
+          )
+          .child(
+            div()
+              .text_color(p.muted_foreground)
+              .child("less lines to review"),
+          ),
+      )
+      .test_support();
+    let popover = self
+      .review_open
+      .then(|| review_breakdown(&review, &files, p, cx));
     Some(
       div()
-        .selector("review-summary")
-        .role(gpui::Role::Label)
-        .aria_label(label)
-        .m_3()
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .rounded(radius::MD)
-        .border_1()
-        .border_color(p.pr_merged.opacity(0.35))
-        .bg(p.pr_merged.opacity(0.08))
-        .child(
-          div()
-            .flex()
-            .items_baseline()
-            .gap_2()
-            .child(
-              ui::text(div(), ui::TextSize::Lg)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(p.pr_merged)
-                .child(format!("{}% fewer", review.fewer_percent())),
-            )
-            .child(
-              div()
-                .text_color(p.muted_foreground)
-                .child("lines to review"),
-            ),
-        )
-        .child(ui::text(div(), ui::TextSize::Sm).child(format!(
-          "{} {} instead of {}: {} moved {} and the {} {} they replaced are collapsed.",
-          review.reviewed,
-          lines(review.reviewed),
-          review.plain,
-          review.moved_in,
-          lines(review.moved_in),
-          review.moved_out,
-          lines(review.moved_out),
-        )))
-        .test_support()
+        .relative()
+        .flex_none()
+        .child(button)
+        .children(popover)
         .into_any_element(),
     )
   }
@@ -476,4 +489,161 @@ fn destinations(moves: &Moves, path: &str, removed: usize) -> Vec<Destination> {
       .map(|d| vec![place(&d.to, removed)])
       .unwrap_or_default(),
   }
+}
+
+/// A ring `size` wide, filled clockwise from the top for `share` of it.
+fn donut(share: f32, size: f32, fill: Hsla, track: Hsla) -> gpui::AnyElement {
+  div()
+    .flex_none()
+    .size(zpx(size))
+    .child(
+      gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+          let width = bounds.size.width * 0.2;
+          let r = (bounds.size.width - width) / 2.;
+          let center = bounds.center();
+          let mut ring = |from: f32, to: f32, color: Hsla| {
+            // Short straight steps, fine enough to read as an arc.
+            let steps = ((to - from) * 72.).ceil().max(1.) as usize;
+            let mut path = gpui::PathBuilder::stroke(width);
+            for i in 0..=steps {
+              let turn = from + (to - from) * i as f32 / steps as f32;
+              let angle = turn * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+              let at = gpui::point(center.x + r * angle.cos(), center.y + r * angle.sin());
+              if i == 0 {
+                path.move_to(at);
+              } else {
+                path.line_to(at);
+              }
+            }
+            if let Ok(path) = path.build() {
+              window.paint_path(path, color);
+            }
+          };
+          ring(0., 1., track);
+          if share > 0. {
+            ring(0., share.min(1.), fill);
+          }
+        },
+      )
+      .size_full(),
+    )
+    .into_any_element()
+}
+
+/// What took lines away from a plain diff: the totals, then each file by
+/// how many fewer lines it leaves to read.
+fn review_breakdown(
+  review: &Review,
+  files: &[(String, Breakdown)],
+  p: &Palette,
+  cx: &mut Context<ChangesView>,
+) -> gpui::AnyElement {
+  let lines = |n: usize| if n == 1 { "line" } else { "lines" };
+  let muted = p.muted_foreground;
+  let line = |id: String, text: String, sign: &str, color: Hsla| {
+    div()
+      .selector(SharedString::from(id))
+      .role(gpui::Role::Label)
+      .aria_label(text.clone())
+      .flex()
+      .items_center()
+      .gap_2()
+      .px_2()
+      .py_0p5()
+      .child(
+        div()
+          .w(zpx(12.))
+          .flex_none()
+          .text_color(color)
+          .child(sign.to_string()),
+      )
+      .child(div().flex_1().min_w_0().truncate().child(text))
+      .test_support()
+      .into_any_element()
+  };
+  let mut by_file: Vec<(&str, usize)> = files
+    .iter()
+    .map(|(path, b)| (path.as_str(), b.moved_in + b.moved_out))
+    .filter(|(_, n)| *n > 0)
+    .collect();
+  by_file.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+  let heading = |text: &'static str| {
+    div()
+      .px_2()
+      .pt_2()
+      .pb_0p5()
+      .text_color(muted)
+      .font_weight(gpui::FontWeight::MEDIUM)
+      .child(text)
+  };
+  ui::Popover::new("review-breakdown", p)
+    .aria_label("Fewer lines to review")
+    .w(zpx(300.))
+    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .dismiss_with("review-summary", cx, |view, cx| {
+      let open = std::mem::take(&mut view.review_open);
+      if open {
+        cx.notify();
+      }
+      open
+    })
+    .child(line(
+      "review-plain".into(),
+      format!("{} {} in a plain diff", review.plain, lines(review.plain)),
+      "",
+      muted,
+    ))
+    .child(line(
+      "review-moved-in".into(),
+      format!(
+        "{} moved {} collapsed",
+        review.moved_in,
+        lines(review.moved_in)
+      ),
+      "\u{2212}",
+      p.pr_merged,
+    ))
+    .child(line(
+      "review-moved-out".into(),
+      format!(
+        "{} {} they replaced collapsed",
+        review.moved_out,
+        lines(review.moved_out)
+      ),
+      "\u{2212}",
+      p.pr_merged,
+    ))
+    .child(div().mx_2().my_1().h_px().bg(p.border))
+    .child(line(
+      "review-left".into(),
+      format!("{} {} to review", review.reviewed, lines(review.reviewed)),
+      "=",
+      p.foreground,
+    ))
+    .child(heading("By file"))
+    // The count stays whole; a long path gives way.
+    .children(by_file.into_iter().map(|(path, n)| {
+      div()
+        .selector(SharedString::from(format!("review-file-{path}")))
+        .role(gpui::Role::Label)
+        .aria_label(format!("{path}: {n} fewer"))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_0p5()
+        .child(div().w(zpx(12.)).flex_none())
+        .child(div().flex_1().min_w_0().truncate().child(path.to_string()))
+        .child(
+          div()
+            .flex_none()
+            .text_color(muted)
+            .child(format!("{n} fewer")),
+        )
+        .test_support()
+        .into_any_element()
+    }))
+    .into_any_element()
 }
