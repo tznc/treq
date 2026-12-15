@@ -29,6 +29,7 @@ import {
   providerErrorFrom,
   providerFetch,
   providerInstance,
+  vendorIdempotencyKey,
 } from "./provider-http.ts";
 
 export const E2B_CAPABILITIES: Readonly<ProviderCapabilities> = Object.freeze({
@@ -192,10 +193,9 @@ export class E2BProvider implements SandboxProvider {
     const existing = await this.findByPlacement(lookup);
     if (existing) return normalizeInstance(existing);
 
-    const key = params.idempotencyKey.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 255);
     const response = await this.api(this.url("/v2/sandboxes"), {
       method: "POST",
-      headers: { "Idempotency-Key": key },
+      headers: { "Idempotency-Key": await vendorIdempotencyKey(params) },
       body: JSON.stringify({
         templateID: `${this.config.template}-${type}`,
         // At the timeout the sandbox pauses instead of being killed.
