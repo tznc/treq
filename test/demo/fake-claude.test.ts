@@ -20,11 +20,21 @@ describe("fake claude", () => {
     expect(promptFrom([])).toBeUndefined();
   });
 
+  it("opens with the orange mascot beside the version, model and cwd, as the real CLI does", () => {
+    const out = output(80);
+    const lines = screen(80);
+    const mascot = [" ▐▛███▜▌", "▝▜█████▛▘", "  ▘▘ ▝▝"];
+    mascot.forEach((art, i) => expect(lines[i]?.startsWith(art), lines[i]).toBe(true));
+    expect(lines[0]).toContain("Claude Code v");
+    expect(lines[2]).toContain("/home/demo/event-bus");
+    expect(out).toContain("\x1b[38;2;215;119;87m ▐▛███▜▌");
+  });
+
   it("plays a Claude Code session: banner, prompt, tool calls, then an idle input box", () => {
     const lines = screen(80);
     const at = (text: string) => lines.findIndex((l) => l.includes(text));
     const order = [
-      "Welcome to Claude Code",
+      "Claude Code v",
       `> ${DEFAULT_PROMPT}`,
       "⏺ Read(packages/web/src/lib/client.ts)",
       "⏺ Update(packages/web/src/lib/client.ts)",

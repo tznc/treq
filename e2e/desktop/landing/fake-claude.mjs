@@ -68,14 +68,13 @@ export function session({ prompt, cwd, cols }) {
   };
   const file = "packages/web/src/lib/client.ts";
 
-  const inner = width - 4;
-  say(150, box([
-    `${claude("✻")} Welcome to ${bold("Claude Code")}!`,
-    "",
-    dim(fit("  /help for help, /status for your setup", inner)),
-    "",
-    dim(fit(`  cwd: ${cwd}`, inner)),
-  ], width));
+  // The startup header: the mascot in Claude orange, then version, model and cwd.
+  const header = [
+    [" ▐▛███▜▌", `${bold("Claude Code")} ${dim("v2.1.0")}`],
+    ["▝▜█████▛▘", dim("Opus 5.5 · Claude Max")],
+    ["  ▘▘ ▝▝", dim(fit(cwd, width - 11))],
+  ];
+  say(150, header.map(([art, info]) => `${claude(art.padEnd(9))}  ${info}\n`).join(""));
   say(250, `\n${dim(">")} ${fit(prompt, width - 2)}\n\n`);
   spin("Pondering", 900, 1200);
   say(0, text("I'll check how postEvent builds the event body."));
