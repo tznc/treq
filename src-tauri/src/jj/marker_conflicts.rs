@@ -143,3 +143,51 @@ fn block_count_at(store: &Arc<Store>, tree: &MergedTree, path: &RepoPath) -> usi
   cache.insert(key, count);
   count
 }
+
+/// Paths of `tree` (the working copy of `commit`, or the commit's own) that
+/// hold more Git conflict blocks than where `commit` forks from the default
+/// branch: the blocks this branch added, committed or not. Empty when the
+/// fork point can't be read.
+pub(super) fn marker_conflict_paths(
+  loaded: &LoadedWorkspaceRepo,
+  workspace_path: &str,
+  commit: &Commit,
+  tree: &MergedTree,
+) -> Vec<String> {
+  // `{home}/.jj/repo`, which resolve sandboxes outside `.treq/workspaces` share too.
+  let home = loaded.workspace.repo_path().parent().and_then(Path::parent);
+  let home = home.map_or_else(
+    || workspace_repo_path(workspace_path),
+    |p| p.to_string_lossy().to_string(),
+  );
+  let Ok(branch) = get_default_branch(&home) else {
+    return Vec::new();
+  };
+  let fork = format!(
+    "heads(::{} & ::{})",
+    commit.id().hex(),
+    super::log::format_revset_symbol(&branch)
+  );
+  let Some(Ok(base_id)) = evaluate_revset(loaded, &fork)
+    .ok()
+    .and_then(|r| r.iter().next())
+  else {
+    return Vec::new();
+  };
+  let Ok(base) = loaded.repo.store().get_commit(&base_id) else {
+    return Vec::new();
+  };
+  let (store, base_tree) = (loaded.repo.store(), base.tree());
+  let matcher = repo_root_matcher();
+  let changed: Vec<RepoPathBuf> = block_on(
+    base_tree
+      .diff_stream(tree, &matcher)
+      .map(|e| e.path)
+      .collect(),
+  );
+  changed
+    .into_iter()
+    .filter(|path| block_count_at(store, tree, path) > block_count_at(store, &base_tree, path))
+    .map(|path| path.as_internal_file_string().to_string())
+    .collect()
+}

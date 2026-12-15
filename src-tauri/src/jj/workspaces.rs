@@ -572,7 +572,13 @@ pub fn create_resolve_workspace(
 
   let loaded_home = load_workspace_repo(repo_path)?;
   let target_commit = resolve_commit_by_revision(&loaded_home, revision)?;
-  if !target_commit.tree().has_conflict() {
+  let marker_paths = super::marker_conflicts::marker_conflict_paths(
+    &loaded_home,
+    repo_path,
+    &target_commit,
+    &target_commit.tree(),
+  );
+  if !target_commit.tree().has_conflict() && marker_paths.is_empty() {
     return Err(JjError::IoError(format!(
       "Revision '{}' has no unresolved conflicts",
       revision
@@ -581,7 +587,8 @@ pub fn create_resolve_workspace(
   let target_commit_id = target_commit.id().clone();
   let change_id = HexPrefix::from_id(target_commit.change_id()).reverse_hex();
   let short_change = &change_id[..12.min(change_id.len())];
-  let conflict_paths: Vec<String> = collect_conflict_paths_from_tree(&target_commit.tree());
+  let mut conflict_paths: Vec<String> = collect_conflict_paths_from_tree(&target_commit.tree());
+  conflict_paths.extend(marker_paths);
   drop(loaded_home);
 
   let slug = sanitize_workspace_name(workspace_slug);

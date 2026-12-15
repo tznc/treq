@@ -3716,10 +3716,23 @@ fn conflicted_files_in(
     .get_commit(&wc_commit_id)
     .map_err(|e| JjError::IoError(format!("Failed to load wc commit: {}", e)))?;
 
-  // Trees are the only source of truth: file text can hold a literal <<<<<<< that is no conflict.
+  // Git blocks count only where this branch added them: a fixture can hold a literal <<<<<<<.
   let mut conflicts = collect_conflict_paths_from_tree(&wc_commit.tree());
+  let wc_tree = wc_commit.tree();
+  conflicts.extend(marker_conflicts::marker_conflict_paths(
+    loaded,
+    workspace_path,
+    &wc_commit,
+    &wc_tree,
+  ));
   if let Some(snapshotted_tree) = snapshotted_tree_override.as_ref() {
     conflicts.extend(collect_conflict_paths_from_tree(snapshotted_tree));
+    conflicts.extend(marker_conflicts::marker_conflict_paths(
+      loaded,
+      workspace_path,
+      &wc_commit,
+      snapshotted_tree,
+    ));
   }
 
   conflicts.sort();
@@ -4778,7 +4791,12 @@ pub fn workspace_has_unresolved_conflicts(workspace_path: &str) -> Result<bool, 
     .get_commit(&wc_commit_id)
     .map_err(|e| JjError::IoError(format!("Failed to load working-copy commit: {}", e)))?;
   // Same tree as `get_conflicted_files` reads, so this flag and its path list agree.
-  Ok(wc_commit.tree().has_conflict())
+  let tree = wc_commit.tree();
+  Ok(
+    tree.has_conflict()
+      || !marker_conflicts::marker_conflict_paths(&loaded, workspace_path, &wc_commit, &tree)
+        .is_empty(),
+  )
 }
 
 fn get_workspace_wc_commit(loaded: &LoadedWorkspaceRepo) -> Result<Option<Commit>, JjError> {
