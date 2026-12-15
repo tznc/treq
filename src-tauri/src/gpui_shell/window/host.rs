@@ -324,8 +324,8 @@ impl WindowHost for Backend {
       return StackLinks::default();
     }
     StackLinks {
-      parents: crate::local_db::get_workspace_stack_parents(repo).unwrap_or_default(),
-      archived: crate::local_db::get_archived_stack_parents(repo).unwrap_or_default(),
+      parents: core::workspace_stack_parents(repo).unwrap_or_default(),
+      archived: core::archived_stack_parents(repo).unwrap_or_default(),
     }
   }
 

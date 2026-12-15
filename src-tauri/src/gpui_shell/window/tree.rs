@@ -80,8 +80,7 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
     .enumerate()
     .map(|(i, n)| (n.row.status.current.branch_name.clone(), i))
     .collect();
-  // The row a workspace nests under: its merged stack parent while listed,
-  // else its target.
+  // A workspace nests under its listed merged stack parent, else its target.
   let parent_of = |row: &Row| {
     row
       .stacked_under
@@ -141,8 +140,7 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
       roots.push(i);
     }
   }
-  // Settled: merged or archived, with nothing open stacked on it; settled
-  // rows sort last. Hidden: archived, with only archived rows on it.
+  // Settled (merged or archived, nothing open on it) sorts last; hidden is archived with only archived on it.
   let settled = whole_subtree(&nodes, |w| w.archived || is_merged(&w.branch_name));
   let hidden = whole_subtree(&nodes, |w| w.archived);
   let order = |list: &mut Vec<usize>, nodes: &[TreeNode]| {

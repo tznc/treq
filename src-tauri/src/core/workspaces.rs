@@ -3674,6 +3674,16 @@ pub struct MergeLandingPlan {
   pub can_rollup: bool,
 }
 
+/// The merged branch each workspace still nests under in the sidebar, by id.
+pub fn workspace_stack_parents(repo_path: &str) -> Result<HashMap<i64, String>, String> {
+  local_db::get_workspace_stack_parents(repo_path)
+}
+
+/// Archived workspaces an open workspace still nests under in the sidebar.
+pub fn archived_stack_parents(repo_path: &str) -> Result<Vec<local_db::Workspace>, String> {
+  local_db::get_archived_stack_parents(repo_path)
+}
+
 impl MergeLandingPlan {
   /// Landed branches a remaining workspace still stacks on, root-first. They
   /// stay in place after the merge, so the stack keeps its shape until the

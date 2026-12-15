@@ -102,7 +102,7 @@ pub fn plan_pr_base_sync(
         new_target,
       });
       if base_merged {
-        plan.stack_parents.push((workspace.id, target.clone()));
+        plan.stack_parents.push((workspace.id, target));
       }
     }
     if let Some(base) = open_base.filter(|base| seen != Some(*base)) {
