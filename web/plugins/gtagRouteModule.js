@@ -13,8 +13,9 @@
  */
 function sendRoutePageView(win, location, previousLocation, title) {
   if (!win.treqEngaged || !previousLocation || typeof win.gtag !== 'function') return;
-  const url = location.pathname + location.search + location.hash;
-  if (url === previousLocation.pathname + previousLocation.search + previousLocation.hash) return;
+  // Not the fragment: /auth/callback/ receives the session tokens there.
+  const url = location.pathname + location.search;
+  if (url === previousLocation.pathname + previousLocation.search) return;
   win.gtag('event', 'page_view', {page_location: win.location.origin + url, page_title: title});
 }
 

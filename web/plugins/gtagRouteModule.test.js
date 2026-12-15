@@ -28,3 +28,11 @@ test('sends nothing on the first render or when the URL did not change', () => {
   sendRoutePageView(win, location('/learn/'), location('/learn/'), 'Learn | Treq');
   expect(calls).toEqual([]);
 });
+
+test('leaves out the URL fragment and sends nothing when only the fragment changed', () => {
+  const {calls, win} = fakeWindow(true);
+  const callback = {pathname: '/auth/callback/', search: '?next=x', hash: '#access_token=secret'};
+  sendRoutePageView(win, callback, location('/login/'), 'Signing in | Treq');
+  sendRoutePageView(win, {...callback, hash: '#other'}, callback, 'Signing in | Treq');
+  expect(calls).toEqual([['event', 'page_view', {page_location: 'https://treq.dev/auth/callback/?next=x', page_title: 'Signing in | Treq'}]]);
+});
