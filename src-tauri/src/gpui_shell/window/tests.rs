@@ -55,6 +55,8 @@ struct FakeHost {
   folder: Option<String>,
   /// The remote repository `last_remote` restores.
   last_remote: Option<SavedRepository>,
+  /// `last_remote` restores it on the cloud workspace.
+  cloud: bool,
   /// What a probe finds: a repository, unless set.
   no_repo: bool,
   /// A local folder that is neither a Git nor a jj repository.
@@ -405,6 +407,9 @@ impl RemoteHost for FakeHost {
       TreqCommandRequest::InspectRepository { repo } => {
         Ok(serde_json::to_value(inspection(&repo)).unwrap())
       }
+      TreqCommandRequest::GitRemoteInfo { .. } => Ok(serde_json::json!({
+        "owner": "acme", "repo": "app", "full_name": "acme/app",
+      })),
       TreqCommandRequest::ListDirectories { path } => {
         let path = if path == "~" {
           "/home/me".to_string()
@@ -465,7 +470,11 @@ impl RemoteHost for FakeHost {
   fn last_remote(&self) -> Option<(SavedRepository, SshEndpoint, u64)> {
     let descriptor = self.last_remote.clone()?;
     let generation = descriptor.endpoint_generation;
-    Some((descriptor, endpoint(), generation))
+    let mut endpoint = endpoint();
+    if self.cloud {
+      endpoint.instance_id = Some("inst-1".into());
+    }
+    Some((descriptor, endpoint, generation))
   }
 
   fn saved_remote(&self, id: &str) -> Option<(SavedRepository, SshEndpoint, u64)> {
@@ -476,6 +485,17 @@ impl RemoteHost for FakeHost {
 
   fn machine_endpoint(&self, id: &str) -> Option<(SshEndpoint, u64)> {
     Some((endpoint(), 0)).filter(|(e, _)| e.id == id)
+  }
+
+  fn register_cloud_repository(
+    &self,
+    instance_id: &str,
+    path: &str,
+    full_name: &str,
+  ) -> Result<(), String> {
+    self.record(format!("register {full_name} at {path} on {instance_id}"));
+    // A server without the action refuses it.
+    Err("unknown action".into())
   }
 
   fn cloud_action(&self, action: CloudAction) {
@@ -1762,6 +1782,36 @@ fn restores_the_last_remote_repository_at_launch(cx: &mut TestAppContext) {
   let window = Window::open(cx, host.clone(), None);
   assert!(host.calls().contains(&"restore /srv/app".to_string()));
   assert!(window.screen_snapshot().repository.is_some());
+}
+
+#[gpui::test]
+fn registers_a_github_repository_opened_on_the_cloud_workspace(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    last_remote: Some(saved("ep-1", 0, "/srv/app")),
+    cloud: true,
+    ..FakeHost::default()
+  });
+  let window = Window::open(cx, host.clone(), None);
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"register acme/app at /srv/app on inst-1".to_string()),
+    "{calls:?}"
+  );
+  // A refused registration leaves the repository open.
+  assert!(window.screen_snapshot().repository.is_some());
+  // The user's own host has no sandboxes to register for.
+  let host = Arc::new(FakeHost {
+    last_remote: Some(saved("ep-1", 0, "/srv/app")),
+    ..FakeHost::default()
+  });
+  Window::open(cx, host.clone(), None);
+  let calls = host.calls();
+  assert!(
+    !calls
+      .iter()
+      .any(|c| c.starts_with("register") || c == "read GitRemoteInfo"),
+    "{calls:?}"
+  );
 }
 
 #[gpui::test]

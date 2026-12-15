@@ -975,6 +975,23 @@ impl RemoteHost for Backend {
     Some((endpoint, generation))
   }
 
+  fn register_cloud_repository(
+    &self,
+    instance_id: &str,
+    path: &str,
+    full_name: &str,
+  ) -> Result<(), String> {
+    let cloud = crate::commands::cloud::owned_cloud(self.app()).ok_or("Not signed in")?;
+    crate::gpui_shell::block_on(core::control_plane::register_repository(
+      &cloud.supabase,
+      instance_id,
+      path,
+      full_name,
+    ))
+    .map(drop)
+    .map_err(|e| e.to_string())
+  }
+
   fn cloud_action(&self, action: CloudAction) {
     crate::gpui_shell::screen::account_data::AccountHost::cloud_action(self, action);
   }

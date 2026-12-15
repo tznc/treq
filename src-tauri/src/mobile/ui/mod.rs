@@ -1106,13 +1106,18 @@ fn open_repo_on_active(remote: String, cx: &mut App) {
   let Ok(endpoint) = backend::get().endpoint() else {
     return;
   };
+  let register =
+    crate::mobile::projects::cloud_repository(endpoint.instance_id.as_deref(), &remote);
   let generation = store::endpoint_generation(&endpoint);
   let saved: Vec<String> = store::saved_repositories(&endpoint.id, generation)
     .into_iter()
     .map(|r| r.canonical_remote_path)
     .collect();
   let (url, destination) = match locate(&remote, &saved) {
-    Some(Target::Existing(path)) => return screens::workspaces::open(path, cx),
+    Some(Target::Existing(path)) => {
+      register_on_cloud(register, path.clone());
+      return screens::workspaces::open(path, cx);
+    }
     Some(Target::Clone { url, destination }) => (url, destination),
     None => return,
   };
@@ -1153,12 +1158,31 @@ fn open_repo_on_active(remote: String, cx: &mut App) {
     let Ok(Ok(path)) = result.await else {
       return;
     };
+    register_on_cloud(register, path.clone());
     cx.update(|cx| {
       store::upsert_saved_repository(&endpoint.id, generation, &path);
       screens::workspaces::open(path, cx);
     });
   })
   .detach();
+}
+
+/// Registers the GitHub repository at `path` with the cloud workspace
+/// (`register`: its instance and `owner/name`), so its sandboxes get GitHub
+/// tokens for it. Best effort: a failure, as from a server without the
+/// action, is only logged.
+fn register_on_cloud(register: Option<(String, String)>, path: String) {
+  let Some((instance_id, full_name)) = register else {
+    return;
+  };
+  backend::spawn_detached(async move {
+    let supabase = &backend::get().supabase;
+    if let Err(error) =
+      control_plane::register_repository(supabase, &instance_id, &path, &full_name).await
+    {
+      log::warn!("could not register {path} with the cloud workspace: {error}");
+    }
+  });
 }
 
 /// The active machine's last repository, or its repository picker.
