@@ -520,4 +520,83 @@ describe("handleStripeWebhook", () => {
       }),
     );
   });
+
+  describe("Team seats", () => {
+    const ORG_ID = "0b8d3f0e-2c1a-4f5e-9d7b-6a4c3e2f1a00";
+
+    function teamEvent() {
+      const event = copy(subscriptionCreated);
+      firstPrice(event).lookup_key = "treq_team_monthly";
+      event.data.object.status = "active";
+      return event;
+    }
+    function teamSeats(sync = vi.fn(async () => "updated")) {
+      return {
+        organizationOf: vi.fn(async () => ORG_ID),
+        sync,
+      };
+    }
+
+    it("syncs the quantity when a Team subscription is recorded", async () => {
+      const seats = teamSeats();
+      const result = await handleStripeWebhook(
+        await signed(teamEvent()),
+        deps({ teamSeats: seats }),
+      );
+      expect(result.status).toBe(200);
+      expect(seats.organizationOf).toHaveBeenCalledWith("sub_1Trialing");
+      expect(seats.sync).toHaveBeenCalledWith(ORG_ID);
+    });
+
+    it("syncs the quantity when an organization's checkout completes", async () => {
+      const event = copy(checkoutCompleted);
+      event.data.object.metadata.owner_type = "organization";
+      const seats = teamSeats();
+      const result = await handleStripeWebhook(
+        await signed(event),
+        deps({ teamSeats: seats }),
+      );
+      expect(result.status).toBe(200);
+      expect(seats.sync).toHaveBeenCalledWith(OWNER_ID);
+    });
+
+    it("answers 500 when the sync fails, and syncs again on Stripe's retry", async () => {
+      const seats = teamSeats(
+        vi
+          .fn()
+          .mockRejectedValueOnce(new Error("Stripe 503"))
+          .mockResolvedValueOnce("updated"),
+      );
+      const request = await signed(teamEvent());
+      const failed = await handleStripeWebhook(
+        request,
+        deps({ teamSeats: seats }),
+      );
+      expect(failed.status).toBe(500);
+
+      const retried = await handleStripeWebhook(
+        request,
+        deps({
+          teamSeats: seats,
+          rpc: vi.fn(async () => ({ data: "duplicate", error: null })),
+        }),
+      );
+      expect(retried.status).toBe(200);
+      expect(seats.sync).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves Pro subscriptions and personal checkouts alone", async () => {
+      const seats = teamSeats();
+      await handleStripeWebhook(
+        await signed(subscriptionCreated),
+        deps({ teamSeats: seats }),
+      );
+      await handleStripeWebhook(
+        await signed(checkoutCompleted),
+        deps({ teamSeats: seats }),
+      );
+      expect(seats.organizationOf).not.toHaveBeenCalled();
+      expect(seats.sync).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -7,7 +7,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
-import { handleStripeWebhook } from "./lib.ts";
+import { handleStripeWebhook, teamSeatsFor } from "./lib.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL") ?? "",
@@ -30,6 +30,7 @@ Deno.serve(async (req) => {
     {
       secret: Deno.env.get("STRIPE_WEBHOOK_SECRET"),
       stripe,
+      teamSeats: stripe ? teamSeatsFor(supabase, stripe) : undefined,
       rpc: async (fn, args) => {
         const { data, error } = await supabase.rpc(fn, args);
         return { data, error };
