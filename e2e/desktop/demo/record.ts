@@ -271,7 +271,7 @@ async function record(page: Page): Promise<void> {
   await expect(dialog).toHaveCount(0);
   await r.focus(AGENT_PANE, 0); // the agent's terminal, beside the shell
   await r.move([1100, 800], 900);
-  await sleep(3200);
+  await sleep(6500); // fake-claude.ts streams for about 5s
   await r.stop();
 }
 

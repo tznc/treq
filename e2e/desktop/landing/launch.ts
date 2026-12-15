@@ -22,23 +22,14 @@ writeBin(
 // `treq send` from the workspace shell.
 symlinkSync(appBinary, join(fixture.bin, "treq"));
 
-// The agent the terminal pane shows: a short, made-up session transcript,
-// then it waits like an interactive CLI.
+// The agent the terminal pane shows: a scripted Claude Code session
+// (fake-claude.ts) that streams at a human pace, then waits for input.
+const fakeClaude = join(fixture.root, "fake-claude.ts");
+copyFileSync(join(here, "fake-claude.ts"), fakeClaude);
 writeBin(
   fixture.bin,
   "claude",
-  `#!/bin/sh
-printf '%s\\n' "$*" >> '${fixture.agentLog}'
-printf '\\033[1m> Handle empty event_message in postEvent\\033[0m\\n\\n'
-printf '\\033[32m●\\033[0m Read packages/web/src/lib/client.ts\\n'
-printf '\\033[32m●\\033[0m Fall back to JSON.stringify(body) when event_message is empty\\n'
-printf '  \\033[2m└ Updated client.ts (+6 -1)\\033[0m\\n'
-printf '\\033[32m●\\033[0m Ran the client tests\\n'
-printf '  \\033[2m└ 1 passed\\033[0m\\n\\n'
-printf '\\033[33m●\\033[0m CI on #418: test failed, typecheck pending\\n\\n'
-printf '\\033[2m>\\033[0m '
-exec cat >/dev/null
-`,
+  `#!/bin/sh\nTREQ_FAKE_AGENT_LOG='${fixture.agentLog}' exec '${process.execPath}' '${fakeClaude}' "$@"\n`,
 );
 
 seedLandingRepo(fixture);
