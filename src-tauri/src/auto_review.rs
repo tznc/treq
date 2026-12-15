@@ -118,10 +118,9 @@ pub fn claim_operation(repo_path: &str, workspace_id: i64, operation_id: &str) -
 /// Reads the repository's `auto_review_trigger` setting. Defaults to off when
 /// the setting, the database, or the repository itself is unavailable.
 fn resolve_setting(repo_path: &str) -> AutoReviewSetting {
-  let app_db_path = crate::core::resolve_app_db_path(repo_path);
-  if !app_db_path.exists() {
+  let Some(app_db_path) = crate::core::resolve_app_db_path().filter(|path| path.exists()) else {
     return AutoReviewSetting::Off;
-  }
+  };
   let Ok(db) = crate::db::Database::new(app_db_path) else {
     return AutoReviewSetting::Off;
   };

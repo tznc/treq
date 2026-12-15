@@ -72,10 +72,9 @@ pub fn is_enabled(db: &Database, feature: PreviewFeature) -> bool {
 }
 
 pub fn is_enabled_in_app_db(feature: PreviewFeature) -> bool {
-  let path = crate::core::resolve_app_db_path("");
-  match Database::new(path) {
-    Ok(db) => is_enabled(&db, feature),
-    Err(_) => compile_default(feature),
+  match crate::core::resolve_app_db_path().map(Database::new) {
+    Some(Ok(db)) => is_enabled(&db, feature),
+    _ => compile_default(feature),
   }
 }
 

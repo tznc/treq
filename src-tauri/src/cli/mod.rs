@@ -91,8 +91,8 @@ pub(super) fn resolve_command_repo(matches: &Matches) -> Result<String, String> 
 /// The repositories `-r` may name: those sharing a project with
 /// `repo_path`, then any its `.treq/local.db` still links from before projects.
 fn repos_alongside(repo_path: &str) -> Vec<String> {
-  let mut paths = crate::db::Database::new(core::resolve_app_db_path(repo_path))
-    .ok()
+  let mut paths = core::resolve_app_db_path()
+    .and_then(|path| crate::db::Database::new(path).ok())
     .filter(|db| db.init().is_ok())
     .and_then(|db| core::projects::repos_alongside(db.conn(), repo_path).ok())
     .unwrap_or_default();
@@ -1250,8 +1250,7 @@ fn get_db_setting(db: &Database, key: &str) -> Option<String> {
 }
 
 pub(super) fn resolve_default_agent(repo_path: &str) -> String {
-  let db_path = core::resolve_app_db_path(repo_path);
-  let Ok(db) = Database::new(db_path) else {
+  let Some(Ok(db)) = core::resolve_app_db_path().map(Database::new) else {
     return "claude".to_string();
   };
 

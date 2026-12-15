@@ -1298,11 +1298,10 @@ fn forget_workspace_record(
       }
       // Rebasing now drops a merged parent's commits from child PRs. Auto-rebase retries a failure.
       if !children.is_empty() {
-        let style =
-          resolve_workspace_diff_conflict_marker_style(repo_path).unwrap_or_else(|error| {
-            tracing::warn!(%error, repo_path, "using the default conflict marker style");
-            crate::core::DEFAULT_CONFLICT_MARKER_STYLE.to_string()
-          });
+        let style = resolve_workspace_diff_conflict_marker_style().unwrap_or_else(|error| {
+          tracing::warn!(%error, repo_path, "using the default conflict marker style");
+          crate::core::DEFAULT_CONFLICT_MARKER_STYLE.to_string()
+        });
         for child in &children {
           if let Err(e) = check_and_rebase_workspaces(repo_path, Some(child.id), None, None, &style)
           {
@@ -3336,7 +3335,7 @@ mod tests {
       .expect("setup table should succeed");
 
     let _app_data_dir = crate::core::AppDataDirGuard::set(temp_dir.path());
-    let style = resolve_workspace_diff_conflict_marker_style("/unused/repo/path");
+    let style = resolve_workspace_diff_conflict_marker_style();
 
     assert_eq!(
       style.expect("should resolve style"),
@@ -5111,7 +5110,7 @@ fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
 /// # Returns
 /// The parsed revision diff on success, or an error string.
 pub fn workspace_diff(repo_path: &str, workspace_id: i64) -> Result<jj::JjRevisionDiff, String> {
-  let conflict_marker_style = resolve_workspace_diff_conflict_marker_style(repo_path)?;
+  let conflict_marker_style = resolve_workspace_diff_conflict_marker_style()?;
 
   workspace_diff_with_conflict_style(repo_path, workspace_id, &conflict_marker_style)
 }
@@ -5128,8 +5127,8 @@ pub fn workspace_cli_diff(
   )
 }
 
-fn resolve_workspace_diff_conflict_marker_style(repo_path: &str) -> Result<String, String> {
-  let app_db_path = crate::core::resolve_app_db_path(repo_path);
+fn resolve_workspace_diff_conflict_marker_style() -> Result<String, String> {
+  let app_db_path = crate::core::resolve_app_db_path().ok_or("No app data directory")?;
   if !app_db_path.exists() {
     return Err(format!(
       "Failed to access app database at {}: file does not exist",
@@ -5641,10 +5640,9 @@ fn notify_auto_review_rebase(repo_path: &str, workspace_id: i64) {
 /// Reads the repo-level "auto_push" setting from the app database.
 /// Defaults to `false` when unset, unparseable, or the database is unavailable.
 fn resolve_auto_push(repo_path: &str) -> bool {
-  let app_db_path = crate::core::resolve_app_db_path(repo_path);
-  if !app_db_path.exists() {
+  let Some(app_db_path) = crate::core::resolve_app_db_path().filter(|path| path.exists()) else {
     return false;
-  }
+  };
   let Ok(db) = crate::db::Database::new(app_db_path) else {
     return false;
   };

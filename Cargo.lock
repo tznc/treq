@@ -12575,6 +12575,7 @@ dependencies = [
  "chrono",
  "clap",
  "criterion",
+ "dirs 7.0.0",
  "emojis",
  "env_logger",
  "futures",

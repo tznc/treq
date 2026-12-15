@@ -7,8 +7,9 @@ use crate::core::{self, projects};
 use crate::db::Database;
 use std::io::Write;
 
-fn open_db(repo_path: &str) -> Result<Database, String> {
-  let db = Database::new(core::resolve_app_db_path(repo_path)).map_err(|e| e.to_string())?;
+fn open_db() -> Result<Database, String> {
+  let path = core::resolve_app_db_path().ok_or("No app data directory")?;
+  let db = Database::new(path).map_err(|e| e.to_string())?;
   db.init().map_err(|e| e.to_string())?;
   Ok(db)
 }
@@ -35,7 +36,7 @@ pub(super) fn handle_project_command(
   let action = get_arg_value(matches, "action")
     .ok_or_else(|| "invalid_arguments: project action is required".to_string())?;
   let repo_path = detect_repo_path()?;
-  let db = open_db(&repo_path)?;
+  let db = open_db()?;
   let value = get_arg_value(matches, "value");
   let mut out = std::io::stdout().lock();
   run(

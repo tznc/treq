@@ -99,8 +99,8 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   }
 
   // Same settings the app applies when it creates a workspace.
-  let included_copy_files = Database::new(core::resolve_app_db_path(&repo_path))
-    .ok()
+  let included_copy_files = core::resolve_app_db_path()
+    .and_then(|path| Database::new(path).ok())
     .and_then(|db| {
       db.get_repo_setting(&repo_path, "included_copy_files")
         .ok()
