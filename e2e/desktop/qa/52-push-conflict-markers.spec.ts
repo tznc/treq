@@ -59,6 +59,8 @@ test("push-conflict-markers: Sync asks, then pushes Git markers", async ({ page 
   await expect.poll(pushedFile, { timeout: 30_000 }).toContain("<<<<<<<");
   const tree = git("--git-dir", origin, "ls-tree", "-r", "--name-only", `refs/heads/${MARKETING}`);
   expect(tree).not.toContain(".jjconflict");
+  // Git markers still count as a conflict.
+  await expect(page.getByRole("button", { name: "Resolve conflicts…" })).toBeVisible({ timeout: 30_000 });
   await settle(page, 300);
   await capture(page, {
     name: "52-02-pushed-with-markers",
@@ -67,7 +69,8 @@ test("push-conflict-markers: Sync asks, then pushes Git markers", async ({ page 
     rest: false,
     expectations: [
       "The dialog has closed and a warning toast reads 'Pushed with conflict markers'",
-      "The Commits tab no longer flags a jj conflict on 'feat: wire event feed on the home page'",
+      "'feat: wire event feed on the home page' still carries the Conflict badge, now from Git markers",
+      "The conflict alert with 'Resolve conflicts…' is still shown",
     ],
   });
 });

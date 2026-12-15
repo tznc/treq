@@ -109,3 +109,80 @@ fn the_marker_push_keeps_the_commit_conflicted() {
     conflict_flags(&repo, ws.id)
   );
 }
+
+fn status(repo: &TestRepo, ws: &treq_lib::local_db::Workspace) -> (bool, Vec<String>) {
+  let status = treq_lib::core::workspace_status(&repo.repo_path, Some(ws.id)).expect("status");
+  (status.partial.has_conflicts, status.conflicted_files)
+}
+
+#[test]
+fn the_working_copy_lists_committed_and_uncommitted_marker_files() {
+  let repo = TestRepo::new().expect("repo");
+  let ws = repo.create_workspace_simple("feat/wc-markers").expect("ws");
+  commit(&repo, &ws, "a.txt", MARKERS, "add markers");
+  assert_eq!(status(&repo, &ws), (true, vec!["a.txt".to_string()]));
+
+  TestRepo::write_workspace_file(&repo.workspace_full_path(&ws), "b.txt", MARKERS)
+    .expect("write uncommitted markers");
+  assert_eq!(
+    status(&repo, &ws),
+    (true, vec!["a.txt".to_string(), "b.txt".to_string()])
+  );
+}
+
+#[test]
+fn the_working_copy_ignores_markers_already_on_the_target() {
+  let repo = TestRepo::new().expect("repo");
+  repo
+    .commit_file("fixture.txt", MARKERS, "fixture with markers")
+    .expect("commit fixture on main");
+  let ws = repo.create_workspace_simple("feat/wc-fixture").expect("ws");
+  commit(&repo, &ws, "other.txt", "x\n", "other");
+  assert_eq!(status(&repo, &ws), (false, vec![]));
+}
+
+#[test]
+fn resolve_clears_a_marker_conflict() {
+  let repo = TestRepo::new().expect("repo");
+  let ws = repo
+    .create_workspace_simple("feat/resolve-markers")
+    .expect("ws");
+  commit(&repo, &ws, "a.txt", MARKERS, "add markers");
+  let conflicted = treq_lib::core::list_commits(&repo.repo_path, Some(ws.id), false, None, None)
+    .expect("list")
+    .commits
+    .into_iter()
+    .find(|c| c.has_conflicts && !c.on_target_only)
+    .expect("marker commit is conflicted");
+
+  let session = treq_lib::core::start_resolve_conflicts(
+    &repo.repo_path,
+    Some(ws.id),
+    Some(vec![conflicted.change_id.clone()]),
+  )
+  .expect("start resolve");
+  assert_eq!(
+    session.targets[0].conflicted_files,
+    vec!["a.txt".to_string()]
+  );
+
+  let unresolved =
+    treq_lib::core::resolve_commit(&repo.repo_path, &conflicted.change_id, &[], None)
+      .expect("resolve without edits");
+  assert!(
+    !unresolved.success,
+    "markers remain: {}",
+    unresolved.message
+  );
+
+  let files = std::collections::HashMap::from([("a.txt".to_string(), "ours\n".to_string())]);
+  let resolved =
+    treq_lib::core::resolve_commit(&repo.repo_path, &conflicted.change_id, &[], Some(files))
+      .expect("resolve with replacement");
+  assert!(resolved.success, "{}", resolved.message);
+  assert_eq!(status(&repo, &ws), (false, vec![]));
+  assert_eq!(
+    conflict_flags(&repo, ws.id),
+    flags(&[("add markers", false)])
+  );
+}
