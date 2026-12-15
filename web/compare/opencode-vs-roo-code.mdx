@@ -1,20 +1,16 @@
 ---
 sidebar_position: 56
 title: OpenCode vs Roo Code (2026)
-description: OpenCode vs Roo Code in 2026. Roo Code shut down on May 15, 2026. What OpenCode offers and where Roo Code users can go.
+description: "OpenCode vs Roo Code: a maintained MIT terminal agent against Roo Code's shut-down VS Code extension. How Roo modes map to OpenCode agents."
 ---
 
 # OpenCode vs Roo Code
 
 _Roo Code shut down on May 15, 2026. OpenCode is a maintained, MIT-licensed terminal agent. Roo Code users who want to stay in the editor have better matches in Kilo Code, Zoo Code and Cline._
 
-OpenCode and Roo Code were both open source [coding agents](/learn/concepts/ai-engineering/coding-agents) that run almost any model. OpenCode is Anomaly's terminal agent with a desktop app in beta. Roo Code was an Apache 2.0 VS Code extension, forked from Cline, with Code, Architect, Ask, Debug and custom modes. Facts on this page were checked against each project's repository and docs as of December 5, 2026.
+OpenCode and Roo Code were both open source [coding agents](/learn/concepts/ai-engineering/coding-agents) that run almost any model. The difference is where you work. OpenCode is Anomaly's terminal agent, with a desktop app in beta. Roo Code lived in the VS Code sidebar. Facts on this page were checked against each project's repository and docs as of December 5, 2026.
 
-## What Happened to Roo Code
-
-The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." It points users to Zoo Code, a community fork, and to Cline. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that takes requests from chat and opens pull requests. Roomote runs OpenCode as its agent.
-
-An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+Roo Code shut down on May 15, 2026, and its repository is archived. [What happened to Roo Code](./cline-vs-roo-code.mdx#what-happened-to-roo-code) covers the shutdown and its successors. One detail ties this pair together: the Roo Code team's new product, Roomote, runs OpenCode as its agent.
 
 ## Decision Table
 
@@ -48,16 +44,13 @@ Expect fewer prompts than Roo Code gave you. OpenCode allows reads, edits and co
 
 ## If You Want to Stay in the Editor
 
-- **Kilo Code** started as a Roo Code fork, now runs on an OpenCode-based core, and converts `.roomodes` into Kilo custom agents. It runs in VS Code, JetBrains and the terminal. See [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx).
-- **Zoo Code** is a community fork that continues Roo Code's modes and publishes a Roo to Zoo migration guide.
-- **Cline** is the project Roo Code forked from, with Plan and Act modes and checkpoints after each tool use. See [Cline vs Roo Code](./cline-vs-roo-code.mdx).
+Kilo Code gives you OpenCode's engine without leaving the editor. It started as a Roo Code fork, now runs on an OpenCode-based core, and converts `.roomodes` into Kilo custom agents. It runs in VS Code, JetBrains and the terminal. See [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx). Zoo Code and Cline are the other editor successors.
 
 ## When to Pick Which
 
 - **Pick OpenCode** if you work in the terminal, want to sign in with a ChatGPT, Copilot or Claude plan, or want Roomote's agent on your own machine.
 - **Pick Kilo Code** if you want OpenCode's engine inside VS Code or JetBrains and a converter for your Roo modes.
 - **Pick Zoo Code** if you want to stay closest to Roo Code.
-- **Do not stay on Roo Code.** It receives no updates.
 
 ## Alternatives
 

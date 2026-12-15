@@ -424,6 +424,19 @@ fn settings_switches_previews_itself(cx: &mut TestAppContext) {
   );
 }
 
+#[gpui::test]
+fn settings_marks_pro_previews(cx: &mut TestAppContext) {
+  let mut h = Harness::with_host(cx, settings_route("preview"), Arc::new(FakeHost::default()));
+  let preview = drawn_settings(&mut h).preview.expect("preview drawn");
+  let pro: Vec<_> = preview
+    .features
+    .iter()
+    .filter(|f| f.pro)
+    .map(|f| f.id.as_str())
+    .collect();
+  assert_eq!(pro, ["linearIntegration", "cloudSandboxes"]);
+}
+
 /// A Settings harness tall enough that the Code Review section is on screen.
 fn code_review_settings(cx: &mut TestAppContext, host: Arc<FakeHost>) -> Harness {
   let h = Harness::with_host(cx, settings(), host);

@@ -2,7 +2,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {buildAuthorPages, loadAuthorWriteups, skillPageTitle, skillPageProps} = require('./skillsPlugin');
+const {
+  buildAuthorPages,
+  loadAuthorWriteups,
+  skillPageTitle,
+  skillPageProps,
+  skillMarkdown,
+  skillMarkdownTwins,
+} = require('./skillsPlugin');
 
 const wizard = {id: 'a', name: 'wizard', description: 'Wizard.', source: 'mattpocock', category: 'Engineering', route: '/skills/mattpocock/engineering/wizard', files: [{}]};
 const chief = {id: 'b', name: 'chief-of-staff', description: null, source: 'mattpocock', category: 'In Progress', route: '/skills/mattpocock/in-progress/chief-of-staff', files: [{}]};
@@ -61,6 +68,7 @@ describe('skillPageProps', () => {
     expect(props.licenseUrl).toBe('https://github.com/mattpocock/skills/blob/main/LICENSE');
     expect(props.manualOnly).toBe(true);
     expect(props.install?.folder).toBe('wizard');
+    expect(props.install?.skillsCli).toBe('npx skills add mattpocock/skills --skill wizard');
     expect(props.related.map((s) => s.name)).toEqual(['chief-of-staff']);
     expect(props.metaDescription).toBe('Wizard.');
     expect(props.skill.files).toEqual(mit.files);
@@ -113,4 +121,61 @@ test('every skill page kept in search is in the catalog', () => {
   const catalogRoutes = new Set(require('../src/data/skills.json').skills.map((/** @type {{route: string}} */ s) => s.route));
   expect(routes.filter((/** @type {string} */ route) => !catalogRoutes.has(route))).toEqual([]);
   expect(new Set(routes).size).toBe(routes.length);
+});
+
+// Indexed skill pages get a .md twin for AI crawlers, with what the page shows.
+describe('skill markdown twins', () => {
+  const file = (/** @type {string} */ p, /** @type {number} */ size) => ({
+    path: p,
+    size,
+    binary: false,
+    githubUrl: `https://github.com/mattpocock/skills/blob/main/skills/engineering/wizard/${p}`,
+    rawUrl: '',
+  });
+  const mit = {
+    ...wizard,
+    license: 'MIT',
+    path: 'skills/engineering/wizard',
+    url: 'https://github.com/mattpocock/skills/tree/main/skills/engineering/wizard',
+    files: [file('SKILL.md', 512), file('scripts/run.sh', 2048)],
+  };
+  const twinCatalog = {...catalog, skills: [mit, chief]};
+  const fence = (/** @type {string} */ body) => `\`\`\`bash\n${body}\n\`\`\``;
+
+  test('holds the title, description, author and source, install steps and file list', () => {
+    const md = skillMarkdown(skillPageProps(mit, twinCatalog, {}));
+    expect(md).toMatch(/^# wizard Claude Code skill by Matt Pocock\n\nWizard\.\n/);
+    expect(md).toContain(
+      'By [Matt Pocock](https://treq.dev/skills/mattpocock/). Source: [mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/engineering/wizard). License: MIT.',
+    );
+    expect(md).toContain('## Install wizard');
+    expect(md).toContain('### In Treq\n\n1. [Download Treq](https://treq.dev/download/) and open it.\n');
+    expect(md).toContain(`2. Choose **Open in Treq** on [the skill's page](https://treq.dev${mit.route}/).`);
+    expect(md).toContain('3. To install it for one repository instead, open **Settings** and select the **Skills** tab.');
+    expect(md).toContain('### Claude Code\n\nCopy the `wizard` folder into `.claude/skills/`');
+    expect(md).toContain(fence(skillPageProps(mit, twinCatalog, {}).install?.claudeCode ?? 'missing'));
+    expect(md).toContain('### Codex\n');
+    expect(md).toContain(
+      '## Files\n\n- [SKILL.md](https://github.com/mattpocock/skills/blob/main/skills/engineering/wizard/SKILL.md) (512 B)\n- [scripts/run.sh](https://github.com/mattpocock/skills/blob/main/skills/engineering/wizard/scripts/run.sh) (2.0 KB)\n',
+    );
+  });
+
+  test('adds the npx skills add command when the page has one', () => {
+    const props = skillPageProps(mit, twinCatalog, {});
+    const install = props.install && {...props.install, skillsCli: 'npx skills add mattpocock/skills --skill wizard'};
+    expect(skillMarkdown({...props, install})).toContain(fence('npx skills add mattpocock/skills --skill wizard'));
+  });
+
+  test('a proprietary skill shows no install steps or files, as on its page', () => {
+    const md = skillMarkdown(skillPageProps({...mit, proprietary: true}, twinCatalog, {}));
+    expect(md).not.toContain('## Install');
+    expect(md).not.toContain('## Files');
+  });
+
+  test('only indexed skill pages get a twin, next to their HTML', () => {
+    const twins = skillMarkdownTwins(twinCatalog, {}, new Set([mit.route]));
+    expect(twins.map(({outputPath, htmlPath}) => ({outputPath, htmlPath}))).toEqual([
+      {outputPath: 'skills/mattpocock/engineering/wizard.md', htmlPath: 'skills/mattpocock/engineering/wizard/index.html'},
+    ]);
+  });
 });

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Treq",
-  "version": "0.5.3",
+  "version": "0.5.6",
   "identifier": "com.treq",
   "build": {},
   "app": {
@@ -829,7 +829,7 @@
             {
               "name": "target-id",
               "takesValue": true,
-              "description": "Identifier within the target type (workspace id, absolute file path, or Linear id)"
+              "description": "Identifier within the target type (workspace id, absolute file path, or Linear id). Defaults to the current workspace for workspace_diff"
             },
             {
               "name": "file",
@@ -1046,6 +1046,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "dmg": {
+        "background": "icons/dmg-background.png",
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
+    }
   }
 }

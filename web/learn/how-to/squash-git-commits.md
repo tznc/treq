@@ -1,11 +1,15 @@
 ---
 sidebar_position: 16
-description: Git squash commits into one with git reset --soft, interactive rebase, fixup commits, or merge --squash, then push the rewritten branch safely.
+title: "Git Squash Commits: 4 Ways to Combine Commits into One"
+sidebar_label: "Git Squash Commits: Combine a Branch into One Commit"
+description: "Git squash commits: git reset --soft to the branch base and commit once, or git rebase -i and mark commits squash. Then push with --force-with-lease."
 ---
 
 # Git Squash Commits: Combine a Branch into One Commit
 
 _Squash rewrites a run of commits as one commit with the same final tree. Pick the method by how much control you need over which commits merge._
+
+To squash every commit on a branch into one, run `git reset --soft "$(git merge-base main HEAD)"`, then `git commit`. To squash only some commits, run `git rebase -i HEAD~3` and change the later lines from `pick` to `squash`.
 
 ## Goal
 
@@ -159,4 +163,4 @@ When you merge a [Treq workspace](/docs/concepts/workspaces#merging-workspaces),
 
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): when squash, merge and rebase each fit
 - [What are Stacked PRs?](/learn/concepts/git/stacked-prs): keep changes small enough that each PR squashes to one clear commit
-- [Recover a Deleted Git Branch](./recover-deleted-git-branch.md): find commits again after a reset or delete
+- [Restore a Deleted Branch](/learn/answers/git/github-restore-deleted-branch): find commits again after a reset or delete

@@ -18,12 +18,14 @@ Every paid Claude plan includes Claude Code. The Free plan does not.
 | Plan | Price, as of Nov 28, 2026 | Usage |
 | --- | --- | --- |
 | Pro | $20 per month, or $17 per month billed annually | The base allowance |
-| Max 5x | $100 per month | 5 times the Pro allowance |
-| Max 20x | $200 per month | 20 times the Pro allowance |
+| Max | $100 per month | 5 times the Pro allowance |
+| Ultra, formerly Max 20x | $200 per month | 10 times the Pro weekly allowance, no five-hour limit for verified accounts |
 | Team, Standard seat | $25 per seat per month, or $20 billed annually | 1.25 times the Pro allowance per session, plus a weekly limit |
 | Team, Premium seat | $125 per seat per month, or $100 billed annually | 6.25 times the Pro allowance per session |
 
 Sources: [Claude pricing](https://claude.com/pricing), [What is the Max plan?](https://support.claude.com/en/articles/11049741) and [What is the Team plan?](https://support.claude.com/en/articles/9266767).
+
+The Max and Ultra rows were rechecked on December 9, 2026, after Anthropic renamed Max 5x to Max and Max 20x to Ultra. The [Claude Code Max plan guide](./claude-code-max-plan.mdx) covers Max limits, Fable access and when to move to Ultra.
 
 A subscription allowance resets on a rolling session window and also has a weekly cap. When you hit either limit, Claude Code stops until the window resets. The multiplier is the number to compare across plans, since every plan meters the same work against it.
 
@@ -42,7 +44,7 @@ Anthropic's [Claude Code costs page](https://code.claude.com/docs/en/costs) give
 Pick by how many agents each person keeps running and how steady that load is.
 
 - **One developer, one agent at a time:** Pro covers it.
-- **One developer, two to four parallel agents most days:** Max 5x. Move to Max 20x if you still hit the session limit.
+- **One developer, two to four parallel agents most days:** Max. Move to Ultra if you still hit the session limit.
 - **A team where each person runs parallel agents:** Team with Premium seats for the heavy users and Standard seats for the rest. Admins can move a person between seat types.
 - **CI jobs and bots:** Use API billing to track usage costs. Set a workspace spend limit and plan for requests to hit rate limits.
 
@@ -50,7 +52,7 @@ A flat plan wins when agents run every working day, since $200 a month sits near
 
 ## Keeping Parallel Runs Cheap
 
-Give each agent a task you can review on its own. If two tasks change the same code, decide which should land first. In Treq, use a separate workspace for each task and [review the first change](/learn/ai-code-review) before another agent builds on it.
+Give each agent a task you can review on its own. If two tasks change the same code, decide which should land first. In Treq, use a separate workspace for each task and [review the first change](/learn/concepts/ai-engineering/ai-code-review) before another agent builds on it.
 
 ## Next Steps
 
@@ -61,3 +63,4 @@ Give each agent a task you can review on its own. If two tasks change the same c
 - [Cursor pricing](./cursor-pricing.mdx): Grok Build's weekly pool and what third-party models cost there
 - [Best parallel agent tools](/compare/best-parallel-agent-tools): tools that run several agents at once
 - [Run coding agents in Git worktrees](/learn/git-worktrees-for-ai): why each agent needs its own checkout
+- [Claude Code guide](/learn/claude-code): pricing, setup, extensions and comparisons on one page

@@ -1,22 +1,18 @@
 ---
 sidebar_position: 58
 title: Cursor vs Roo Code (2026)
-description: Cursor, now Grok Build, vs Roo Code in 2026. Roo Code shut down on May 15, 2026. What Cursor offers and the free replacements.
+description: "Cursor (now Grok Build) vs Roo Code: a paid editor with its own agent against a shut-down free VS Code extension. Cost, safety and where to move."
 ---
 
 # Cursor (now Grok Build) vs Roo Code
 
 _Roo Code shut down on May 15, 2026, so the choice is now Cursor, a paid editor with its own agent, against Roo Code's free successors: Kilo Code, Zoo Code and Cline._
 
-Cursor and Roo Code put a [coding agent](/learn/concepts/ai-engineering/coding-agents) next to your open files in different ways. Cursor is a proprietary desktop editor with the agent built in. Roo Code was a free, Apache 2.0 extension for VS Code, forked from Cline, with Code, Architect, Ask, Debug and custom modes. Facts on this page were checked against each project's docs, pricing page and repository as of December 5, 2026.
+Cursor and Roo Code put a [coding agent](/learn/concepts/ai-engineering/coding-agents) next to your open files in different ways. Cursor is a proprietary editor that sells the editor, the agent and its own models as one plan. Roo Code was a free extension you added to VS Code, and you paid only the model provider. Facts on this page were checked against each project's docs, pricing page and repository as of December 5, 2026.
 
 On November 30, 2026, Cursor was renamed Grok Build. The announcement says the IDE, agent sessions and third-party models work as before, and its docs moved to docs.grok.com. This page keeps the name Cursor for the editor.
 
-## What Happened to Roo Code
-
-The Roo Code repository was archived on May 15, 2026 and is read-only. Its notice says "The Roo Code Extension was shut down on May 15th." It points users to Zoo Code, a community fork, and to Cline. The roocode.com domain now redirects to Roomote, the same team's self-hosted agent that answers chat requests with pull requests.
-
-An archived extension gets no fixes for new models, provider API changes or security issues. If you still run Roo Code, plan a move.
+Roo Code shut down on May 15, 2026, and its repository is archived. [What happened to Roo Code](./cline-vs-roo-code.mdx#what-happened-to-roo-code) covers the shutdown and its successors. For a Roo Code user the real choice is whether to pay for an editor with the agent built in, or keep a free agent inside the editor you have.
 
 ## Decision Table
 
@@ -48,12 +44,11 @@ Cursor's plans center on its own models. Plus at $8 per month uses only Grok 4.7
 
 Roo Code charged nothing and sent requests to the provider you configured. Its successors keep that model. Kilo bills Gateway usage at provider rates with no markup, plus a 5% fee on credit purchases, or runs on your own keys. Cline runs on its own credits, ClinePass at $9.99 per month for open coding models, or your own keys.
 
-## Moving From Roo Code
+## Moving From Roo Code to Cursor
 
-- **To Cursor:** move if you want the editor and agent from one vendor, with a sandbox and classifier on by default. Roo's Architect and Ask modes have no direct match. Put shared instructions in `AGENTS.md`, which Cursor reads in the project root and subdirectories. Custom modes do not carry over.
-- **To Kilo Code:** Kilo started as a Roo Code fork and publishes a Roo to Kilo guide. `.roorules` becomes `AGENTS.md`, `.roo/rules/` becomes `.kilo/rules/`, and `.roomodes` converts into custom agents. See [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx).
-- **To Zoo Code:** a community fork that continues Roo Code's modes and publishes a Roo to Zoo migration guide.
-- **To Cline:** the upstream project, with Plan and Act modes and checkpoints after each tool use. Cline also installs in Cursor. See [Cline vs Roo Code](./cline-vs-roo-code.mdx).
+Move to Cursor if you want the editor and agent from one vendor, with a sandbox and classifier on by default. Expect to rebuild your setup by hand. Roo's Architect and Ask modes have no direct match, and custom modes do not carry over. Put shared instructions in `AGENTS.md`, which Cursor reads in the project root and subdirectories.
+
+You can also keep a free agent inside Cursor itself. Cline installs in Cursor, so Roo Code users who liked an extension-based agent can switch editors without switching agent styles. If your Roo setup is mostly custom modes, Kilo Code converts them, as [Roo Code vs Kilo Code](./roo-code-vs-kilo-code.mdx) shows.
 
 ## Approvals and Sandboxing
 
@@ -66,7 +61,6 @@ Among Roo Code's successors, Kilo adds an optional sandbox on macOS and Linux, a
 - **Pick Cursor** if you want a full editor with the agent built in, Grok models in a fixed monthly price, or cloud agents.
 - **Pick Kilo Code** if you used Roo's custom modes and want a free agent that converts them.
 - **Pick Cline** if you want approval before each step, or a free agent inside Cursor itself.
-- **Do not stay on Roo Code.** It receives no updates.
 
 ## Alternatives
 

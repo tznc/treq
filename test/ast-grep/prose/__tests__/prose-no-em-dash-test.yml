@@ -1,0 +1,18 @@
+id: prose-no-em-dash
+valid:
+  - "Treq rebases the stack. Then it pushes."
+  - "Ranges use an en dash: 2–4 workspaces."
+  - |
+    ```text
+    status — running
+    ```
+  - "Inline code keeps its text: `a — b`."
+  - "{/* TODO: document this later; maybe — after the release. */}"
+invalid:
+  - "Treq rebases the stack — then it pushes."
+  - "# Workspaces — overview"
+  - |
+    | Mode | Meaning |
+    | --- | --- |
+    | Plan | Read only — no edits |
+  - "- Each workspace — one branch."

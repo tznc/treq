@@ -3,14 +3,31 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { mod } from "../fixture.ts";
+import { ALERTING, CACHE, MARKETING, STACK_PARENT } from "../landing/seed.ts";
 
 export { mod };
 
 const scale = Number(process.env.GDK_SCALE ?? "2");
 
-/** A sidebar row: a workspace (by branch) or a home row (by repo name). */
+/** The sidebar names a seeded workspace by its title: its first commit's message. */
+const TITLES: Record<string, string> = {
+  [STACK_PARENT]: "feat: ingest Discord and Slack events",
+  [MARKETING]: "feat: handle empty event messages",
+  [CACHE]: "feat: keyvalues cache",
+  [ALERTING]: "feat: alerting logs",
+};
+
+/** The sidebar label of a workspace given by branch (or of any other row). */
+export function title(name: string): string {
+  return TITLES[name] ?? name;
+}
+
+/**
+ * A sidebar row: a workspace (by branch or title) or a home row (by repo
+ * name). Commit rows can share a workspace's title; the sidebar draws first.
+ */
 export function row(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
+  return page.getByRole("button", { name: title(name), exact: true }).first();
 }
 
 /** The window is up on the demo repository, at the QA window size. */
@@ -65,6 +82,64 @@ export function popupBox(): { x: number; y: number; w: number; h: number } | nul
   return best;
 }
 
+/** A box in the repo window's logical pixels, as `popupBox` returns. */
+type Box = { x: number; y: number; w: number; h: number };
+
+/** The X screen's raw RGB pixels in `box`, popup windows included. */
+export function screenPixels(box: Box): Buffer {
+  const [x, y, w, h] = [box.x, box.y, box.w, box.h].map((v) => Math.round(v * scale));
+  return execFileSync("import", ["-window", "root", "-crop", `${w}x${h}+${x}+${y}`, "rgb:-"]);
+}
+
+/**
+ * Waits until the X screen in `box` differs from `from` and holds still
+ * from one grab to the next: for what a popup window (a toast, a menu)
+ * draws, which Playwright does not reach. Returns the new pixels.
+ */
+export async function screenChanged(box: Box, from: Buffer): Promise<Buffer> {
+  let last = from;
+  await expect
+    .poll(
+      () => {
+        const now = screenPixels(box);
+        const still = !now.equals(from) && now.equals(last);
+        last = now;
+        return still;
+      },
+      { message: "the popup redraws and holds still", intervals: [100] },
+    )
+    .toBe(true);
+  return last;
+}
+
+type Clip = { x: number; y: number; width: number; height: number };
+
+/** The terminal pane under the tabs, in the 1400x900 window. */
+export const TERMINAL: Clip = { x: 280, y: 603, width: 1120, height: 297 };
+
+/**
+ * Waits until the window's pixels in `clip` hold still from one screenshot
+ * to the next, and differ from `before` when given: for what the app draws
+ * but does not expose as an element, such as terminal output. Returns the
+ * last screenshot.
+ */
+export async function drawn(page: Page, clip: Clip, before?: Buffer): Promise<Buffer> {
+  let last: Buffer | undefined;
+  let now: Buffer = Buffer.alloc(0);
+  await expect
+    .poll(
+      async () => {
+        const previous = last;
+        now = await page.screenshot({ clip });
+        last = now;
+        return !!previous && now.equals(previous) && !before?.equals(now);
+      },
+      { message: "the window draws and holds still", intervals: [100] },
+    )
+    .toBe(true);
+  return now;
+}
+
 /**
  * The open menu (context menu or dropdown), drawn in the repo window, in
  * its logical pixels, or null when none is. The same box `popupBox` gave
@@ -85,6 +160,30 @@ export async function menuBox(
 }
 
 /**
+ * Polls `probe` until it holds or `ms` passes, and says whether it held: for
+ * the chaos runs, which record a state that never comes as a finding rather
+ * than fail on it.
+ */
+export async function eventually(
+  probe: () => Promise<boolean>,
+  ms: number,
+  interval = 2000,
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  let held = false;
+  await expect
+    .poll(
+      async () => {
+        held = await probe();
+        return held || Date.now() >= deadline;
+      },
+      { intervals: [interval], timeout: ms + 60_000 },
+    )
+    .toBe(true);
+  return held;
+}
+
+/**
  * The demo repository's home view. Only the selected repository's home row
  * has an accessible name (its branch, "main").
  */
@@ -95,22 +194,31 @@ export async function home(page: Page): Promise<void> {
   // several repositories it heads that repository's group.
   await row(page, "main").first().click();
   await expect(page.getByRole("tab", { name: "Code" })).toBeVisible();
-  await page.waitForTimeout(800);
+  await loaded(page);
 }
 
 export async function openWorkspace(page: Page, branch: string): Promise<void> {
   await ready(page);
   await row(page, branch).click();
   await expect(
-    page.getByRole("button", { name: branch, exact: true, selected: true }),
+    page.getByRole("button", { name: title(branch), exact: true, selected: true }).first(),
   ).toBeVisible();
-  await page.waitForTimeout(800);
+  await loaded(page);
 }
 
 export async function openTab(page: Page, name: string): Promise<void> {
   await page.getByRole("tab", { name }).click();
   await expect(page.getByRole("tab", { name, selected: true })).toBeVisible();
-  await page.waitForTimeout(1500);
+  await loaded(page);
+}
+
+/**
+ * Waits for the screen's first reads to land. While a read runs, a screen
+ * shows a progress indicator (`ui::Loading`, or "Loading workspace" over a
+ * tab's stand-in), from the first frame on, even before it fades in.
+ */
+export async function loaded(page: Page): Promise<void> {
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
 }
 
 /** Opens the palette (Ctrl+K), drawn over the repo window. */
@@ -126,21 +234,16 @@ export function settle(page: Page, ms = 1200): Promise<void> {
 
 /**
  * Moves (and with `click`, clicks that button) the real X pointer at a point given in
- * the repo window's logical pixels. Tooltips and toasts are popup windows
- * `page.mouse` does not reach, so hovering or clicking inside one goes
- * through `xdotool`. Assumes the repo window sits at the screen's
- * origin, as it does under Xvfb with no window manager.
+ * the repo window's logical pixels. Menus, popovers and tooltips are popup
+ * windows `page.mouse` does not reach, so hovering or clicking inside one
+ * goes through `xdotool`. Assumes the repo window sits at the screen's
+ * origin, as it does under Xvfb with no window manager. The app handles the
+ * event on its own time: the caller waits for what it changes.
  */
-export async function xPointer(
-  page: Page,
-  x: number,
-  y: number,
-  click: false | 1 | 3 = false,
-): Promise<void> {
+export function xPointer(x: number, y: number, click: false | 1 | 3 = false): void {
   const args = ["mousemove", String(Math.round(x * scale)), String(Math.round(y * scale))];
   if (click) args.push("click", String(click));
   execFileSync("xdotool", args);
-  await page.waitForTimeout(600);
 }
 
 /**
@@ -150,16 +253,21 @@ export async function xPointer(
  */
 export async function dismissPopover(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
-  const visible = execFileSync("xdotool", ["search", "--onlyvisible", "--name", "."])
+  const open = namedWindows().length;
+  if (open > 1) {
+    focusMain();
+    xPointer(760, 40, 1);
+    await expect.poll(() => namedWindows().length, { message: "the menu closes" }).toBeLessThan(open);
+  }
+}
+
+/** The visible X windows with a name. */
+function namedWindows(): string[] {
+  return execFileSync("xdotool", ["search", "--onlyvisible", "--name", "."])
     .toString()
     .trim()
     .split("\n")
     .filter(Boolean);
-  if (visible.length > 1) {
-    focusMain();
-    await xPointer(page, 760, 40, 1);
-  }
-  await page.waitForTimeout(500);
 }
 
 

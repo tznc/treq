@@ -1133,7 +1133,7 @@ fn applying_an_agent_suggestion_refuses_when_its_lines_moved() {
 
   let result = treq_lib::core::agent_review::apply_agent_review_suggestion(repo.repo_path, id);
 
-  assert!(result.is_err(), "applied onto moved lines");
+  result.expect_err("applied onto moved lines");
   let now = std::fs::read_to_string(std::path::Path::new(&path).join("README.md")).unwrap();
   assert_eq!(now, "a\ninserted\ntarget\n");
 }
@@ -1192,4 +1192,65 @@ fn test_merge_working_copy_lists_changes_against_all_parents() {
   let files = treq_lib::core::list_changed_files(&repo.repo_path, Some(workspace.id)).unwrap();
   let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
   assert_eq!(paths, vec!["edit.txt"]);
+}
+
+#[test]
+fn home_diff_lists_commits_of_a_switched_branch() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let main = repo.default_branch().to_string();
+  // A commit made outside treq on another branch, as after fetching it.
+  TestRepo::run_git(&repo.repo_path, &["checkout", "-b", "feat/outside"]).expect("branch");
+  repo
+    .commit_file("outside.txt", "outside\n", "outside commit")
+    .expect("commit");
+  TestRepo::run_git(&repo.repo_path, &["checkout", &main]).expect("back to main");
+
+  treq_lib::core::switch_repo_branch(&repo.repo_path, "feat/outside").expect("switch");
+  repo
+    .create_file("dirty.txt", "dirty\n")
+    .expect("dirty file");
+
+  let diff = treq_lib::core::home_diff(
+    &repo.repo_path,
+    treq_lib::core::DEFAULT_CONFLICT_MARKER_STYLE,
+  )
+  .expect("home diff");
+
+  let committed: Vec<&str> = diff
+    .committed_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
+  let uncommitted: Vec<&str> = diff
+    .uncommitted_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
+  assert_eq!(committed, ["outside.txt"]);
+  assert_eq!(uncommitted, ["dirty.txt"]);
+}
+
+#[test]
+fn home_diff_lists_no_commits_on_the_default_branch() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  repo
+    .commit_file("landed.txt", "landed\n", "landed commit")
+    .expect("commit");
+  repo
+    .create_file("dirty.txt", "dirty\n")
+    .expect("dirty file");
+
+  let diff = treq_lib::core::home_diff(
+    &repo.repo_path,
+    treq_lib::core::DEFAULT_CONFLICT_MARKER_STYLE,
+  )
+  .expect("home diff");
+
+  assert!(diff.committed_files.is_empty());
+  let uncommitted: Vec<&str> = diff
+    .uncommitted_files
+    .iter()
+    .map(|f| f.path.as_str())
+    .collect();
+  assert_eq!(uncommitted, ["dirty.txt"]);
 }

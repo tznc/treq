@@ -125,7 +125,7 @@ writeFileSync(join(docs, ".gitignore"), ".jj/\n.treq/\n");
 git("add", ".");
 git("commit", "-m", "docs: start the docs site");
 try {
-  execFileSync(appBinary, ["add", "docs/getting-started"], {
+  execFileSync(appBinary, ["add", "docs/getting-started", "--exact-branch"], {
     cwd: docs,
     env: { ...process.env, HOME: home, PATH: `${fixture.bin}:${process.env.PATH}` },
     stdio: "pipe",

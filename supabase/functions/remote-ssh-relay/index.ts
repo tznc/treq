@@ -1,6 +1,5 @@
 // Edge function: WebSocket relay from a Treq client to sshd on the user's
-// managed machine (prds/remote-development.md, "SSH identity and
-// certificates" > "Managed VM certificate flow").
+// managed machine, authenticated with a managed VM certificate.
 //
 // GET wss://<project>/functions/v1/remote-ssh-relay?endpoint_id=<id>&key_id=<id>
 //   Authorization: Bearer <Supabase session JWT>
@@ -23,12 +22,12 @@ import {
 } from "../_shared/remote/correlation.ts";
 import {
   authorizeRelayRequest,
-  denoUpstreamSocket,
   pipeSockets,
   RelayError,
   type RelayStore,
   type UpstreamConnection,
   UpstreamError,
+  type UpstreamSocketFactory,
   wakeBeforeConnect,
 } from "../_shared/remote/ssh-relay.ts";
 import { placementProviders } from "../_shared/remote/byos.ts";
@@ -38,6 +37,12 @@ import { setPlacementState } from "../_shared/remote/placement-store.ts";
 import { wakeRecorded } from "../_shared/remote/wake.ts";
 import { must } from "../_shared/remote/db.ts";
 import { errorMessage } from "../_shared/error-message.ts";
+
+// Deno accepts a non-standard `headers` option on the WebSocket client
+// constructor, which is how provider auth reaches the ingress without being
+// placed in the URL. Deno-only, so it lives here rather than in the shared
+// modules the Node tests import.
+const denoUpstreamSocket: UpstreamSocketFactory = (url, headers) => new WebSocket(url, { headers });
 
 declare const EdgeRuntime:
   | { waitUntil(promise: Promise<unknown>): void }

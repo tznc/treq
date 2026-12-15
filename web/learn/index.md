@@ -5,26 +5,24 @@ description: "Guides to Git workflows and coding agents: worktrees, stacked PRs,
 
 # Learn
 
-AI agents move quickly. The Git workflows around them change just as fast. This Learn section is a reference for AI-aided software development.
+## Understand worktrees and stacked PRs
 
-These guides define the category:
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
+- [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
+- [Stacked PRs](/learn/concepts/git/stacked-prs)
+- [Auto-Rebasing AI Workspaces](/learn/how-to/auto-rebase-ai-branches)
+- [Fix Merge Conflicts from Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents)
+- [Best Graphite Alternatives](/compare/best-graphite-alternatives)
+
+## Run agents and review their changes
 
 - [The Complete Guide to Running AI Coding Agents in Parallel](/learn/guides/parallel-ai-coding-agents)
 - [Parallel Coding Agents](/learn/parallel-coding-agents)
-- [Human in the Loop AI Code Review](/learn/ai-code-review)
-- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai)
-- [Stacked PRs](/learn/concepts/git/stacked-prs)
-- [Graphite Alternative](/learn/graphite-alternative)
-
-These guides answer specific workflow questions:
-
 - [Run Multiple Claude Code Sessions](/learn/how-to/how-to-run-multiple-claude-code-sessions)
-- [Auto-Rebasing AI Workspaces](/learn/how-to/auto-rebase-ai-branches)
+- [How to Review AI-Generated Code](/learn/concepts/ai-engineering/ai-code-review)
 - [Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs)
-- [Fix Merge Conflicts from Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents)
-- [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
 
-Browse by section:
+## Browse by section
 
 - [Git and Version Control](/learn/concepts/git): Git's data model, worktrees, rebasing and stacked pull requests
 - [Workflows](/learn/workflows): step-by-step processes for agent-written features, bug fixes, review and stacked PRs

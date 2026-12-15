@@ -26,7 +26,7 @@ test("archive-supporting: unselected repo's workspace can be archived", async ({
   const menu = popupBox();
   if (!menu) throw new Error("no menu");
   // Archive Workspace is the last item.
-  await xPointer(page, menu.x + 40, menu.y + menu.h - 18, 1);
+  xPointer(menu.x + 40, menu.y + menu.h - 18, 1);
   await settle(page, 2500);
   await expect(row(page, DOCS)).toHaveCount(0);
   await capture(page, {

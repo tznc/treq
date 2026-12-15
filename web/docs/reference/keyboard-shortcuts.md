@@ -13,14 +13,14 @@ Press `?` anywhere outside an input or the terminal to open the in-app keyboard 
 
 ## Global Shortcuts
 
-| Shortcut      | Action                   |
-| ------------- | ------------------------ |
-| `Cmd+N`       | New workspace            |
-| `Cmd+Shift+N` | Create stacked workspace |
-| `Cmd+K`       | Command Palette          |
-| `Cmd+P`       | File Search              |
-| `?`           | Show keyboard shortcuts  |
-| `Escape`      | Close dialog             |
+| Shortcut      | Action                  |
+| ------------- | ----------------------- |
+| `Cmd+N`       | New workspace           |
+| `Cmd+Shift+N` | New window              |
+| `Cmd+K`       | Command Palette         |
+| `Cmd+P`       | File Search             |
+| `?`           | Show keyboard shortcuts |
+| `Escape`      | Close dialog            |
 
 ## Terminal
 

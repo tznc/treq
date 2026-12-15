@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{self, div, prelude::*, App, Context, Entity, Window};
 
 pub(super) use changes_data::ChangesHost;
+pub use github_data::ChecksHost;
 pub use modal::Modal;
 pub use terminal::{forget_kept as forget_terminals, TERMINAL_CONTEXT};
+pub use workspace::RemoteSyncing;
 pub(super) use workspace_data::WorkspaceHost;
 
 use super::{
@@ -176,6 +178,34 @@ pub enum ScreenAction {
 
 /// Where a screen sends its actions.
 pub type ActionSink = Rc<dyn Fn(ScreenAction, &mut App)>;
+
+/// A view that sends its actions to the window model.
+pub trait SendsActions {
+  fn sink(&self) -> &ActionSink;
+
+  /// Sends `action`, never inside the view's own update: the sink may route
+  /// back here.
+  fn send_react(&self, action: ScreenAction, cx: &mut App) {
+    let react = self.sink().clone();
+    cx.defer(move |cx| react(action, cx));
+  }
+
+  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
+    self.send_react(
+      ScreenAction::Field {
+        field: field.into(),
+        value,
+      },
+      cx,
+    );
+  }
+}
+
+/// `n` and its noun: "1 commit", "3 commits".
+pub fn plural<N: std::fmt::Display + PartialEq + From<u8>>(n: N, one: &str, many: &str) -> String {
+  let noun = if n == N::from(1) { one } else { many };
+  format!("{n} {noun}")
+}
 
 /// Everything the screens drawn from the backend ask of it; faked in tests.
 pub trait Host:
@@ -370,7 +400,8 @@ impl Screen {
   }
 
   /// Opens "Jump to File" on `scope`, or closes it for `None`. A pick goes
-  /// out as `filePicker.select` with the checkout-relative path, a dismissal
+  /// out as `filePicker.select` with its repository and checkout-relative
+  /// path, a dismissal
   /// as `filePicker.close`.
   pub fn set_file_picker(&mut self, scope: Option<file_picker::Scope>, cx: &mut Context<Self>) {
     if self.file_picker.as_ref().map(|(s, _)| s) == scope.as_ref() {
@@ -386,9 +417,9 @@ impl Screen {
         &picker,
         move |_, _, event: &file_picker::FilePickerEvent, cx| {
           let action = match event {
-            file_picker::FilePickerEvent::Selected(path) => ScreenAction::Field {
+            file_picker::FilePickerEvent::Selected(hit) => ScreenAction::Field {
               field: "filePicker.select".into(),
-              value: path.clone().into(),
+              value: serde_json::json!({"repoPath": hit.repo_path, "path": hit.path}),
             },
             file_picker::FilePickerEvent::Dismissed => ScreenAction::Press {
               id: "filePicker.close".into(),
@@ -810,6 +841,22 @@ impl Render for Screen {
       .font_family(theme::SANS_FONT)
       // A mouse-down blurs inputs, as in a browser. One under the pointer refocuses on bubbling.
       .capture_any_mouse_down(|_, window, cx| window.blur(cx))
+      // An OS file drag keeps keyboard modality, which ignores drops; a real mouse move ends it.
+      .on_drag_move::<gpui::ExternalPaths>(|e, window, cx| {
+        if window.last_input_was_keyboard() {
+          let position = e.event.position;
+          window.defer(cx, move |window, cx| {
+            window.dispatch_event(
+              gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position,
+                pressed_button: Some(gpui::MouseButton::Left),
+                modifiers: gpui::Modifiers::default(),
+              }),
+              cx,
+            );
+          });
+        }
+      })
       // Lets text drawn with gpui-kit (Markdown, comments) be selected.
       .child(gpui_kit::base::TextSelectionLayer)
       .child(body)

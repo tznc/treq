@@ -195,7 +195,11 @@ impl WindowHost for FakeHost {
   }
 
   fn flags(&self) -> Flags {
-    Flags::default()
+    // Dev builds start with every preview on; the cloud workspace tests need it.
+    Flags {
+      cloud_sandboxes: true,
+      ..Flags::default()
+    }
   }
 
   fn save_setting(&self, key: &str, value: &str) {
@@ -236,6 +240,10 @@ impl WindowHost for FakeHost {
     self.record(format!("new window {path}"));
   }
 
+  fn open_blank_window(&self) {
+    self.record("blank window");
+  }
+
   fn add_supporting(&self, _: &str, path: &str) -> Result<String, String> {
     self.record(format!("add {path}"));
     self.supporting.lock().unwrap().push(SupportingRepo {
@@ -260,6 +268,12 @@ impl WindowHost for FakeHost {
   }
 
   fn launch(&self, request: &LaunchRequest, select: bool) -> Result<(), String> {
+    if let Some(agent) = &request.agent {
+      self.record(format!("launch agent {agent}"));
+    }
+    if let Some(mode) = &request.mode {
+      self.record(format!("launch mode {mode}"));
+    }
     self.record(format!(
       "launch {} {:?} {select}",
       request.repo_path, request.workspace_id
@@ -727,6 +741,17 @@ fn declining_to_initialize_a_folder_leaves_it_alone(cx: &mut TestAppContext) {
   assert_eq!(host.count("open /plain"), 0);
   assert_eq!(host.count("toast Not a Git repository"), 1);
   assert_eq!(window.asked(), None);
+}
+
+#[gpui::test]
+fn the_new_window_shortcut_opens_a_start_screen_window(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::default());
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  window
+    .controller
+    .update(cx, |c, cx| c.shortcut(Shortcut::NewWindow, cx));
+  cx.run_until_parked();
+  assert_eq!(host.count("blank window"), 1);
 }
 
 #[gpui::test]
@@ -1328,6 +1353,28 @@ fn adds_and_removes_supporting_repositories(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_file_picker_searches_the_projects_other_repos(cx: &mut TestAppContext) {
+  let host = repo_host();
+  host.supporting.lock().unwrap().extend([
+    SupportingRepo {
+      path: "/other".into(),
+      exists: true,
+    },
+    SupportingRepo {
+      path: "/gone".into(),
+      exists: false,
+    },
+  ]);
+  let window = Window::open(cx, host, Some("/repo"));
+  window
+    .controller
+    .update(cx, |c, cx| c.shortcut(Shortcut::FilePicker, cx));
+  let picker = window.last().file_picker.expect("no file picker");
+  assert_eq!(picker.repo_path, "/repo");
+  assert_eq!(picker.linked, ["/other"]);
+}
+
+#[gpui::test]
 fn removing_the_main_repository_shows_the_next_one(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::on("/repo", vec![workspace(1, "a", Some("main"))]));
   host.supporting.lock().unwrap().push(SupportingRepo {
@@ -1469,6 +1516,49 @@ fn starts_an_agent_from_the_sidebar(cx: &mut TestAppContext) {
   assert!(host
     .calls()
     .contains(&"launch /repo Some(1) false".to_string()));
+}
+
+#[gpui::test]
+fn starts_an_agent_of_the_kind_the_terminal_pane_asks_for(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  let dir = super::model::full_path(&workspace(1, "a", Some("main")));
+  window.field(
+    cx,
+    "terminal.newAgent",
+    serde_json::json!({ "dir": dir, "agent": "codex" }),
+  );
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"launch /repo Some(1) false".to_string()),
+    "{calls:?}"
+  );
+  assert!(
+    calls.contains(&"launch agent codex".to_string()),
+    "{calls:?}"
+  );
+}
+
+#[gpui::test]
+fn starts_an_agent_on_the_profile_the_terminal_pane_asks_for(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  let dir = super::model::full_path(&workspace(1, "a", Some("main")));
+  window.field(
+    cx,
+    "terminal.newAgent",
+    serde_json::json!({ "dir": dir, "agent": "claude", "profile": "work/deep", "mode": "plan" }),
+  );
+  let calls = host.calls();
+  assert!(
+    calls.contains(&"launch /repo Some(1) false".to_string()),
+    "{calls:?}"
+  );
+  assert!(
+    calls.contains(&"launch profile work/deep".to_string()),
+    "{calls:?}"
+  );
+  assert!(calls.contains(&"launch mode plan".to_string()), "{calls:?}");
 }
 
 #[gpui::test]
@@ -2373,12 +2463,12 @@ fn only_a_refused_login_fails_the_check() {
     read_error: Some("transport_error: ssh authentication failed: x".into()),
     ..FakeHost::default()
   };
-  assert!(super::remote::check_login(&refused, &endpoint()).is_err());
+  super::remote::check_login(&refused, &endpoint()).unwrap_err();
   let no_treq = FakeHost {
     read_error: Some(
       "transport_error: remote command failed (exit=Some(127)): treq: not found".into(),
     ),
     ..FakeHost::default()
   };
-  assert!(super::remote::check_login(&no_treq, &endpoint()).is_ok());
+  super::remote::check_login(&no_treq, &endpoint()).unwrap();
 }

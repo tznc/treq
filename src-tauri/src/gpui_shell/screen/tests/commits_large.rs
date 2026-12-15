@@ -103,8 +103,7 @@ fn a_large_commit_scrolls_and_comments_on_a_line_far_down(cx: &mut TestAppContex
   }
   assert!(!shows_line(&mut h, 0, 0), "scrolled away from the top");
   assert!(!h.shows(gpui::Role::Button, "work"), "the commit's row");
-  // The first line on screen under the pinned file row, wherever the
-  // scroll landed.
+  // The first line on screen under the pinned file row, wherever the scroll landed.
   let list = h.cx.debug_bounds("commits-list").expect("list");
   let top = h
     .cx
@@ -156,6 +155,20 @@ fn scroll(h: &mut Harness, dy: f32) {
     touch_phase: gpui::TouchPhase::Moved,
   });
   h.cx.run_until_parked();
+}
+
+/// Scrolling draws rows of hunks already highlighted: their spans are
+/// read, not looked up again by hashing the whole hunk for every line.
+#[gpui::test]
+fn scrolling_a_large_commit_highlights_each_hunk_once(cx: &mut TestAppContext) {
+  let mut h = opened(cx);
+  let before = super::super::highlight::hunk_lookups();
+  for _ in 0..5 {
+    scroll(&mut h, 100.);
+    h.cx.update(|window, cx| window.draw(cx).clear(cx));
+  }
+  let lookups = super::super::highlight::hunk_lookups() - before;
+  assert!(lookups <= FILES, "{lookups} hunk lookups over 5 frames");
 }
 
 #[gpui::test]

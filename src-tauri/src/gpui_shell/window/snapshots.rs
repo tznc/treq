@@ -59,9 +59,12 @@ pub fn screen(model: &Model, data: &Data) -> Option<ScreenSnapshot> {
 /// The remote dialogs open over the screen (`gpuiRemoteDialogs`).
 fn remote_dialogs(model: &Model, data: &Data) -> Value {
   let remote = &model.remote;
-  let setup = remote.setup.then(|| {
+  // With neither the cloud workspace nor "Your own VM" on, there is nothing to set up.
+  let offers = data.flags.remote_ssh || data.flags.cloud_sandboxes;
+  let setup = (remote.setup && offers).then(|| {
     json!({
       "allowUserManaged": data.flags.remote_ssh,
+      "hideManaged": !data.flags.cloud_sandboxes,
       "screen": remote.setup_screen,
       "registering": remote.registering,
       "registerError": remote.register_error,
@@ -239,9 +242,11 @@ fn workspace_view(model: &Model, data: &Data) -> Value {
     .filter(|b| !b.is_empty())
     .unwrap_or_else(|| "main".into());
   let view = &model.view;
-  let committed_toggle = workspace.is_some_and(|w| {
-    crate::gpui_shell::screen::workspace_data::has_committed_changes(w, &default_branch)
-  });
+  // Home has commits of its own only off the default branch.
+  let committed_toggle = match workspace {
+    Some(w) => crate::gpui_shell::screen::workspace_data::has_committed_changes(w, &default_branch),
+    None => data.home_off_default_branch(repo),
+  };
   let source = workspace.map_or(HOME_MOVE_ENDPOINT, |w| w.branch_name.as_str());
   let move_targets: Vec<Value> = std::iter::once(json!({
     "branch": HOME_MOVE_ENDPOINT,
@@ -622,6 +627,28 @@ mod tests {
   }
 
   #[test]
+  fn the_home_repository_offers_the_committed_toggle_off_the_default_branch() {
+    let mut data = data();
+    data.apply(
+      "/repo",
+      RepoRead {
+        branch: Some(Some(RepoBranch {
+          current_branch: Some("feat/outside".into()),
+          display_ref: "feat/outside".into(),
+          is_detached: false,
+        })),
+        default_branch: Some(Some("main".into())),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let View::Workspace(route) = screen(&model, &data).unwrap().view else {
+      panic!("not the workspace view");
+    };
+    assert_eq!(route.show_committed, Some(true));
+  }
+
+  #[test]
   fn the_home_route_carries_the_ref_the_sidebar_shows() {
     let mut data = data();
     data.apply(
@@ -898,11 +925,28 @@ mod tests {
     model.remote.setup = true;
     model.remote.terminal = true;
     model.remote.ambiguous = Some("lost".into());
-    let remote = screen(&model, &Data::default()).unwrap().remote;
+    let mut data = Data::default();
+    data.flags.cloud_sandboxes = true;
+    let remote = screen(&model, &data).unwrap().remote;
     assert!(remote.setup.is_some());
     let terminal = remote.terminal.unwrap();
     assert_eq!(terminal.workspace_id, "root");
     assert_eq!(remote.ambiguous.as_deref(), Some("lost"));
+  }
+
+  #[test]
+  fn hides_the_cloud_workspace_in_setup_without_cloud_sandboxes() {
+    let mut model = remote_model();
+    model.remote.setup = true;
+    let with = |remote_ssh| {
+      let mut data = Data::default();
+      data.flags.remote_ssh = remote_ssh;
+      data
+    };
+    let setup = screen(&model, &with(true)).unwrap().remote.setup.unwrap();
+    assert!(setup.hide_managed);
+    // Neither path is on: the dialog has nothing to offer.
+    assert!(screen(&model, &with(false)).unwrap().remote.setup.is_none());
   }
 
   #[test]

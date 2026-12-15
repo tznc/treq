@@ -30,6 +30,30 @@ fn require_value(matches: &Matches, name: &str) -> Result<String, String> {
   get_arg_value(matches, name).ok_or_else(|| format!("--{name} is required"))
 }
 
+/// `--target-id`, or for a workspace diff run inside a workspace directory,
+/// that workspace's id, so an agent can list its comments without knowing it.
+fn target_id_or_cwd_workspace(
+  explicit: Option<String>,
+  target_type: &str,
+  cwd_workspace: impl FnOnce() -> Option<i64>,
+) -> Result<String, String> {
+  if let Some(id) = explicit {
+    return Ok(id);
+  }
+  if target_type == DEFAULT_TARGET_TYPE {
+    if let Some(id) = cwd_workspace() {
+      return Ok(id.to_string());
+    }
+  }
+  Err("--target-id is required outside a workspace directory".to_string())
+}
+
+fn target_id_arg(matches: &Matches, repo_path: &str, target_type: &str) -> Result<String, String> {
+  target_id_or_cwd_workspace(get_arg_value(matches, "target-id"), target_type, || {
+    super::lookup_workspace_from_cwd(repo_path).map(|workspace| workspace.id)
+  })
+}
+
 fn parse_line_number(value: &str, name: &str) -> Result<i64, String> {
   value
     .trim()
@@ -96,7 +120,7 @@ pub(super) fn handle_agent_review_command(
       let suggestion = get_arg_value(matches, "suggestion").map(|s| strip_suggestion_fence(&s));
       let target_type =
         get_arg_value(matches, "target-type").unwrap_or_else(|| DEFAULT_TARGET_TYPE.to_string());
-      let target_id = require_value(matches, "target-id")?;
+      let target_id = target_id_arg(matches, &repo_path, &target_type)?;
       let file = require_value(matches, "file")?;
       let side = parse_side(get_arg_value(matches, "side").as_deref())?;
       // Linear content is reviewed from a snapshot. The quoted text lets a suggestion apply live.
@@ -135,11 +159,11 @@ pub(super) fn handle_agent_review_command(
       }
     }
     "list" => {
-      let comments = review_aggregate::aggregate_review_comments(
-        &repo_path,
-        &get_arg_value(matches, "target-type").unwrap_or_else(|| DEFAULT_TARGET_TYPE.to_string()),
-        &require_value(matches, "target-id")?,
-      )?;
+      let target_type =
+        get_arg_value(matches, "target-type").unwrap_or_else(|| DEFAULT_TARGET_TYPE.to_string());
+      let target_id = target_id_arg(matches, &repo_path, &target_type)?;
+      let comments =
+        review_aggregate::aggregate_review_comments(&repo_path, &target_type, &target_id)?;
       match format {
         OutputFormat::Json => print_json(&comments),
         OutputFormat::Human => {
@@ -354,7 +378,27 @@ mod tests {
     core::review_prompt::write_snapshot(repo, Some("a\nb")).unwrap();
     let quoted = quoted_text_for(repo, "review_prompt", "repo", "body.md", 2, 2, None).unwrap();
     assert_eq!(quoted.as_deref(), Some("b"));
-    assert!(quoted_text_for(repo, "review_prompt", "repo", "x.md", 1, 1, None).is_err());
+    quoted_text_for(repo, "review_prompt", "repo", "x.md", 1, 1, None).unwrap_err();
+  }
+
+  #[test]
+  fn an_explicit_target_id_wins_over_the_current_workspace() {
+    let id = target_id_or_cwd_workspace(Some("7".into()), DEFAULT_TARGET_TYPE, || Some(3));
+    assert_eq!(id.unwrap(), "7");
+  }
+
+  #[test]
+  fn a_workspace_diff_defaults_to_the_current_workspace() {
+    let id = target_id_or_cwd_workspace(None, DEFAULT_TARGET_TYPE, || Some(3));
+    assert_eq!(id.unwrap(), "3");
+  }
+
+  #[test]
+  fn a_missing_target_id_fails_outside_a_workspace_or_for_other_targets() {
+    let err = target_id_or_cwd_workspace(None, DEFAULT_TARGET_TYPE, || None).unwrap_err();
+    assert!(err.contains("--target-id"), "{err}");
+    let err = target_id_or_cwd_workspace(None, "linear_issue", || Some(3)).unwrap_err();
+    assert!(err.contains("--target-id"), "{err}");
   }
 
   #[test]
@@ -393,7 +437,7 @@ mod tests {
     .unwrap();
     resolve_comment(repo, &comment.id).unwrap();
     delete_comment(repo, &comment.id).unwrap();
-    assert!(delete_comment(repo, &comment.id).is_err());
+    delete_comment(repo, &comment.id).unwrap_err();
   }
 
   #[test]
@@ -464,10 +508,9 @@ mod tests {
       ("github_pr", "42", "../a.rs", 1),
       ("github_pr", "42", "/etc/passwd", 1),
     ] {
-      assert!(
-        check(target_type, target_id, file, end, None).is_err(),
+      check(target_type, target_id, file, end, None).expect_err(&format!(
         "{target_type} {target_id} {file}:{end} was accepted"
-      );
+      ));
     }
   }
 
@@ -482,7 +525,7 @@ mod tests {
 
   #[test]
   fn rejects_an_unknown_side() {
-    assert!(parse_side(Some("both")).is_err());
+    parse_side(Some("both")).unwrap_err();
     assert_eq!(parse_side(Some("old")).unwrap().as_deref(), Some("old"));
     assert_eq!(parse_side(None).unwrap(), None);
   }

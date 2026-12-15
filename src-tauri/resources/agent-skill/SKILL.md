@@ -1,15 +1,18 @@
 ---
 name: treq
 description: >-
-  Work inside a Treq agent terminal: use the treq CLI to create and inspect
-  workspaces, keep the workspace description current with treq set -d (it
-  becomes the pull request body), send files or text to the user in the Treq
-  UI, notify the user with treq notify, and create commits with treq commit
-  only when the user explicitly asks. Use this skill for every Treq agent
-  session, whenever you need another workspace, change what the workspace
-  does, should show the user a file or preview, finish a task or need the
-  user's input, are asked to record a commit, or are finishing inplace
-  conflict resolution.
+  Work inside a Treq agent terminal: use the treq CLI instead of git to check
+  status and diffs (treq st, treq diff), create and inspect workspaces, keep
+  the workspace description current with treq set -d (it becomes the pull
+  request body), send files or text to the user in the Treq UI, notify the
+  user with treq notify, and create commits with treq commit only when the
+  user explicitly asks. Use this skill for every Treq agent session, whenever
+  you would run git status, git diff or git log, need another workspace,
+  change what the workspace does, should show the user a file or preview,
+  finish a task or need the user's input, are asked to record a commit, are
+  asked to address or fix review comments, or are finishing inplace conflict
+  resolution. Read review comments with treq agent-review list before going
+  to GitHub.
 ---
 
 # Treq
@@ -113,6 +116,24 @@ the whole description each time; do not append a log of updates.
 - Use Markdown. Keep it short; the diff carries the detail.
 - If the repository has a pull request template (for example
   `.github/pull_request_template.md`), follow its headings.
+
+## Review comments
+
+When asked to address, fix, or look at review comments, start with Treq, not
+GitHub:
+
+```bash
+treq agent-review list [--format json]
+treq agent-review resolve --comment-id <id>
+```
+
+- Run `list` from the workspace directory. It returns every comment on the
+  workspace diff: review agent comments (`local-agent`), the user's draft
+  comments (`local-human`), and the GitHub PR threads (`github`). Do not call
+  `gh` or a GitHub skill to fetch comments; `list` already includes them.
+- Address the `open` and `unknown` comments. Skip `resolved` ones.
+- After fixing a `local-agent` comment, run `resolve` with its id. Resolve
+  `local-human` and `github` comments where the user left them, not here.
 
 ## Supporting repositories
 

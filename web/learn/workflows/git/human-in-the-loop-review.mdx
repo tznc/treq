@@ -9,13 +9,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 _Compare an agent's change with its task, give precise feedback, and keep a person responsible for merge._
 
-## Introduction
+To review a coding agent's change, read the task first, check the diff's scope against it, then check behavior and tests. Send precise feedback, review the delta after each revision and the full diff before approval, and keep the merge decision with a person.
 
-Agent-written code needs a review before it lands on a shared branch. The reviewer checks scope, behavior, design, and risk. Automated checks feed that decision, they do not make it.
+## What does a reviewer check in agent-written code?
 
-This workflow keeps review focused as the agent revises its work.
-
-## Understanding the Workflow
+Scope, behavior, design and risk. The reviewer compares the task, the agent's summary and the diff, then decides whether the change goes on, changes or stops. Automated checks feed that decision, they do not make it.
 
 A **review checkpoint** is a point where a person has to decide whether the work goes on, changes, or stops.
 
@@ -41,7 +39,7 @@ A **delta review** looks only at what moved since the last round. It confirms yo
 
 {/* Diagram: Show the original task, summary, and diff entering structural review, logic review, feedback, agent revision, delta review, checks, and merge approval. Include a reject-and-restart path. */}
 
-## Applying It in Practice
+## How do you review a coding agent's change?
 
 Read the task before the summary or diff. Then scan the diff at the file level:
 
@@ -65,17 +63,19 @@ whose created_at value is still within the session duration.
 
 Send related findings together and rank correctness or security issues first. After revision, inspect the delta and rerun relevant checks. Review the complete final diff before approval.
 
-## Engineering Considerations
+## When should you restart an agent task instead of fixing it?
+
+Restart when the approach breaks a core constraint, when the same bug keeps coming back, or when you can no longer explain what the diff does. Otherwise send precise feedback and let the agent revise.
 
 Precise feedback points the agent at the right code. It also leaves a record another engineer can judge.
 
 Do not quietly patch a big agent mistake yourself. Editing it directly hides whether the task or the repository guidance caused it. Small wording fixes are fine, but the final diff still needs a review.
 
-Passing tests do not prove the task was done right. The agent can bake the same wrong assumption into the code and the tests, which is why an [AI review pass](/learn/ai-code-review) sits before human approval rather than instead of it.
+Passing tests do not prove the task was done right. The agent can bake the same wrong assumption into the code and the tests, which is why an [AI review pass](/learn/concepts/ai-engineering/ai-code-review) sits before human approval rather than instead of it.
 
-Agree when to restart before review turns into an open-ended repair job. Start over when the approach breaks a core constraint, when the same bug keeps coming back, or when the reviewer can no longer explain what the diff does.
+Agree on those restart rules before review turns into an open-ended repair job.
 
-## Scaling and Operations
+## How do teams scale human review of agent output?
 
 Review capacity is what caps agent output. Cut the number of tasks running at once when diffs sit too long or reviewers start skimming.
 
@@ -87,7 +87,7 @@ Keep permissions narrow until someone approves the work. An agent that writes co
 
 ## Next Steps
 
-- [AI Code Review Workflow](/learn/workflows/ai/ai-code-review): add a focused automated review pass
+- [Best AI Code Review Tools](/compare/best-ai-code-review-tools): pick a tool for the automated review pass
 - [Parallel Development Workflow](./parallel-development.mdx): manage several isolated tasks
 - [What is Human-in-the-Loop Development?](/learn/concepts/ai-engineering/human-in-the-loop-development): understand review checkpoints and oversight
 - [What are Coding Agents?](/learn/concepts/ai-engineering/coding-agents): understand the output under review
