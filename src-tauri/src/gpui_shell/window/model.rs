@@ -16,6 +16,7 @@ use super::{
   remote::{Remote, RemoteEffect},
 };
 use crate::{
+  core::agent_launch::AgentDeepLinkRequest,
   gpui_shell::{confirm::Question, native::ToastTone},
   local_db::Workspace,
 };
@@ -359,6 +360,8 @@ pub enum Effect {
     branch: String,
   },
   OpenUrl(String),
+  /// Starts a `treq://agent/start` link's agent (confirmed).
+  StartAgentLink(Box<AgentDeepLinkRequest>),
   /// The remote side's ([`super::remote`]).
   Remote(Box<RemoteEffect>),
 }
@@ -442,6 +445,24 @@ impl Confirm {
     Self {
       question: Question::new(format!("Remove {name} from Treq?"), message, verb).destructive(),
       confirmed: Effect::RemoveSupporting(path.to_string()),
+      declined: None,
+    }
+  }
+
+  /// A `treq://agent/start` link from outside Treq: the agent, mode,
+  /// branch, repository and the whole prompt it would start with.
+  pub fn agent_link(request: &AgentDeepLinkRequest) -> Self {
+    let agent = crate::core::agent_launch::agent_label(Some(&request.agent));
+    Self {
+      question: Question::new(
+        format!("Start {agent} from a link?"),
+        format!(
+          "A link asks to start {agent} in {} mode on {} in {}, with this prompt:\n\n{}",
+          request.mode, request.branch, request.repo, request.prompt
+        ),
+        "Start agent",
+      ),
+      confirmed: Effect::StartAgentLink(Box::new(request.clone())),
       declined: None,
     }
   }
