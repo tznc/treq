@@ -234,24 +234,39 @@ async fn sync_projects(cloud: Arc<Cloud>) {
   }
 }
 
-/// Config sync, once signed in: pulls a missing local copy, then pushes
+/// Config sync, while signed in: pulls a missing local copy, then pushes
 /// on change and hourly (`core::config_sync`). Covers the app settings and
-/// the last opened repository.
+/// the last opened repository. Each account syncs from its own state, and
+/// the sync starts over when the account changes.
 async fn sync_config(cloud: Arc<Cloud>) {
   use crate::core::config_sync;
-  while cloud.supabase.auth.session().is_none() {
-    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-  }
+  const CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+  let user = || cloud.supabase.auth.session().map(|s| s.user.id);
   let Some(app_dir) = crate::core::app_data_dir() else {
     return;
   };
-  let mut sources = vec![config_sync::app_source(app_dir.clone())];
-  let last_repo = crate::db::Database::new(app_dir.join("treq.db"))
-    .ok()
-    .and_then(|db| db.get_setting("last_opened_repo_path").ok().flatten());
-  sources.extend(last_repo.as_deref().and_then(config_sync::repo_source));
-  let transport = Arc::new(config_sync::SupabaseTransport(cloud.supabase.clone()));
-  config_sync::run(transport, sources, app_dir.join("config-sync")).await;
+  loop {
+    let Some(user_id) = user() else {
+      tokio::time::sleep(CHECK).await;
+      continue;
+    };
+    let mut sources = vec![config_sync::app_source(app_dir.clone())];
+    let last_repo = crate::db::Database::new(app_dir.join("treq.db"))
+      .ok()
+      .and_then(|db| db.get_setting("last_opened_repo_path").ok().flatten());
+    sources.extend(last_repo.as_deref().and_then(config_sync::repo_source));
+    let transport = Arc::new(config_sync::SupabaseTransport(cloud.supabase.clone()));
+    let state = config_sync::state_dir(&app_dir, &user_id);
+    let switched = async {
+      while user().as_ref() == Some(&user_id) {
+        tokio::time::sleep(CHECK).await;
+      }
+    };
+    tokio::select! {
+      () = config_sync::run(transport, sources, state) => return,
+      () = switched => {}
+    }
+  }
 }
 
 /// The account, while Rust owns it.

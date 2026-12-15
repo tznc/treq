@@ -357,7 +357,13 @@ impl Cloud {
     }
   }
 
+  /// Signs in with a sign-in link's token. Over a signed-in account, that
+  /// account's session ends first, as signing out does: its managed
+  /// connections are cut off and its refresh token is revoked.
   pub async fn exchange_token(&self, token: &str) -> Result<(), String> {
+    if self.supabase.auth.session().is_some() {
+      self.end_session(true).await;
+    }
     self.supabase.auth.exchange_token(token).await?;
     self.after_sign_in().await;
     Ok(())
@@ -1406,6 +1412,27 @@ mod tests {
     let snapshot = cloud.snapshot();
     assert_eq!(snapshot.subscription, None);
     assert_eq!(snapshot.auth.session, None);
+  }
+
+  #[tokio::test]
+  async fn signing_in_over_another_account_ends_its_session_first() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+      .and(path("/auth/v1/logout"))
+      .and(header("authorization", "Bearer a1"))
+      .respond_with(ResponseTemplate::new(204))
+      .expect(1)
+      .mount(&server)
+      .await;
+    let (cloud, fake) = signed_in(&server).await;
+    cloud.exchange_token("t2").await.unwrap();
+    // The first account's managed connections close and its refresh token
+    // is revoked on the server before the second one's session starts.
+    assert_eq!(
+      *fake.log.lock().unwrap(),
+      vec!["cut off managed".to_string()]
+    );
+    assert!(cloud.supabase.auth.session().is_some());
   }
 
   #[tokio::test]

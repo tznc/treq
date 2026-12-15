@@ -353,6 +353,15 @@ fn manifest_file(dir: &Path, scope: &str) -> std::path::PathBuf {
   dir.join(format!("{name}.json"))
 }
 
+/// Where account `user_id` keeps its last synced manifests, apart from
+/// every other account's, so one account's base never decides what is
+/// deleted from another's snapshots.
+pub fn state_dir(app_dir: &Path, user_id: &str) -> std::path::PathBuf {
+  let mut name = sha256_hex(user_id.as_bytes());
+  name.truncate(32);
+  app_dir.join("config-sync").join(name)
+}
+
 /// The last synced manifest of `scope` in `dir`; empty when none is stored.
 pub fn load_manifest(dir: &Path, scope: &str) -> Manifest {
   std::fs::read(manifest_file(dir, scope))
@@ -655,6 +664,26 @@ mod tests {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, body).unwrap();
+  }
+
+  #[tokio::test]
+  async fn one_accounts_sync_base_never_deletes_another_accounts_files() {
+    let app = tempfile::tempdir().unwrap();
+    let transport = FakeTransport::default();
+    let scope = "repo:https://github.com/a/b";
+    let file =
+      |body: &str| Files::from([(".treq/review-prompt".to_string(), body.as_bytes().to_vec())]);
+    // Account A synced the file, then the user deleted it locally.
+    let a = state_dir(app.path(), "user-a");
+    save_manifest(&a, scope, &manifest(&file("a"))).unwrap();
+    // Account B has its own copy on the server.
+    transport.put(scope, 0, &file("b")).await.unwrap();
+    let b = state_dir(app.path(), "user-b");
+    push(&transport, scope, &Files::new(), &load_manifest(&b, scope))
+      .await
+      .unwrap();
+    let kept = transport.get(scope).await.unwrap().unwrap().files;
+    assert_eq!(kept, file("b"), "B's file is not deleted by A's base");
   }
 
   #[test]
