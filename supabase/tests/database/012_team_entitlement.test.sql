@@ -24,6 +24,9 @@ insert into public.github_repositories (id, installation_id, owner, name, full_n
   (9602, 9502, 'personal-gh', 'dotfiles', 'personal-gh/dotfiles'),
   (9603, 9503, 'other-gh', 'web', 'other-gh/web');
 
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 

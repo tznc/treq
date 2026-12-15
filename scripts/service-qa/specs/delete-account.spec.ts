@@ -32,6 +32,7 @@ import {
 } from "../clients";
 import { recordOutcome } from "../record";
 import {
+  allowTeamOwner,
   createTestUser,
   cleanUpTestUser,
   linkGithubRepo,
@@ -133,6 +134,7 @@ async function organizationWith(
   owner: TestUser,
   members: TestUser[],
 ): Promise<string> {
+  await allowTeamOwner(admin, owner.user.id);
   const asOwner = organizations(admin, owner);
   const created = await asOwner({ action: "create", name });
   expect(created.status).toBe(200);
