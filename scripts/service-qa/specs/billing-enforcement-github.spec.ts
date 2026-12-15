@@ -92,7 +92,7 @@ it("requires Pro to start and to complete a GitHub App installation", async () =
       // Both users authorize as a GitHub user who manages the installation.
       github: stubGitHubInstallationAccess(
         { "free-code": [installationId], "pro-code": [installationId] },
-        () => ({ login, type: "Organization", avatar_url: null }),
+        () => ({ id: installationId, login, type: "Organization", avatar_url: null }),
       ),
     });
     const freeComplete = await completeInstallation(

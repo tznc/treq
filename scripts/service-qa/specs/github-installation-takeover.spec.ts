@@ -30,6 +30,7 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
   const admin = getServiceClient();
   const victim = await createTestUser();
   const attacker = await createTestUser();
+  const colleague = await createTestUser();
   const base = Math.floor(Math.random() * 1_000_000_000) + 5_000_000;
   const victimInstallation = base;
   const attackerInstallation = base + 1;
@@ -42,17 +43,28 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
   let attackerOrgId: string | null = null;
 
   // victim-gh manages the victim's GitHub organization and the never-linked
-  // one; attacker-gh only manages the attacker's own.
+  // one; attacker-gh only manages the attacker's own. reader-gh is the
+  // attacker with read access to one repo of the victim's organization, so
+  // GitHub lists the installation for it. admin-gh is a colleague who is an
+  // admin of the victim's GitHub organization.
   const github = stubGitHubInstallationAccess(
     {
       "victim-gh": [victimInstallation, unlinkedInstallation],
       "attacker-gh": [attackerInstallation],
+      "reader-gh": [victimInstallation],
+      "admin-gh": [victimInstallation],
     },
     (id) => ({
+      id,
       login: `sqa-takeover-${id}`,
       type: "Organization",
       avatar_url: null,
     }),
+    {
+      "victim-gh": [`sqa-takeover-${victimInstallation}`],
+      "attacker-gh": [`sqa-takeover-${attackerInstallation}`],
+      "admin-gh": [`sqa-takeover-${victimInstallation}`],
+    },
   );
   const deps = (user: TestUser) => ({
     userId: user.user.id,
@@ -79,6 +91,7 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
   try {
     await grantPro(admin, victim.user.id);
     await grantPro(admin, attacker.user.id);
+    await grantPro(admin, colleague.user.id);
 
     const victimLinked = await completeInstallation(
       {
@@ -219,6 +232,59 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
       organization_id: null,
     });
 
+    // ── Read access on GitHub is not enough to take over a link ──────────
+    const readerRelink = await completeInstallation(
+      {
+        installation_id: victimInstallation,
+        state: await intentFor(attacker),
+        code: "reader-gh",
+      },
+      deps(attacker),
+    );
+    expect(readerRelink).toEqual({
+      status: 403,
+      body: {
+        error: expect.stringContaining("Only an admin"),
+        code: "installation_admin_required",
+      },
+    });
+    expect((await installationRow(victimInstallation)).data).toEqual({
+      linked_user_id: victim.user.id,
+      organization_id: null,
+    });
+    const attachAfterRead = await asAttacker({
+      action: "attach_installation",
+      organization_id: attackerOrgId,
+      installation_id: victimInstallation,
+    });
+    expect(attachAfterRead).toMatchObject({
+      status: 404,
+      body: { code: "installation_not_found" },
+    });
+
+    const adminRelink = await completeInstallation(
+      {
+        installation_id: victimInstallation,
+        state: await intentFor(colleague),
+        code: "admin-gh",
+      },
+      deps(colleague),
+    );
+    expect(adminRelink.status).toBe(200);
+    expect((await installationRow(victimInstallation)).data).toEqual({
+      linked_user_id: colleague.user.id,
+      organization_id: null,
+    });
+
+    await recordOutcome("github-installation-takeover-04-read-access", {
+      expectations: [
+        "A Treq user whose GitHub account can only read a repo of the victim's installation cannot relink it (403 installation_admin_required); it stays linked to the victim.",
+        "So that user cannot attach it to their own organization (404 installation_not_found).",
+        "A colleague who is an admin of the installation's GitHub organization can still relink it (200).",
+      ],
+      details: { readerRelink, attachAfterRead, adminRelink },
+    });
+
     await recordOutcome("github-installation-takeover-03-attach-and-own", {
       expectations: [
         "The attacker cannot attach the victim's installation to their own organization (404 installation_not_found).",
@@ -233,8 +299,13 @@ it("refuses to link an installation the GitHub user cannot access", async () => 
       .in("id", installationIds);
     if (attackerOrgId)
       await admin.from("organizations").delete().eq("id", attackerOrgId);
-    await clearBilling(admin, [victim.user.id, attacker.user.id]);
+    await clearBilling(admin, [
+      victim.user.id,
+      attacker.user.id,
+      colleague.user.id,
+    ]);
     await deleteTestUser(admin, victim.user.id);
     await deleteTestUser(admin, attacker.user.id);
+    await deleteTestUser(admin, colleague.user.id);
   }
 }, 120_000);
