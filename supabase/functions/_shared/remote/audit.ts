@@ -115,6 +115,32 @@ export async function recordAuditEvent(supabase: SupabaseClient, params: AuditEv
   }
 }
 
+export const CUTOFF_REASON_MAX = 200;
+
+/**
+ * The audit event for a cutoff the desktop reports (`report_cutoff`), or
+ * null when it names an instance or endpoint the caller does not own: the
+ * row is the caller's, so it must not point at anyone else's resources.
+ */
+export async function cutoffAuditEvent(
+  body: Record<string, unknown>,
+  ownerUserId: string,
+  owns: { instance(id: string): Promise<boolean>; endpoint(id: string): Promise<boolean> },
+): Promise<AuditEvent | null> {
+  const instanceId = typeof body.instance_id === "string" ? body.instance_id : null;
+  const endpointId = typeof body.endpoint_id === "string" ? body.endpoint_id : null;
+  if (instanceId && !(await owns.instance(instanceId))) return null;
+  if (endpointId && !(await owns.endpoint(endpointId))) return null;
+  return {
+    ownerUserId,
+    instanceId,
+    endpointId,
+    eventType: "certificate_cutoff_forced",
+    detail: { reason: String(body.reason).slice(0, CUTOFF_REASON_MAX) },
+    severity: "warning",
+  };
+}
+
 /** Binds the fields every event of one request shares. */
 export function auditFor(
   supabase: SupabaseClient,
