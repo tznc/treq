@@ -6,7 +6,11 @@
 //! tooltip shows.
 
 use crate::result_ext::ResultExt;
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+  cell::{Cell, RefCell},
+  rc::Rc,
+  time::Duration,
+};
 
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, prelude::*, px, relative, Anchor, App, Context, Div, SharedString,
@@ -39,6 +43,8 @@ pub struct Tooltips {
   /// A tooltip took this pointer move: the innermost hovered element runs
   /// first, so the elements around it keep their tooltips back.
   claimed: bool,
+  /// The shown tooltip's element was drawn since the last [`Tooltips::sync`].
+  drawn: Rc<Cell<bool>>,
 }
 
 impl Tooltips {
@@ -49,11 +55,17 @@ impl Tooltips {
       current: None,
       sent: Rc::default(),
       claimed: false,
+      drawn: Rc::default(),
     }
   }
 
-  /// Closes the tooltip popup once no tooltip shows.
-  pub fn sync(&self, cx: &mut App) {
+  /// Closes the tooltip popup once no tooltip shows. A shown tooltip
+  /// whose element was not drawn last frame, as when a list scrolls it out
+  /// of view, lost its hover with it and closes too.
+  pub fn sync(&mut self, cx: &mut App) {
+    if matches!(self.current, Some((_, true))) && !self.drawn.replace(false) {
+      self.current = None;
+    }
     let shown = matches!(self.current, Some((_, true)));
     if !shown && self.sent.borrow_mut().take().is_some() {
       (self.popups)(PopupRequest::HideTooltip, cx);
@@ -83,7 +95,10 @@ impl Tooltips {
       cx.background_executor().timer(DELAY).await;
       this
         .update(cx, |view, cx| {
-          if settle(&mut view.tooltips().current, &key, popup::menu_open()) {
+          let tips = view.tooltips();
+          if settle(&mut tips.current, &key, popup::menu_open()) {
+            // Its element draws in the frame this notify starts.
+            tips.drawn.set(true);
             cx.notify();
           }
         })
@@ -126,9 +141,11 @@ impl Tooltips {
       )
       .when(shown, |this| {
         let (sent, popups, dark) = (self.sent.clone(), self.popups.clone(), self.dark);
+        let drawn = self.drawn.clone();
         this.child(
           gpui::canvas(
             move |anchor, _, cx| {
+              drawn.set(true);
               if sent.borrow().as_ref() != Some(&key) {
                 *sent.borrow_mut() = Some(key);
                 popups(
@@ -276,5 +293,72 @@ mod tests {
     let mut current = Some((SharedString::from("a"), true));
     assert!(enter(&mut current, &SharedString::from("b")));
     assert_eq!(current, Some((SharedString::from("b"), false)));
+  }
+
+  /// A view with one tooltipped element that a list can scroll out of view.
+  struct Listed {
+    tips: Tooltips,
+    drawn: bool,
+  }
+
+  impl HasTooltips for Listed {
+    fn tooltips(&mut self) -> &mut Tooltips {
+      &mut self.tips
+    }
+  }
+
+  impl gpui::Render for Listed {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+      self.tips.sync(cx);
+      let tip = Some(TooltipContent::Text("Click to edit".into()));
+      let el = div().size(px(100.));
+      div().size_full().when(self.drawn, |this| {
+        this.child(self.tips.wrap("card", Side::Top, tip, el, cx))
+      })
+    }
+  }
+
+  /// A shown tooltip whose element scrolls out of a list loses its hover
+  /// with it: it hides, and does not show again when the element scrolls back.
+  #[gpui::test]
+  fn a_tooltip_scrolled_out_of_view_hides(cx: &mut gpui::TestAppContext) {
+    let sent: Rc<RefCell<Vec<PopupRequest>>> = Rc::default();
+    let sink: PopupSink = {
+      let sent = sent.clone();
+      Rc::new(move |request, _| sent.borrow_mut().push(request))
+    };
+    let (view, cx) = cx.add_window_view(|_, _| Listed {
+      tips: Tooltips::new(sink, false),
+      drawn: true,
+    });
+    let at = |y: f32| gpui::point(px(10.), px(y));
+    cx.simulate_mouse_move(at(10.), None, gpui::Modifiers::none());
+    cx.executor().advance_clock(DELAY * 2);
+    cx.run_until_parked();
+    let shown = |sent: &[PopupRequest]| {
+      sent
+        .iter()
+        .filter(|r| matches!(r, PopupRequest::ShowTooltip { .. }))
+        .count()
+    };
+    assert_eq!(shown(&sent.borrow()), 1);
+    // Each scroll step draws a frame; the element is out of the list's view.
+    view.update(cx, |v, cx| {
+      v.drawn = false;
+      cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_mouse_move(at(300.), None, gpui::Modifiers::none());
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(sent.borrow().last(), Some(&PopupRequest::HideTooltip));
+    // Scrolled back into view, away from the pointer.
+    view.update(cx, |v, cx| {
+      v.drawn = true;
+      cx.notify();
+    });
+    cx.executor().advance_clock(DELAY * 2);
+    cx.run_until_parked();
+    assert_eq!(shown(&sent.borrow()), 1, "{:?}", sent.borrow());
   }
 }
