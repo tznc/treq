@@ -21,7 +21,7 @@ export async function functionErrorMessage(
   return fallback;
 }
 
-export type CheckoutRequest =
+type CheckoutRequest =
   | { plan: "pro" }
   | { plan: "team"; organization_id: string };
 

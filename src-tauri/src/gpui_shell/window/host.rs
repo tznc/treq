@@ -113,6 +113,8 @@ pub trait WindowHost: RemoteHost + Send + Sync {
   /// (`NativeEvent::RepoOpened`).
   fn open_repo_at(&self, path: &str);
   fn open_in_new_window(&self, path: &str);
+  /// Opens a window on the start screen.
+  fn open_blank_window(&self);
   fn add_supporting(&self, main_repo: &str, path: &str) -> Result<String, String>;
   fn remove_supporting(&self, main_repo: &str, path: &str) -> Result<(), String>;
   /// The name of the project the window keeps its repositories in.
@@ -527,6 +529,16 @@ impl WindowHost for Backend {
         }
       })
       .ignore_closed();
+  }
+
+  fn open_blank_window(&self) {
+    // In a GPUI update `run_on_main_thread` runs at once and the window can't attach.
+    crate::gpui_shell::defer_main(self.app(), |app| {
+      let label = crate::open_new_window::new_repo_window_label();
+      if let Err(err) = crate::gpui_shell::open_window(app, &label, None, "Treq") {
+        log::error!("failed to open window: {err}");
+      }
+    });
   }
 
   fn add_supporting(&self, main_repo: &str, path: &str) -> Result<String, String> {

@@ -85,6 +85,19 @@ fn the_file_picker_opens_on_its_query(cx: &mut TestAppContext) {
 /// An overlay host that reads nothing.
 struct NoOverlayHost;
 
+impl crate::gpui_shell::screen::ChecksHost for NoOverlayHost {
+  fn run_checks(
+    &self,
+    _: &crate::core::running_checks::ChecksTarget,
+    _: &crate::core::running_checks::CheckRun,
+  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
+    Ok(Vec::new())
+  }
+  fn trust_repo(&self, _: &str) -> Result<(), String> {
+    Ok(())
+  }
+}
+
 impl crate::gpui_shell::overlay::OverlayHost for NoOverlayHost {
   fn checks(&self, _: &str, _: i64) -> crate::gpui_shell::overlay::PaletteChecks {
     Default::default()
@@ -107,16 +120,6 @@ impl crate::gpui_shell::overlay::OverlayHost for NoOverlayHost {
   fn open_url(&self, _: &str) {}
   fn checks_target(&self, _: &str, _: i64) -> Option<crate::core::running_checks::ChecksTarget> {
     None
-  }
-  fn run_checks(
-    &self,
-    _: &crate::core::running_checks::ChecksTarget,
-    _: &crate::core::running_checks::CheckRun,
-  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
-    Ok(Vec::new())
-  }
-  fn trust_repo(&self, _: &str) -> Result<(), String> {
-    Ok(())
   }
   fn notify(&self, _: crate::gpui_shell::native::NativeEvent) {}
   fn terminal(&self, _: crate::core::palette_commands::TerminalCommand) {}

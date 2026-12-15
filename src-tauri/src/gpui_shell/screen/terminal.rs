@@ -380,7 +380,7 @@ pub enum Shortcut {
   /// Cmd+Enter: a fresh agent or shell like the focused one, in its place.
   Duplicate,
   Close,
-  /// Cmd+K, N, Shift+N or P: the app's, which the shell window forwards
+  /// Cmd+K, N, P or (off macOS) Shift+N: the app's, which the shell window forwards
   /// to React (`gpui_shell::shortcuts`), so the terminal leaves it.
   App(char),
 }
@@ -397,7 +397,7 @@ pub fn shortcut(key: &str, ctrl: bool, platform: bool, shift: bool, alt: bool) -
     "enter" if !shift => Shortcut::Duplicate,
     "w" if !shift => Shortcut::Close,
     "k" | "n" | "p" if !shift => Shortcut::App(key.chars().next()?),
-    "n" => Shortcut::App('N'),
+    "n" if !cfg!(target_os = "macos") => Shortcut::App('N'),
     _ => return None,
   })
 }
@@ -497,6 +497,8 @@ pub struct TerminalView {
   /// Wheel movement not yet a whole line.
   scroll_rest: f32,
   selecting: bool,
+  /// Cmd (Ctrl off macOS) is down: links show underlined, ready to open.
+  link_keys: bool,
   /// The cell of the last mouse report, so a move within it sends none.
   reported: Option<(usize, usize)>,
   cursor_on: bool,
@@ -614,6 +616,7 @@ impl TerminalView {
       bounds: Rc::default(),
       scroll_rest: 0.,
       selecting: false,
+      link_keys: false,
       reported: None,
       cursor_on: true,
       blink: None,
@@ -1413,6 +1416,19 @@ impl TerminalView {
   fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
     window.focus(&self.focus, cx);
     (self.on_event)(TermEvent::Focused, cx);
+    if event.button == MouseButton::Left && event.modifiers.secondary() {
+      let link = self
+        .cell_at(event.position)
+        .and_then(|(row, col, _)| self.with_emulator(|e| e.link_at(row, col)).flatten());
+      if let Some(url) = link {
+        // `open_url` blocks, so it runs off the main thread.
+        let host = self.host.clone();
+        cx.background_executor()
+          .spawn(async move { host.open_url(&url) })
+          .detach();
+        return;
+      }
+    }
     if let Some(button) = mouse_button(event.button) {
       if self.report(button, MouseAction::Press, event.position, event.modifiers) {
         return;
@@ -1711,6 +1727,22 @@ impl TerminalView {
         theme::data_color(scheme.foreground),
       )
     });
+    let spans = if self.link_keys {
+      self.with_emulator(|e| e.link_spans()).unwrap_or_default()
+    } else {
+      Vec::new()
+    };
+    let underlines = spans.into_iter().map(|(row, start, end)| {
+      let origin = cell_origin(row, start, (w, h));
+      div()
+        .selector("terminal-link-underline")
+        .absolute()
+        .top(origin.y + px(h - 1.))
+        .left(origin.x)
+        .w(px((end - start) as f32 * w))
+        .h(px(1.))
+        .bg(theme::data_color(scheme.foreground))
+    });
     div()
       .absolute()
       .inset_0()
@@ -1738,6 +1770,7 @@ impl TerminalView {
         .size_full(),
       )
       .children(cursor)
+      .children(underlines)
   }
 
   fn scrollbar(&self, p: &Palette) -> Option<Div> {
@@ -1992,6 +2025,12 @@ impl Render for TerminalView {
       ))
       .cursor_text()
       .on_key_down(cx.listener(Self::on_key))
+      .on_modifiers_changed(cx.listener(|view, e: &gpui::ModifiersChangedEvent, _, cx| {
+        if view.link_keys != e.modifiers.secondary() {
+          view.link_keys = e.modifiers.secondary();
+          cx.notify();
+        }
+      }))
       .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
       // A click elsewhere blurs the terminal, as with xterm's textarea, and drops its selection.
       .on_mouse_down_out(cx.listener(|view, _, window, cx| {
@@ -3123,7 +3162,20 @@ impl TerminalPane {
     };
     match &column.kind {
       Kind::Agent { agent, .. } => {
-        let value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        let mut value = serde_json::json!({ "dir": self.column_key(column), "agent": agent });
+        if let Start::Agent { start, .. } = &column.view.read(cx).start {
+          // Its profile and mode, else the permission mode it was asked for.
+          match (&start.profile, &start.mode) {
+            (Some(profile), Some(mode)) => {
+              value["profile"] = format!("{}/{}", profile.name, mode.name).into()
+            }
+            (Some(profile), None) => value["profile"] = profile.name.clone().into(),
+            (None, _) => {}
+          }
+          if let (None, Some(mode)) = (&start.mode, &start.permission_mode) {
+            value["mode"] = mode.clone().into();
+          }
+        }
         self.send("terminal.newAgent", value, cx);
       }
       Kind::Shell { .. } | Kind::Remote { .. } => self.add_shell(None, window, cx),
@@ -4329,23 +4381,10 @@ impl TerminalPane {
             d.debug_selector(|| "terminal-column-active".into())
           }),
       )
-      // The focused terminal gets a top accent over the header, which keeps its own colours.
-      .when(active, |d| {
-        d.child(
-          div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(zpx(2.))
-            .bg(p.primary),
-        )
-      })
       .child({
         let (on_asset, on_files) = (view.clone(), view.clone());
         let bg = theme::data_color(terminal_emu::scheme(self.dark).background);
-        // Dimmed per layer, not here: GPUI fades each primitive on its own, so
-        // the thumbnails would turn see-through over the terminal's text.
+        // Dimmed per layer, not here: a whole-element fade would make the thumbnails see-through.
         div()
           .selector(state)
           .relative()
@@ -5255,7 +5294,7 @@ mod tests {
     );
     assert_eq!(
       shortcut("n", true, false, true, false),
-      Some(Shortcut::App('N'))
+      (!cfg!(target_os = "macos")).then_some(Shortcut::App('N'))
     );
     assert_eq!(
       shortcut("enter", false, true, false, false),

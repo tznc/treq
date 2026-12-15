@@ -535,6 +535,7 @@ impl WindowController {
         repo_path,
         workspace_id,
         agent,
+        profile,
         prompt,
         mode,
         name,
@@ -548,7 +549,7 @@ impl WindowController {
           agent,
           session_name: name,
           link: None,
-          profile: None,
+          profile,
           review: false,
         };
         self.background(
@@ -568,6 +569,7 @@ impl WindowController {
       }
       Effect::OpenRepoAt(path) => self.open_folder_at(path, false, cx),
       Effect::OpenInNewWindow(path) => self.open_folder_at(path, true, cx),
+      Effect::NewWindow => self.host.open_blank_window(),
       Effect::InitRepo { path, new_window } => self.background(
         move |host| {
           host.init_repo(&path)?;

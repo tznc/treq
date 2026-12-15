@@ -34,8 +34,8 @@ use crate::{
 pub enum Shortcut {
   /// Cmd+N.
   NewWorkspace,
-  /// Cmd+Shift+N.
-  Stack,
+  /// Ctrl+Shift+N off macOS, where File > New Window can't reach the window.
+  NewWindow,
   /// Cmd+K.
   Palette,
   /// Cmd+I.
@@ -91,7 +91,7 @@ impl Model {
     let free = !self.dialogs.any_open();
     match shortcut {
       Shortcut::NewWorkspace if repo && free => self.new_workspaces(None),
-      Shortcut::Stack if repo && free => return self.stack(data),
+      Shortcut::NewWindow => return vec![Effect::NewWindow],
       Shortcut::Palette if free => self.dialogs.palette = true,
       Shortcut::AgentPrompt if repo && free => self.open_agent_prompt(),
       Shortcut::FilePicker if repo && free => self.open_file_picker(String::new()),
@@ -610,6 +610,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: None,
           name: Some("Customize skill".into()),
@@ -622,6 +623,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("plan".into()),
           name: Some("Tune review prompt".into()),
@@ -634,6 +636,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: value["agent"].as_str().map(str::to_string),
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("acceptEdits".into()),
           name: Some("AI Review".into()),
@@ -761,8 +764,9 @@ impl Model {
         }
       }
       "terminal.newAgent" => {
-        // A path, or `{dir, agent}` for an agent like the focused one.
-        let agent = value["agent"].as_str().map(str::to_string);
+        // A path, or `{dir, agent, profile, mode}` for an agent like the focused one.
+        let text = |key: &str| value[key].as_str().map(str::to_string);
+        let (agent, profile, mode) = (text("agent"), text("profile"), text("mode"));
         let Some(dir) = value
           .as_str()
           .or(value["dir"].as_str())
@@ -790,15 +794,22 @@ impl Model {
             repo_path: workspace.repo_path.clone(),
             workspace_id: Some(workspace.id),
             agent,
+            profile,
             prompt: None,
-            mode: None,
+            mode,
             name: None,
             select: true,
           }),
           workspace => {
             let mut start = self.start_agent(workspace.map(|w| w.id), data);
-            if let Effect::StartAgent { agent: kind, .. } = &mut start {
-              *kind = agent;
+            if let Effect::StartAgent {
+              agent: a,
+              profile: p,
+              mode: m,
+              ..
+            } = &mut start
+            {
+              (*a, *p, *m) = (agent, profile, mode);
             }
             with(start)
           }
@@ -1924,11 +1935,6 @@ mod tests {
     let (mut model, data) = (model(), data());
     model.shortcut(Shortcut::NewWorkspace, &data);
     assert_eq!(model.dialogs.open_workspaces, Some(None));
-    // Stacking opens the same dialog.
-    model.dialogs.open_workspaces = None;
-    model.shortcut(Shortcut::Stack, &data);
-    assert!(model.dialogs.open_workspaces.is_some());
-    assert!(model.dialogs.workspace_dialog.is_none());
     model.dialogs.open_workspaces = None;
     model.shortcut(Shortcut::ToggleShortcuts, &data);
     assert!(model.dialogs.shortcuts);
@@ -1948,16 +1954,24 @@ mod tests {
   }
 
   #[test]
+  fn new_window_opens_a_start_screen_window() {
+    let (mut model, data) = (model(), data());
+    assert_eq!(
+      model.shortcut(Shortcut::NewWindow, &data),
+      [Effect::NewWindow]
+    );
+  }
+
+  #[test]
   fn shortcuts_do_not_open_a_dialog_over_another() {
     let (mut model, data) = (model(), data());
     model.selected = Some(2);
-    model.shortcut(Shortcut::Stack, &data);
+    model.stack(&data);
     let stack = model.dialogs.open_workspaces.clone();
     assert!(stack.is_some());
     for shortcut in [
       Shortcut::AgentPrompt,
       Shortcut::NewWorkspace,
-      Shortcut::Stack,
       Shortcut::Palette,
       Shortcut::FilePicker,
       Shortcut::ToggleShortcuts,
