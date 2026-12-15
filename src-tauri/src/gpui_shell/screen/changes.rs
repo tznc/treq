@@ -213,8 +213,11 @@ pub struct ChangesView {
   pub(super) hide_generated: bool,
   /// The `moveAwareDiff` preview, read with each snapshot.
   pub(super) move_aware: bool,
-  /// The file whose "Split into N files" list is open.
-  pub(super) split_open: Option<String>,
+  /// The file whose "Split into N files" (or "Merged into", "Moved to")
+  /// list is open.
+  pub(super) fate_open: Option<String>,
+  /// Deleted files whose lines all moved, opened to show those lines.
+  pub(super) opened_moved_files: HashSet<String>,
   /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
   /// first line).
   pub(super) opened_moves: HashSet<(String, usize, usize)>,
@@ -339,7 +342,8 @@ impl ChangesView {
       loaded_generated: HashSet::new(),
       hide_generated: false,
       move_aware: false,
-      split_open: None,
+      fate_open: None,
+      opened_moved_files: HashSet::new(),
       opened_moves: HashSet::new(),
       history: None,
       changeset_expanded: false,
@@ -1465,7 +1469,13 @@ impl ChangesView {
   // Diff.
 
   fn toggle_file(&mut self, path: &str, cx: &mut Context<Self>) {
-    if !self.collapsed_files.remove(path) {
+    if self.moved_away(path) {
+      // Shut until opened: its header says where the lines went.
+      if !self.opened_moved_files.remove(path) {
+        self.opened_moved_files.insert(path.to_string());
+      }
+      self.layout_gen += 1;
+    } else if !self.collapsed_files.remove(path) {
       self.collapsed_files.insert(path.to_string());
     }
     cx.notify();
@@ -3285,21 +3295,8 @@ impl ChangesView {
     let card = &self.diff.cards[c];
     let (path, kind) = (card.path.clone(), card.body);
     let header = self.card_header(c, p, cx);
-    let notes = self.move_notes(c, p, cx);
-    let split = self
-      .diff
-      .moves
-      .as_ref()
-      .and_then(|m| m.split_into(&path))
-      .is_some_and(|into| into.len() > 1);
-    // A deleted file whose lines went elsewhere says where instead of "File deleted".
-    let kind = match kind {
-      Body::Deleted if notes.is_some() || split => Body::Hunks,
-      kind => kind,
-    };
     let card = div()
       .child(div().when(pinned, |this| this.invisible()).child(header))
-      .children(notes)
       .children(self.file_comments(&path, p, cx));
     let muted = p.muted_foreground;
     let placeholder = |el: ObservedElement<gpui::Stateful<Div>>| div().map(ui::mono).child(el);
@@ -3513,9 +3510,12 @@ impl ChangesView {
       div().size_3().flex_none().into_any_element()
     } else {
       div()
-        .id(SharedString::from(format!("collapse-{path}")))
+        .selector(SharedString::from(format!("collapse-{path}")))
         .role(gpui::Role::Button)
-        .aria_label(if shut { "Expand file" } else { "Collapse file" })
+        .aria_label(format!(
+          "{} {path}",
+          if shut { "Expand" } else { "Collapse" }
+        ))
         .cursor_pointer()
         .child(ui::icon(
           if shut {
@@ -3530,6 +3530,7 @@ impl ChangesView {
           cx.stop_propagation();
           view.toggle_file(&file, cx);
         }))
+        .test_support()
         .into_any_element()
     };
     // A rename keeps its new path whole; the old one gives way, cut from its start.

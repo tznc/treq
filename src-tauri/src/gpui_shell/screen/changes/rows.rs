@@ -347,9 +347,21 @@ impl ChangesView {
       };
       let conflicted_file = conflicted.contains(&path);
       let bare = is_bare(&input, conflicted_file);
+      // A deleted file whose lines all moved is shut until opened to them.
+      let moved_away = status == "D" && self.moved_away(&path);
+      let opened = self.opened_moved_files.contains(&path);
       // A bare header has nothing below it unless file comments follow.
-      let shut = is_collapsed(&input) || (bare && !input.comment_activity);
-      let kind = if bare { Body::Bare } else { body(&input) };
+      let shut = if moved_away {
+        !opened
+      } else {
+        is_collapsed(&input) || (bare && !input.comment_activity)
+      };
+      let kind = match (moved_away, opened) {
+        (true, false) => Body::Collapsed,
+        (true, true) => Body::Hunks,
+        _ if bare => Body::Bare,
+        _ => body(&input),
+      };
       let note = bare
         .then(|| bare_note(&status, mode_change.as_ref()))
         .flatten();
@@ -452,7 +464,8 @@ impl ChangesView {
           }
           continue;
         }
-        if let Some(gone) = self.departed(path, h, l) {
+        // An opened moved-away file shows its lines, not where they went.
+        if let Some(gone) = self.departed(path, h, l).filter(|_| card.status != "D") {
           // The run's later lines are drawn by its first.
           let same_run = l > 0 && self.departed(path, h, l - 1).is_some_and(|d| d == gone);
           if !same_run {

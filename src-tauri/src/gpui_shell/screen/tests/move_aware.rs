@@ -175,11 +175,9 @@ fn merges_host() -> FakeHost {
 #[gpui::test]
 fn says_where_a_merged_file_went(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
-  assert!(shows(
-    &mut h,
-    gpui::Role::Button,
-    "5 lines merged into filters.rs lines 21 to 25"
-  ));
+  click(&mut h, gpui::Role::Button, "Merged into filters.rs", false);
+  assert!(shows(&mut h, gpui::Role::Dialog, "Merged into filters.rs"));
+  assert!(shows(&mut h, gpui::Role::Button, "Go to filters.rs"));
   assert!(shows(
     &mut h,
     gpui::Role::Button,
@@ -247,6 +245,46 @@ fn collapses_a_block_that_moved_unchanged_into_one_row(cx: &mut TestAppContext) 
   assert!(!shows(&mut h, gpui::Role::Button, line));
   click(&mut h, gpui::Role::Button, row, false);
   assert!(shows(&mut h, gpui::Role::Button, line));
+}
+
+#[gpui::test]
+fn a_file_whose_lines_all_moved_is_its_header_alone(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  // Its header says where the lines went: no row below it, no "File deleted".
+  assert!(shows(&mut h, gpui::Role::Button, "Merged into filters.rs"));
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "5 lines merged into filters.rs lines 21 to 25"
+  ));
+  assert!(h.cx.debug_bounds("whole-file-labels.rs").is_none());
+  assert!(h.cx.debug_bounds("deleted-file-placeholder").is_none());
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 1 of labels.rs"
+  ));
+}
+
+#[gpui::test]
+fn a_file_whose_lines_all_moved_opens_to_its_lines(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  let screen = h.rendered();
+  let chevron = screen.get_by_role(by::role(gpui::Role::Button).name("Expand labels.rs"));
+  screen.user().click(&chevron);
+  h.cx.run_until_parked();
+  // Its lines, as they were, not a row saying where they went.
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 1 of labels.rs"
+  ));
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "5 lines merged into filters.rs lines 21 to 25"
+  ));
 }
 
 #[gpui::test]
