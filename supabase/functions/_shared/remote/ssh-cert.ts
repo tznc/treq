@@ -32,16 +32,10 @@ const CERT_TYPE_ED25519 = "ssh-ed25519-cert-v01@openssh.com";
 const CA_KEY_TYPE_ED25519 = "ssh-ed25519";
 const SSH_CERT_TYPE_USER = 1;
 
-// Extensions granted to every issued certificate: the standard interactive
-// permissions OpenSSH clients expect for a login/shell/exec session. No
-// critical options are set.
-const DEFAULT_EXTENSIONS = [
-  "permit-X11-forwarding",
-  "permit-agent-forwarding",
-  "permit-port-forwarding",
-  "permit-pty",
-  "permit-user-rc",
-];
+// Extensions granted to every issued certificate: a pty for terminals.
+// treq's client runs shells and commands only, so no agent, X11 or port
+// forwarding and no ~/.ssh/rc. No critical options are set.
+const DEFAULT_EXTENSIONS = ["permit-pty"];
 
 export interface CaKeyMaterial {
   /// Raw 32-byte ed25519 seed. Held only in memory for the duration of one
@@ -172,7 +166,7 @@ export async function issueEd25519UserCertificate(params: IssueCertificateParams
     .writeUint64(params.serial)
     .writeUint32(SSH_CERT_TYPE_USER)
     .writeString(params.keyId)
-    .writeNameList(params.principals)
+    .writeStringList(params.principals)
     .writeUint64(BigInt(Math.floor(params.validAfter.getTime() / 1000)))
     .writeUint64(BigInt(Math.floor(params.validBefore.getTime() / 1000)))
     .writeString("") // critical options: none
@@ -223,8 +217,9 @@ export function decodeCertificateForTests(certificateLine: string): {
   const serial = bytesToBigUint64(serialBytes);
   reader.readUint32(); // type
   reader.readString(); // key id
-  const principalsRaw = new TextDecoder().decode(reader.readString());
-  const principals = principalsRaw.length > 0 ? principalsRaw.split("\0") : [];
+  const packed = new SshReader(reader.readString());
+  const principals: string[] = [];
+  while (packed.remaining > 0) principals.push(packed.readUtf8String());
   const validAfter = bytesToBigUint64(reader.readBytes(8));
   const validBefore = bytesToBigUint64(reader.readBytes(8));
   return { serial, principals, validAfter, validBefore };
