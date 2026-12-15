@@ -365,6 +365,19 @@ pub fn jj_get_log(
       .as_ref()
       .map(|(commit_id, tree)| (commit_id, tree)),
   );
+  let wc_commit = get_workspace_wc_commit(&loaded)?;
+  let marked = super::marker_conflicts::marker_conflicted_commits(
+    &loaded.repo,
+    &commits,
+    wc_commit.as_ref().map(|wc| {
+      let tree = wc_tree_override
+        .as_ref()
+        .filter(|(id, _)| id == wc.id())
+        .map(|(_, tree)| tree.clone());
+      (wc, tree.unwrap_or_else(|| wc.tree()))
+    }),
+    &is_immutable,
+  );
   let mut commits = build_log_commits(
     &cache_repo_path,
     &loaded.repo,
@@ -378,6 +391,9 @@ pub fn jj_get_log(
   for commit in &mut commits {
     if resolved_later.contains(&commit.commit_id) {
       commit.has_conflicts = false;
+    }
+    if marked.contains(&commit.commit_id) {
+      commit.has_conflicts = true;
     }
   }
   let tentative_working_copy =

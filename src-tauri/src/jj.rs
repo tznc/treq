@@ -5094,6 +5094,7 @@ pub use remote::*;
 mod push_markers;
 pub use push_markers::*;
 mod log;
+mod marker_conflicts;
 pub use log::*;
 mod commit_diff;
 pub use commit_diff::*;
