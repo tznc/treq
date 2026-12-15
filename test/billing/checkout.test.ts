@@ -308,18 +308,21 @@ describe("createCheckout", () => {
       emails: ["dev@example.com", "qa@example.com"],
       couponId: "coupon_free",
     };
-    const cases: [string, string | undefined][] = [
-      ["dev@example.com", "coupon_free"],
-      ["qa@example.com", "coupon_free"],
-      ["Dev@example.com", undefined],
-      ["dev@example.com.evil", undefined],
+    const confirmed = "2026-01-01T00:00:00Z";
+    const cases: [string, string | null, string | undefined][] = [
+      ["dev@example.com", confirmed, "coupon_free"],
+      ["qa@example.com", confirmed, "coupon_free"],
+      ["Dev@example.com", confirmed, undefined],
+      ["dev@example.com.evil", confirmed, undefined],
+      // Anyone could sign up with an unclaimed test address.
+      ["dev@example.com", null, undefined],
     ];
-    for (const [email, expected] of cases) {
+    for (const [email, emailConfirmedAt, expected] of cases) {
       const { stripe, calls } = fakeStripe(STRIPE_OK);
       const result = await createCheckout(
         { plan: "pro" },
         {
-          user: { id: USER_ID, email },
+          user: { id: USER_ID, email, email_confirmed_at: emailConfirmedAt },
           store: fakeStore({ getCustomer: vi.fn(async () => existing) }),
           stripe,
           webUrl: WEB_URL,

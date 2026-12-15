@@ -28,7 +28,8 @@ import {
 import { teamQuantity } from "../_shared/billing/team-seats.ts";
 
 export type CheckoutDeps = {
-  user: { id: string; email?: string | null };
+  /** From auth.getUser(); email_confirmed_at is null until the email is verified. */
+  user: { id: string; email?: string | null; email_confirmed_at?: string | null };
   /** The user's billing rows. */
   store: BillingStore;
   /** Needed for Team checkout. */
@@ -38,16 +39,19 @@ export type CheckoutDeps = {
   /** Lookup key of the metered usage price Pro carries. */
   usagePriceLookupKey?: string | undefined;
   /**
-   * Internal test accounts: when the signed-in user's email equals one of
-   * `emails` exactly, checkout applies `couponId` (a 100%-off coupon) so plans can be
-   * tested in production without charges.
+   * Internal test accounts: when the signed-in user's verified email equals
+   * one of `emails` exactly, checkout applies `couponId` (a 100%-off coupon)
+   * so plans can be tested in production without charges. An unverified
+   * email does not count: anyone could sign up with an unclaimed address.
    */
   testCoupon?: { emails: string[]; couponId: string };
 };
 
 function testCouponFor(deps: CheckoutDeps): string | undefined {
   const t = deps.testCoupon;
-  if (!t?.couponId || !deps.user.email) return undefined;
+  if (!t?.couponId || !deps.user.email || !deps.user.email_confirmed_at) {
+    return undefined;
+  }
   return t.emails.includes(deps.user.email) ? t.couponId : undefined;
 }
 
