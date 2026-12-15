@@ -19,6 +19,7 @@ fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
     target: None,
     archiving: false,
     exiting: false,
+    archived: false,
     path: format!("/wt/{title}"),
   }
 }
@@ -71,6 +72,17 @@ fn open_pr_first_keeps_stacks_together_by_root() {
     sorted.iter().map(|r| r.depth).collect::<Vec<_>>(),
     [0, 1, 2, 0, 1, 0]
   );
+}
+
+#[test]
+fn open_pr_first_ranks_a_merged_root_by_the_stack_it_still_carries() {
+  let rows = vec![
+    pr_row(1, 0, Some(PrState::Open)),
+    pr_row(2, 0, Some(PrState::Merged)),
+    pr_row(3, 1, Some(PrState::Open)),
+    pr_row(4, 0, None),
+  ];
+  assert_eq!(ids(&open_pr_first(rows)), [1, 2, 3, 4]);
 }
 
 fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
