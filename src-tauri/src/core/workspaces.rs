@@ -2706,6 +2706,72 @@ mod tests {
     assert_eq!(super::parse_included_copy_files(None), None);
   }
 
+  /// `temp/a/repo`, `temp/b/ws` and the secret `temp/a/secret.txt`.
+  fn copy_layout(temp: &TempDir) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let repo = temp.path().join("a/repo");
+    let workspace = temp.path().join("b/ws");
+    let secret = temp.path().join("a/secret.txt");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(&secret, "key\n").unwrap();
+    fs::write(repo.join(".env"), "A=1\n").unwrap();
+    (repo, workspace, secret)
+  }
+
+  #[test]
+  fn copy_included_files_skips_patterns_outside_the_repo() {
+    let temp = TempDir::new().unwrap();
+    let (repo, workspace, secret) = copy_layout(&temp);
+    let patterns = [
+      "../secret.txt".to_string(),
+      secret.to_string_lossy().into_owned(),
+      ".env".to_string(),
+    ];
+
+    super::copy_included_files(
+      repo.to_str().unwrap(),
+      workspace.to_str().unwrap(),
+      &patterns,
+    )
+    .unwrap();
+
+    assert_eq!(fs::read_to_string(workspace.join(".env")).unwrap(), "A=1\n");
+    assert!(!temp.path().join("b/secret.txt").exists());
+    assert_eq!(fs::read_to_string(&secret).unwrap(), "key\n");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_does_not_follow_links_out_of_the_repo() {
+    let temp = TempDir::new().unwrap();
+    let (repo, workspace, secret) = copy_layout(&temp);
+    std::os::unix::fs::symlink(&secret, repo.join("key")).unwrap();
+    fs::create_dir_all(repo.join("cfg")).unwrap();
+    fs::write(repo.join("cfg/app.toml"), "x = 1\n").unwrap();
+    std::os::unix::fs::symlink(&secret, repo.join("cfg/key")).unwrap();
+    let elsewhere = temp.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(repo.join("out")).unwrap();
+    fs::write(repo.join("out/x"), "x\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, workspace.join("out")).unwrap();
+    let patterns = ["key", "cfg", "out/x"].map(String::from);
+
+    super::copy_included_files(
+      repo.to_str().unwrap(),
+      workspace.to_str().unwrap(),
+      &patterns,
+    )
+    .unwrap();
+
+    assert!(!workspace.join("key").exists());
+    assert_eq!(
+      fs::read_to_string(workspace.join("cfg/app.toml")).unwrap(),
+      "x = 1\n"
+    );
+    assert!(!workspace.join("cfg/key").exists());
+    assert!(!elsewhere.join("x").exists());
+  }
+
   #[test]
   fn create_workspace_reuses_branch_name_after_archive() {
     let temp = TempDir::new().expect("tempdir");
@@ -5011,7 +5077,9 @@ fn workspace_pull_has_conflicts(workspace_path: &str, _branch_name: &str) -> boo
 
 /// Copies files/directories listed in `patterns` from `repo_path` into `workspace_dir`.
 /// Each pattern is an exact file or directory name relative to the repo root.
-/// Missing patterns are silently skipped.
+/// Missing patterns are silently skipped. Repo config can set the patterns, so
+/// one that is absolute, has a `..` part, or goes through a link to outside the
+/// repo or the workspace is skipped too.
 pub fn copy_included_files(
   repo_path: &str,
   workspace_dir: &str,
@@ -5019,10 +5087,21 @@ pub fn copy_included_files(
 ) -> Result<(), String> {
   let repo = Path::new(repo_path);
   let workspace = Path::new(workspace_dir);
+  let repo_root = repo
+    .canonicalize()
+    .map_err(|e| format!("Failed to resolve {repo_path}: {e}"))?;
 
   for pattern in patterns {
     let source = repo.join(pattern);
     if !source.exists() {
+      continue;
+    }
+    let relative = Path::new(pattern);
+    let plain = relative
+      .components()
+      .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if !plain || !resolves_inside(&source, &repo_root) || !no_links_below(workspace, relative) {
+      log::warn!("Not copying '{pattern}': it leads outside the repository or the workspace");
       continue;
     }
     let dest = workspace.join(pattern);
@@ -5034,10 +5113,30 @@ pub fn copy_included_files(
       std::fs::copy(&source, &dest)
         .map_err(|e| format!("Failed to copy file {:?}: {}", source, e))?;
     } else if source.is_dir() {
-      copy_dir_recursive(&source, &dest)?;
+      copy_dir_recursive(&source, &dest, &repo_root)?;
     }
   }
   Ok(())
+}
+
+fn resolves_inside(path: &Path, root: &Path) -> bool {
+  path.canonicalize().is_ok_and(|path| path.starts_with(root))
+}
+
+fn is_link(path: &Path) -> bool {
+  path
+    .symlink_metadata()
+    .is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// Whether `root.join(relative)` reaches no link on the way, so writing there
+/// stays inside `root`.
+fn no_links_below(root: &Path, relative: &Path) -> bool {
+  let mut path = root.to_path_buf();
+  relative.components().all(|part| {
+    path.push(part);
+    !is_link(&path)
+  })
 }
 
 /// Creates symlinks in `workspace_dir` pointing at paths in `repo_path`.
@@ -5493,7 +5592,9 @@ fn resolve_workspace_diff_base_revision_from_last_rebased(
     .unwrap_or_else(|| target_branch.to_string())
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+/// Copies `src` into `dst`, skipping links that resolve outside `root` and
+/// links already at the destination.
+fn copy_dir_recursive(src: &Path, dst: &Path, root: &Path) -> Result<(), String> {
   std::fs::create_dir_all(dst)
     .map_err(|e| format!("Failed to create directory {:?}: {}", dst, e))?;
   for entry in
@@ -5502,8 +5603,11 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
     let src_path = entry.path();
     let dst_path = dst.join(entry.file_name());
+    if !resolves_inside(&src_path, root) || is_link(&dst_path) {
+      continue;
+    }
     if src_path.is_dir() {
-      copy_dir_recursive(&src_path, &dst_path)?;
+      copy_dir_recursive(&src_path, &dst_path, root)?;
     } else {
       std::fs::copy(&src_path, &dst_path)
         .map_err(|e| format!("Failed to copy file {:?}: {}", src_path, e))?;
