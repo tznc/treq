@@ -10,6 +10,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import {
   applyInstallationFacts,
   type GitHubWebhookPayload,
+  recordDelivery,
 } from "./webhook-handlers.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
@@ -97,9 +98,9 @@ Deno.serve(async (req) => {
   const payloadHash = await sha256Hex(body);
 
   // Durable ingestion + delivery dedupe.
-  const { error: insertError } = await supabase
-    .from("github_webhook_receipts")
-    .insert({
+  let decision: Awaited<ReturnType<typeof recordDelivery>>;
+  try {
+    decision = await recordDelivery(supabase, {
       delivery_id: deliveryId,
       event_name: event,
       action: (payload.action as string) ?? null,
@@ -107,39 +108,29 @@ Deno.serve(async (req) => {
       repository_id: payload.repository?.id ?? null,
       payload_hash: payloadHash,
     });
-
-  if (insertError) {
-    if (insertError.code !== "23505") {
-      console.error("[github-webhook] receipt insert failed:", insertError.message);
-      return new Response("Ingestion failed", { status: 500 });
-    }
-    const { data: existing } = await supabase
-      .from("github_webhook_receipts")
-      .select("payload_hash, accepted_at")
-      .eq("delivery_id", deliveryId)
-      .maybeSingle();
-    if (existing && existing.payload_hash !== payloadHash) {
-      // Same delivery ID with different content: someone is replaying the
-      // endpoint with forged bodies.
-      console.error(
-        JSON.stringify({
-          level: "security",
-          message: "delivery id reused with different payload hash",
-          github_delivery_id: deliveryId,
-          event,
-        }),
-      );
-      return new Response("Conflict", { status: 409 });
-    }
-    if (existing?.accepted_at) {
-      // Exact redelivery of an already-ingested event.
-      return new Response(JSON.stringify({ ok: true, duplicate: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    // The receipt exists but a previous attempt failed before acceptance —
-    // fall through and reprocess this delivery.
+  } catch (err) {
+    console.error("[github-webhook] receipt failed:", errorMessage(err));
+    return new Response("Ingestion failed", { status: 500 });
+  }
+  if (decision === "conflict") {
+    // Same delivery ID with different content: someone is replaying the
+    // endpoint with forged bodies.
+    console.error(
+      JSON.stringify({
+        level: "security",
+        message: "delivery id reused with different payload hash",
+        github_delivery_id: deliveryId,
+        event,
+      }),
+    );
+    return new Response("Conflict", { status: 409 });
+  }
+  if (decision === "duplicate") {
+    // Exact redelivery of an already-ingested event.
+    return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
   try {
