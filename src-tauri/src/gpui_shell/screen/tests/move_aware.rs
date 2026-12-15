@@ -419,6 +419,40 @@ fn picking_a_line_opens_its_history(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_comparison_arrow_moves_between_earlier_steps(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let mut host = moves_host(true);
+  host.line_history = Some(history_fixture());
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  open_moved_block(&mut h);
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "Line 3 of filters.rs, moved from github.rs line 10",
+    false,
+  );
+  let previous = "Compare with #1 Move matches() into filters";
+  let base = "Compare with the code before the stack";
+  // The arrow runs from the step before to the one shown.
+  assert!(shows(&mut h, gpui::Role::Slider, previous));
+  // Only earlier steps can be compared with.
+  assert!(!shows(
+    &mut h,
+    gpui::Role::Button,
+    "Compare with #2 Working copy"
+  ));
+  click(&mut h, gpui::Role::Button, base, false);
+  assert!(shows(&mut h, gpui::Role::Slider, base));
+  // Its tail drags back along the steps.
+  let screen = h.rendered();
+  let tail = screen.get_by_role(by::role(gpui::Role::Slider).name(base));
+  let to = screen.get_by_role(by::role(gpui::Role::Button).name(previous));
+  screen.user().drag_and_drop(&tail, &to);
+  h.cx.run_until_parked();
+  assert!(shows(&mut h, gpui::Role::Slider, previous));
+}
+
+#[gpui::test]
 fn the_moved_to_link_picks_the_destination_lines(cx: &mut TestAppContext) {
   let mut host = moves_host(true);
   host.line_history = Some(history_fixture());
