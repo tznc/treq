@@ -50,12 +50,21 @@ claude
 
 Give each session one task, the files it may change, and the tests it must run. Do not point two sessions at the same directory.
 
-When a session finishes:
+When a session finishes, check what it changed and what it committed before you push:
 
 ```bash
 cd ../repo-payments-retry
 git status
-git diff
+git diff            # unstaged edits
+git diff --cached   # staged edits
+git log --oneline origin/main..HEAD   # commits the agent already made
+```
+
+`git push` sends commits only. Edits that are still unstaged or staged stay on your machine. Stage and commit the changes you want in the PR. If the agent already committed them, review those commits with `git show <commit>` before you push:
+
+```bash
+git add src/payments/
+git commit -m "Retry failed payment captures"
 git push -u origin agent/payments-retry
 ```
 
@@ -110,3 +119,4 @@ git branch -d agent/payments-retry agent/search-filters
 - [Run Claude Code on a Remote Machine over SSH](./claude-code-remote-ssh.md)
 - [How to Use Claude Code Hooks](/learn/how-to/claude-code-hooks)
 - [How to Add a Claude Code MCP Server](/learn/how-to/claude-code-mcp)
+- [Claude Code Guide](/learn/claude-code)

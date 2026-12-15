@@ -40,6 +40,8 @@ struct FakeHost {
   gone: Vec<&'static str>,
   /// Saving repository settings fails, as a full disk would.
   fail_repo_settings: bool,
+  /// Applying a review suggestion fails, as a moved line would.
+  fail_apply: bool,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
   /// What the folder picker returns, and why starting a dev container fails.
@@ -75,6 +77,12 @@ struct FakeHost {
   branch_prs: HashMap<String, Option<crate::github::PrInfo>>,
   /// The native GitHub stack the pull request is in.
   gh_stack: Option<crate::github_stack::GhStack>,
+  /// The `gh stack` extension is not installed.
+  stack_cli_missing: bool,
+  /// Why changing a GitHub stack fails, when it does.
+  stack_change_error: Option<String>,
+  /// Why reordering a stack fails, when it does.
+  reorder_error: Option<String>,
   /// What the merge preview reads, and whether merging fails.
   merge: merge::Preview,
   merge_error: Option<String>,
@@ -589,6 +597,9 @@ impl settings_data::SettingsHost for FakeHost {
     if let Some(title) = json["title"].as_str() {
       line += &format!(" {title}");
     }
+    if let (Some(done), Some(total)) = (json["done"].as_u64(), json["total"].as_u64()) {
+      line += &format!(" {done}/{total}");
+    }
     self.record(line);
   }
 }
@@ -838,6 +849,25 @@ impl code_data::CodeHost for FakeHost {
     self.gh_stack.clone()
   }
 
+  fn stack_cli_installed(&self) -> bool {
+    !self.stack_cli_missing
+  }
+
+  fn change_github_stack(&self, _: &str, change: code_data::StackChange) -> Result<(), String> {
+    self.record(format!("change github stack {change:?}"));
+    self.stack_change_error.clone().map_or(Ok(()), Err)
+  }
+
+  fn reorder_workspace(
+    &self,
+    _: &str,
+    workspace_id: i64,
+    how: crate::core::stack_order::Reorder,
+  ) -> Result<(), String> {
+    self.record(format!("reorder workspace {workspace_id} {how:?}"));
+    self.reorder_error.clone().map_or(Ok(()), Err)
+  }
+
   fn set_submodule_synced(&self, _: &str, path: &str, enabled: bool) -> Result<(), String> {
     self.record(format!("sync submodule {path} {enabled}"));
     Ok(())
@@ -894,6 +924,10 @@ impl code_data::CodeHost for FakeHost {
   fn push_to_pr(&self, _: &str, workspace_id: i64) -> Result<(), String> {
     self.record(format!("push to PR {workspace_id}"));
     Ok(())
+  }
+
+  fn refresh_pr(&self, _: &str, workspace_id: i64) {
+    self.record(format!("refresh PR {workspace_id}"));
   }
 
   fn search_files(
@@ -999,6 +1033,11 @@ impl changes_data::ChangesHost for FakeHost {
     self.working().ok_or_else(|| "no changes".into())
   }
 
+  fn home_diff(&self, _: &str) -> Option<Result<crate::jj::JjRevisionDiff, String>> {
+    self.record("read home diff".to_string());
+    Some(self.working().ok_or_else(|| "no changes".into()))
+  }
+
   fn file_hunks(
     &self,
     _: &str,
@@ -1071,11 +1110,6 @@ impl changes_data::ChangesHost for FakeHost {
     Ok("c2".into())
   }
 
-  fn push_remote(&self, _: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    self.record(format!("push {workspace_id:?}"));
-    Ok(String::new())
-  }
-
   fn stash_all(
     &self,
     _: &str,
@@ -1112,7 +1146,7 @@ impl changes_data::ChangesHost for FakeHost {
   }
 
   fn github_remote(&self, _: &str) -> bool {
-    false
+    self.loaded.remote.is_some()
   }
 
   fn editor_apps(&self) -> changes_data::EditorApps {
@@ -1234,6 +1268,9 @@ impl changes_data::ChangesHost for FakeHost {
     original: &[String],
     suggested: &str,
   ) -> Result<(), String> {
+    if self.fail_apply {
+      return Err("lines moved".into());
+    }
     self.record(format!(
       "apply suggestion {workspace_path} {path} {start}..{end} {original:?} -> {suggested:?}"
     ));
@@ -1802,6 +1839,10 @@ impl modal::ModalsHost for FakeHost {
     self.record(format!("export stash {id}"));
     Ok(format!("patch of stash {id}"))
   }
+
+  fn write_pasted_image(&self, _: &str, bytes: &[u8]) -> Result<String, String> {
+    terminal_data::TerminalHost::write_pasted_image(self, bytes)
+  }
 }
 
 impl checklist::ToolsHost for FakeHost {
@@ -2254,6 +2295,7 @@ fn open_pr() -> workspace_data::PrCache {
       merge_state_status: None,
       is_draft: false,
       body: String::new(),
+      review_decision: None,
     })),
     ci: Some(crate::github::PrCiStatus {
       state: "success".into(),
@@ -2614,6 +2656,8 @@ fn gh_thread(id: &str, line: i64, resolved: bool) -> crate::github::GhReviewThre
     path: "a.rs".into(),
     line: Some(line),
     start_line: None,
+    original_line: None,
+    original_start_line: None,
     diff_side: "RIGHT".into(),
     comments: vec![crate::github::GhReviewComment {
       author_id: None,
@@ -3189,6 +3233,7 @@ fn agent_comment(suggested: Option<&str>) -> crate::local_db::AgentReviewComment
 
 mod account_screen;
 mod allocs;
+mod bulk_copy;
 mod changes_large;
 mod changes_screen;
 mod code_files_large;
@@ -3231,3 +3276,10 @@ mod virtual_chaos;
 mod virtual_lists;
 mod workspace_actions;
 mod workspace_dialogs;
+
+#[test]
+fn plural_picks_the_noun_by_count() {
+  assert_eq!(plural(0usize, "commit", "commits"), "0 commits");
+  assert_eq!(plural(1usize, "commit", "commits"), "1 commit");
+  assert_eq!(plural(2u64, "repository", "repositories"), "2 repositories");
+}

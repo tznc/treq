@@ -59,6 +59,9 @@ pub trait ModalsHost: CodeHost {
   fn apply_stash(&self, repo_path: &str, stash_id: i64, target_branch: &str) -> Result<(), String>;
   fn delete_stash(&self, repo_path: &str, stash_id: i64) -> Result<(), String>;
   fn stash_patch(&self, repo_path: &str, stash_id: i64) -> Result<String, String>;
+  /// A clipboard image pasted into the agent prompt: where it was saved.
+  /// A remote repository's agent cannot read it, so nothing is saved.
+  fn write_pasted_image(&self, repo_path: &str, bytes: &[u8]) -> Result<String, String>;
 }
 
 impl ModalsHost for Backend {
@@ -98,6 +101,12 @@ impl ModalsHost for Backend {
   fn stash_patch(&self, repo_path: &str, stash_id: i64) -> Result<String, String> {
     self.local_only(repo_path, "Stashing")?;
     crate::core::export_stash_git_patch(repo_path, stash_id)
+  }
+
+  fn write_pasted_image(&self, repo_path: &str, bytes: &[u8]) -> Result<String, String> {
+    self.local_only(repo_path, "Pasting images")?;
+    crate::send_dispatch::write_pasted_image(&crate::send_dispatch::pasted_image_dir(), bytes)
+      .map(|path| path.to_string_lossy().to_string())
   }
 }
 

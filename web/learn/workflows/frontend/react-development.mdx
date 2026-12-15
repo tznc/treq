@@ -7,17 +7,13 @@ import DefinitionCard from "@site/src/components/DefinitionCard"
 
 # React Development Workflow
 
-_Give a coding agent the local React rules, then check each render and user action._
-
-## Introduction
+_To build React components with a coding agent, give it a component contract and the repo's existing patterns, then review each render state, effect, and user action it produces._
 
 [Coding agents](/learn/concepts/ai-engineering/coding-agents) handle focused React work well when the repo has clear patterns for components, state, styles, and tests. The main risk sits at runtime. A component can pass type checks while holding stale state, leaking a listener, or breaking keyboard use.
 
-Use this workflow to define the component contract, write user-facing tests, and review what static types cannot prove.
+## What Should a React Task Tell the Agent?
 
-## Understanding the Workflow
-
-A **component contract** defines a component's inputs, screen states, events, and access needs. It gives the agent a clear target instead of a visual brief alone.
+A React task should give the agent a **component contract** and the repo's rules. The contract defines the component's inputs, screen states, events, and accessibility needs. The rules name the existing UI parts, style system, state boundary, data layer, and test approach, so the agent reuses patterns instead of inventing new ones.
 
 <DefinitionCard
   term="Component Contract"
@@ -31,9 +27,11 @@ A **component contract** defines a component's inputs, screen states, events, an
   definition="Correct component behavior across repeated renders, state changes, effects, and user interactions."
 />
 
-Repo rules narrow the agent's choices, the same way a [task contract](/learn/workflows/ai/ai-feature-development) does. Name the existing UI parts, style system, state boundary, data layer, and test approach before the work starts. Without that context, an agent often creates a second pattern that clashes with the rest of the app.
+Repo rules narrow the agent's choices, the same way a [task contract](/learn/workflows/ai/ai-feature-development) does. Without that context, an agent often creates a second pattern that clashes with the rest of the app.
 
-## Applying It in Practice
+## How to Build a React Component With a Coding Agent
+
+Write a bounded task contract, point the agent at one good component and its tests, and write or approve user-facing tests first. Then review every render state, effect, key, and keyboard path, and run type checks, lint, tests, and the release build. Use the browser for what DOM tests cannot copy.
 
 Start with a bounded task contract:
 
@@ -61,9 +59,9 @@ Review the result in this order:
 
 Use the browser for paths that a DOM test cannot copy well. Resize the window, use the keyboard, test slow replies, and repeat actions that span several renders.
 
-## Engineering Considerations
+## What to Check in Agent-Written React Code
 
-Agents work well when they can follow a pattern. Good tasks include adding a component beside an existing one, writing test cases, and making routine code moves. State the product choices and state boundaries before the work starts.
+Check hooks, state placement, accessibility, and raw HTML by hand, because type checks pass on all of them. Agents work well when they can follow a pattern, such as adding a component beside an existing one. They slip on effect cleanup, stale closures, duplicated state, and focus handling, which show up only at runtime.
 
 Hooks need direct review. Check every effect against the values it reads and the work it starts. A missing cleanup or stale closure often appears only after many renders. A green first render proves little.
 
@@ -73,11 +71,11 @@ Treat access as behavior. Use the right HTML elements, support the keyboard, sho
 
 Review `dangerouslySetInnerHTML`, built URLs, and user content as security boundaries. React escapes text by default. Raw HTML skips that guard and needs a set cleaning path.
 
-## Scaling and Operations
+## How to Scale React Work Across Several Agents
 
-Turn repeated review notes into lint rules, tests, and repo guidance. `eslint-plugin-react-hooks` catches many dependency errors. Access linting catches missing HTML roles. User tests cover behavior that lint cannot see.
+Turn repeated review notes into lint rules, tests, and repo guidance, split large code moves into small buildable groups, and agree on shared interfaces before parallel work starts. Large state or design system moves cause conflicts when several agents edit the same core files.
 
-Split large code moves into small groups and keep the app buildable after each one. Agree on shared interfaces before parallel work starts. Large state or design system moves cause conflicts when several agents edit the same core files.
+`eslint-plugin-react-hooks` catches many dependency errors. Access linting catches missing HTML roles. User tests cover behavior that lint cannot see.
 
 Group bugs that reach users by type. Repeated stale closures, missing states, or blocked controls show a gap in task contracts or checks. Fix that gap instead of adding one more review note.
 

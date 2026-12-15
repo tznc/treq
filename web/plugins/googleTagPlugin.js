@@ -9,11 +9,23 @@ const CONSENT_REGIONS = [
   'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH',
 ];
 
-const CONSENT_STORAGE_KEY = 'treq-analytics-consent';
+const {CONSENT_STORAGE_KEY} = require('../src/lib/consent');
 
+// GA4 counts a page only after a real interaction (pointer, key, scroll or
+// touch): crawlers that run JavaScript in a normal-looking browser never
+// interact, so they no longer show up as direct single-page sessions.
+//
 // Headless and automated browsers run gtag.js like a visitor; GA4's built-in
 // bot filter misses them, so they show up as direct single-page sessions.
-const BOT_USER_AGENT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed/i;
+// AI assistants fetching a page for a user (ChatGPT-User, Claude-User, ...),
+// link previews, browser automation and HTTP libraries count too.
+const BOT_USER_AGENT =
+  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|-user\/|inspectiontool|externalhit|puppeteer|playwright|phantomjs|python|curl|wget|axios|node-fetch/i;
+
+// Headless Chrome with a normal user agent still gives itself away: it reports
+// no preferred languages, or a window with no size.
+const HEADLESS_CHECK =
+  '(navigator.languages && navigator.languages.length === 0) || (window.outerWidth === 0 && window.outerHeight === 0)';
 
 const ADS_DENIED = {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied'};
 
@@ -30,7 +42,7 @@ function buildGoogleTagHeadTags(trackingID) {
     {
       tagName: 'script',
       innerHTML: `
-if (navigator.webdriver || ${BOT_USER_AGENT}.test(navigator.userAgent)) window['ga-disable-${trackingID}'] = true;
+if (navigator.webdriver || ${BOT_USER_AGENT}.test(navigator.userAgent) || ${HEADLESS_CHECK}) window['ga-disable-${trackingID}'] = true;
 window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('consent', 'default', ${JSON.stringify(regionDefault)});
@@ -40,7 +52,17 @@ try {
   if (c === 'granted' || c === 'denied') gtag('consent', 'update', {analytics_storage: c});
 } catch (e) {}
 gtag('js', new Date());
-gtag('config', '${trackingID}');
+gtag('config', '${trackingID}', {send_page_view: false});
+(function () {
+  var types = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+  function engage() {
+    types.forEach(function (t) { window.removeEventListener(t, engage, true); });
+    if (window.treqEngaged) return;
+    window.treqEngaged = true;
+    gtag('event', 'page_view', {page_location: window.location.href, page_title: window.document.title});
+  }
+  types.forEach(function (t) { window.addEventListener(t, engage, {capture: true, passive: true}); });
+})();
 `,
     },
     {
@@ -54,9 +76,9 @@ gtag('config', '${trackingID}');
 function googleTagPlugin(_context, options) {
   return {
     name: 'google-tag-plugin',
-    // Docusaurus's own client module: sends page_view on client-side navigation.
+    // Sends page_view on client-side navigation, once the visitor has interacted.
     getClientModules() {
-      return [require.resolve('@docusaurus/plugin-google-gtag/lib/gtag')];
+      return [require.resolve('./gtagRouteModule')];
     },
     injectHtmlTags() {
       return {headTags: buildGoogleTagHeadTags(options.trackingID)};
@@ -67,4 +89,3 @@ function googleTagPlugin(_context, options) {
 module.exports = googleTagPlugin;
 module.exports.buildGoogleTagHeadTags = buildGoogleTagHeadTags;
 module.exports.CONSENT_REGIONS = CONSENT_REGIONS;
-module.exports.CONSENT_STORAGE_KEY = CONSENT_STORAGE_KEY;

@@ -3,6 +3,8 @@ sidebar_position: 9
 description: Workspace Checks run your install, lint, typecheck, and test commands from YAML workflows in a Treq workspace and record pass or fail per step.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Workspace Checks
 
 _How Treq runs shell-based check workflows inside a workspace and records pass or fail for each step._
@@ -33,14 +35,21 @@ jobs:
 
 A file that is not valid YAML in this shape is skipped. `working-directory` must be a relative path inside the workspace and cannot contain `..`. Treq runs each `run` command with `sh -c` in the workspace directory.
 
-## Running Checks
+## Run a Check
 
-Checks run against one workspace. You can start them from four places:
+Checks run against one workspace. You can start them from three places:
 
-- **Workspace header.** The **Checks** button shows a summary of the latest runs, such as `Checks 2/3`, `Checks running`, or `Checks not run`. When the branch has a pull request with GitHub checks, the button also shows their count, such as `GH 4/5`. Click it to open a popover. The **Treq checks** section lists each workflow with its latest run, such as `run #3 passed`, and a button that runs or re-runs that workflow. **Run all** runs every workflow, **Setup** re-runs the setup script when one is configured, and **View logs** opens the **Logs** tab with **All checks** selected. The **GitHub checks** section lists the pull request's checks, failed first, and each one opens its run on GitHub. The button is hidden when there are no workflows and no pull request checks.
-- **Logs tab.** With **Checks** as the log source, the **Filter by check** menu shows the output of the workflows you tick. With none ticked it shows **All checks**. The Logs tab does not run checks.
-- **GitHub panel.** Open a pull request whose head branch has a Treq workspace. The **Treq checks** section lists each workflow and job with its latest status and run buttons. The button next to a job runs that job alone. **Open in Logs** switches to that workspace's Logs tab with **All checks** selected.
-- **Command palette.** **Run checks…** runs every workflow in the current workspace. **Run check:** followed by a workflow name runs one workflow. Treq shows a notification when the run finishes.
+- **Workspace header.** The checks button summarizes the latest Treq runs and the pull request's GitHub checks together, such as `3/3 checks passed` or `1 of 4 checks failing`. Click it to open a popover. The **Treq checks** section lists each workflow with its latest run, such as `run #3 passed`, and a button that runs or re-runs that workflow. **Run all** runs every workflow, and **Setup** re-runs the setup script when one is configured. The button shows as soon as the repository has a workflow, before any run, and then reads `0/2 checks passed` for two workflows. It is hidden when there are no workflows and no pull request checks.
+- **GitHub panel.** Open a pull request whose head branch has a Treq workspace. The **Treq checks** section lists each workflow and job with its latest status and run buttons. The button next to a job runs that job alone.
+- **Command palette.** **Run checks…** runs every workflow in the current workspace. **Run check:** followed by a workflow name runs one workflow. Treq shows a notification when the run finishes. Until you [trust the repository](#trusting-a-repository), the palette offers only **Trust repository to run checks**.
+
+<div style={{maxWidth: 364, margin: '0 auto'}}>
+<ThemeAwareImage
+  src="/img/docs/checks-popover-failing.png"
+  alt="Header button reading 1 of 2 checks failing, with its popover listing CI run #1 failed and Typecheck run #2 passed under Treq checks, plus View logs and Run all"
+  caption="CI failed on its last run. Inspect the failed row under Treq checks, then click View logs to read its output."
+/>
+</div>
 
 | Behavior | Detail |
 | --- | --- |
@@ -50,21 +59,31 @@ Checks run against one workspace. You can start them from four places:
 | Run history | Running a workflow records one history entry. Running a single job records its own entry. |
 | Output | Treq captures stdout and stderr for each step and stores it with the run. |
 
+The **Logs** tab does not start checks. It only shows their output.
+
+## Read Its Output
+
+Treq stores the output of every step with its run. Open it in one of these ways:
+
+- In the header checks popover, click **View logs**. The **Logs** tab opens with **All checks** selected.
+- In the GitHub panel, click **Open in logs**. That workspace's **Logs** tab opens with **All checks** selected.
+- Open the **Logs** tab and choose **Checks** as the log source.
+
+On the **Logs** tab, the check filter button reads **All checks** until you pick workflows. Tick workflows in its menu to limit the feed and the chart to their runs. Click **Logs explorer** to query the output with SQL.
+
+For a failing GitHub check, open the **GitHub checks** section of the header popover. It lists the pull request's checks, failed first, and each one opens its run on GitHub.
+
 ## Trusting a Repository
 
-Workflows run arbitrary shell commands from files in the repository. Treq does not run them until you select **Trust Repository** in the header Checks popover or the GitHub panel, or **Trust repository to run checks** in the command palette. The trust decision is stored per repository on your machine.
+Workflows run arbitrary shell commands from files in the repository. Treq does not run them until you select **Trust repository** in the header checks popover or the GitHub panel, or **Trust repository to run checks** in the command palette. The trust decision is stored per repository on your machine.
 
 ## Setup Script
 
-If `.treq/config.yaml` sets a `setup_script`, Treq runs it when it creates a workspace. Checks wait until that script has finished. If the script fails, checks can still run. **Setup** in the header Checks popover, **Re-run setup script** in the GitHub panel, or the command palette runs it again.
+If `.treq/config.yaml` sets a `setup_script`, Treq runs it when it creates a workspace. Checks wait until that script has finished. If the script fails, checks can still run. **Setup** in the header checks popover, **Re-run setup script** in the setup notice on the **Code** tab, or **Re-run setup script** in the command palette runs it again.
 
 ## Autosave on Pass
 
 When a run passes and the workspace has uncommitted changes, Treq commits them with a message that starts with `treq-autosave:` and lists up to two changed files. A failing run commits nothing.
-
-## Logs
-
-Check output is stored per run. The **Logs** tab reads it. Choose **Checks** as the log source to browse and filter it, or open **Logs Explorer** to query it with SQL. **Filter by check** limits the feed and the chart to the runs of the ticked workflows.
 
 ## Scope
 

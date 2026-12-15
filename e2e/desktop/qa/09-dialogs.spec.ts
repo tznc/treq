@@ -11,12 +11,16 @@ import { capture } from "./capture.ts";
 import {
   focusMain,
   home,
+  loaded,
   mod,
   openWorkspace,
   ready,
   row,
   settle,
-  xPointer, menuBox } from "./helpers.ts";
+  xPointer,
+  menuBox,
+  popupBox,
+} from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -145,7 +149,9 @@ test("dialogs: delete workspace", async ({ page }) => {
     ],
   });
   await remove.click();
-  await page.waitForTimeout(2500);
+  await expect(page.getByRole("button", { name: /qa-scratch/ })).toHaveCount(0);
+  await loaded(page);
+  await expect.poll(popupBox, { message: "the Workspace deleted toast shows" }).not.toBeNull();
   await capture(page, {
     name: "09-delete-workspace-deleted",
     title: "Workspace deleted: toast",
@@ -203,7 +209,7 @@ test("dialogs: rename branch from the context menu", async ({ page }) => {
   const menu = await menuBox(page);
   if (!menu) throw new Error("no context menu");
   // "Open in…" (the sixth row) opens a submenu on hover.
-  await xPointer(page, menu.x + 100, menu.y + 190);
+  xPointer(menu.x + 100, menu.y + 190);
   await settle(page, 900);
   await capture(page, {
     name: "09-context-menu-submenu",
@@ -217,7 +223,7 @@ test("dialogs: rename branch from the context menu", async ({ page }) => {
     ],
   });
   // "Rename branch" is the third row.
-  await xPointer(page, menu.x + 100, menu.y + 85, 1);
+  xPointer(menu.x + 100, menu.y + 85, 1);
   const name = (p: Page) => p.getByRole("textbox", { name: "e.g., feat/new-name" });
   await expect(name(page)).toBeVisible();
   const dialog = page;

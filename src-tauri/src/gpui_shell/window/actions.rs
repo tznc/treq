@@ -34,8 +34,8 @@ use crate::{
 pub enum Shortcut {
   /// Cmd+N.
   NewWorkspace,
-  /// Cmd+Shift+N.
-  Stack,
+  /// Ctrl+Shift+N off macOS, where File > New Window can't reach the window.
+  NewWindow,
   /// Cmd+K.
   Palette,
   /// Cmd+I.
@@ -91,7 +91,7 @@ impl Model {
     let free = !self.dialogs.any_open();
     match shortcut {
       Shortcut::NewWorkspace if repo && free => self.new_workspaces(None),
-      Shortcut::Stack if repo && free => return self.stack(data),
+      Shortcut::NewWindow => return vec![Effect::NewWindow],
       Shortcut::Palette if free => self.dialogs.palette = true,
       Shortcut::AgentPrompt if repo && free => self.open_agent_prompt(),
       Shortcut::FilePicker if repo && free => self.open_file_picker(String::new()),
@@ -571,7 +571,11 @@ impl Model {
       "stash.applyToNew" => self.apply_stash_to_new(value, data),
       "filePicker.select" => {
         self.dialogs.file_picker = false;
-        if let Some(path) = value.as_str() {
+        let repo = value["repoPath"].as_str().unwrap_or_default();
+        if !repo.is_empty() && repo != self.repo() {
+          self.select_repo_home(repo, data);
+        }
+        if let Some(path) = value["path"].as_str() {
           self.open_file_in(path, data);
         }
       }
@@ -606,6 +610,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: None,
           name: Some("Customize skill".into()),
@@ -618,6 +623,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: None,
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("plan".into()),
           name: Some("Tune review prompt".into()),
@@ -630,6 +636,7 @@ impl Model {
           repo_path: repo,
           workspace_id: None,
           agent: value["agent"].as_str().map(str::to_string),
+          profile: None,
           prompt: value["prompt"].as_str().map(str::to_string),
           mode: Some("acceptEdits".into()),
           name: Some("AI Review".into()),
@@ -702,7 +709,7 @@ impl Model {
 
   /// The repositories the terminal pane's sessions belong to: the main
   /// one, then the supporting ones (`linkedRepoSessions`).
-  fn linked_repos(&self, data: &Data) -> Vec<String> {
+  pub(super) fn linked_repos(&self, data: &Data) -> Vec<String> {
     if !self.has_repo() {
       return Vec::new();
     }
@@ -757,7 +764,14 @@ impl Model {
         }
       }
       "terminal.newAgent" => {
-        let Some(dir) = value.as_str().filter(|d| !d.is_empty()) else {
+        // A path, or `{dir, agent, profile, mode}` for an agent like the focused one.
+        let text = |key: &str| value[key].as_str().map(str::to_string);
+        let (agent, profile, mode) = (text("agent"), text("profile"), text("mode"));
+        let Some(dir) = value
+          .as_str()
+          .or(value["dir"].as_str())
+          .filter(|d| !d.is_empty())
+        else {
           return Some(self.new_agent(self.selected, data));
         };
         if self.is_remote() {
@@ -779,13 +793,26 @@ impl Model {
           Some(workspace) if workspace.repo_path != self.repo() => with(Effect::StartAgent {
             repo_path: workspace.repo_path.clone(),
             workspace_id: Some(workspace.id),
-            agent: None,
+            agent,
+            profile,
             prompt: None,
-            mode: None,
+            mode,
             name: None,
             select: true,
           }),
-          workspace => with(self.start_agent(workspace.map(|w| w.id), data)),
+          workspace => {
+            let mut start = self.start_agent(workspace.map(|w| w.id), data);
+            if let Effect::StartAgent {
+              agent: a,
+              profile: p,
+              mode: m,
+              ..
+            } = &mut start
+            {
+              (*a, *p, *m) = (agent, profile, mode);
+            }
+            with(start)
+          }
         };
       }
       "terminal.navigate" => {
@@ -1089,7 +1116,7 @@ impl Model {
           Vec::new()
         }
       }
-      NativeEvent::Toast { .. } => Vec::new(),
+      NativeEvent::Toast { .. } | NativeEvent::ToastProgress { .. } => Vec::new(),
     }
   }
 
@@ -1652,6 +1679,41 @@ mod tests {
   }
 
   #[test]
+  fn opens_a_picked_file_in_the_repo_it_came_from() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/other".into(),
+      exists: true,
+    }]);
+    model.set_selected(Some(1));
+    model.dialogs.file_picker = true;
+    let pick = json!({"repoPath": "/other", "path": "src/a.rs"});
+    model.screen_action(&field("filePicker.select", pick), &data);
+    assert!(!model.dialogs.file_picker);
+    assert_eq!(model.repo(), "/other");
+    assert_eq!(model.selected, None);
+    let browser = model.view.file_browser.clone().expect("opens the file");
+    assert_eq!(browser.selected_file.as_deref(), Some("/other/src/a.rs"));
+  }
+
+  #[test]
+  fn opens_a_file_picked_from_the_repo_on_screen_in_its_workspace() {
+    let (mut model, data) = (model(), data());
+    model.set_selected(Some(1));
+    let pick = json!({"repoPath": "/repo", "path": "src/a.rs"});
+    model.screen_action(&field("filePicker.select", pick), &data);
+    assert_eq!(model.selected, Some(1));
+    let workspace = model
+      .selected_workspace(&data)
+      .map(super::super::model::full_path);
+    let browser = model.view.file_browser.clone().expect("opens the file");
+    assert_eq!(
+      browser.selected_file,
+      workspace.map(|dir| format!("{dir}/src/a.rs"))
+    );
+  }
+
+  #[test]
   fn opens_the_workspace_that_holds_a_branch() {
     let (mut model, data) = (model(), data());
     model.dialogs.branch_switcher = true;
@@ -1873,11 +1935,6 @@ mod tests {
     let (mut model, data) = (model(), data());
     model.shortcut(Shortcut::NewWorkspace, &data);
     assert_eq!(model.dialogs.open_workspaces, Some(None));
-    // Stacking opens the same dialog.
-    model.dialogs.open_workspaces = None;
-    model.shortcut(Shortcut::Stack, &data);
-    assert!(model.dialogs.open_workspaces.is_some());
-    assert!(model.dialogs.workspace_dialog.is_none());
     model.dialogs.open_workspaces = None;
     model.shortcut(Shortcut::ToggleShortcuts, &data);
     assert!(model.dialogs.shortcuts);
@@ -1897,16 +1954,24 @@ mod tests {
   }
 
   #[test]
+  fn new_window_opens_a_start_screen_window() {
+    let (mut model, data) = (model(), data());
+    assert_eq!(
+      model.shortcut(Shortcut::NewWindow, &data),
+      [Effect::NewWindow]
+    );
+  }
+
+  #[test]
   fn shortcuts_do_not_open_a_dialog_over_another() {
     let (mut model, data) = (model(), data());
     model.selected = Some(2);
-    model.shortcut(Shortcut::Stack, &data);
+    model.stack(&data);
     let stack = model.dialogs.open_workspaces.clone();
     assert!(stack.is_some());
     for shortcut in [
       Shortcut::AgentPrompt,
       Shortcut::NewWorkspace,
-      Shortcut::Stack,
       Shortcut::Palette,
       Shortcut::FilePicker,
       Shortcut::ToggleShortcuts,

@@ -2,7 +2,7 @@
 // `+N -N` counts go to its Changes tab.
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture.ts";
-import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
+import { openTab, openWorkspace, pickFromMenu, row, settle, title } from "./helpers.ts";
 
 const BRANCH = "feat/keyvalues-cache";
 const OTHER = "feat/alerting-logs";
@@ -10,7 +10,7 @@ const OTHER = "feat/alerting-logs";
 test.describe.configure({ mode: "serial" });
 
 const selectedRow = (page: Page, branch: string) =>
-  page.getByRole("button", { name: branch, exact: true, selected: true });
+  page.getByRole("button", { name: title(branch), exact: true, selected: true }).first();
 
 test("terminal label: name and diff counts navigate", async ({ page }) => {
   await openWorkspace(page, OTHER);
@@ -27,7 +27,7 @@ test("terminal label: name and diff counts navigate", async ({ page }) => {
 
   const label = page
     .getByRole("group", { name: "Claude 1 terminal" })
-    .getByRole("button", { name: `Go to ${OTHER}`, exact: true });
+    .getByRole("button", { name: `Go to ${title(OTHER)}`, exact: true });
   await label.click({ position: { x: 8, y: 6 } });
   await expect(selectedRow(page, OTHER)).toBeVisible();
   await settle(page);

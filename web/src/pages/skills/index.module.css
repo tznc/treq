@@ -34,8 +34,20 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1rem;
-  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
   font-size: 0.9rem;
+}
+
+.howItWorks {
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.howTitle {
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin: 0;
 }
 
 /* Two-column layout: filters + cards on the left, ranked repos aside on the right. */

@@ -1,0 +1,78 @@
+---
+sidebar_position: 36
+title: "Open Source Coding Agents (2026): Licenses, Models and Where They Run"
+sidebar_label: Open Source Coding Agents (2026)
+description: Open source coding agents compared as of December 2026. OpenCode, Codex CLI, Cline, OpenHands, Goose, Aider, Kilo Code and more, by license and model.
+---
+
+# Open Source Coding Agents: Licenses, Models and Where They Run
+
+_An open source coding agent lets you read the code that runs commands on your machine, fork it, and point it at any model. The license and the model choice are where they differ._
+
+As of December 2026, the most used open source coding agents are OpenCode (MIT), Codex CLI (Apache 2.0), Gemini CLI (Apache 2.0), Cline (Apache 2.0) and OpenHands (MIT). OpenCode, Goose and Aider run almost any model, local ones included. Codex CLI and Gemini CLI are open source but built around one vendor's models. Roo Code was shut down on May 15, 2026.
+
+Licenses and star counts below come from each project's repository, checked on December 9, 2026. Star counts are rounded and change daily. For agents with closed source too, see [Best Coding Agent CLIs](./best-coding-agent-clis.mdx).
+
+## Which open source coding agents are there?
+
+Ten projects cover most open source agent use. Most run in the terminal, Cline and Kilo Code run mainly in an editor, and OpenHands is a self-hosted web app. All use a permissive license, MIT or Apache 2.0, so you can use, change and ship them in commercial work. The table sorts them by GitHub stars as a rough measure of use.
+
+| Agent | License | GitHub stars, Dec 2026 | Where it runs | Models |
+| --- | --- | --- | --- | --- |
+| [OpenCode](https://github.com/anomalyco/opencode) | MIT | 232k | Terminal, desktop and web app | Almost any provider, local models |
+| [Codex CLI](https://github.com/openai/codex) | Apache 2.0 | 138k | Terminal, IDE extension | OpenAI models with a ChatGPT plan or API key |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | Apache 2.0 | 110k | Terminal | Gemini, for Code Assist and API customers |
+| [OpenHands](https://github.com/OpenHands/OpenHands) | MIT | 95k | Self-hosted web app, CLI, Docker | Runs its own agent or Claude Code, Codex, Gemini and OpenCode |
+| [Cline](https://github.com/cline/cline) | Apache 2.0 | 72k | VS Code, JetBrains, terminal | Your own key or Cline's provider |
+| [Goose](https://github.com/aaif-goose/goose) | Apache 2.0 | 58k | Desktop app, terminal | Any LLM, local models |
+| [Aider](https://github.com/Aider-AI/aider) | Apache 2.0 | 50k | Terminal | Almost any model, local models |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | Apache 2.0 | 31k | Terminal | Qwen models, or other providers with your own key |
+| [Kilo Code](https://github.com/Kilo-Org/kilocode) | MIT | 28k | VS Code, JetBrains, terminal, cloud agent | Your own key or Kilo's gateway |
+| [Roo Code](https://github.com/RooCodeInc/Roo-Code) | Apache 2.0 | 24k | Archived May 15, 2026 | Not maintained |
+
+## Is an open source coding agent free?
+
+The agent is free. The model behind it usually is not. You pay your model provider per token, or a subscription such as a ChatGPT plan for Codex CLI. The exception is a local model through Ollama or LM Studio, where you pay only for your own hardware. That makes the provider bill the number to compare, not the agent.
+
+[Aider pricing](/learn/guides/aider-pricing), [Cline pricing](/learn/guides/cline-pricing) and [Kilo Code pricing](/learn/guides/kilo-code-pricing) break down what the models behind those agents cost. [Best open-weight coding models](./best-open-weight-coding-models.mdx) covers the models you can run yourself.
+
+## Which open source agent should you pick?
+
+Pick by the model you want and where you work. For any model in the terminal, use OpenCode or Aider. For OpenAI models with a safe sandbox, use Codex CLI. For an agent inside VS Code or JetBrains, use Cline or Kilo Code. For a self-hosted web app that runs agents in Docker sandboxes, use OpenHands.
+
+- **You want to switch models often:** OpenCode, Goose or Aider.
+- **You already pay for ChatGPT:** Codex CLI, which signs in with your plan.
+- **You work in an editor:** Cline or Kilo Code. Kilo Code's CLI is a fork of OpenCode, as [OpenCode vs Kilo Code](./opencode-vs-kilo-code.mdx) explains.
+- **You want a hosted UI for a team:** OpenHands, run on your own server.
+- **You used Roo Code:** move to Cline, which Roo Code forked from, or to Kilo Code, which began as a Roo Code fork. [Cline vs Roo Code](./cline-vs-roo-code.mdx) covers the history.
+
+## Why choose open source over Claude Code or Grok Build?
+
+Three reasons. You can read the code that runs shell commands on your machine. You can run local or any vendor's models, so no single vendor's price change locks you in. You can fork the agent and change its prompts or tools. The trade-off is that you configure the provider and the safety rules yourself.
+
+Defaults differ a lot. Codex CLI sandboxes commands by default. OpenCode and Goose run actions without asking unless you add rules. Check the permission settings before you let any agent run unattended.
+
+## OpenCode
+
+OpenCode describes itself as "the open source coding agent" and is the most starred agent on this list. It has a terminal UI, a desktop app and a web app, and connects to almost any provider. [OpenCode vs Claude Code](./opencode-vs-claude-code.mdx) compares it with Anthropic's closed agent.
+
+## Codex CLI and Gemini CLI
+
+Both are open source, but their vendor's models drive them. Codex CLI signs in with a ChatGPT plan or an OpenAI API key, as [Codex pricing](/learn/guides/codex-pricing) explains. Since June 18, 2026, Gemini CLI serves Gemini Code Assist Standard and Enterprise customers and API keys. Free and Google AI Pro and Ultra users moved to Antigravity CLI, which is not open source.
+
+## OpenHands, Goose, Aider and Qwen Code
+
+OpenHands runs as a self-hosted web app at `localhost:8000`, from a CLI, or from Docker, with a sandbox per conversation. Goose has a desktop app and a CLI and works with any LLM. Aider is a terminal pair programmer that works with almost any model. Qwen Code started from Gemini CLI v0.8.2 and has developed on its own since Qwen Code v0.1.
+
+## Where does Treq fit?
+
+Treq is an open source desktop app under Apache 2.0, not a coding agent. It starts the agent CLIs you have installed, such as Codex CLI, Gemini CLI or Claude Code, one per [workspace](/docs/concepts/workspaces), so parallel tasks keep separate working copies. You review each agent's diff in Treq and stack dependent tasks before they reach a pull request.
+
+Treq supports a fixed set of agents, listed in [agent sessions](/docs/concepts/agent-sessions). OpenCode, Aider and Goose are not on that list today, so Treq does not start them as agent sessions.
+
+## Next Steps
+
+- [Best Coding Agent CLIs](./best-coding-agent-clis.mdx): open source and vendor CLIs side by side
+- [Vibe Coding Tools](./vibe-coding-tools.mdx): browser app builders compared with coding agents
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents at once
+- [Run Coding Agents in Git Worktrees](/learn/git-worktrees-for-ai): why each agent needs its own checkout

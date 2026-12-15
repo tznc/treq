@@ -169,16 +169,6 @@ pub struct ViewPr {
 
 /// React's `View PR (#12, open)`: the number and state the icon and color show.
 /// What the sync pip signals, as its tooltip and accessible name say it.
-/// The header's create button: a new workspace at home, one stacked on the
-/// workspace on screen elsewhere.
-pub(super) fn stack_label(home: bool) -> &'static str {
-  if home {
-    "New workspace…"
-  } else {
-    "Stack on this…"
-  }
-}
-
 fn sync_state(sync: &Sync) -> String {
   match (sync.ahead, sync.behind) {
     _ if sync.not_on_remote => "Not on remote".into(),
@@ -330,6 +320,13 @@ const PR_POLL: Duration = Duration::from_secs(5);
 /// read again: GitHub starts the pushed commit's checks a moment after.
 const CHECKS_AFTER_PUSH: Duration = Duration::from_secs(5);
 
+/// The repositories syncing with their remote now (`core::remote_sync`),
+/// app-wide: a header spins its Sync while its repository is in it.
+#[derive(Default, Clone, PartialEq)]
+pub struct RemoteSyncing(pub std::collections::BTreeSet<String>);
+
+impl gpui::Global for RemoteSyncing {}
+
 /// The header and tab row, drawn from what they read from the backend.
 pub struct WorkspaceView {
   host: Arc<dyn WorkspaceHost>,
@@ -412,6 +409,7 @@ pub struct WorkspaceView {
   _place: Task<()>,
   /// Draws checks as running while one runs anywhere in the app.
   _running: gpui::Subscription,
+  _syncing: gpui::Subscription,
 }
 
 impl WorkspaceView {
@@ -461,6 +459,8 @@ impl WorkspaceView {
     });
     let running =
       cx.observe_global::<crate::gpui_shell::checks_run::Running>(|view, cx| view.rebuild(cx));
+    // Redraws from what the header read: a sync's start and end read nothing again.
+    let syncing = cx.observe_global::<RemoteSyncing>(|view, cx| view.rebuild(cx));
     let mut this = Self {
       host: host.clone(),
       actions: host.clone(),
@@ -505,6 +505,7 @@ impl WorkspaceView {
       _poll: poll,
       _place: Task::ready(()),
       _running: running,
+      _syncing: syncing,
     };
     this.load(cx);
     this.warm_file_index(cx);
@@ -850,10 +851,15 @@ impl WorkspaceView {
   fn rebuild(&mut self, cx: &mut Context<Self>) {
     let route = self.drawn_route(cx);
     // The last workspace stays drawn until the next one loads, so the header never flashes empty.
-    let Some(loaded) = self.loaded.as_ref() else {
+    let syncing = cx
+      .try_global::<RemoteSyncing>()
+      .is_some_and(|s| s.0.contains(&route.repo_path));
+    let Some(loaded) = self.loaded.as_mut() else {
       self.sync_popover(cx);
       return;
     };
+    loaded.syncing = syncing;
+    let loaded = &*loaded;
     let (header, tab_row) = workspace_view(&route, loaded, &self.pr, self.pending);
     if let (Some((pane, _)), Some(workspace)) = (&self.terminal, &loaded.workspace) {
       let loc = tab_row.as_ref().and_then(|row| row.loc.clone());
@@ -1422,21 +1428,6 @@ impl WorkspaceView {
         }
       }
     }
-    if let Some(stack) = h.stack.as_ref().filter(|_| h.home) {
-      let button = Button::new("workspace-stack", p)
-        .size(Size::Sm)
-        .gap_1()
-        .px_2()
-        .icon(theme::ICON_PR_CREATE, 16.)
-        .label(stack_label(h.home))
-        .on_click(self.press("workspace.stack"));
-      left = left.child(self.with_tooltip(
-        "workspace-stack",
-        Some(TooltipContent::Text(stack.tooltip.clone().into())),
-        button,
-        cx,
-      ));
-    }
 
     // The row wraps the group whole first. At a large zoom its buttons wrap too, right-aligned.
     let mut right = div()
@@ -1949,7 +1940,7 @@ fn archives(action: &ScreenAction) -> bool {
 
 /// The header's actions the Code tab's stack card presses.
 fn header_press(action: &ScreenAction) -> bool {
-  matches!(action, ScreenAction::Press { id } if id == "workspace.target")
+  matches!(action, ScreenAction::Press { id } if matches!(id.as_str(), "workspace.target" | "workspace.createPr" | "workspace.push"))
 }
 
 fn launches(action: &ScreenAction) -> bool {
@@ -2545,6 +2536,12 @@ impl Render for WorkspaceView {
     .role(gpui::Role::Banner)
     .aria_label("Workspace header")
     .test_support();
+    // The header runs to the window's top edge, under the native title bar.
+    let header = if crate::gpui_shell::title_bar::SHOWN {
+      crate::gpui_shell::title_bar::zoom_on_double_click(header)
+    } else {
+      header
+    };
     let tab_row = snapshot
       .and_then(|snapshot| snapshot.tab_row)
       .map(|row| self.tab_bar(&row, &p));

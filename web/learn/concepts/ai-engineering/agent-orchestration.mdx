@@ -9,8 +9,6 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
 
 # What is AI Agent Orchestration?
 
-## Introduction
-
 **AI agent orchestration** is how you coordinate several AI agents on one larger piece of work. It decides which agent takes each task, which tasks can run together, how results pass between them, and what happens when one fails.
 
 <DefinitionCard
@@ -18,13 +16,11 @@ import DefinitionCard from "@site/src/components/DefinitionCard";
   definition="The coordination of multiple AI agents, including assigning tasks, managing dependencies, isolating their work, handling failures, and collecting the results for review."
 />
 
-A single [coding agent](./coding-agents.mdx) is often enough for one developer working on one task. The limits become clearer at team scale. You start updating many independent parts of a codebase, running several investigations at once, or assigning different agents to planning, implementation, testing, and review. Running more agents can shorten the wait, but only if their work is divided and combined carefully. [Multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx) explains how those terms differ.
+A single [coding agent](./coding-agents.mdx) is often enough for one developer working on one task. The limits show at team scale: updating many independent parts of a codebase, running several investigations at once, or assigning different agents to planning, implementation, testing, and review. Running more agents can shorten the wait, but only if their work is divided and combined carefully. [Multi-agent, async and background coding agents](./multi-agent-and-background-coding-agents.mdx) explains how those terms differ.
 
-This article explains the common ways to coordinate agents, why each agent needs its own workspace, and when the added complexity is worthwhile.
+## How Does Agent Orchestration Work?
 
-## Understanding the Concept
-
-An orchestrator sits between a task and the agents carrying it out. It breaks the work into smaller tasks, assigns them, tracks their progress, and gathers the results. The agents do the implementation. The orchestrator manages how their work fits together.
+An orchestrator sits between a task and the agents that carry it out. It breaks the work into smaller tasks, assigns each one to an agent, tracks progress, and gathers the results for review. The agents write the code. The orchestrator decides the order, keeps their work apart, and handles failures.
 
 <DefinitionCard
   term="Orchestrator"
@@ -35,7 +31,9 @@ An orchestrator sits between a task and the agents carrying it out. It breaks th
 
 This gets around three limits of a single agent. One agent can only hold so much context at once. Tasks that could run side by side take longer in a queue. And different jobs suit different models and instructions, because a small docs update and a hard refactor are not the same kind of work.
 
-There are four common ways to organise the work:
+## What Are the Main Agent Orchestration Patterns?
+
+There are four common patterns: a sequential chain, a parallel fan-out, a supervisor with workers, and event-driven runs. They differ in how work is split and what starts each agent. Most real systems mix them, so pick the pattern that matches how your task's dependencies are shaped.
 
 | Pattern | How it works | Useful when |
 | --- | --- | --- |
@@ -46,9 +44,13 @@ There are four common ways to organise the work:
 
 {/* TODO: Add diagram comparing sequential chain, parallel fan-out, supervisor-and-worker, and event-driven patterns. */}
 
-You can mix these. A supervisor might split a migration into separate tasks, run workers side by side, then hand their changes to a review agent. What matters is that you have written the dependencies down. Run two tasks together when both wait on the same unfinished change and you get rework, not speed.
+A supervisor might split a migration into separate tasks, run workers side by side, then hand their changes to a review agent. What matters is that you have written the dependencies down. Run two tasks together when both wait on the same unfinished change and you get rework, not speed.
 
-Each agent also needs its own workspace. Two agents in the same directory will overwrite each other or leave the working tree in a state nobody expects. Give every agent its own [Git worktree](/learn/concepts/git/git-worktrees), branch, sandbox, or clone, then review and merge each result on purpose.
+Event-driven orchestration works a bit differently, because no person kicks off each task. A failing test can start an agent that digs into it, and a new pull request can start an automated review. That is handy in CI, but keep the scope tight. An agent that makes a test pass by weakening the assertion has fixed nothing.
+
+## Why Does Each Agent Need Its Own Workspace?
+
+Agents write to files, so two agents in one directory overwrite each other's edits and leave the working tree in a state nobody expects. Give every agent its own [Git worktree](/learn/concepts/git/git-worktrees), branch, sandbox, or clone. Then review and merge each result on its own, so one bad change does not block the rest.
 
 <DefinitionCard
   term="Workspace Isolation"
@@ -57,13 +59,11 @@ Each agent also needs its own workspace. Two agents in the same directory will o
 
 {/* TODO: Add diagram showing parallel agents working in separate Git worktrees before their changes are reviewed and merged. */}
 
-Event-driven orchestration works a bit differently, because no person kicks off each task. A failing test can start an agent that digs into it, and a new pull request can start an automated review. That is handy in CI, but keep the scope tight. An agent that makes a test pass by weakening the assertion has fixed nothing.
+## How to Set Up Agent Orchestration
 
-## Applying It in Practice
+Start with a change that splits without much coordination, then write down who owns what before any agent runs. Good first cases are replacing a deprecated API across separate modules, updating tests to a new pattern, or fixing the same configuration in several services. [Running coding agents in parallel](/learn/parallel-coding-agents) covers the mechanics.
 
-A good first use case is a change that can be divided without much coordination. Examples include replacing a deprecated API across separate modules, updating tests to follow a new pattern, or correcting the same configuration in several services. [Running coding agents in parallel](/learn/parallel-coding-agents) covers the mechanics of splitting that work.
-
-Start by defining:
+Define these before you start:
 
 - the files or modules each agent owns
 - the expected result of each task
@@ -81,7 +81,7 @@ You do not always need a framework. A short script that creates worktrees, start
 
 ## Agent Orchestration Tools
 
-Agent orchestration tools fall into four groups. They solve different parts of the problem, and a team often uses more than one.
+Agent orchestration tools fall into four groups: agent frameworks, built-in subagents, parallel workspace tools, and background agent platforms. Each solves a different part of the problem. A framework builds your own orchestrator, while the others coordinate existing coding agents. A team often uses more than one.
 
 | Group | What it coordinates | Examples |
 | --- | --- | --- |
@@ -98,27 +98,27 @@ Agent orchestration tools fall into four groups. They solve different parts of t
 
 **Background agent platforms** run each task on a remote machine and hand back a pull request. They are the orchestration layer behind products sold as an [AI software engineer](./ai-software-engineer.mdx).
 
-## Engineering Considerations
+## When Is Agent Orchestration Worth It?
 
-Orchestration pays off once single-agent work is already reliable and the waiting has become a real cost. The work has to split cleanly, someone has to maintain the coordination code, and reviewers need the time to read everything it produces.
+Orchestration pays off once single-agent work is already reliable and waiting on a queue of tasks has become a real cost. The work has to split cleanly into parts that do not touch the same files. Someone has to maintain the coordination code, and reviewers need the time to read everything it produces.
 
 The main gain is time. Eight separate tasks usually finish sooner across eight agents than in one queue. That helps most with wide migrations, test coverage, docs updates, and urgent digging that splits into separate areas.
 
-The cost is a bigger system with more ways to break. A problem can come from the instructions, the orchestrator, one agent, the workspace setup, or the step that joins the results. Your logs should let you follow any task from its input to its final diff. Time limits, retry limits, and clear failure states stop a stuck agent from burning resources forever.
+The cost is a bigger system with more ways to break. A problem can come from the instructions, the orchestrator, one agent, the workspace setup, or the step that joins the results. Time limits, retry limits, and clear failure states stop a stuck agent from burning resources forever.
 
 Do not add orchestration while the team still cannot get good results from one agent. It also fits badly when every task touches the same files or waits on the same open decision. In those cases running things in parallel just buys you conflicts and repeated integration work.
 
 Human review is the real ceiling. Ten times the changes helps nobody if reviewers can still only read what they read before. Schedule work at the rate the team can review, group related changes where that makes them easier to follow, and give security and architecture work more attention.
 
-## Scaling and Operations
+## How to Keep Orchestrated Agents Safe and Debuggable
 
-As the system grows, record which agent got each task, what context and permissions it had, which commands it ran, and what it changed. You will need all of it to chase a failure and to decide whether a result can be trusted.
+Log every task from input to final diff, keep each agent's permissions narrow, and treat any text an agent reads as untrusted. Record which agent got each task, what context and permissions it had, which commands it ran, and what it changed. You need all of it to chase a failure and to decide whether to trust a result.
 
 A planning mistake spreads fast. Split a task wrong and every worker turns in good work against the wrong plan. Check the breakdown before you start anything expensive or wide, and check each result before it hits the review queue.
 
 Ownership matters too. A system the team relies on should not live in one person's head. Write down how tasks get scheduled, how failures are handled, how workspaces get cleaned up, and who to call when it breaks.
 
-Keep permissions as narrow as they go. An agent that only edits docs has no business holding deploy credentials or reaching every repository. Event-driven agents also need guarding against prompt injection, because text in an issue, a pull request, a code comment, or test output can carry instructions aimed at the agent. Treat all of it as untrusted, and check the resulting changes yourself. The agent's own report is not evidence.
+An agent that only edits docs has no business holding deploy credentials or reaching every repository. Event-driven agents also need guarding against prompt injection, because text in an issue, a pull request, a code comment, or test output can carry instructions aimed at the agent. Check the resulting changes yourself. The agent's own report is not evidence.
 
 Start with one repeatable task and the simplest pattern that covers it. Measure whether it finishes sooner, whether the results hold up, and how much review time it eats. Add agents only when those numbers justify the extra moving parts.
 
@@ -129,4 +129,3 @@ Start with one repeatable task and the simplest pattern that covers it. Measure 
 - [What is Human-in-the-Loop Development?](./human-in-the-loop-development.mdx): learn where human review belongs in an automated process
 - [How to Use Claude Code Subagents](/learn/how-to/claude-code-subagents): delegate work to workers inside one Claude Code session
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): follow a practical workflow for parallel development with Git worktrees
-- [What are Git Worktrees?](/learn/concepts/git/git-worktrees): learn how Git provides isolated working directories

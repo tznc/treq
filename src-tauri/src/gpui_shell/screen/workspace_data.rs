@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use super::{
   checklist::ToolsHost,
+  plural,
   workspace::{
     Checks, CommitsLabel, CreatePr, Disabled, Header, HomeTarget, Linear, Loc, Merge, Pill,
     PrState, Rebase, Rebased, Sync, Tab, TabRow, Target, Tone, Tooltip, ViewPr,
@@ -153,6 +154,9 @@ pub struct Loaded {
   pub checks: Option<ChecksData>,
   pub linear_enabled: bool,
   pub logs_enabled: bool,
+  /// A sync of the repository with its remote runs: set when drawn, from
+  /// the `RemoteSyncing` global, never read.
+  pub syncing: bool,
 }
 
 /// The branch's pull request and its checks, from the PR poller's cache.
@@ -297,6 +301,7 @@ impl WorkspaceHost for Backend {
         checks: super::joined(checks),
         linear_enabled,
         logs_enabled,
+        syncing: false,
       }
     })
   }
@@ -382,7 +387,10 @@ impl WorkspaceHost for Backend {
     match core::reset_workspace_to_remote(repo_path, workspace_id) {
       Ok(dropped) => Outcome::ok(
         "Reset to remote",
-        format!("Dropped {}", plural(dropped, "local commit")),
+        format!(
+          "Dropped {}",
+          plural(dropped, "local commit", "local commits")
+        ),
       ),
       Err(err) => Outcome::failed("Reset failed", err),
     }
@@ -547,6 +555,8 @@ fn load_remote(backend: &Backend, remote: &Remote, route: &Route) -> Loaded {
     checks: None,
     linear_enabled,
     logs_enabled,
+    // A remote repository syncs on its host: this process never sees it.
+    syncing: false,
   }
 }
 
@@ -590,10 +600,6 @@ struct Metadata {
   linear_issue_title: Option<String>,
   /// When auto-rebase last moved the branch onto its target (RFC 3339).
   last_rebased_at: Option<String>,
-}
-
-fn plural(n: usize, word: &str) -> String {
-  format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
 /// The branch must be pushed before a pull request can be made for it:
@@ -675,7 +681,7 @@ pub fn workspace_view(
       } else {
         format!(
           "Rebase {branch} onto {default_branch} ({})",
-          plural(loaded.home_ahead, "new commit")
+          plural(loaded.home_ahead, "new commit", "new commits")
         )
       },
       rebasing: pending == Pending::HomeRebase,
@@ -837,8 +843,8 @@ pub fn workspace_view(
             .unwrap_or_else(|| route.default_target().to_string()),
           at,
         }),
-      disabled: busy,
-      spinning: matches!(pending, Pending::Sync | Pending::Reset),
+      disabled: busy || loaded.syncing,
+      spinning: loaded.syncing || matches!(pending, Pending::Push | Pending::Sync | Pending::Reset),
     }),
     checks,
     // A remote workspace can't merge; its capability notice says why.
@@ -852,7 +858,7 @@ pub fn workspace_view(
         } else {
           format!(
             "Resolve conflicts to merge ({})",
-            plural(conflict_count, "conflict")
+            plural(conflict_count, "conflict", "conflicts")
           )
         }
       }),

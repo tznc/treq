@@ -308,6 +308,8 @@ pub enum Effect {
     repo_path: String,
     workspace_id: Option<i64>,
     agent: Option<String>,
+    /// The account profile, as `profile` or `profile/mode`.
+    profile: Option<String>,
     prompt: Option<String>,
     mode: Option<String>,
     name: Option<String>,
@@ -320,6 +322,8 @@ pub enum Effect {
   /// Opens the folder at this path in a new window, first offering to
   /// initialize a repository in it if it has none.
   OpenInNewWindow(String),
+  /// Opens a window on the start screen.
+  NewWindow,
   /// Initializes a Git repository in the folder at `path` (confirmed),
   /// then opens it here or in a new window.
   InitRepo {
@@ -930,6 +934,7 @@ impl Model {
       repo_path: self.repo().to_string(),
       workspace_id,
       agent: None,
+      profile: None,
       prompt: None,
       mode: None,
       name: None,

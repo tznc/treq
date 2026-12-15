@@ -121,6 +121,9 @@ pub(super) fn section(
   }
 }
 
+/// Where "Contact us" writes (`CONTACT_EMAIL` on the website).
+pub(super) const SUPPORT_EMAIL: &str = "support@treq.dev";
+
 /// The Team plan's features, as the pricing page lists them (`TEAM_PERKS`).
 const TEAM_PERKS: [&str; 4] = [
   "Everything in Pro for every member",
@@ -135,10 +138,16 @@ pub(super) fn upsell(team: Option<&Result<TeamData, String>>) -> bool {
   let Some(Ok(data)) = team else {
     return false;
   };
-  !data
-    .memberships
-    .iter()
-    .any(|m| m.user_id == data.user_id && data.subscriptions.iter().any(|s| s.owner_id == m.org_id))
+  data.can_own_team
+    && !data.memberships.iter().any(|m| {
+      m.user_id == data.user_id && data.subscriptions.iter().any(|s| s.owner_id == m.org_id)
+    })
+}
+
+/// Whether to ask the user to get in touch (`ContactTeamCard`): the teams
+/// are read and an admin has not flagged the account to own one.
+pub(super) fn contact(team: Option<&Result<TeamData, String>>) -> bool {
+  matches!(team, Some(Ok(data)) if !data.can_own_team)
 }
 
 fn org_cards(data: &TeamData, actions: &TeamActions) -> Vec<OrgCard> {
@@ -321,6 +330,45 @@ impl SettingsView {
               .label("Start a team")
               .on_click(self.press("team.start")),
           ),
+      )
+      .test_support()
+      .into_any_element()
+  }
+
+  /// "Need team features?": in place of "Get Team" for an account an admin
+  /// has not flagged to own a team. Contact us writes to support.
+  pub(super) fn team_contact(&self, p: &Palette) -> AnyElement {
+    ui::text(div(), TextSize::Sm)
+      .selector("team-contact-card")
+      .role(gpui::Role::Group)
+      .aria_label("Need team features?")
+      .flex()
+      .flex_col()
+      .gap_2()
+      .border_1()
+      .border_color(p.border)
+      .rounded(radius::MD)
+      .p_4()
+      .child(
+        div()
+          .font_weight(FontWeight::MEDIUM)
+          .child("Need team features?"),
+      )
+      .child(div().text_color(p.muted_foreground).child(format!(
+        "Teams are not open to every account yet. Email {SUPPORT_EMAIL} and we'll set yours up."
+      )))
+      .child(
+        ui::card_actions().mt_2().child(
+          Button::new("team-contact", p)
+            .size(Size::Sm)
+            .child(ui::icon(
+              theme::ICON_EXTERNAL_LINK,
+              12.,
+              p.primary_foreground,
+            ))
+            .label("Contact us")
+            .on_click(self.press("team.contact")),
+        ),
       )
       .test_support()
       .into_any_element()

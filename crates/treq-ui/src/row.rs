@@ -359,6 +359,9 @@ impl RenderOnce for Row {
           .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
             window.prevent_default()
           })
+          .on_mouse_down(gpui::MouseButton::Right, |_, window, _| {
+            window.prevent_default()
+          })
       })
       .when(focused, |el| el.shadow(vec![crate::focus_ring(&p, true)]))
       .when_some(on_click, move |el, f| {

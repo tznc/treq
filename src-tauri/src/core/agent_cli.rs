@@ -308,6 +308,19 @@ mod tests {
   use serde_json::Value;
 
   #[test]
+  fn skill_sends_address_comments_to_treq_before_github() {
+    let (frontmatter, body) = TREQ_SKILL_MD
+      .split_once("\n---\n")
+      .expect("skill frontmatter");
+    assert!(
+      frontmatter.contains("review comments"),
+      "description must trigger on comments"
+    );
+    assert!(body.contains("treq agent-review list"));
+    assert!(body.contains("treq agent-review resolve"));
+  }
+
+  #[test]
   fn writes_prompt_settings_and_skill_pack() {
     let files = write_agent_cli_files(
       "you are in a workspace",
@@ -362,6 +375,16 @@ mod tests {
     assert!(files.agents_skill_path.is_none());
     assert!(files.claude_skill_path.is_none());
     cleanup_agent_cli_files(&[files.prompt_path, settings_path, files.skill_dir]).expect("cleanup");
+  }
+
+  /// Claude reads only the description until it invokes the skill, so the
+  /// description must match a status or diff check.
+  #[test]
+  fn skill_description_matches_status_and_diff_checks() {
+    let description = TREQ_SKILL_MD.split("---").nth(1).expect("frontmatter");
+    for phrase in ["treq diff", "git status", "git diff"] {
+      assert!(description.contains(phrase), "description omits {phrase}");
+    }
   }
 
   #[test]
@@ -462,7 +485,7 @@ mod tests {
       .to_string_lossy()
       .into_owned();
     let result = cleanup_agent_cli_files(&[outside_path]);
-    assert!(result.is_err());
+    result.unwrap_err();
   }
 
   #[test]
@@ -542,8 +565,7 @@ mod tests {
   #[cfg(unix)]
   #[test]
   fn temp_dir_paths_are_canonical() {
-    // macOS TMPDIR is /var/folders/..., a symlink to /private/var/...; agents
-    // resolve it, so allow rules on the unresolved path would not match.
+    // macOS TMPDIR /var/folders/... links to /private/var/...; agents resolve it, so rules use that path.
     let files = write_agent_cli_files("prompt", None, None, None).expect("write");
     let canonical = Path::new(&files.dir).canonicalize().expect("canonicalize");
     assert_eq!(Path::new(&files.dir), canonical);

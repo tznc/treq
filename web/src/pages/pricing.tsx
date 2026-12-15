@@ -2,10 +2,16 @@ import type {ReactNode} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import Head from '@docusaurus/Head';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import {trackEvent} from '@site/src/lib/analytics';
-import {FAQ_ITEMS, FAQ_SCHEMA, PRICING_SCHEMA} from '@site/src/lib/pricing';
+import {
+  CONTACT_EMAIL,
+  faqItems,
+  faqSchema,
+  pricingSchema,
+} from '@site/src/lib/pricing';
 
 import styles from './pricing.module.css';
 
@@ -113,7 +119,41 @@ function FeatureList({features}: {features: PlanFeature[]}): ReactNode {
   );
 }
 
-function PlansSection(): ReactNode {
+function useTeamsEnabled(): boolean {
+  const {siteConfig} = useDocusaurusContext();
+  const flags = siteConfig.customFields?.featureFlags as
+    | {teams?: boolean}
+    | undefined;
+  return Boolean(flags?.teams);
+}
+
+function ContactCard(): ReactNode {
+  return (
+    <article className={styles.plan} aria-labelledby="plan-contact">
+      <Heading as="h2" id="plan-contact" className={styles.planName}>
+        Need more?
+      </Heading>
+      <p className={styles.planSeats}>
+        Talk to us about your team&apos;s needs.
+      </p>
+      <p className={styles.contactText}>
+        Email us and we&apos;ll get back to you.
+      </p>
+      <a
+        className={clsx(
+          'button',
+          styles.planButton,
+          styles.planButtonSecondary,
+        )}
+        href={`mailto:${CONTACT_EMAIL}`}
+      >
+        Contact us
+      </a>
+    </article>
+  );
+}
+
+function PlansSection({teams}: {teams: boolean}): ReactNode {
   return (
     <section className={styles.plans} aria-label="Plans">
       <article className={styles.plan} aria-labelledby="plan-free">
@@ -155,23 +195,27 @@ function PlansSection(): ReactNode {
         </Link>
       </article>
 
-      <article className={styles.plan} aria-labelledby="plan-team">
-        <Heading as="h2" id="plan-team" className={styles.planName}>
-          Team
-        </Heading>
-        <p className={styles.planSeats}>5 members included, US$8 per extra</p>
-        <p className={styles.planPrice}>
-          <span className={styles.priceAmount}>$199</span>
-          <span className={styles.priceUnit}>/month</span>
-        </p>
-        <FeatureList features={TEAM_FEATURES} />
-        <Link
-          className={clsx('button', styles.planButton, styles.planButtonSecondary)}
-          to="/dashboard?tab=account"
-        >
-          Set up Team
-        </Link>
-      </article>
+      {teams ? (
+        <article className={styles.plan} aria-labelledby="plan-team">
+          <Heading as="h2" id="plan-team" className={styles.planName}>
+            Team
+          </Heading>
+          <p className={styles.planSeats}>5 members included, US$8 per extra</p>
+          <p className={styles.planPrice}>
+            <span className={styles.priceAmount}>$199</span>
+            <span className={styles.priceUnit}>/month</span>
+          </p>
+          <FeatureList features={TEAM_FEATURES} />
+          <Link
+            className={clsx('button', styles.planButton, styles.planButtonSecondary)}
+            to="/dashboard?tab=account"
+          >
+            Set up Team
+          </Link>
+        </article>
+      ) : (
+        <ContactCard />
+      )}
     </section>
   );
 }
@@ -202,7 +246,7 @@ function ComparisonValue({cell}: {cell: ComparisonCell}): ReactNode {
   );
 }
 
-function ComparisonSection(): ReactNode {
+function ComparisonSection({teams}: {teams: boolean}): ReactNode {
   return (
     <section className={styles.comparison} aria-label="Feature comparison">
       <Heading
@@ -218,7 +262,7 @@ function ComparisonSection(): ReactNode {
             <col className={styles.comparisonFeatureCol} />
             <col className={styles.comparisonPlanCol} />
             <col className={styles.comparisonPlanCol} />
-            <col className={styles.comparisonPlanCol} />
+            {teams && <col className={styles.comparisonPlanCol} />}
           </colgroup>
           <thead>
             <tr>
@@ -237,9 +281,11 @@ function ComparisonSection(): ReactNode {
               >
                 Pro
               </th>
-              <th scope="col" className={styles.comparisonPlanHeader}>
-                Team
-              </th>
+              {teams && (
+                <th scope="col" className={styles.comparisonPlanHeader}>
+                  Team
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -261,9 +307,11 @@ function ComparisonSection(): ReactNode {
                 >
                   <ComparisonValue cell={row.pro} />
                 </td>
-                <td className={styles.comparisonDataCell}>
-                  <ComparisonValue cell={row.team} />
-                </td>
+                {teams && (
+                  <td className={styles.comparisonDataCell}>
+                    <ComparisonValue cell={row.team} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -273,7 +321,11 @@ function ComparisonSection(): ReactNode {
   );
 }
 
-function FaqSection(): ReactNode {
+function FaqSection({
+  items,
+}: {
+  items: {question: string; answer: string}[];
+}): ReactNode {
   return (
     <section className={styles.faq} aria-label="Frequently asked questions">
       <Heading as="h2" className={styles.sectionHeading}>
@@ -281,7 +333,7 @@ function FaqSection(): ReactNode {
       </Heading>
 
       <div className={styles.faqList}>
-        {FAQ_ITEMS.map((item) => (
+        {items.map((item) => (
           <details key={item.question} className={styles.faqItem}>
             <summary className={styles.faqQuestion}>{item.question}</summary>
             <p className={styles.faqAnswer}>{item.answer}</p>
@@ -293,16 +345,24 @@ function FaqSection(): ReactNode {
 }
 
 export default function PricingPage(): ReactNode {
+  const teams = useTeamsEnabled();
+  const faq = faqItems(teams);
   return (
     <Layout
       title="Pricing"
-      description="Treq pricing. The desktop app is free. Pro is $15 per user per month. Team is $199 per month for 5 members, then $8 per extra member."
+      description={
+        teams
+          ? 'Treq pricing. The desktop app is free. Pro is $15 per user per month. Team is $199 per month for 5 members, then $8 per extra member.'
+          : 'Treq pricing. The desktop app is free. Pro is $15 per user per month.'
+      }
     >
       <Head>
         <script type="application/ld+json">
-          {JSON.stringify(PRICING_SCHEMA)}
+          {JSON.stringify(pricingSchema(teams))}
         </script>
-        <script type="application/ld+json">{JSON.stringify(FAQ_SCHEMA)}</script>
+        <script type="application/ld+json">
+          {JSON.stringify(faqSchema(faq))}
+        </script>
       </Head>
       <main className={styles.page}>
         <header className={styles.header}>
@@ -310,14 +370,15 @@ export default function PricingPage(): ReactNode {
             Pricing
           </Heading>
           <p className={styles.intro}>
-            The Treq desktop app is free and open source. Pro and Team add the
-            features that run on Treq&apos;s servers.
+            The Treq desktop app is free and open source.{' '}
+            {teams ? 'Pro and Team add' : 'Pro adds'} the features that run on
+            Treq&apos;s servers.
           </p>
         </header>
 
-        <PlansSection />
-        <ComparisonSection />
-        <FaqSection />
+        <PlansSection teams={teams} />
+        <ComparisonSection teams={teams} />
+        <FaqSection items={faq} />
       </main>
     </Layout>
   );

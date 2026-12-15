@@ -92,7 +92,7 @@ Send related findings together. Rank correctness and security above style. After
 
 ## Local review in Treq
 
-Treq can review workspace changes before a remote PR exists. Comment on changed lines, finish the review, and send the prompt back to the agent in plan or edit mode. Treq already includes the file path, line context, and quoted text in that prompt automatically. See [Changes and Reviews](/docs/concepts/changes-and-reviews) and [Human in the Loop AI Code Review](/learn/ai-code-review).
+Treq can review workspace changes before a remote PR exists. Comment on changed lines, finish the review, and send the prompt back to the agent in plan or edit mode. Treq already includes the file path, line context, and quoted text in that prompt automatically. See [Changes and Reviews](/docs/concepts/changes-and-reviews) and [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review).
 
 ## Common failure cases
 
@@ -106,7 +106,6 @@ Rubber-stamping a large agent PR. Reviewers skim when the diff is too big. Split
 
 ## Related
 
-- [Human in the Loop AI Code Review](/learn/ai-code-review)
-- [AI Code Review Workflow](/learn/workflows/ai/ai-code-review)
+- [Best AI Code Review Tools](/compare/best-ai-code-review-tools)
 - [Human-in-the-Loop Review Workflow](/learn/workflows/git/human-in-the-loop-review)
 - [Code Review Workflow](/docs/tutorials/code-review-workflow)

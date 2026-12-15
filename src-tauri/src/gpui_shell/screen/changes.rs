@@ -57,7 +57,7 @@ use super::{
   file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
-  ActionSink, ScreenAction,
+  ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   conflict_markers::{ConflictLineKind, ConflictLineRole},
@@ -205,8 +205,6 @@ pub struct ChangesView {
   committed_collapsed: bool,
   pub(super) collapsed_files: HashSet<String>,
   pub(super) expanded_large: HashSet<String>,
-  /// Committed hunks opened while Committed is hidden, by path and header.
-  pub(super) opened_hunks: HashSet<(String, String)>,
   /// Generated files whose diff "Load diff" read.
   pub(super) loaded_generated: HashSet<String>,
   /// The file list's filter: generated files left out of the list and diff.
@@ -267,6 +265,12 @@ impl HasTooltips for ChangesView {
   }
 }
 
+impl SendsActions for ChangesView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
+  }
+}
+
 impl ChangesView {
   pub fn new(
     parent: Parent,
@@ -321,7 +325,6 @@ impl ChangesView {
       committed_collapsed: false,
       collapsed_files: HashSet::new(),
       expanded_large: HashSet::new(),
-      opened_hunks: HashSet::new(),
       loaded_generated: HashSet::new(),
       hide_generated: false,
       changeset_expanded: false,
@@ -378,10 +381,6 @@ impl ChangesView {
     let reread = moved
       || self.options.revision != options.revision
       || self.options.show_committed != options.show_committed;
-    // Hiding Committed shuts every committed hunk again.
-    if moved || self.options.show_committed != options.show_committed {
-      self.opened_hunks.clear();
-    }
     // The status's conflicts stand in until the diff lists its own.
     if moved || self.parent.conflicted_files != parent.conflicted_files {
       self.layout_gen += 1;
@@ -496,21 +495,6 @@ impl ChangesView {
         .ignore_closed();
     })
     .detach();
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Everything React read from the repository is stale.
@@ -645,9 +629,12 @@ impl ChangesView {
             Some(id) => host
               .workspace_diff(&parent.repo_path, id)
               .map(|diff| Snapshot::from_workspace_diff(diff, show)),
-            None => host
-              .changed_files(&parent.repo_path, None)
-              .map(|files| Snapshot::from_home(&files)),
+            None => match host.home_diff(&parent.repo_path) {
+              Some(diff) => diff.map(|diff| Snapshot::from_workspace_diff(diff, show)),
+              None => host
+                .changed_files(&parent.repo_path, None)
+                .map(|files| Snapshot::from_home(&files)),
+            },
           };
           let rules = super::joined(rules);
           snapshot.map(|s| s.with_generated(&rules).sharing_hunks(shown.as_ref()))
@@ -1375,7 +1362,7 @@ impl ChangesView {
     let split = !staged.is_empty();
     let (host, parent) = (self.host.clone(), self.parent.clone());
     let key = parent.key();
-    // The commit reports on landing. The push follows with its own feedback, even if the tab moved.
+    // The commit reports on landing; the header then pushes, spinning its Sync.
     cx.spawn(async move |this, cx| {
       let (work_host, work_parent) = (host.clone(), parent.clone());
       let committed = cx
@@ -1387,15 +1374,12 @@ impl ChangesView {
           }
         })
         .await;
-      let pushing = committed.is_ok() && action == CommitAction::Push;
       this
         .update(cx, |view, cx| {
           if view.parent.key() != key {
             return;
           }
-          if !pushing {
-            view.pending = None;
-          }
+          view.pending = None;
           if split {
             view.staging.staged.clear();
           }
@@ -1410,45 +1394,18 @@ impl ChangesView {
               view.committed_collapsed = true;
               // Its own write: the read after it is not stale.
               view.review.apply_next = true;
-              if action == CommitAction::Pr {
-                view.send_react(
-                  ScreenAction::Press {
-                    id: "workspace.createPr".into(),
-                  },
-                  cx,
-                );
+              let id = match action {
+                CommitAction::Push => Some("workspace.push"),
+                CommitAction::Pr => Some("workspace.createPr"),
+                CommitAction::Commit => None,
+              };
+              if let Some(id) = id {
+                view.send_react(ScreenAction::Press { id: id.into() }, cx);
               }
             }
             Err(err) => tell(
               view.host.as_ref(),
               Toast::error("Commit failed").description(err).into(),
-            ),
-          }
-          Self::changed(view.host.as_ref(), &view.parent);
-          view.load(cx);
-          cx.notify();
-        })
-        .ignore_closed();
-      if !pushing {
-        return;
-      }
-      let pushed = cx
-        .background_spawn(async move { host.push_remote(&parent.repo_path, parent.workspace_id()) })
-        .await;
-      this
-        .update(cx, |view, cx| {
-          if view.parent.key() != key {
-            return;
-          }
-          view.pending = None;
-          match pushed {
-            Ok(_) => tell(
-              view.host.as_ref(),
-              Toast::success("Pushed to remote").into(),
-            ),
-            Err(err) => tell(
-              view.host.as_ref(),
-              Toast::error("Failed to push").description(err).into(),
             ),
           }
           Self::changed(view.host.as_ref(), &view.parent);
@@ -2966,7 +2923,7 @@ impl ChangesView {
     // The selection's last row keeps its buttons; the others show them on hover.
     let shown = selected && (staged || last);
     let hidden = !shown;
-    let mut actions = div().flex().items_center().gap_1().flex_none();
+    let mut actions = div().flex().items_center().gap_1();
     if !staged {
       let target = path.clone();
       let tip_key = format!("discard-tip-{}", file.path);
@@ -3016,28 +2973,19 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // Over the last button, at the committed rows' right edge, and hidden
-    // while the buttons show. Visibility, not display: a hover that changes
-    // layout can skip a child's prepaint and then panic in paint.
-    let letter = div()
-      .absolute()
-      .top_0()
-      .bottom_0()
-      .right_0()
-      .flex()
-      .items_center()
-      .child(self.status_letter(
-        format!("{list:?}-{}", file.path),
-        &file.status,
-        status_color,
-        cx,
-      ));
-    actions = actions.relative().child(match shown {
+    // Hidden by visibility, not display, while the buttons show: a layout change can panic in paint.
+    let letter = div().flex_none().child(self.status_letter(
+      format!("{list:?}-{}", file.path),
+      &file.status,
+      status_color,
+      cx,
+    ));
+    let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),
-    });
+    };
     let (click, menu) = (path.clone(), path);
-    ui::Row::new(
+    let row = ui::Row::new(
       SharedString::from(format!(
         "{}-row-{}",
         if staged { "selected" } else { "changes" },
@@ -3045,61 +2993,78 @@ impl ChangesView {
       )),
       p,
     )
-    .debug_selector({
-      let id = format!("file-row-{}", file.path);
-      move || id
-    })
-    .label(file.path.clone())
-    .selected(selected || active)
-    .group("file-row")
-    .relative()
-    .min_w_0()
-    .gap_1()
-    .px_0()
-    // The committed rows' right inset.
-    .pr_1p5()
-    .rounded_none()
-    .border_l_2()
-    .border_color(gpui::transparent_black())
-    .child(
-      div()
-        .ml_1()
-        .flex_1()
-        .flex()
-        .items_center()
-        .gap_2()
-        .min_w_0()
-        .child(
-          div()
-            .min_w_0()
-            .truncate()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(name_color)
-            .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
-            .child(name),
-        )
-        .when_some(dir, |this, dir| {
-          this.child(
-            ui::text(div(), TextSize::Sm)
+    .selected(selected || active);
+    // The row's own fill, over the sidebar, so no path text shows through.
+    let fill = row
+      .fill()
+      .or_else(|| row.hover_fill())
+      .map_or(p.sidebar, |f| p.sidebar.blend(f));
+    let actions = actions
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .right_1p5()
+      .pl_1()
+      .bg(fill)
+      .when(!shown, |this| {
+        this.invisible().group_hover("file-row", |s| s.visible())
+      });
+    row
+      .debug_selector({
+        let id = format!("file-row-{}", file.path);
+        move || id
+      })
+      .label(file.path.clone())
+      .group("file-row")
+      .relative()
+      .min_w_0()
+      .gap_1()
+      .px_0()
+      // The committed rows' right inset.
+      .pr_1p5()
+      .rounded_none()
+      .border_l_2()
+      .border_color(gpui::transparent_black())
+      .child(
+        div()
+          .ml_1()
+          .flex_1()
+          .flex()
+          .items_center()
+          .gap_2()
+          .min_w_0()
+          .child(
+            div()
               .min_w_0()
-              .flex_1()
               .truncate()
-              .text_color(dir_color)
-              .child(dir),
+              .font_weight(FontWeight::MEDIUM)
+              .text_color(name_color)
+              .when(dimmed, |this| this.opacity(VIEWED_OPACITY))
+              .child(name),
           )
+          .when_some(dir, |this, dir| {
+            this.child(
+              ui::text(div(), TextSize::Sm)
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_color(dir_color)
+                .child(dir),
+            )
+          }),
+      )
+      .trailing(letter)
+      .overlay(actions)
+      .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
+          view.file_menu(&menu, !staged, e.position, cx);
         }),
-    )
-    .trailing(actions)
-    .on_mouse_down(
-      MouseButton::Right,
-      cx.listener(move |view, e: &gpui::MouseDownEvent, _, cx| {
-        view.file_menu(&menu, !staged, e.position, cx);
-      }),
-    )
-    .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
-      let m = e.modifiers();
-      view.click_file(list, &click, m.shift, m.platform || m.control, cx);
-    }))
+      )
+      .on_click(cx.listener(move |view, e: &gpui::ClickEvent, _, cx| {
+        let m = e.modifiers();
+        view.click_file(list, &click, m.shift, m.platform || m.control, cx);
+      }))
   }
 
   /// `ReviewActionBar`: for now, "Start review" on workspaces.

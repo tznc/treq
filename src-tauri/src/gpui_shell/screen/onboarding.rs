@@ -28,6 +28,7 @@ use super::onboarding_remote;
 use super::{
   checklist::{self, Checklist},
   machines::{Listing, Machine, MachinesHost, Place, Recent},
+  plural,
   settings_data::SettingsHost,
   ActionSink, Ctx, ScreenAction,
 };
@@ -582,14 +583,6 @@ fn terminals_dot_label(tone: Tone) -> &'static str {
   }
 }
 
-fn plural(n: usize, one: &str) -> String {
-  if n == 1 {
-    format!("1 {one}")
-  } else {
-    format!("{n} {one}s")
-  }
-}
-
 /// What the host said holds its terminals, as one line with a dot: green
 /// when the machine's backend holds them, grey when idle, amber when the
 /// host could not answer or lacks what the machine is set to.
@@ -609,7 +602,7 @@ fn live_status(
         let older = (status.tmux_sessions > 0).then(|| {
           format!(
             " {} from before still in tmux.",
-            plural(status.tmux_sessions, "terminal")
+            plural(status.tmux_sessions, "terminal", "terminals")
           )
         });
         match status.daemon {
@@ -619,7 +612,7 @@ fn live_status(
               "Treq daemon running (pid {}, treq {}): {}.{}",
               d.pid,
               d.version,
-              plural(d.sessions, "terminal"),
+              plural(d.sessions, "terminal", "terminals"),
               older.unwrap_or_default()
             ),
           ),
@@ -642,7 +635,10 @@ fn live_status(
         } else {
           None
         },
-        format!("tmux: {}.", plural(status.tmux_sessions, "terminal")),
+        format!(
+          "tmux: {}.",
+          plural(status.tmux_sessions, "terminal", "terminals")
+        ),
       ),
     },
   };
@@ -1199,14 +1195,14 @@ impl OnboardingView {
         .pb_3()
         .child(tabs.selected(selected).on_select(move |ix, _, cx| {
           let owner = ix.checked_sub(1).and_then(|i| teams.get(i).cloned());
-          view
-            .update(cx, |view, cx| {
-              view.project_owner = owner;
-              // Team projects arrive by sync: read them again.
-              view.load(cx);
-              cx.notify();
-            })
-            .ok();
+          if let Err(e) = view.update(cx, |view, cx| {
+            view.project_owner = owner;
+            // Team projects arrive by sync: read them again.
+            view.load(cx);
+            cx.notify();
+          }) {
+            log::debug!("Ignored a project owner switch: onboarding closed: {e}");
+          }
         }))
     });
     let shown: Vec<&super::machines::ProjectSummary> = self

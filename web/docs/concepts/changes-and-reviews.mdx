@@ -3,13 +3,19 @@ sidebar_position: 3
 description: How Treq shows a workspace's diff, lets you comment on changed lines, and turns the review into structured feedback for a coding agent.
 ---
 
+import ThemeAwareImage from '@site/src/components/ThemeAwareImage';
+
 # Changes and Reviews
 
 _How Treq presents workspace changes and turns them into structured feedback for an agent._
 
 Changes and reviews belong to a workspace. Treq reads its diff, lets you comment on changed lines, and saves the pending review in the repository's local Treq database.
 
-{/* TODO: Add screenshot of the review UI with inline comments and summary. */}
+<ThemeAwareImage
+  src="/img/docs/review-local-comment.png"
+  alt="Changes tab with a pending local comment under an added line in api/src/search.ts, and the 1 comment pending bar with Finish review"
+  caption="A pending local comment. Treq keeps it on your machine and does not post it to GitHub."
+/>
 
 You can copy the formatted review or send it to an agent for planning or editing.
 
@@ -54,7 +60,7 @@ Local review data stays on your machine. Treq does not publish these comments to
 
 ## GitHub Review Threads
 
-When the workspace branch has an open GitHub pull request and `gh` is authenticated, the Review tab also loads GitHub review comment threads. Treq places those threads on matching diff hunks in the uncommitted and committed views. Threads whose lines no longer appear in the visible diff sit in an outdated comments group for that file.
+When the workspace branch has an open GitHub pull request and `gh` is authenticated, the Changes tab also loads GitHub review comment threads. Treq places those threads on matching diff hunks in the uncommitted and committed views. Threads whose lines no longer appear in the visible diff sit in an outdated comments group for that file.
 
 You can quote a GitHub thread into a local pending comment so an agent can act on it. Quoting does not reply on GitHub. Creating and viewing the PR itself is covered under [GitHub Integration](/docs/concepts/github-integration).
 

@@ -1570,7 +1570,7 @@ mod tests {
       hash_alg: None,
     };
 
-    assert!(verifier.verify(&presented).is_ok());
+    verifier.verify(&presented).unwrap();
   }
 
   #[test]
@@ -1600,7 +1600,7 @@ mod tests {
     };
 
     // No bypass: zero trusted keys rejects every key rather than trusting on first use.
-    assert!(verifier.verify(&presented).is_err());
+    verifier.verify(&presented).unwrap_err();
   }
 
   // -- Pool key derivation ----------------------------------------------------
@@ -3267,7 +3267,7 @@ mod tests {
     pool
       .force_cutoff(&endpoint.id, CutoffReason::CertificateExpired)
       .await;
-    assert!(exec_command(
+    exec_command(
       &pool,
       &endpoint,
       &["repo".to_string(), "inspect".to_string()],
@@ -3275,7 +3275,7 @@ mod tests {
       &cancellation,
     )
     .await
-    .is_err());
+    .unwrap_err();
 
     // "regains access only by reauthenticating": clearing the cutoff resumes normal dispatch.
     pool.clear_cutoff(&endpoint.id).await;
@@ -3331,17 +3331,17 @@ mod tests {
         ..
       })
     ));
-    assert!(run(&user_endpoint).await.is_ok());
+    run(&user_endpoint).await.unwrap();
 
     // Signing in again lifts the blanket block, but the torn-down endpoint needs its own reauth.
     let fresh = SshEndpoint {
       id: "other-managed".to_string(),
       ..managed.clone()
     };
-    assert!(run(&fresh).await.is_err());
+    run(&fresh).await.unwrap_err();
     pool.set_relay_access_token(Some("token".to_string()));
-    assert!(run(&fresh).await.is_ok());
-    assert!(run(&managed).await.is_err());
+    run(&fresh).await.unwrap();
+    run(&managed).await.unwrap_err();
   }
 
   // PRD "Structured command protocol" > "Retrying after network loss"

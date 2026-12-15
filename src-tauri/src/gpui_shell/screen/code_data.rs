@@ -17,6 +17,7 @@ use crate::{
     self,
     devcontainer::{self, DevcontainerStatus},
     feature_preview::{self, PreviewFeature},
+    stack_order::Reorder,
     MaybeEmptyParam, WorkspaceEntry,
   },
   github_stack::{GhStack, StackCache},
@@ -28,6 +29,21 @@ use crate::{
   jj::{JjLogCommit, JjLogResult},
   local_db::Workspace,
 };
+
+/// What the stack card changes on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackChange {
+  /// Installs the `gh stack` extension.
+  Install,
+  /// Puts these pull requests, bottom first, in one stack.
+  Link(Vec<u64>),
+  /// Takes stack `n`'s open pull requests out of it.
+  Unstack(u64),
+  /// Points each branch's open pull request at its new base.
+  Bases(Vec<(String, String)>),
+  /// Merges all of stack `n` with the repository's default merge method.
+  Merge(u64),
+}
 
 /// The agents treq launches (`lib/agents.ts`'s `AGENTS`), in picker order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -207,6 +223,17 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   fn workspaces(&self, repo_path: &str) -> Result<Vec<Workspace>, String>;
   /// The native GitHub stack pull request `pr_number` is in, if any.
   fn github_stack(&self, repo_path: &str, pr_number: u64) -> Option<GhStack>;
+  /// Whether the `gh stack` extension, which changes GitHub stacks, is installed.
+  fn stack_cli_installed(&self) -> bool;
+  /// Changes the repository's stacks on GitHub through `gh stack`.
+  fn change_github_stack(&self, repo_path: &str, change: StackChange) -> Result<(), String>;
+  /// Moves a workspace up, down or out of its stack (`core::stack_order`).
+  fn reorder_workspace(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    how: Reorder,
+  ) -> Result<(), String>;
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String>;
   fn set_description(
     &self,
@@ -215,8 +242,8 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
     description: &str,
   ) -> Result<(), String>;
   fn set_title(&self, repo_path: &str, workspace_id: i64, title: &str) -> Result<(), String>;
-  /// The pull request text last copied into the workspace, or `None` when
-  /// it wasn't opened from one (`core::pr_sync`).
+  /// The pull request text the workspace is checked against: last copied
+  /// in, else its branch's PR; `None` with neither (`core::pr_sync`).
   fn pr_sync(&self, repo_path: &str, workspace_id: i64) -> Option<crate::local_db::PrSyncRecord>;
   /// Why the workspace's last rebase was held back, or ran onto a stale
   /// target (`core::rebase_guard`).
@@ -235,6 +262,9 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   fn push_to_pr(&self, repo_path: &str, workspace_id: i64) -> Result<(), String>;
   /// The pull request's title and body as GitHub has them.
   fn pr_text(&self, repo_path: &str, workspace: &Workspace) -> Option<(String, String)>;
+  /// Reads the workspace's pull request from GitHub again now, copying its
+  /// text in where the workspace still follows it.
+  fn refresh_pr(&self, repo_path: &str, workspace_id: i64);
   /// Builds the file index the first time, then searches it.
   fn search_files(
     &self,
@@ -273,6 +303,10 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
     target: &crate::core::running_checks::ChecksTarget,
   ) -> Result<Vec<crate::core::checks::JobResult>, String>;
 }
+
+/// Each pull request's GitHub stack, for a minute.
+static STACKS: std::sync::LazyLock<StackCache> =
+  std::sync::LazyLock::new(|| StackCache::new(std::time::Duration::from_secs(60)));
 
 impl CodeHost for Backend {
   fn overview(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<Overview, String> {
@@ -313,14 +347,45 @@ impl CodeHost for Backend {
     if self.remote_containing(repo_path).is_some() {
       return None;
     }
-    static CACHE: std::sync::LazyLock<StackCache> =
-      std::sync::LazyLock::new(|| StackCache::new(std::time::Duration::from_secs(60)));
-    CACHE.get_or(repo_path, pr_number, std::time::Instant::now(), || {
+    STACKS.get_or(repo_path, pr_number, std::time::Instant::now(), || {
       core::github_cli::pr_stack(repo_path, pr_number)
         .inspect_err(|err| log::warn!("stack card: GitHub stack of #{pr_number}: {err}"))
         .ok()
         .flatten()
     })
+  }
+
+  fn stack_cli_installed(&self) -> bool {
+    core::github_cli::stack_installed()
+      .inspect_err(|err| log::warn!("stack card: gh extension list: {err}"))
+      .unwrap_or(false)
+  }
+
+  fn change_github_stack(&self, repo_path: &str, change: StackChange) -> Result<(), String> {
+    if self.remote_containing(repo_path).is_some() {
+      return Err(unsupported("Changing a GitHub stack"));
+    }
+    let changed = match change {
+      StackChange::Install => core::github_cli::install_stack(),
+      StackChange::Link(prs) => core::github_cli::link_stack(repo_path, &prs),
+      StackChange::Unstack(n) => core::github_cli::unstack(repo_path, n),
+      StackChange::Bases(bases) => core::github_cli::retarget_prs(repo_path, &bases),
+      StackChange::Merge(n) => core::github_cli::merge_stack(repo_path, n),
+    };
+    STACKS.clear();
+    changed
+  }
+
+  fn reorder_workspace(
+    &self,
+    repo_path: &str,
+    workspace_id: i64,
+    how: Reorder,
+  ) -> Result<(), String> {
+    if self.remote_containing(repo_path).is_some() {
+      return Err(unsupported("Reordering a stack"));
+    }
+    core::stack_order::reorder_workspace(repo_path, workspace_id, how).map(drop)
   }
 
   fn set_submodule_synced(&self, repo_path: &str, path: &str, enabled: bool) -> Result<(), String> {
@@ -392,7 +457,13 @@ impl CodeHost for Backend {
     if self.remote_containing(repo_path).is_some() {
       return None;
     }
-    core::pr_sync::record(repo_path, workspace_id)
+    core::pr_sync::effective_workspace_pr_record_cached(repo_path, workspace_id)
+  }
+
+  fn refresh_pr(&self, repo_path: &str, workspace_id: i64) {
+    if self.remote_containing(repo_path).is_none() {
+      core::pr_sync::refresh_workspace_pr(repo_path, workspace_id);
+    }
   }
 
   fn resync_from_pr(&self, repo_path: &str, workspace_id: i64) -> Result<(), String> {

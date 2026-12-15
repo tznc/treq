@@ -1,0 +1,73 @@
+---
+sidebar_position: 35
+title: "Vibe Coding Tools (2026): App Builders and Coding Agents Compared"
+sidebar_label: Vibe Coding Tools (2026)
+description: The vibe coding tools worth using in December 2026. Lovable, Bolt, v0 and Replit compared with Claude Code, Codex and Grok Build on price and fit.
+---
+
+# Vibe Coding Tools: App Builders and Coding Agents Compared
+
+_Browser app builders turn a prompt into a hosted app. Coding agents do the same work inside a repository you own. Pick by whether you want to keep the code._
+
+As of December 2026, the vibe coding tools split into two groups. Lovable, Bolt, v0 and Replit build and host an app from a prompt in the browser, with free plans and paid plans from $20 to $25 a month. Claude Code, Codex and Grok Build edit a real repository on your machine. Choose an app builder for a prototype and a coding agent for software you will maintain.
+
+**Vibe coding** means describing what you want and accepting what the AI writes, without reading every line. Andrej Karpathy named it in a post on X on February 2, 2025. Prices on this page were checked on each vendor's pricing page on December 9, 2026.
+
+## Which vibe coding tools are there, and what do they cost?
+
+Seven tools cover most of what people mean by vibe coding. Four are browser app builders that host what they build. Three are [coding agents](/learn/concepts/ai-engineering/coding-agents) that work in a repository on your machine. Every one has a free way to start except Claude Code, which needs a paid Claude plan or an API key.
+
+| Tool | Type | Free plan | Paid plans, as of Dec 2026 | Best for |
+| --- | --- | --- | --- | --- |
+| [Lovable](https://lovable.dev/pricing) | Browser app builder | 5 build credits a day, up to 30 a month | Pro $25/month, Business $50/month | Full apps with a built-in backend |
+| [Bolt](https://bolt.new/pricing) | Browser app builder | 1M tokens a month, 300K a day | Pro $25/month, Teams $30 per seat | Prototypes on a token budget |
+| [v0](https://v0.app/pricing) | Browser app builder | 7 messages a day | Business $100 per user/month | Interfaces you deploy to Vercel |
+| [Replit](https://replit.com/pricing) | Browser IDE with Replit Agent | Free Mode usage | Core $20/month, Pro $100/month | Apps with a database and hosting in one place |
+| [Claude Code](/learn/guides/claude-code-pricing) | Coding agent | None | Pro $20/month, Max $100, Ultra $200 | Large changes to an existing repository |
+| [Codex](/learn/guides/codex-pricing) | Coding agent | ChatGPT Free, in the desktop app | Plus $20/month, Pro from $100 | People who already pay for ChatGPT |
+| [Grok Build, formerly Cursor](/learn/guides/cursor-pricing) | Editor with an agent | Limited usage | Plus $8/month up to Ultra $200 | An editor-first workflow |
+
+## Should you use an app builder or a coding agent?
+
+Use an app builder when you want a working, hosted app fast and do not plan to maintain the code yourself. Use a coding agent when the code lives in a repository your team owns, needs tests and review, or must fit an existing codebase. Many people start in an app builder and move the code to a repository later.
+
+App builders own the whole loop: editor, preview, database and hosting. That loop is what makes them fast, and it is also the limit. A coding agent works on files in your repository, so you keep your own Git history, CI and deployment. It also means you review the diff, because nothing stops a bad change before it merges.
+
+## Lovable
+
+Lovable builds an app from chat and runs it on a built-in backend it calls Cloud, which covers the database, storage and compute. Hosting for published apps is free. One credit balance pays for building, chat, Cloud and AI calls inside your app, so a busy app spends credits after launch too. Pro and Business both include 100 monthly credits on top of the daily and monthly grants.
+
+## Bolt
+
+Bolt meters by tokens instead of credits. The free plan gives 1M tokens a month with a 300K daily cap, and sites on it carry Bolt branding. Pro starts at 10M tokens a month with no daily cap. Teams costs $30 per paid seat a month, and each seat gets its own monthly allowance.
+
+## v0
+
+v0 is Vercel's app builder. It deploys to Vercel, syncs with GitHub and has a visual Design Mode, even on the free plan. Paid plans include $30 of monthly credits per user plus $2 of free credits each day you log in. Its own models bill per token, from v0 Mini at $0.10 per million input tokens to v0 Max at $4.
+
+## Replit
+
+Replit pairs a browser IDE with Replit Agent, which builds and deploys the app. Core is $20 a month, or $18 billed annually, and includes $20 toward more capable models. Pro is $100 a month and adds up to 15 collaborators and database rollback up to 28 days. Replit labels the agent's output as probabilistic, so test what it builds.
+
+## Claude Code, Codex and Grok Build
+
+These three run in a repository you own. Claude Code is Anthropic's terminal agent and needs a paid Claude plan. Codex comes with every ChatGPT plan, though Free and Go get it only in the desktop app. Grok Build is the editor formerly called Cursor. [Best Coding Agent CLIs](./best-coding-agent-clis.mdx) compares them with a dozen other agents.
+
+## Is vibe-coded software safe to ship?
+
+Not without review. Vibe coding skips reading the code, so bugs, leaked secrets and broken access rules reach production unseen. Before you ship, read the diff, run the tests and check every place the app handles user data or keys. The faster a tool writes code, the more of that checking falls to you.
+
+A practical rule: vibe code the prototype, then treat the code as a pull request from a new contributor. [How to review AI-generated PRs](/learn/how-to/review-ai-generated-prs) lists what to check. [Quality gates for agent output](/learn/concepts/ai-engineering/quality-gates-for-agent-output) covers the automated checks to put in front of a merge.
+
+## Where does Treq fit?
+
+Treq is not an app builder. It is a free, open source desktop app that runs coding agents such as Claude Code, Codex, Grok Build and Gemini CLI on a Git repository you own. Each agent works in its own [workspace](/docs/concepts/workspaces), so parallel tasks do not overwrite each other. You review each diff in Treq before it reaches a pull request.
+
+That fits the second half of the rule above. Once a prototype becomes a repository, Treq lets several agents work on it at once while you keep the review step. See [agent sessions](/docs/concepts/agent-sessions) for the supported agents.
+
+## Next Steps
+
+- [Agentic Coding Tools](./agentic-coding-tools.mdx): terminal, IDE and cloud agents grouped by type
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): apps that manage several agents at once
+- [Open Source Coding Agents](./open-source-coding-agents.mdx): agents whose source you can read, fork and self-host
+- [Parallel Coding Agents](/learn/parallel-coding-agents): why agents need isolation

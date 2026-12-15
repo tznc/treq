@@ -60,6 +60,9 @@ pub trait ChangesHost: CommitsHost {
   ) -> Result<Vec<JjFileChange>, String>;
   /// `get_workspace_diff`: working copy, committed files and conflicts.
   fn workspace_diff(&self, repo_path: &str, workspace_id: i64) -> Result<JjRevisionDiff, String>;
+  /// `core::home_diff`: the home checkout's working copy and its branch's
+  /// commits. `None` where the host lists only the working copy.
+  fn home_diff(&self, repo_path: &str) -> Option<Result<JjRevisionDiff, String>>;
   /// The hunks of `paths`, from the diff `token` names (`working_copy_token`)
   /// when given and still readable, else from a snapshot.
   fn file_hunks(
@@ -96,7 +99,6 @@ pub trait ChangesHost: CommitsHost {
     message: &str,
     paths: Vec<String>,
   ) -> Result<String, String>;
-  fn push_remote(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<String, String>;
   fn stash_all(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<StashEntry, String>;
   fn mark_viewed(&self, workspace_path: &str, path: &str, hash: &str) -> Result<(), String>;
   fn unmark_viewed(&self, workspace_path: &str, path: &str) -> Result<(), String>;
@@ -203,6 +205,16 @@ impl ChangesHost for Backend {
     }
   }
 
+  fn home_diff(&self, repo_path: &str) -> Option<Result<JjRevisionDiff, String>> {
+    // A remote host has no home diff to ask for.
+    if self.remote_containing(repo_path).is_some() {
+      return None;
+    }
+    let state = tauri::Manager::state::<crate::AppState>(self.app());
+    let style = core::resolve_conflict_marker_style(&state.db);
+    Some(core::home_diff(repo_path, &style))
+  }
+
   fn file_hunks(
     &self,
     repo_path: &str,
@@ -274,13 +286,6 @@ impl ChangesHost for Backend {
     match self.remote_containing(workspace_path) {
       Some(remote) => remote.split(workspace_path, message, paths),
       None => core::split_working_copy(workspace_path, message, paths),
-    }
-  }
-
-  fn push_remote(&self, repo_path: &str, workspace_id: Option<i64>) -> Result<String, String> {
-    match self.remote_containing(repo_path) {
-      Some(remote) => remote.push(workspace_id),
-      None => core::push_workspace_to_remote(repo_path, workspace_id),
     }
   }
 
@@ -491,8 +496,8 @@ pub struct Snapshot {
   /// Each file's `content_id` in that diff, where known.
   pub content_ids: HashMap<String, String>,
   /// Dirty files also committed, shown as one diff from the fork point to
-  /// the working copy (their `committed_hunks`) wherever Committed is
-  /// offered: hidden, its committed hunks start shut.
+  /// the working copy (their `committed_hunks`) while Committed shows:
+  /// hidden, they show the working copy's diff, new changes alone.
   pub branch_diff: HashSet<String>,
 }
 
@@ -540,7 +545,7 @@ impl Snapshot {
         });
       }
     }
-    let branch_diff = if show_committed.is_some() {
+    let branch_diff = if show_committed == Some(true) {
       diff
         .hunks_by_file
         .iter()
@@ -1631,7 +1636,7 @@ mod tests {
   #[test]
   fn check_message_rejects_empty_and_long_messages() {
     assert_eq!(check_message("  "), Err("Enter a commit message."));
-    assert!(check_message(&"x".repeat(501)).is_err());
+    check_message(&"x".repeat(501)).unwrap_err();
     assert_eq!(check_message(" fix it \n"), Ok("fix it".into()));
   }
 
@@ -2003,12 +2008,12 @@ mod tests {
     assert!(!snap.purely_committed("dirty.rs"));
   }
 
-  /// Where the Committed group is offered, shown or hidden, a file both
-  /// committed and dirty shows the branch diff (fork point to working
-  /// copy), not the working copy's own diff; elsewhere, or for dirty-only
-  /// and conflicted files, the working copy's.
+  /// Where the Committed group shows, a file both committed and dirty
+  /// shows the branch diff (fork point to working copy), not the working
+  /// copy's own diff; hidden, unoffered, or for dirty-only and conflicted
+  /// files, the working copy's.
   #[test]
-  fn dirty_committed_file_shows_the_branch_diff_where_committed_is_offered() {
+  fn dirty_committed_file_shows_the_branch_diff_where_committed_shows() {
     let change = |path: &str| JjFileChange {
       path: path.into(),
       status: "M".into(),
@@ -2038,7 +2043,7 @@ mod tests {
     assert!(!on.shows_branch_diff("dirty.rs"));
     assert!(!on.shows_branch_diff("clash.rs"));
     let hidden = Snapshot::from_workspace_diff(diff(), Some(false));
-    assert!(hidden.shows_branch_diff("both.rs"));
+    assert!(!hidden.shows_branch_diff("both.rs"));
     let unoffered = Snapshot::from_workspace_diff(diff(), None);
     assert!(!unoffered.shows_branch_diff("both.rs"));
   }
