@@ -2,16 +2,22 @@
 // desktop app with the user's Supabase JWT; the account deleted is always
 // the one that JWT names. The logic and its ordering live in lib.ts.
 // Env: STRIPE_SECRET_KEY (required only when the user has a subscription to
-// cancel), and the provider secrets (provider-registry.ts) or
+// cancel), GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET (to revoke the
+// GitHub grant), and the provider secrets (provider-registry.ts) or
 // TREQ_REMOTE_PROVIDER_STUB for cloud workspace teardown.
 
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
+import {
+  syncTeamSeats,
+  teamSeatsStoreFor,
+} from "../_shared/billing/team-seats.ts";
 import { supabaseUsageReportStore } from "../_shared/billing/usage-report.ts";
 import { placementProviders } from "../_shared/remote/byos.ts";
 import {
   deleteAccount,
   deleteAccountStoreFor,
+  revokeGitHubGrant,
   revokeLinearToken,
 } from "./lib.ts";
 import { corsHeaders, json } from "../_shared/http/json.ts";
@@ -30,6 +36,11 @@ Deno.serve(async (req) => {
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
   const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+  const stripe = stripeKey ? createStripeClient(stripeKey) : null;
+  const github = {
+    clientId: Deno.env.get("GITHUB_APP_CLIENT_ID") ?? "",
+    clientSecret: Deno.env.get("GITHUB_APP_CLIENT_SECRET") ?? "",
+  };
 
   try {
     const result = await deleteAccount({
@@ -44,9 +55,20 @@ Deno.serve(async (req) => {
       },
       storeFor: (userId) =>
         deleteAccountStoreFor(service, userId, (ownerUserId) => supabaseUsageReportStore(service, { ownerUserId })),
-      stripe: stripeKey ? createStripeClient(stripeKey) : null,
+      stripe,
       provider: placementProviders(service),
       revokeLinearToken: (token) => revokeLinearToken(token),
+      revokeGitHubGrant:
+        github.clientId && github.clientSecret
+          ? (token) => revokeGitHubGrant(github, token)
+          : undefined,
+      syncSeats: stripe
+        ? (organizationId) =>
+            syncTeamSeats(organizationId, {
+              store: teamSeatsStoreFor(service),
+              stripe,
+            })
+        : undefined,
       usageReporting: {
         enabled: Deno.env.get("TREQ_USAGE_BILLING_ENABLED") === "1",
         eventName: Deno.env.get("TREQ_STRIPE_USAGE_METER_EVENT") || undefined,
