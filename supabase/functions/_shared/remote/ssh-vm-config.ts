@@ -5,6 +5,8 @@
 // scripts") - every value here is server-generated: a CA public key line or
 // an already-validated OpenSSH public key line.
 
+import { authorizedKeyLine, type ParsedPublicKey } from "./ssh-keys.ts";
+
 const MANAGED_SSH_USER_HOME = "/home/treq";
 const TRUSTED_CA_MARKER_FILE = "/etc/ssh/treq_ca.pub";
 const SSHD_CONFIG_DROPIN = "/etc/ssh/sshd_config.d/60-treq-ca.conf";
@@ -144,21 +146,23 @@ export function readHostKeysCommand(): string[] {
 
 // Idempotent authorized_keys install: appends the key only if a line with
 // the same fingerprint marker comment is not already present, so repeated
-// installs (retry, re-registration) never duplicate an entry.
-export function installAuthorizedKeyCommand(publicKeyLine: string, fingerprintSha256: string): string[] {
-  const marker = `# treq-client-key:${fingerprintSha256}`;
+// installs (retry, re-registration) never duplicate an entry. The line is
+// rebuilt from the parsed key and reaches the script as an argument, never
+// as script text.
+export function installAuthorizedKeyCommand(key: ParsedPublicKey): string[] {
+  const marker = `# treq-client-key:${key.fingerprintSha256}`;
   const script = `#!/bin/sh
 set -eu
 mkdir -p "${MANAGED_SSH_USER_HOME}/.ssh"
 chmod 700 "${MANAGED_SSH_USER_HOME}/.ssh"
 touch "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
-if ! grep -qF "${marker}" "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys" 2>/dev/null; then
-  printf '%s\\n%s\\n' "${marker}" "${publicKeyLine}" >> "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
+if ! grep -qF "$2" "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys" 2>/dev/null; then
+  printf '%s\n%s\n' "$2" "$1" >> "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
 fi
 chmod 600 "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
 echo "treq: authorized key installed"
 `;
-  return ["/bin/sh", "-c", script];
+  return ["/bin/sh", "-c", script, "treq-authorized-key", authorizedKeyLine(key), marker];
 }
 
 // Removes exactly the two lines (marker + key) this module's install added
