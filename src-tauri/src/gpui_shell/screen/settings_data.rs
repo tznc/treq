@@ -35,6 +35,8 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn save_setup_script(&self, script: &str, always_run: bool) -> Result<(), String>;
   /// Starts a run; the status reports it as running once this returns.
   fn run_setup_script(&self);
+  /// Approves the saved script to run at startup on this device.
+  fn approve_setup_script(&self) -> Result<(), String>;
   /// Parses `.treq/config.yaml` and writes what it sets into the repository's
   /// settings, as `load_repo_yaml_config`.
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String>;
@@ -120,6 +122,10 @@ impl SettingsHost for Backend {
 
   fn run_setup_script(&self) {
     app_setup_script::spawn_run_if_needed(app_setup_script::Trigger::Manual);
+  }
+
+  fn approve_setup_script(&self) -> Result<(), String> {
+    self.with_db(app_setup_script::approve)
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {
