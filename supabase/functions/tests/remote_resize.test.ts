@@ -4,7 +4,13 @@
 // Run with: `deno test supabase/functions/tests/remote_resize.test.ts`
 
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { decideResize, parseResizeRequest } from "../_shared/remote/resize.ts";
+import {
+  decideResize,
+  MAX_RETIRING_PLACEMENTS,
+  parseResizeRequest,
+  RESIZE_INTERVAL_MIN,
+  resizeThrottle,
+} from "../_shared/remote/resize.ts";
 
 Deno.test("a valid resize request is parsed", () => {
   assertEquals(
@@ -64,4 +70,23 @@ Deno.test("unpushed work needs acknowledgement", () => {
     decideResize({ current: "a", target: "b", openMigrationId: null, preflight: clean, ack: false }),
     { kind: "migrate" },
   );
+});
+
+Deno.test("a resize within the interval of the last one is refused with when to retry", () => {
+  const now = new Date("2026-12-01T12:00:00Z");
+  const recent = new Date(now.getTime() - 4 * 60_000);
+  const refused = resizeThrottle({ lastResizeAt: recent, retiring: 0, now });
+  assertEquals(refused?.status, 429);
+  assertEquals(refused?.body.code, "resize_rate_limited");
+  assertEquals(refused?.body.retry_after_sec, (RESIZE_INTERVAL_MIN - 4) * 60);
+  const old = new Date(now.getTime() - RESIZE_INTERVAL_MIN * 60_000);
+  assertEquals(resizeThrottle({ lastResizeAt: old, retiring: 0, now }), null);
+  assertEquals(resizeThrottle({ lastResizeAt: null, retiring: 0, now }), null);
+});
+
+Deno.test("a resize is refused while the instance keeps too many stopped machines", () => {
+  const now = new Date();
+  assertEquals(resizeThrottle({ lastResizeAt: null, retiring: MAX_RETIRING_PLACEMENTS - 1, now }), null);
+  const refused = resizeThrottle({ lastResizeAt: null, retiring: MAX_RETIRING_PLACEMENTS, now });
+  assertEquals([refused?.status, refused?.body.code], [429, "resize_limit_reached"]);
 });

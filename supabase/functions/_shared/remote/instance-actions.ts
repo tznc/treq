@@ -25,12 +25,13 @@ import {
   getOpenMigration,
   listInstanceRepositories,
   listLivePlacements,
+  resizeHistory,
   resolveDefaultMachineType,
   setPlacementState,
   updatePlacement,
 } from "./placement-store.ts";
 import { parsePreflightOutput, type PreflightReport, preflightCommand } from "./preflight.ts";
-import { decideResize, parseResizeRequest } from "./resize.ts";
+import { decideResize, parseResizeRequest, resizeThrottle } from "./resize.ts";
 import { wakeIfStopped } from "./wake.ts";
 import { INLINE_BUDGET_MS, runLeasedMigrations } from "./migration-runner.ts";
 import { migrationSummary } from "./migration-resume.ts";
@@ -789,6 +790,9 @@ export async function handleResize(body: Record<string, unknown>, deps: RemoteIn
     };
   }
   if (early.kind === "unchanged") return ok({ status: "unchanged", instance: serializeInstance(instance) });
+  // Before the preflight, which may wake the source.
+  const throttled = resizeThrottle({ ...await resizeHistory(supabase, instance.id), now: new Date() });
+  if (throttled) return throttled;
 
   const preflight = await runSourcePreflight(deps, instance);
   if (decide(null, preflight).kind === "needs_ack") {

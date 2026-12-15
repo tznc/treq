@@ -161,6 +161,22 @@ export async function createMigration(
   return data as MigrationRow;
 }
 
+/** When the instance's last user resize started, and how many stopped source machines it keeps. */
+export async function resizeHistory(
+  supabase: SupabaseClient,
+  instanceId: string,
+): Promise<{ lastResizeAt: Date | null; retiring: number }> {
+  const last = must(
+    await supabase.from("sandbox_migrations").select("created_at").eq("instance_id", instanceId)
+      .eq("reason", "user_resize").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    "read last resize",
+  ) as { created_at: string } | null;
+  const { count, error } = await supabase.from("remote_instance_placements")
+    .select("id", { count: "exact", head: true }).eq("instance_id", instanceId).eq("role", "retiring");
+  fail("count retiring placements", error);
+  return { lastResizeAt: last ? new Date(last.created_at) : null, retiring: count ?? 0 };
+}
+
 export async function listInstanceRepositories(
   supabase: SupabaseClient,
   instanceId: string,
