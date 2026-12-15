@@ -12,6 +12,9 @@ on:
       - ".github/workflows/supabase-docker.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   self-hosted:
     name: single-tenant self-hosted image

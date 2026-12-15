@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Windows tests run nightly instead of on PRs: they are slow and only ever
   # catch bugs in code that branches on the Windows target.

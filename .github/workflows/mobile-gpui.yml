@@ -38,6 +38,9 @@ env:
   CARGO_INCREMENTAL: 0
   NDK_VERSION: 27.0.12077973
 
+permissions:
+  contents: read
+
 jobs:
   unit-tests:
     name: Unit tests
