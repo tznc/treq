@@ -516,11 +516,11 @@ test("code: the Commits column's edge drags its width", async ({ page }) => {
     name: "03-code-history-min",
     title: "Commits column dragged past its minimum",
     expectations: [
-      "The Commits column stops at about 180px wide, its timeline still drawn",
+      "The Commits column stops at about 220px wide, its timeline still drawn",
     ],
   });
 
-  await page.mouse.dblclick(1400 - 179, y);
+  await page.mouse.dblclick(1400 - 219, y);
   await settle(page, 400);
   await page.mouse.move(700, y);
   await capture(page, {

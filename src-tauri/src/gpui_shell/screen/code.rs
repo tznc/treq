@@ -82,7 +82,7 @@ const ENTRIES_OVERSCAN: usize = 20;
 /// The Commits column's default width, how far its edge drags, and the
 /// setting that keeps it.
 const HISTORY_WIDTH: f32 = 240.;
-const MIN_HISTORY_WIDTH: f32 = 180.;
+const MIN_HISTORY_WIDTH: f32 = 220.;
 const MAX_HISTORY_WIDTH: f32 = 600.;
 const HISTORY_WIDTH_KEY: &str = "code_history_width";
 

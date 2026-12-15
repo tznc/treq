@@ -917,7 +917,7 @@ fn dragging_the_history_edge_resizes_it_within_bounds(cx: &mut TestAppContext) {
 
   let handle = history_handle(&mut h);
   drag_mouse(&mut h, handle, gpui::point(right - gpui::px(20.), handle.y));
-  assert_eq!(history_width(&mut h), 180.);
+  assert_eq!(history_width(&mut h), 220.);
 
   let handle = history_handle(&mut h);
   h.cx.simulate_event(gpui::MouseDownEvent {
