@@ -144,7 +144,14 @@ impl Tooltips {
         let drawn = self.drawn.clone();
         this.child(
           gpui::canvas(
-            move |anchor, _, cx| {
+            move |anchor, window, cx| {
+              // Switching apps ends no hover: hide with the window's focus.
+              if !window.is_window_active() {
+                if sent.borrow_mut().take().is_some() {
+                  popups(PopupRequest::HideTooltip, cx);
+                }
+                return;
+              }
               drawn.set(true);
               if sent.borrow().as_ref() != Some(&key) {
                 *sent.borrow_mut() = Some(key);
@@ -309,20 +316,33 @@ mod tests {
 
   impl gpui::Render for Listed {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+      use gpui_kit::base::TestSupportExt as _;
       self.tips.sync(cx);
       let tip = Some(TooltipContent::Text("Click to edit".into()));
-      let el = div().size(px(100.));
+      let el = div()
+        .id("card")
+        .role(gpui::Role::Button)
+        .aria_label("Card")
+        .test_support()
+        .size(px(100.));
       div().size_full().when(self.drawn, |this| {
         this.child(self.tips.wrap("card", Side::Top, tip, el, cx))
       })
     }
   }
 
-  /// A shown tooltip whose element scrolls out of a list loses its hover
-  /// with it: it hides, and does not show again when the element scrolls back.
-  #[gpui::test]
-  fn a_tooltip_scrolled_out_of_view_hides(cx: &mut gpui::TestAppContext) {
-    let sent: Rc<RefCell<Vec<PopupRequest>>> = Rc::default();
+  type Sent = Rc<RefCell<Vec<PopupRequest>>>;
+
+  /// The view in a window, its popup requests, and its screen.
+  fn listed(
+    cx: &mut gpui::TestAppContext,
+  ) -> (
+    gpui::Entity<Listed>,
+    &mut gpui::VisualTestContext,
+    Sent,
+    gpui_testing_library::Screen,
+  ) {
+    let sent: Sent = Rc::default();
     let sink: PopupSink = {
       let sent = sent.clone();
       Rc::new(move |request, _| sent.borrow_mut().push(request))
@@ -331,24 +351,48 @@ mod tests {
       tips: Tooltips::new(sink, false),
       drawn: true,
     });
-    let at = |y: f32| gpui::point(px(10.), px(y));
-    cx.simulate_mouse_move(at(10.), None, gpui::Modifiers::none());
+    // As the app's own window is, until the user switches away.
+    cx.update(|window, _| window.activate_window());
+    let window = cx.update(|window, _| window.window_handle());
+    let screen = gpui_testing_library::Screen::new(cx, window);
+    (view, cx, sent, screen)
+  }
+
+  /// Rests the pointer on the card until its tooltip shows.
+  fn rest_on_card(cx: &mut gpui::VisualTestContext, screen: &gpui_testing_library::Screen) {
+    use gpui_testing_library::prelude::*;
+    let card = screen.get_by_role(by::role(gpui::Role::Button).name("Card"));
+    screen.user().hover(&card);
     cx.executor().advance_clock(DELAY * 2);
     cx.run_until_parked();
-    let shown = |sent: &[PopupRequest]| {
-      sent
-        .iter()
-        .filter(|r| matches!(r, PopupRequest::ShowTooltip { .. }))
-        .count()
-    };
-    assert_eq!(shown(&sent.borrow()), 1);
-    // Each scroll step draws a frame; the element is out of the list's view.
+  }
+
+  fn shown(sent: &Sent) -> usize {
+    sent
+      .borrow()
+      .iter()
+      .filter(|r| matches!(r, PopupRequest::ShowTooltip { .. }))
+      .count()
+  }
+
+  /// A shown tooltip whose element scrolls out of a list loses its hover
+  /// with it: it hides, and does not show again when the element scrolls back.
+  #[gpui::test]
+  fn a_tooltip_scrolled_out_of_view_hides(cx: &mut gpui::TestAppContext) {
+    use gpui_testing_library::PointerAction;
+    let (view, cx, sent, screen) = listed(cx);
+    rest_on_card(cx, &screen);
+    assert_eq!(shown(&sent), 1);
+    // Each scroll step draws a frame; the card is out of the list's view.
     view.update(cx, |v, cx| {
       v.drawn = false;
       cx.notify();
     });
     cx.run_until_parked();
-    cx.simulate_mouse_move(at(300.), None, gpui::Modifiers::none());
+    let below = gpui::point(px(10.), px(300.));
+    screen
+      .user()
+      .pointer([PointerAction::MoveToPosition(below)]);
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     assert_eq!(sent.borrow().last(), Some(&PopupRequest::HideTooltip));
@@ -359,6 +403,23 @@ mod tests {
     });
     cx.executor().advance_clock(DELAY * 2);
     cx.run_until_parked();
-    assert_eq!(shown(&sent.borrow()), 1, "{:?}", sent.borrow());
+    assert_eq!(shown(&sent), 1, "{:?}", sent.borrow());
+  }
+
+  /// Switching to another app (cmd+tab) leaves the pointer where it was,
+  /// so no hover ends: the tooltip hides with the window's focus, and does
+  /// not show again on switching back.
+  #[gpui::test]
+  fn a_tooltip_hides_when_its_window_deactivates(cx: &mut gpui::TestAppContext) {
+    let (_, cx, sent, screen) = listed(cx);
+    rest_on_card(cx, &screen);
+    assert_eq!(shown(&sent), 1);
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert_eq!(sent.borrow().last(), Some(&PopupRequest::HideTooltip));
+    cx.update(|window, _| window.activate_window());
+    cx.executor().advance_clock(DELAY * 2);
+    cx.run_until_parked();
+    assert_eq!(shown(&sent), 1, "{:?}", sent.borrow());
   }
 }
