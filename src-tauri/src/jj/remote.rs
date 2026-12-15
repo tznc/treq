@@ -144,6 +144,16 @@ pub fn jj_push_bookmark(workspace_path: &str, branch_name: &str) -> Result<Strin
   Ok(tracking_message)
 }
 
+/// How a push refused for jj-conflicted commits ends; see
+/// [`is_conflicted_commit_push_refusal`].
+const CONFLICTED_COMMIT_PUSH_REFUSAL: &str = "has conflicts. Resolve them first.";
+
+/// Whether push error `err` is the refusal of jj-conflicted commits, which
+/// [`jj_materialize_conflicts_for_push`] can lift.
+pub fn is_conflicted_commit_push_refusal(err: &str) -> bool {
+  err.contains(CONFLICTED_COMMIT_PUSH_REFUSAL)
+}
+
 /// Refuse to push commits with conflicts, like `jj git push`: git readers would
 /// only see one side of each conflicted file.
 pub(super) fn ensure_no_conflicted_commits_to_push(
@@ -167,7 +177,7 @@ pub(super) fn ensure_no_conflicted_commits_to_push(
       commit.map_err(|e| JjError::IoError(format!("Failed to find commits to push: {}", e)))?;
     if commit.has_conflict() {
       return Err(JjError::IoError(format!(
-        "Cannot push: commit {} has conflicts. Resolve them first.",
+        "Cannot push: commit {} {CONFLICTED_COMMIT_PUSH_REFUSAL}",
         commit.id().hex()
       )));
     }
