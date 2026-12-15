@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROMPT, promptFrom, session } from "../../e2e/desktop/landing/fake-claude.mjs";
+import {
+  DEFAULT_PROMPT,
+  promptFrom,
+  session,
+} from "../../e2e/desktop/landing/fake-claude.ts";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI escapes.
 const plain = (s: string) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
@@ -15,8 +19,23 @@ const screen = (cols: number) =>
 
 describe("fake claude", () => {
   it("takes the prompt treq appends after its flags", () => {
-    expect(promptFrom(["--permission-mode", "acceptEdits", "--append-system-prompt-file", "/tmp/p.txt", "Fix it"])).toBe("Fix it");
-    expect(promptFrom(["--permission-mode", "acceptEdits", "--append-system-prompt-file", "/tmp/p.txt"])).toBeUndefined();
+    expect(
+      promptFrom([
+        "--permission-mode",
+        "acceptEdits",
+        "--append-system-prompt-file",
+        "/tmp/p.txt",
+        "Fix it",
+      ]),
+    ).toBe("Fix it");
+    expect(
+      promptFrom([
+        "--permission-mode",
+        "acceptEdits",
+        "--append-system-prompt-file",
+        "/tmp/p.txt",
+      ]),
+    ).toBeUndefined();
     expect(promptFrom([])).toBeUndefined();
   });
 
@@ -24,7 +43,9 @@ describe("fake claude", () => {
     const out = output(80);
     const lines = screen(80);
     const mascot = [" ▐▛███▜▌", "▝▜█████▛▘", "  ▘▘ ▝▝"];
-    mascot.forEach((art, i) => expect(lines[i]?.startsWith(art), lines[i]).toBe(true));
+    for (const [i, art] of mascot.entries()) {
+      expect(lines[i]?.startsWith(art), lines[i]).toBe(true);
+    }
     expect(lines[0]).toContain("Claude Code v");
     expect(lines[2]).toContain("/home/demo/event-bus");
     expect(out).toContain("\x1b[38;2;215;119;87m ▐▛███▜▌");
@@ -47,19 +68,25 @@ describe("fake claude", () => {
 
   it("animates a spinner and clears it before the next line", () => {
     const steps = session({ prompt: DEFAULT_PROMPT, cwd: "/r", cols: 80 });
-    expect(steps.filter((s) => s.out.includes("esc to interrupt")).length).toBeGreaterThan(5);
+    expect(
+      steps.filter((s) => s.out.includes("esc to interrupt")).length,
+    ).toBeGreaterThan(5);
     expect(screen(80).some((l) => l.includes("esc to interrupt"))).toBe(false);
   });
 
   it("streams in a few seconds, so the recorded clip can hold the result", () => {
-    const ms = session({ prompt: DEFAULT_PROMPT, cwd: "/r", cols: 80 }).reduce((t, s) => t + s.ms, 0);
+    const ms = session({ prompt: DEFAULT_PROMPT, cwd: "/r", cols: 80 }).reduce(
+      (t, s) => t + s.ms,
+      0,
+    );
     expect(ms).toBeGreaterThan(3000);
     expect(ms).toBeLessThan(7000);
   });
 
   it("fits a narrow pane", () => {
     for (const cols of [60, 72, 100]) {
-      for (const line of screen(cols)) expect([...line].length, line).toBeLessThanOrEqual(cols);
+      for (const line of screen(cols))
+        expect([...line].length, line).toBeLessThanOrEqual(cols);
     }
   });
 });

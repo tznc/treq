@@ -23,9 +23,9 @@ writeBin(
 symlinkSync(appBinary, join(fixture.bin, "treq"));
 
 // The agent the terminal pane shows: a scripted Claude Code session
-// (fake-claude.mjs) that streams at a human pace, then waits for input.
-const fakeClaude = join(fixture.root, "fake-claude.mjs");
-copyFileSync(join(here, "fake-claude.mjs"), fakeClaude);
+// (fake-claude.ts) that streams at a human pace, then waits for input.
+const fakeClaude = join(fixture.root, "fake-claude.ts");
+copyFileSync(join(here, "fake-claude.ts"), fakeClaude);
 writeBin(
   fixture.bin,
   "claude",
