@@ -542,6 +542,28 @@ pub fn jj_fetch_fork_branch(
   Ok(())
 }
 
+/// Each `(remote, branch)` a fork remote tracks: the branches of fork pull
+/// requests opened here. Origin and upstream are not forks.
+pub fn jj_fork_branches(repo_path: &str) -> HashSet<(String, String)> {
+  let Ok(loaded) = load_workspace_repo(repo_path) else {
+    return HashSet::new();
+  };
+  loaded
+    .repo
+    .view()
+    .all_remote_bookmarks()
+    .filter(|(symbol, remote_ref)| {
+      !matches!(symbol.remote.as_str(), "origin" | "upstream" | "git") && remote_ref.is_tracked()
+    })
+    .map(|(symbol, _)| {
+      (
+        symbol.remote.as_str().to_string(),
+        symbol.name.as_str().to_string(),
+      )
+    })
+    .collect()
+}
+
 /// The fork remote `branch` was fetched from and tracks, when origin has no
 /// branch of that name: pushes go to origin only, so such a branch stays put.
 fn fork_remote_of(view: &jj_lib::view::View, branch: &str) -> Option<String> {
