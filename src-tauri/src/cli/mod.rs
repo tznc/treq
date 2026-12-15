@@ -1007,13 +1007,16 @@ pub(super) fn parse_github_command(matches: &Matches) -> Result<GithubCommand, S
   }
 }
 
-fn github_cache_path() -> std::path::PathBuf {
-  std::env::var_os("XDG_CACHE_HOME")
+/// The token cache lives in this user's own cache directory, never in a
+/// shared one such as `/tmp` where another user could plant it.
+fn github_cache_path(
+  env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<std::path::PathBuf, String> {
+  env("XDG_CACHE_HOME")
     .map(std::path::PathBuf::from)
-    .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")))
-    .unwrap_or_else(std::env::temp_dir)
-    .join("treq")
-    .join("github-tokens.json")
+    .or_else(|| env("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")))
+    .map(|dir| dir.join("treq").join("github-tokens.json"))
+    .ok_or_else(|| "set HOME or XDG_CACHE_HOME for the GitHub token cache".to_string())
 }
 
 fn github_token(repository: &str) -> Result<String, String> {
@@ -1027,7 +1030,7 @@ fn github_token(repository: &str) -> Result<String, String> {
   runtime.block_on(crate::integration::token_for(
     &reqwest::Client::new(),
     &config,
-    &github_cache_path(),
+    &github_cache_path(|key| std::env::var_os(key))?,
     repository,
     chrono::Utc::now().timestamp(),
   ))
