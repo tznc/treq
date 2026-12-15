@@ -144,6 +144,36 @@ fn marker_role(line: &str) -> Option<ConflictLineRole> {
   }
 }
 
+/// Complete Git conflict blocks in `content`, as `git merge` leaves them:
+/// `<<<<<<<`, `=======` and `>>>>>>>` lines in that order, each starting its
+/// line with exactly seven characters. Indented or partial markers, which
+/// docs and test fixtures hold, don't count.
+pub fn git_conflict_block_count(content: &str) -> usize {
+  let marker = |line: &str, ch: char| {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let rest = line.trim_start_matches(ch);
+    line.len() - rest.len() == 7 && (rest.is_empty() || rest.starts_with(' '))
+  };
+  let (mut count, mut state) = (0, 0);
+  for line in content.split('\n') {
+    state = match state {
+      _ if marker(line, '<') => 1,
+      1 if marker(line, '=') => 2,
+      2 if marker(line, '>') => {
+        count += 1;
+        0
+      }
+      state => state,
+    };
+  }
+  count
+}
+
+/// Whether `content` holds a complete Git conflict block.
+pub fn has_git_conflict_block(content: &str) -> bool {
+  git_conflict_block_count(content) > 0
+}
+
 pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictRegionView> {
   let lines: Vec<&str> = content.split('\n').collect();
   let mut regions = Vec::new();
@@ -262,6 +292,38 @@ pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictReg
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_git_block_is_a_conflict() {
+    assert!(has_git_conflict_block(
+      "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\nb\n"
+    ));
+    assert!(has_git_conflict_block(GIT_DIFF3_CONFLICT));
+  }
+
+  #[test]
+  fn partial_or_indented_markers_are_no_conflict() {
+    // No separator, no end, or markers that don't start the line.
+    assert!(!has_git_conflict_block("<<<<<<< a\nx\n>>>>>>> b\n"));
+    assert!(!has_git_conflict_block("<<<<<<< a\nx\n=======\ny\n"));
+    assert!(!has_git_conflict_block(
+      "  <<<<<<< a\nx\n  =======\ny\n  >>>>>>> b\n"
+    ));
+    // Eight characters is a different token, as in a Markdown rule.
+    assert!(!has_git_conflict_block(
+      "<<<<<<<< a\n========\n>>>>>>>> b\n"
+    ));
+    // Out of order.
+    assert!(!has_git_conflict_block(">>>>>>> b\n=======\n<<<<<<< a\n"));
+  }
+
+  #[test]
+  fn counts_each_complete_block() {
+    let one = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n";
+    assert_eq!(git_conflict_block_count(""), 0);
+    assert_eq!(git_conflict_block_count(one), 1);
+    assert_eq!(git_conflict_block_count(&format!("{one}mid\n{one}")), 2);
+  }
 
   const GIT_DIFF3_CONFLICT: &str = "line before\n\
 <<<<<<< Side #1 (Conflict 1 of 1)\nours\n\
