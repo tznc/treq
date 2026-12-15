@@ -45,6 +45,13 @@ pub struct WorkspaceBookmarkConflict {
 /// Records what holds `workspace` back from rebasing onto `sync`'s target,
 /// and whether the rebase may run. A stale target only warns.
 pub(crate) fn passes_guard(repo_path: &str, workspace: &Workspace, sync: &TargetSync) -> bool {
+  if crate::core::resolve::has_open_resolve(repo_path, workspace.id) {
+    tracing::info!(
+      "Rebase of workspace '{}' waits: a conflict resolve is open",
+      workspace.workspace_name
+    );
+    return false;
+  }
   let hold = sync.hold();
   let blocked = hold.as_ref().is_some_and(|h| h.blocks());
   if let Some(hold) = &hold {
@@ -92,6 +99,27 @@ pub(crate) fn fast_forward_branch_without_commits(
 /// Convert git remote branch format to jj format using centralized logic
 pub(crate) fn convert_to_jj_branch_format(branch: &str, repo_path: &str) -> String {
   jj::convert_git_branch_to_jj_format_public(branch, repo_path)
+}
+
+/// Merges the target into a branch whose history must be kept (pushed, or
+/// already merged the target); otherwise rebases `revset` onto the target.
+fn rebase_or_merge_target(
+  full_path: &str,
+  revset: &str,
+  jj_target_branch: &str,
+  branch: &str,
+  conflict_marker_style: &str,
+) -> Result<JjRebaseResult, jj::JjError> {
+  if let Some(merged) = jj::jj_merge_target_if_history_kept(full_path, branch, jj_target_branch)? {
+    return Ok(merged);
+  }
+  jj::jj_rebase_with_revset(
+    full_path,
+    revset,
+    jj_target_branch,
+    branch,
+    conflict_marker_style,
+  )
 }
 
 /// The base to rebase a workspace's commits from, or the target itself when
@@ -286,7 +314,7 @@ pub fn rebase_workspaces_for_target(
       rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
     );
 
-    let rebase_result = jj::jj_rebase_with_revset(
+    let rebase_result = rebase_or_merge_target(
       &full_path, // Run from workspace directory
       &revset,
       &jj_target_branch,
@@ -444,7 +472,7 @@ pub fn rebase_single_workspace(
     "roots(mutable() & ({}..{}) ~ @ ~ {})",
     rebase_base, workspace.branch_name, OTHER_WORKING_COPIES
   );
-  let rebase_result = jj::jj_rebase_with_revset(
+  let rebase_result = rebase_or_merge_target(
     &full_path, // Run from workspace directory
     &revset,
     &jj_target_branch,

@@ -1021,7 +1021,7 @@ impl Sidebar {
           .flex()
           .items_center()
           .gap_1()
-          // Keep arrow presses from the drag area beneath, which would move the window.
+          // Keep presses on the arrows from reaching the drag area, which would move the window.
           .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
           .child(arrow(
             "nav-back",

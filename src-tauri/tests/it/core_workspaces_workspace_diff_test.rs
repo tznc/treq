@@ -294,7 +294,7 @@ fn test_workspace_diff_reports_file_mode_changes() {
     treq_lib::core::create_workspace(&repo.repo_path, "feat/chmod", None, None, None, None, None)
       .unwrap();
   let dir = repo.workspaces_dir().join(&ws.workspace_path);
-  let chmod = |name: &str| TestRepo::set_executable(dir.join(name)).unwrap();
+  let chmod = |name: &str| TestRepo::set_mode(dir.join(name), 0o755).unwrap();
   chmod("tool.sh");
   treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "make tool executable").unwrap();
   chmod("run.sh");

@@ -57,7 +57,7 @@ use super::{
   file_browser_data::is_markdown,
   highlight,
   rows::Rows as ListRows,
-  ActionSink, ScreenAction,
+  ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   conflict_markers::{ConflictLineKind, ConflictLineRole},
@@ -205,8 +205,6 @@ pub struct ChangesView {
   committed_collapsed: bool,
   pub(super) collapsed_files: HashSet<String>,
   pub(super) expanded_large: HashSet<String>,
-  /// Committed hunks opened while Committed is hidden, by path and header.
-  pub(super) opened_hunks: HashSet<(String, String)>,
   /// Generated files whose diff "Load diff" read.
   pub(super) loaded_generated: HashSet<String>,
   /// The file list's filter: generated files left out of the list and diff.
@@ -267,6 +265,12 @@ impl HasTooltips for ChangesView {
   }
 }
 
+impl SendsActions for ChangesView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
+  }
+}
+
 impl ChangesView {
   pub fn new(
     parent: Parent,
@@ -321,7 +325,6 @@ impl ChangesView {
       committed_collapsed: false,
       collapsed_files: HashSet::new(),
       expanded_large: HashSet::new(),
-      opened_hunks: HashSet::new(),
       loaded_generated: HashSet::new(),
       hide_generated: false,
       changeset_expanded: false,
@@ -378,10 +381,6 @@ impl ChangesView {
     let reread = moved
       || self.options.revision != options.revision
       || self.options.show_committed != options.show_committed;
-    // Hiding Committed shuts every committed hunk again.
-    if moved || self.options.show_committed != options.show_committed {
-      self.opened_hunks.clear();
-    }
     // The status's conflicts stand in until the diff lists its own.
     if moved || self.parent.conflicted_files != parent.conflicted_files {
       self.layout_gen += 1;
@@ -496,21 +495,6 @@ impl ChangesView {
         .ignore_closed();
     })
     .detach();
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Everything React read from the repository is stale.
@@ -2989,14 +2973,13 @@ impl ChangesView {
       .test_support();
       actions = actions.child(self.tip(tip_key, "Unstage file", el, cx));
     }
-    // The row's only trailing element, at the right edge; the buttons swap with it on hover.
+    // Hidden by visibility, not display, while the buttons show: a layout change can panic in paint.
     let letter = div().flex_none().child(self.status_letter(
       format!("{list:?}-{}", file.path),
       &file.status,
       status_color,
       cx,
     ));
-    // Visibility, not display: a layout-changing hover can skip a prepaint and panic in paint.
     let letter = match shown {
       true => letter.invisible(),
       false => letter.group_hover("file-row", |s| s.invisible()),

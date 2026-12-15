@@ -904,13 +904,6 @@ impl TestRepo {
     fs::create_dir_all(path.as_ref()).map_err(|e| e.to_string())
   }
 
-  /// Mark a file executable (avoids `fs::set_permissions` in `*_test.rs`).
-  #[cfg(unix)]
-  pub fn set_executable(path: impl AsRef<Path>) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(path.as_ref(), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
-  }
-
   /// Write bytes to a path, creating parent directories as needed.
   pub fn write_path(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Result<(), String> {
     let path = path.as_ref();
@@ -918,6 +911,13 @@ impl TestRepo {
       Self::ensure_dir(parent)?;
     }
     fs::write(path, content.as_ref()).map_err(|e| e.to_string())
+  }
+
+  /// Set a file's Unix permission bits (avoids `fs::set_permissions` in `*_test.rs`).
+  #[cfg(unix)]
+  pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path.as_ref(), fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
   }
 
   /// Rename a file or directory (avoids `fs::rename` in `*_test.rs`).

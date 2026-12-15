@@ -20,7 +20,7 @@ export interface Skill {
   files: SkillFile[];
 }
 
-export interface RelatedSkill {
+interface RelatedSkill {
   name: string;
   route: string;
   author: string;

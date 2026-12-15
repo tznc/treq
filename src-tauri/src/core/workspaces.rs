@@ -1467,6 +1467,10 @@ pub fn sync_workspaces(repo_path: &str) -> Result<(), String> {
     .map(|names| names.into_iter().collect());
 
   for ws in workspaces {
+    // Resolve workspaces live under `.treq/resolve/`; `resolve` cleans them up.
+    if crate::core::resolve::is_resolve_workspace(&ws) {
+      continue;
+    }
     let full_path = Path::new(repo_path)
       .join(".treq")
       .join("workspaces")
@@ -5396,7 +5400,7 @@ fn resolve_workspace_diff_base_revision(
     let current_tip = repo
       .commit_id(&workspace_revision)
       .map_err(|e| format!("Failed to resolve workspace tip: {}", e))?;
-    // A base rewritten outside treq is hidden or off the branch; its fork point is an old base.
+    // A base rewritten outside treq is hidden or off the branch; its fork point is old or commits back.
     if current_tip != base_revision
       && repo
         .is_ancestor(&base_revision, &workspace_revision)
