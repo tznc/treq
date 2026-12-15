@@ -201,6 +201,7 @@ Deno.test("unauthorized surfaces to the app as provider_credential_invalid", () 
 function fakeActionStore() {
   const saved: Array<{ kind: string; key: string; label: string | null }> = [];
   const deleted: string[] = [];
+  const checked: string[] = [];
   const store: ByosCredentialStore = {
     loadForPlacement: () => Promise.resolve(null),
     markInvalid: () => Promise.resolve(),
@@ -214,6 +215,10 @@ function fakeActionStore() {
       return Promise.resolve();
     },
     byosCatalog: () => Promise.resolve([]),
+    checkOrgOwner: (orgId) => {
+      checked.push(orgId);
+      return orgId === "org-not-owner" ? Promise.reject(new ByosError("not_organization_owner")) : Promise.resolve();
+    },
     saveOrg: (orgId, kind, key, label) => {
       if (orgId === "org-not-owner") return Promise.reject(new ByosError("not_organization_owner"));
       saved.push({ kind: `${orgId}/${kind}`, key, label });
@@ -227,7 +232,7 @@ function fakeActionStore() {
       return Promise.resolve();
     },
   };
-  return { store, saved, deleted };
+  return { store, saved, deleted, checked };
 }
 
 function validatingProvider(result: "ok" | "unauthorized") {
@@ -283,7 +288,7 @@ Deno.test("a failed provisioning is refused and nothing is stored", async () => 
     store,
     build,
   });
-  assertEquals(r?.status, 502);
+  assertEquals([r?.status, (r?.body as { code: string }).code], [400, "provider_credential_invalid"]);
   assertEquals(saved, []);
 });
 
@@ -455,6 +460,20 @@ Deno.test("an organization key the provider rejects is not stored", async () => 
     { canByos: () => Promise.resolve(true), store, build: validatingProvider("unauthorized") },
   );
   assertEquals((r?.body as { code: string }).code, "provider_credential_invalid");
+  assertEquals(saved, []);
+});
+
+Deno.test("an organization key is not sent to the provider unless the caller owns the organization", async () => {
+  const { store, saved } = fakeActionStore();
+  const build = () => {
+    throw new Error("the key must not reach a provider");
+  };
+  const r = await handleByosAction(
+    "save_org_provider_credential",
+    { org_id: "org-not-owner", provider_kind: "cloudflare", api_key: "https://x.workers.dev#t" },
+    { canByos: () => Promise.resolve(true), store, build },
+  );
+  assertEquals([r?.status, (r?.body as { code: string }).code], [403, "not_organization_owner"]);
   assertEquals(saved, []);
 });
 
