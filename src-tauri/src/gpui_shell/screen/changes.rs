@@ -218,6 +218,8 @@ pub struct ChangesView {
   pub(super) fate_open: Option<String>,
   /// Deleted files whose lines all moved, opened to show those lines.
   pub(super) opened_moved_files: HashSet<String>,
+  /// The review summary's breakdown is open.
+  pub(super) review_open: bool,
   /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
   /// first line).
   pub(super) opened_moves: HashSet<(String, usize, usize)>,
@@ -344,6 +346,7 @@ impl ChangesView {
       move_aware: false,
       fate_open: None,
       opened_moved_files: HashSet::new(),
+      review_open: false,
       opened_moves: HashSet::new(),
       history: None,
       changeset_expanded: false,
@@ -2257,7 +2260,7 @@ impl ChangesView {
       .border_color(p.border)
       .bg(p.sidebar)
       .child(list)
-      .children(self.review_summary(p))
+      .children(self.review_summary(p, cx))
       .child(handle)
       .on_drag_move(
         cx.listener(|this, event: &gpui::DragMoveEvent<SideResize>, _, cx| {

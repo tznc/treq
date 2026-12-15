@@ -231,9 +231,32 @@ fn the_changes_list_counts_lines_instead_of_lettering_status(cx: &mut TestAppCon
   assert!(!shows(&mut h, gpui::Role::Label, "Added"));
   assert!(shows(
     &mut h,
-    gpui::Role::Label,
-    "Reviewing 0 lines instead of 34, 100% fewer"
+    gpui::Role::Button,
+    "100% less lines to review"
   ));
+}
+
+#[gpui::test]
+fn the_review_summary_opens_what_took_the_lines_away(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, merges_host(), changes_route());
+  assert!(!shows(&mut h, gpui::Role::Dialog, "Fewer lines to review"));
+  click(
+    &mut h,
+    gpui::Role::Button,
+    "100% less lines to review",
+    false,
+  );
+  assert!(shows(&mut h, gpui::Role::Dialog, "Fewer lines to review"));
+  for line in [
+    "34 lines in a plain diff",
+    "17 moved lines collapsed",
+    "17 lines they replaced collapsed",
+    "0 lines to review",
+    "all.rs: 12 fewer",
+    "labels.rs: 5 fewer",
+  ] {
+    assert!(shows(&mut h, gpui::Role::Label, line), "{line}");
+  }
 }
 
 #[gpui::test]
