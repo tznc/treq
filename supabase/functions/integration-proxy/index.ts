@@ -15,11 +15,12 @@
 import express from "npm:express@^4.21.2";
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { fetchWithTimeout } from "../_shared/http/fetch-with-timeout.ts";
-import { userHasPro } from "../_shared/billing/entitlement.ts";
+import { userHasCloud, userHasPro } from "../_shared/billing/entitlement.ts";
 import { appJWT } from "../_shared/github/app.ts";
 import { appOnly, type Caller, exactIlike, resolveCaller } from "./lib.ts";
 import { githubUserToken, type StoredGrant, type UserTokenDeps } from "./github-user-token.ts";
 import { sandboxGithubTokens } from "./github-token.ts";
+import { placementGithubRepositories } from "../_shared/remote/repository-registration.ts";
 import { linearTokenStore, proxyLinearRequest } from "./linear.ts";
 
 const service = createClient(
@@ -160,6 +161,15 @@ router.post("/github/token", async (req, res) => {
       const issued = await githubUserToken(userTokenDeps(caller.userId));
       return issued.status === 200 ? (issued.body as { token: string }).token : null;
     },
+    hasCloud: () => userHasCloud(service, caller.userId),
+    // Until every app version registers repositories, an instance without
+    // any keeps the old behaviour unless this is set.
+    registeredRepositories: () =>
+      placementGithubRepositories(
+        service,
+        caller.placementId,
+        Deno.env.get("INTEGRATION_PROXY_REQUIRE_REGISTERED_REPOS") === "true",
+      ),
     installationFor: async (fullName) => {
       const { data } = await service
         .from("github_repositories")

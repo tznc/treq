@@ -15,6 +15,9 @@
 //                    price per region (get_machine_catalog)
 //   "resize"       - move to another size tier on a fresh machine
 //                    (docs/design/sandbox-provider-adapter.md §6)
+//   "register_repository" - record { instance_id, remote_path, remote_url }
+//                    (a github.com repository on the machine); sandbox
+//                    GitHub tokens are limited to these once any exist
 //
 // `ensure`, `wake` and `reprovision` require Pro and answer 402
 // `pro_required` otherwise.
