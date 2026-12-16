@@ -2221,6 +2221,7 @@ impl ChangesView {
           .flex()
           .items_center()
           .gap_2()
+          .children(self.raw_diff_switch(p, cx))
           .child(self.start_review_button(p, cx))
           .child(
             Button::new("discard-review", p)

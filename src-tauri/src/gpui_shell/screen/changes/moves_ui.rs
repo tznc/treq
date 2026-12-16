@@ -107,6 +107,27 @@ impl ChangesView {
     Some(self.fate_note(&path, title, icon, into, p, cx))
   }
 
+  /// "Show raw diff", with the preview on: every changed line, unfolded.
+  pub(super) fn raw_diff_switch(
+    &self,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<gpui::AnyElement> {
+    self.move_aware.then(|| {
+      ui::Checkbox::new("raw-diff", p)
+        .checked(self.raw_diff)
+        .label("Show raw diff")
+        .gap_1()
+        .text_color(p.muted_foreground)
+        .on_click(cx.listener(|view, _, _, cx| {
+          view.raw_diff = !view.raw_diff;
+          view.layout_gen += 1;
+          cx.notify();
+        }))
+        .into_any_element()
+    })
+  }
+
   /// Whether `path` is a deleted file whose lines all went elsewhere.
   pub(super) fn moved_away(&self, path: &str) -> bool {
     self

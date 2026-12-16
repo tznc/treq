@@ -115,6 +115,29 @@ fn shows_a_plain_diff_with_the_preview_off(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_raw_diff_switch_shows_every_line_and_back(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
+  let moved = "4 lines moved to filters.rs lines 3 to 6";
+  let removed = "Removed line 10 of github.rs";
+  assert!(shows(&mut h, gpui::Role::Button, moved));
+  for raw in [true, false] {
+    let screen = h.rendered();
+    let switch = screen.get_by_role(by::role(gpui::Role::CheckBox).name("Show raw diff"));
+    screen.user().click(&switch);
+    h.cx.run_until_parked();
+    assert_eq!(shows(&mut h, gpui::Role::Button, removed), raw);
+    assert_eq!(shows(&mut h, gpui::Role::Button, moved), !raw);
+  }
+}
+
+#[gpui::test]
+fn no_raw_diff_switch_with_the_preview_off(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, moves_host(false), changes_route());
+  assert!(!shows(&mut h, gpui::Role::CheckBox, "Show raw diff"));
+}
+
+#[gpui::test]
 fn the_moved_to_row_goes_to_the_destination(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, moves_host(true), changes_route());
   use gpui_testing_library::{by, prelude::*};

@@ -213,6 +213,8 @@ pub struct ChangesView {
   pub(super) hide_generated: bool,
   /// The `moveAwareDiff` preview, read with each snapshot.
   pub(super) move_aware: bool,
+  /// "Show raw diff": the plain diff, with the preview on.
+  pub(super) raw_diff: bool,
   /// A file picked whole from its header, for its history.
   pub(super) picked_file: Option<String>,
   /// The file whose "Split into N files" (or "Merged into", "Moved to")
@@ -346,6 +348,7 @@ impl ChangesView {
       loaded_generated: HashSet::new(),
       hide_generated: false,
       move_aware: false,
+      raw_diff: false,
       fate_open: None,
       opened_moved_files: HashSet::new(),
       review_open: false,
@@ -3139,6 +3142,7 @@ impl ChangesView {
         .bg(p.muted.opacity(0.8))
         .border_b_1()
         .border_color(p.border)
+        .children(self.raw_diff_switch(p, cx))
         .children(self.agent_count(p))
         .child(self.start_review_button(p, cx))
         .into_any_element()
