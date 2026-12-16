@@ -313,7 +313,7 @@ impl ChangesView {
         .into_iter()
         .map(|f| (f.path, f.status, f.previous_path, f.mode_change, true)),
     );
-    self.diff.moves = self.move_aware.then(|| {
+    self.diff.moves = (self.move_aware && !self.raw_diff).then(|| {
       let diff: Vec<DiffFile> = files
         .iter()
         .filter_map(|(path, status, ..)| {
