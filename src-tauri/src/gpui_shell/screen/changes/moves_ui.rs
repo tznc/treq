@@ -118,6 +118,8 @@ impl ChangesView {
         .files()
         .iter()
         .any(|f| f.path == path && f.status == "D")
+      // A line that went nowhere is a deletion to read.
+      && self.diff.moves.as_ref().zip(self.shown_hunks(path)).is_some_and(|(m, d)| m.breakdown(path, &d.hunks).removed == 0)
   }
 
   /// The changes list's counts for `path`: lines moved out (purple, with
@@ -126,7 +128,7 @@ impl ChangesView {
   pub(super) fn list_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
     let moves = self.diff.moves.as_ref()?;
     let d = self.shown_hunks(path)?;
-    let b = moves.breakdown(path, line_counts(&d.hunks));
+    let b = moves.breakdown(path, &d.hunks);
     let count = |n: usize, sign: &str, color: Hsla, label: String| {
       (n > 0).then(|| {
         div()
@@ -189,7 +191,7 @@ impl ChangesView {
   pub(super) fn header_counts(&self, path: &str, p: &Palette) -> Option<gpui::AnyElement> {
     let moves = self.diff.moves.as_ref()?;
     let d = self.shown_hunks(path)?;
-    let b = moves.breakdown(path, line_counts(&d.hunks));
+    let b = moves.breakdown(path, &d.hunks);
     let (came, icon) = if moves.merged_in(path).is_empty() {
       ("moved in", theme::ICON_ARROW_LEFT)
     } else {
@@ -212,9 +214,9 @@ impl ChangesView {
         None,
       ),
       (
-        b.moved_in,
-        b.moved_in.to_string(),
-        Some(format!("{} {came}", b.moved_in)),
+        b.moved_in + b.shown_in,
+        (b.moved_in + b.shown_in).to_string(),
+        Some(format!("{} {came}", b.moved_in + b.shown_in)),
         p.pr_merged,
         Some(icon),
       ),
@@ -282,10 +284,7 @@ impl ChangesView {
       .iter()
       .filter_map(|f| {
         let d = self.shown_hunks(&f.path)?;
-        Some((
-          f.path.clone(),
-          moves.breakdown(&f.path, line_counts(&d.hunks)),
-        ))
+        Some((f.path.clone(), moves.breakdown(&f.path, &d.hunks)))
       })
       .collect();
     let review = Review::of(files.iter().map(|(_, b)| *b));

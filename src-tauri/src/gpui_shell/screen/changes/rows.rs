@@ -349,6 +349,14 @@ impl ChangesView {
       let bare = is_bare(&input, conflicted_file);
       // A deleted file whose lines all moved is shut until opened to them.
       let moved_away = status == "D" && self.moved_away(&path);
+      // A deleted file that moved only some lines shows the rest as deleted.
+      let partly_moved = status == "D"
+        && !moved_away
+        && self
+          .diff
+          .moves
+          .as_ref()
+          .is_some_and(|m| m.departures_from(&path).next().is_some());
       let opened = self.opened_moved_files.contains(&path);
       // A bare header has nothing below it unless file comments follow.
       let shut = if moved_away {
@@ -359,6 +367,7 @@ impl ChangesView {
       let kind = match (moved_away, opened) {
         (true, false) => Body::Collapsed,
         (true, true) => Body::Hunks,
+        _ if partly_moved && !is_collapsed(&input) => Body::Hunks,
         _ if bare => Body::Bare,
         _ => body(&input),
       };
@@ -434,6 +443,7 @@ impl ChangesView {
         rows.push(Row::HunkHeader(c, h, above.is_some()));
       }
       rows.extend((0..before).map(|i| Row::Context(c, h, Dir::Before, i)));
+      let opened_away = card.status == "D" && self.moved_away(path);
       // Unchanged moved blocks show their first line until opened.
       let unchanged: HashMap<usize, usize> = self
         .diff
@@ -465,7 +475,7 @@ impl ChangesView {
           continue;
         }
         // An opened moved-away file shows its lines, not where they went.
-        if let Some(gone) = self.departed(path, h, l).filter(|_| card.status != "D") {
+        if let Some(gone) = self.departed(path, h, l).filter(|_| !opened_away) {
           // The run's later lines are drawn by its first.
           let same_run = l > 0 && self.departed(path, h, l - 1).is_some_and(|d| d == gone);
           if !same_run {
