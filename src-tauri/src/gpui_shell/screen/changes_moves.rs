@@ -52,8 +52,11 @@ pub struct Departure {
 pub struct Breakdown {
   /// Removed lines that went to another file.
   pub moved_out: usize,
-  /// Lines that came from elsewhere unchanged.
+  /// Lines that came from elsewhere unchanged, folded into a row.
   pub moved_in: usize,
+  /// Lines that came from elsewhere unchanged but stay shown: alone, or
+  /// between edits.
+  pub shown_in: usize,
   /// Lines that came from elsewhere and changed on the way.
   pub edited: usize,
   /// Added and removed lines that came from and went nowhere else.
@@ -73,12 +76,29 @@ pub struct Review {
   pub moved_out: usize,
 }
 
+impl Breakdown {
+  /// Every changed line, as a plain diff shows them.
+  pub fn raw(&self) -> usize {
+    self.shown() + self.folded()
+  }
+
+  /// Lines a folded row stands for.
+  pub fn folded(&self) -> usize {
+    self.moved_in + self.moved_out
+  }
+
+  /// Lines the diff still shows.
+  pub fn shown(&self) -> usize {
+    self.added + self.removed + self.edited + self.shown_in
+  }
+}
+
 impl Review {
   pub fn of(files: impl IntoIterator<Item = Breakdown>) -> Review {
     let mut r = Review::default();
     for b in files {
-      r.reviewed += b.added + b.removed + b.edited;
-      r.plain += b.added + b.removed + b.edited + b.moved_in + b.moved_out;
+      r.reviewed += b.shown();
+      r.plain += b.raw();
       r.moved_in += b.moved_in;
       r.moved_out += b.moved_out;
     }
@@ -140,6 +160,9 @@ impl Moves {
     let mut removed_at: HashMap<(&str, usize), (usize, usize)> = HashMap::new();
     let mut added_at: HashMap<(&str, usize), (usize, usize)> = HashMap::new();
     let mut texts: HashMap<(&str, usize), &str> = HashMap::new();
+    let mut added_texts: HashMap<(&str, usize), &str> = HashMap::new();
+    // How often each line's text is removed and added across the diff.
+    let mut seen: HashMap<&str, (usize, usize)> = HashMap::new();
     let diff: Vec<FileDiff> = files
       .iter()
       .map(|f| {
@@ -159,10 +182,13 @@ impl Moves {
               (Some(b'-'), Some(o), _) => {
                 removed_at.insert((f.path, o as usize), (h, l));
                 texts.insert((f.path, o as usize), line.get(1..).unwrap_or_default());
+                seen.entry(line.get(1..).unwrap_or_default()).or_default().0 += 1;
                 (&mut file.removed, o as usize)
               }
               (Some(b'+'), _, Some(n)) => {
                 added_at.insert((f.path, n as usize), (h, l));
+                added_texts.insert((f.path, n as usize), line.get(1..).unwrap_or_default());
+                seen.entry(line.get(1..).unwrap_or_default()).or_default().1 += 1;
                 (&mut file.added, n as usize)
               }
               _ => continue,
@@ -198,17 +224,34 @@ impl Moves {
       }
     }
     for m in traced.moves {
+      let from = m.from.path.as_str();
+      // Code that landed more often than it left claims no move.
+      let telling: Vec<&str> = m
+        .pairs
+        .iter()
+        .filter_map(|(old, _, _)| texts.get(&(from, *old)).copied())
+        .filter(|t| t.chars().any(char::is_alphanumeric))
+        .collect();
+      let copied = telling
+        .iter()
+        .filter(|t| seen.get(*t).is_some_and(|(gone, came)| came > gone))
+        .count();
+      if copied * 2 > telling.len() {
+        continue;
+      }
       let how = if merged(&m.from.path, &m.to.path) {
         How::Merged
       } else {
         How::Moved
       };
-      let from = m.from.path.as_str();
       let to = m.to.path.as_str();
       let index = moves.departures.len();
       for (old, new, pair) in &m.pairs {
         if let Some(&(h, l)) = added_at.get(&(to, *new)) {
-          let was = (*pair == Pair::Edited).then(|| texts[&(from, *old)].to_string());
+          // Whitespace counts here: a line indented into a new block changed.
+          let before = texts[&(from, *old)];
+          let same = *pair == Pair::Same && added_texts.get(&(to, *new)) == Some(&before);
+          let was = (!same).then(|| before.to_string());
           let arrival = Arrival {
             how,
             from: from.to_string(),
@@ -218,8 +261,9 @@ impl Moves {
           moves.arrivals.insert((to.to_string(), h, l), arrival);
         }
       }
-      for old in m.from.start..m.from.end {
-        if let Some(&(h, l)) = removed_at.get(&(from, old)) {
+      // A line dropped on the way is a deletion, not a departure.
+      for (old, _, _) in &m.pairs {
+        if let Some(&(h, l)) = removed_at.get(&(from, *old)) {
           moves.departed.insert((from.to_string(), h, l), index);
         }
       }
@@ -233,7 +277,58 @@ impl Moves {
       };
       moves.departures.push((m.from.path, departure));
     }
+    for f in files {
+      moves.absorb_blank_lines(f, &removed_at, &texts);
+    }
     moves
+  }
+
+  /// Blank and bracket-only removed lines of `f` that sit between lines
+  /// that moved, or that a deleted file left once all its code moved, go
+  /// with the move before them: nothing in them is left to read.
+  fn absorb_blank_lines(
+    &mut self,
+    f: &DiffFile,
+    removed_at: &HashMap<(&str, usize), (usize, usize)>,
+    texts: &HashMap<(&str, usize), &str>,
+  ) {
+    let mut olds: Vec<usize> = removed_at
+      .keys()
+      .filter(|(p, _)| *p == f.path)
+      .map(|(_, o)| *o)
+      .collect();
+    olds.sort_unstable();
+    let at = |o: &usize| {
+      (
+        f.path.to_string(),
+        removed_at[&(f.path, *o)].0,
+        removed_at[&(f.path, *o)].1,
+      )
+    };
+    let blank = |o: &usize| treq_hunk_trace::align::is_trivial(texts[&(f.path, *o)].trim());
+    let run_of = |moves: &Moves, o: &usize| moves.departed.get(&at(o)).copied();
+    let departed: Vec<usize> = olds
+      .iter()
+      .filter(|o| run_of(self, o).is_some())
+      .copied()
+      .collect();
+    let (Some(&first), Some(&last)) = (departed.first(), departed.last()) else {
+      return;
+    };
+    let emptied = f.status == "D" && olds.iter().all(|o| blank(o) || run_of(self, o).is_some());
+    let mut previous = run_of(self, &first);
+    for o in &olds {
+      match run_of(self, o) {
+        Some(run) => previous = Some(run),
+        None if blank(o) && (emptied || (first..last).contains(o)) => {
+          let run = previous
+            .or_else(|| run_of(self, &first))
+            .unwrap_or_default();
+          self.departed.insert(at(o), run);
+        }
+        None => {}
+      }
+    }
   }
 
   /// Where hunk line `line` of `path`'s hunk `hunk` came from, if an
@@ -273,9 +368,17 @@ impl Moves {
     sources
   }
 
-  /// `path`'s added and removed line counts, sorted by what happened to
-  /// each line.
-  pub fn breakdown(&self, path: &str, (added, removed): (usize, usize)) -> Breakdown {
+  /// `path`'s changed lines, sorted by what happened to each, as the diff
+  /// draws them: only lines a folded row stands for count as folded.
+  pub fn breakdown(&self, path: &str, hunks: &[JjDiffHunk]) -> Breakdown {
+    let sign = |c: u8| {
+      hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .filter(|l| l.as_bytes().first() == Some(&c))
+        .count()
+    };
+    let (added, removed) = (sign(b'+'), sign(b'-'));
     let moved_out = self.departed.keys().filter(|(p, _, _)| p == path).count();
     let (mut arrived, mut edited) = (0, 0);
     for ((p, _, _), a) in &self.arrivals {
@@ -284,9 +387,16 @@ impl Moves {
         edited += usize::from(a.was.is_some());
       }
     }
+    let moved_in: usize = hunks
+      .iter()
+      .enumerate()
+      .flat_map(|(h, hunk)| self.unchanged_runs(path, h, hunk.lines.len()))
+      .map(|(_, n)| n)
+      .sum();
     Breakdown {
       moved_out,
-      moved_in: arrived - edited,
+      moved_in,
+      shown_in: arrived - edited - moved_in,
       edited,
       added: added.saturating_sub(arrived),
       removed: removed.saturating_sub(moved_out),
@@ -323,24 +433,27 @@ impl Moves {
     sources
   }
 
-  /// Blocks of hunk `h` of `path` (of `len` lines) that arrived from one
-  /// file without a change, as (first line, how many): at least two lines,
-  /// none of them edited on the way.
+  /// Blocks of hunk `h` of `path` (of `len` lines) that arrived unchanged
+  /// from consecutive lines of one file, as (first line, how many): at
+  /// least two lines. An edited line splits a block around it.
   pub fn unchanged_runs(&self, path: &str, h: usize, len: usize) -> Vec<(usize, usize)> {
+    let unchanged = |l: usize| self.arrival(path, h, l).filter(|a| a.was.is_none());
     let mut runs = Vec::new();
     let mut l = 0;
     while l < len {
-      let Some(first) = self.arrival(path, h, l) else {
+      let Some(first) = unchanged(l) else {
         l += 1;
         continue;
       };
       let start = l;
-      let mut edited = false;
-      while let Some(a) = self.arrival(path, h, l).filter(|a| a.from == first.from) {
-        edited |= a.was.is_some();
+      l += 1;
+      while let Some(a) = unchanged(l).filter(|a| a.from == first.from) {
+        if a.line as usize != first.line as usize + (l - start) {
+          break;
+        }
         l += 1;
       }
-      if !edited && l - start >= 2 {
+      if l - start >= 2 {
         runs.push((start, l - start));
       }
     }
@@ -459,14 +572,14 @@ mod tests {
     ]);
     let none = Breakdown::default();
     assert_eq!(
-      moves.breakdown("parser.rs", (0, 7)),
+      moves.breakdown("parser.rs", &removed),
       Breakdown {
         moved_out: 7,
         ..none
       }
     );
     assert_eq!(
-      moves.breakdown("lexer.rs", (8, 0)),
+      moves.breakdown("lexer.rs", &added),
       Breakdown {
         moved_in: 6,
         edited: 1,
@@ -618,8 +731,8 @@ mod tests {
     );
     assert_eq!(moves.arrival("parse.rs", 0, 1).expect("arrived").was, None);
     assert_eq!(moves.moved_in("parse.rs"), [("lib.rs", 10)]);
-    // The first line changed on the way, so the block stays open.
-    assert!(moves.unchanged_runs("parse.rs", 0, 7).is_empty());
+    // The first line changed on the way: the lines after it still fold.
+    assert_eq!(moves.unchanged_runs("parse.rs", 0, 7), [(1, 6)]);
     assert!(moves.moved_in("lib.rs").is_empty());
   }
 
@@ -691,5 +804,214 @@ mod tests {
     ]);
     assert_eq!(moves.arrival("b.rs", 0, 0), None);
     assert_eq!(moves.departures_from("a.rs").count(), 0);
+  }
+
+  /// Reads `files`, each (path, status, hunks).
+  fn read(files: &[(&str, &str, &[JjDiffHunk])]) -> Moves {
+    let diff: Vec<DiffFile> = files
+      .iter()
+      .map(|&(path, status, hunks)| DiffFile {
+        path,
+        status,
+        hunks,
+      })
+      .collect();
+    Moves::read(&diff)
+  }
+
+  /// `n` numbered lines, with line `i` of `edits` changed a little.
+  fn edited(prefix: &str, n: usize, edits: &[usize]) -> String {
+    lines(prefix, n)
+      .lines()
+      .enumerate()
+      .map(|(i, l)| match edits.contains(&i) {
+        true => l.replace(" + ", " - "),
+        false => l.to_string(),
+      })
+      .collect::<Vec<_>>()
+      .join("\n")
+  }
+
+  #[test]
+  fn twenty_lines_moved_unchanged_fold_on_both_sides() {
+    let body = lines("moved", 20);
+    let old = [hunk("@@ -5,20 +4,0 @@", '-', &body)];
+    let new = [hunk("@@ -9,0 +10,20 @@", '+', &body)];
+    let moves = read(&[("a.rs", "M", &old), ("b.rs", "M", &new)]);
+    assert_eq!(moves.unchanged_runs("b.rs", 0, 20), [(0, 20)]);
+    let (a, b) = (moves.breakdown("a.rs", &old), moves.breakdown("b.rs", &new));
+    assert_eq!((a.moved_out, a.removed), (20, 0));
+    assert_eq!((b.moved_in, b.added, b.edited), (20, 0, 0));
+    let review = Review::of([a, b]);
+    assert_eq!((review.plain, review.reviewed), (40, 0));
+  }
+
+  #[test]
+  fn an_edit_inside_a_move_folds_the_unchanged_lines_around_it() {
+    let old = [hunk("@@ -5,20 +4,0 @@", '-', &lines("moved", 20))];
+    let new = [hunk("@@ -9,0 +10,20 @@", '+', &edited("moved", 20, &[4]))];
+    let moves = read(&[("a.rs", "M", &old), ("b.rs", "M", &new)]);
+    assert_eq!(moves.unchanged_runs("b.rs", 0, 20), [(0, 4), (5, 15)]);
+    assert!(moves.arrival("b.rs", 0, 4).expect("arrived").was.is_some());
+    let b = moves.breakdown("b.rs", &new);
+    assert_eq!((b.moved_in, b.edited, b.shown_in), (19, 1, 0));
+    let review = Review::of([moves.breakdown("a.rs", &old), b]);
+    assert_eq!((review.plain, review.reviewed), (40, 1));
+  }
+
+  #[test]
+  fn a_lone_unchanged_line_between_edits_stays_shown_and_saves_nothing() {
+    let old = [hunk("@@ -1,7 +0,0 @@", '-', &lines("lone", 7))];
+    let new = [hunk("@@ -0,0 +1,7 @@", '+', &edited("lone", 7, &[1, 3]))];
+    let moves = read(&[("a.rs", "M", &old), ("b.rs", "A", &new)]);
+    assert_eq!(moves.unchanged_runs("b.rs", 0, 7), [(4, 3)]);
+    let b = moves.breakdown("b.rs", &new);
+    assert_eq!((b.moved_in, b.edited, b.shown_in, b.added), (3, 2, 2, 0));
+  }
+
+  #[test]
+  fn a_run_folds_only_while_its_source_lines_are_consecutive() {
+    let (head, tail) = (lines("head", 4), lines("tail", 4));
+    let middle = "// left behind\nlet unrelated = true;\nassert!(unrelated);\n// end";
+    let source = format!("{head}\n{middle}\n{tail}");
+    let old = [hunk("@@ -1,12 +0,0 @@", '-', &source)];
+    let new = [hunk("@@ -0,0 +1,8 @@", '+', &format!("{head}\n{tail}"))];
+    let moves = read(&[("a.rs", "M", &old), ("b.rs", "A", &new)]);
+    assert_eq!(moves.unchanged_runs("b.rs", 0, 8), [(0, 4), (4, 4)]);
+  }
+
+  #[test]
+  fn a_line_dropped_inside_a_move_stays_a_deletion() {
+    let source = lines("drop", 10);
+    let landed: Vec<&str> = source.lines().filter(|l| !l.contains("drop_5(")).collect();
+    let old = [hunk("@@ -1,10 +0,0 @@", '-', &source)];
+    let new = [hunk("@@ -0,0 +1,9 @@", '+', &landed.join("\n"))];
+    let moves = read(&[("a.rs", "D", &old), ("b.rs", "A", &new)]);
+    assert!(moves.departure("a.rs", 0, 4).is_some());
+    assert!(moves.departure("a.rs", 0, 5).is_none());
+    let a = moves.breakdown("a.rs", &old);
+    assert_eq!((a.moved_out, a.removed), (9, 1));
+  }
+
+  #[test]
+  fn blank_lines_between_moved_code_go_with_it() {
+    let (a, b) = (lines("alpha", 4), lines("beta", 4));
+    let old = [hunk("@@ -1,10 +0,0 @@", '-', &format!("{a}\n\n{b}\n}}"))];
+    let to_a = [hunk("@@ -0,0 +1,4 @@", '+', &a)];
+    let to_b = [hunk("@@ -0,0 +1,4 @@", '+', &b)];
+    let moves = read(&[
+      ("all.rs", "D", &old),
+      ("a.rs", "A", &to_a),
+      ("b.rs", "A", &to_b),
+    ]);
+    let all = moves.breakdown("all.rs", &old);
+    assert_eq!((all.moved_out, all.removed), (10, 0));
+    // In a file that stays, a blank line next to the move is its own.
+    let kept = [hunk("@@ -1,6 +1,0 @@", '-', &format!("{a}\n\n}}"))];
+    let moves = read(&[("all.rs", "M", &kept), ("a.rs", "A", &to_a)]);
+    assert_eq!(moves.breakdown("all.rs", &kept).removed, 2);
+  }
+
+  #[test]
+  fn a_split_keeps_the_block_it_deleted_as_a_deletion() {
+    let (a, b, gone) = (lines("alpha", 4), lines("beta", 4), lines("gone", 4));
+    let old = [hunk("@@ -1,12 +0,0 @@", '-', &format!("{a}\n{gone}\n{b}"))];
+    let to_a = [hunk("@@ -0,0 +1,4 @@", '+', &a)];
+    let to_b = [hunk("@@ -0,0 +1,4 @@", '+', &b)];
+    let moves = read(&[
+      ("all.rs", "D", &old),
+      ("a.rs", "A", &to_a),
+      ("b.rs", "A", &to_b),
+    ]);
+    assert_eq!(moves.fate("all.rs", true), Some(Fate::Split(2)));
+    assert!((4..8).all(|l| moves.departure("all.rs", 0, l).is_none()));
+    let all = moves.breakdown("all.rs", &old);
+    assert_eq!((all.moved_out, all.removed), (8, 4));
+  }
+
+  #[test]
+  fn lines_reindented_into_a_conditional_count_as_edited() {
+    let body = lines("guard", 6);
+    let wrapped = format!(
+      "if ready {{\n{}\n}}",
+      body
+        .lines()
+        .map(|l| format!("  {l}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+    );
+    let old = [hunk("@@ -1,6 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -0,0 +1,8 @@", '+', &wrapped)];
+    let moves = read(&[("a.rs", "M", &old), ("b.rs", "M", &new)]);
+    assert!(moves.unchanged_runs("b.rs", 0, 8).is_empty());
+    let first = moves.arrival("b.rs", 0, 1).expect("arrived");
+    assert_eq!(first.was.as_deref(), body.lines().next());
+    let b = moves.breakdown("b.rs", &new);
+    assert_eq!((b.moved_in, b.edited, b.added), (0, 6, 2));
+  }
+
+  #[test]
+  fn a_block_that_landed_twice_is_no_move() {
+    let body = lines("dup", 6);
+    let old = [hunk("@@ -1,6 +0,0 @@", '-', &body)];
+    let new = [hunk("@@ -0,0 +1,6 @@", '+', &body)];
+    let moves = read(&[
+      ("a.rs", "M", &old),
+      ("b.rs", "A", &new),
+      ("c.rs", "A", &new),
+    ]);
+    assert_eq!(moves.departures_from("a.rs").count(), 0);
+    for path in ["b.rs", "c.rs"] {
+      assert!(moves.unchanged_runs(path, 0, 6).is_empty(), "{path}");
+      assert_eq!(moves.breakdown(path, &new).added, 6, "{path}");
+    }
+    assert_eq!(moves.breakdown("a.rs", &old).removed, 6);
+  }
+
+  mod folds {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+      #![proptest_config(crate::test_repo::proptest_config(128))]
+
+      // Every changed line is shown or folded once, folded only under a row.
+      #[test]
+      fn every_line_is_shown_or_folded_once(
+        n in 4..24usize,
+        edits in prop::collection::vec(any::<bool>(), 24),
+        drops in prop::collection::vec(any::<bool>(), 24),
+        extra in 0..4usize,
+        deleted in any::<bool>(),
+      ) {
+        let source: Vec<String> = lines("block", n).lines().map(String::from).collect();
+        let mut landed: Vec<String> = source
+          .iter()
+          .enumerate()
+          .filter(|(i, _)| *i == 0 || !drops[*i])
+          .map(|(i, l)| if edits[i] { l.replace(" + ", " - ") } else { l.clone() })
+          .collect();
+        landed.extend((0..extra).map(|i| format!("let fresh_{i} = {i};")));
+        let old = [hunk(&format!("@@ -1,{n} +0,0 @@"), '-', &source.join("\n"))];
+        let new = [hunk(&format!("@@ -0,0 +1,{} @@", landed.len()), '+', &landed.join("\n"))];
+        let moves = read(&[("a.rs", if deleted { "D" } else { "M" }, &old), ("b.rs", "A", &new)]);
+        let (a, b) = (moves.breakdown("a.rs", &old), moves.breakdown("b.rs", &new));
+        prop_assert_eq!(a.raw(), n);
+        prop_assert_eq!(b.raw(), landed.len());
+        let folded: usize = moves.unchanged_runs("b.rs", 0, landed.len()).iter().map(|r| r.1).sum();
+        prop_assert_eq!(b.moved_in, folded);
+        let departed = (0..n).filter(|&l| moves.departure("a.rs", 0, l).is_some()).count();
+        prop_assert_eq!(a.moved_out, departed);
+        for (l, text) in landed.iter().enumerate() {
+          // A folded line arrived exactly as it left.
+          if let Some(a) = moves.arrival("b.rs", 0, l).filter(|a| a.was.is_none()) {
+            prop_assert_eq!(&source[a.line as usize - 1], text);
+          }
+        }
+        let review = Review::of([a, b]);
+        prop_assert_eq!(review.plain, n + landed.len());
+        prop_assert_eq!(review.plain - review.reviewed, a.folded() + b.folded());
+      }
+    }
   }
 }

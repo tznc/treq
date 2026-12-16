@@ -329,6 +329,46 @@ fn lists_the_files_of_a_split_in_a_popover(cx: &mut TestAppContext) {
   }
 }
 
+/// `all.rs` splits into two files and deletes a block that went nowhere.
+fn split_with_deletion_host() -> FakeHost {
+  let mut host = code_host();
+  let mut all = body("alpha", 4, '-');
+  all.extend(body("gone", 4, '-'));
+  all.extend(body("beta", 4, '-'));
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "all.rs", "status": "D", "previous_path": null, "changed_line_count": 12, "diff_deferred": false},
+      {"path": "a.rs", "status": "A", "previous_path": null, "changed_line_count": 4, "diff_deferred": false},
+      {"path": "b.rs", "status": "A", "previous_path": null, "changed_line_count": 4, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "all.rs", "hunks": [{"id": "h", "header": "@@ -1,12 +0,0 @@", "lines": all, "patch": ""}]},
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -0,0 +1,4 @@", "lines": body("alpha", 4, '+'), "patch": ""}]},
+      {"path": "b.rs", "hunks": [{"id": "h", "header": "@@ -0,0 +1,4 @@", "lines": body("beta", 4, '+'), "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host.settings.lock().unwrap().insert(
+    crate::core::feature_preview::PreviewFeature::MoveAwareDiff.setting_key(),
+    Some("true".into()),
+  );
+  host
+}
+
+#[gpui::test]
+fn a_split_file_that_also_deleted_lines_shows_the_deletion(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, split_with_deletion_host(), changes_route());
+  assert!(shows(&mut h, gpui::Role::Button, "Split into 2 files"));
+  // The block that went nowhere is a real deletion: it stays in view.
+  assert!(shows(
+    &mut h,
+    gpui::Role::Button,
+    "Removed line 5 of all.rs"
+  ));
+}
+
 fn history_fixture() -> treq_hunk_trace::history::History {
   use treq_hunk_trace::history::{Change, Entry, History, Place};
   let place = |path: &str, start: usize, lines: &[&str]| Place {
