@@ -13,25 +13,6 @@ pub struct SshHost {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteReadinessCheck {
-  pub name: String,
-  pub available: bool,
-  pub detail: String,
-  /// Distinct structured error code for this check, when it failed for a
-  /// reason more specific than "unavailable". `None` for ordinary
-  /// binary-presence checks.
-  #[serde(skip_serializing_if = "Option::is_none", default)]
-  pub code: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteReadiness {
-  pub host: String,
-  pub connected: bool,
-  pub checks: Vec<RemoteReadinessCheck>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteRepoProbe {
   pub host: String,
   pub path: String,
@@ -987,89 +968,6 @@ impl TreqCommandRequest {
       Self::ReviewClear { .. } => "ReviewClear",
     }
   }
-
-  /// Stable list of every typed command kind. TypeScript
-  /// `TREQ_COMMAND_KINDS` must match this exactly.
-  pub const KIND_NAMES: &'static [&'static str] = &[
-    "InspectRepository",
-    "RepositoryStatus",
-    "ListBranches",
-    "ListWorkspaces",
-    "WorkspaceSummaries",
-    "PlanNewWorkspaces",
-    "InspectWorkspace",
-    "ListChanges",
-    "DiffFile",
-    "DiffFiles",
-    "ReadFile",
-    "ListCommits",
-    "ListConflicts",
-    "WorkspaceChangeMarker",
-    "WorkspaceBranchDeleted",
-    "MachineUsage",
-    "MachineTools",
-    "ListDirectories",
-    "HostCheck",
-    "ProbeRepo",
-    "CloneRepo",
-    "InitRepo",
-    "NewWorkspaces",
-    "CreateWorkspace",
-    "RenameWorkspace",
-    "UpdateWorkspace",
-    "DeleteWorkspace",
-    "ArchiveWorkspace",
-    "MoveWorkspaceChanges",
-    "RebaseWorkspace",
-    "SwitchRepoBranch",
-    "RestoreFile",
-    "PatchFile",
-    "SnapshotWorkingCopy",
-    "RestoreAll",
-    "RestoreSnapshot",
-    "StashWorkspaceChanges",
-    "CreateCommit",
-    "DescribeCommit",
-    "SplitCommit",
-    "MoveCommit",
-    "UndoCommit",
-    "AbandonCommit",
-    "UndoOperation",
-    "RevertCommit",
-    "ResolveConflict",
-    "GitFetch",
-    "PullWorkspace",
-    "GitBookmarkTrack",
-    "GitRemoteInfo",
-    "GitPush",
-    "AgentStart",
-    "AgentInput",
-    "AgentStatus",
-    "AgentStop",
-    "AgentLogs",
-    "PtyStart",
-    "PtyList",
-    "PtyStop",
-    "PtyRename",
-    "PtyReset",
-    "PtyStatus",
-    "PtyAttachCommand",
-    "PtyPaste",
-    "PtyMsgDeliver",
-    "PtyMsgPoll",
-    "ReviewLoad",
-    "ReviewSave",
-    "ReviewClear",
-    "WorkspaceDiff",
-    "CommitDiff",
-    "CommitFileDiff",
-    "SearchFiles",
-    "ListFiles",
-    "WorkspacePullRequest",
-    "CreatePullRequest",
-    "GithubRead",
-    "GithubWrite",
-  ];
 }
 
 /// Packs a `pty-remote` launch spec into `--value`'s single string slot as
@@ -2435,35 +2333,6 @@ mod tests {
   }
 
   #[test]
-  fn builds_ssh_shell_command_with_working_dir() {
-    let (program, args) = build_ssh_shell_command("devbox", Some("/srv/my app"), None).unwrap();
-    assert_eq!(program, "ssh");
-    assert_eq!(args[..3], ["-t", "--", "devbox"]);
-    assert!(args[3].contains("cd '/srv/my app'"));
-  }
-
-  #[test]
-  fn rejects_unsafe_host_aliases() {
-    for bad in [
-      "dev; rm -rf /",
-      "-oProxyCommand=touch /tmp/pwned",
-      "-V",
-      "dev\tbox",
-      "dev'box",
-    ] {
-      build_ssh_shell_command(bad, None, None).expect_err(bad);
-    }
-    for good in [
-      "devbox",
-      "me@dev-box.example.com",
-      "dev_box:2222",
-      "10.0.0.1",
-    ] {
-      build_ssh_shell_command(good, None, None).expect(good);
-    }
-  }
-
-  #[test]
   fn builds_typed_remote_review_command_arguments() {
     assert_eq!(
       TreqCommandRequest::ListChanges {
@@ -3587,8 +3456,7 @@ mod tests {
     let sample = TreqCommandRequest::GitFetch { repo: "/r".into() };
     let value = serde_json::to_value(&sample).unwrap();
     assert_eq!(value["kind"], "GitFetch");
-    assert!(TreqCommandRequest::KIND_NAMES.contains(&sample.kind_name()));
-    assert_eq!(TreqCommandRequest::KIND_NAMES.len(), 78);
+    assert_eq!(sample.kind_name(), "GitFetch");
   }
 
   #[test]
@@ -3816,7 +3684,6 @@ mod tests {
     for request in reads {
       assert!(!request.is_mutation(), "{request:?}");
       assert!(!request.requires_idempotency_key(), "{request:?}");
-      assert!(TreqCommandRequest::KIND_NAMES.contains(&request.kind_name()));
       request.cli_args().unwrap();
     }
   }

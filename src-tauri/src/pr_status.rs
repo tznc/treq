@@ -237,12 +237,6 @@ impl PrStatusManager {
     }
   }
 
-  /// Stop watching a repo. Cached entries are retained until overwritten.
-  pub fn unwatch_repo(&self, repo_path: &str) {
-    let mut watched = self.inner.watched.lock_or_recover();
-    watched.remove(repo_path);
-  }
-
   /// Stops watching every repo `keep` rejects, so a repo no window shows any
   /// more costs no `gh` calls.
   pub fn retain_watched(&self, keep: impl Fn(&str) -> bool) {
@@ -256,20 +250,6 @@ impl PrStatusManager {
   /// Synchronously refresh one repo (tests + post-create-PR invalidation).
   pub fn refresh_repo_now(&self, repo_path: &str) {
     poll_one_repo(&self.inner, repo_path);
-  }
-
-  /// Synchronously refresh CI only for branches that already have cached PR
-  /// info. Does not re-run `gh pr view`. Used by the 30s CI poll cadence and
-  /// tests.
-  pub fn refresh_ci_now(&self, repo_path: &str) {
-    poll_ci_only(&self.inner, repo_path);
-  }
-
-  /// Synchronously refresh PR info + CI for a single branch (one logical
-  /// refresh; CI is skipped when there is no PR). Used when the user opens
-  /// a workspace so the cache is not left stale until the next poll tick.
-  pub fn refresh_branch_now(&self, repo_path: &str, branch_name: &str) {
-    poll_one_branch(&self.inner, repo_path, branch_name);
   }
 
   /// Queue an out-of-band single-branch PR+CI refresh on a background
@@ -297,40 +277,11 @@ impl PrStatusManager {
       .unwrap_or_else(|e| log::error!("pr-status: failed to spawn branch refresh thread: {e}"));
   }
 
-  /// Overwrite a single branch entry (e.g. after an on-demand `gh pr view`).
-  pub fn put_cached(&self, repo_path: &str, branch_name: &str, info: Option<PrInfo>) {
-    let mut cache = self.inner.cache.lock_or_recover();
-    cache
-      .entry(repo_path.to_string())
-      .or_default()
-      .insert(branch_name.to_string(), info);
-  }
-
-  /// Overwrite a single branch CI entry (e.g. after an on-demand `gh pr checks`).
-  pub fn put_cached_ci(&self, repo_path: &str, branch_name: &str, status: Option<PrCiStatus>) {
-    let mut cache = self.inner.ci_cache.lock_or_recover();
-    cache
-      .entry(repo_path.to_string())
-      .or_default()
-      .insert(branch_name.to_string(), status);
-  }
-
   /// Cache snapshot for a repo. Empty if never polled.
   pub fn list_cached(&self, repo_path: &str) -> RepoPrCache {
     self
       .inner
       .cache
-      .lock_or_recover()
-      .get(repo_path)
-      .cloned()
-      .unwrap_or_default()
-  }
-
-  /// CI cache snapshot for a repo. Empty if never polled.
-  pub fn list_cached_ci(&self, repo_path: &str) -> RepoCiCache {
-    self
-      .inner
-      .ci_cache
       .lock_or_recover()
       .get(repo_path)
       .cloned()
@@ -884,7 +835,7 @@ mod tests {
     let list: BranchListFn = Arc::new(|_| Ok(vec!["feat/open".into(), "feat/other".into()]));
     let mgr = PrStatusManager::new_with_ci(fetch, ci_fetch, list);
 
-    mgr.refresh_branch_now("/tmp/repo", "feat/open");
+    poll_one_branch(&mgr.inner, "/tmp/repo", "feat/open");
 
     assert_eq!(
       mgr
@@ -916,7 +867,7 @@ mod tests {
     let list: BranchListFn = Arc::new(|_| Ok(vec!["feat".into()]));
     let mgr = PrStatusManager::new_with_ci(fetch, ci_fetch, list);
 
-    mgr.refresh_branch_now("/tmp/repo", "feat");
+    poll_one_branch(&mgr.inner, "/tmp/repo", "feat");
 
     assert_eq!(mgr.get_cached("/tmp/repo", "feat"), Some(None));
     assert_eq!(mgr.get_cached_ci("/tmp/repo", "feat"), Some(None));
@@ -937,7 +888,7 @@ mod tests {
         .push(format!("{repo}:pr={}ci={}", statuses.len(), ci.len()));
     }));
 
-    mgr.refresh_branch_now("/tmp/repo", "feat");
+    poll_one_branch(&mgr.inner, "/tmp/repo", "feat");
     assert_eq!(
       seen.lock_or_recover().clone(),
       vec!["/tmp/repo:pr=1ci=1".to_string()]
@@ -1037,7 +988,7 @@ mod tests {
     );
 
     *ci_state.lock_or_recover() = "success".into();
-    mgr.refresh_ci_now("/tmp/repo");
+    poll_ci_only(&mgr.inner, "/tmp/repo");
     assert_eq!(
       pr_count.load(Ordering::SeqCst),
       1,
@@ -1097,10 +1048,14 @@ mod tests {
 
     mgr.refresh_repo_now("/tmp/repo");
 
-    let ci = mgr.list_cached_ci("/tmp/repo");
-    assert_eq!(ci.len(), 2);
-    assert_eq!(ci.get("feat/a").unwrap().as_ref().unwrap().state, "success");
-    assert!(ci.get("feat/b").unwrap().is_none());
+    assert_eq!(
+      mgr
+        .get_cached_ci("/tmp/repo", "feat/a")
+        .unwrap()
+        .unwrap()
+        .state,
+      "success"
+    );
     assert_eq!(
       mgr
         .get_cached_ci("/tmp/repo", "feat/a")
@@ -1114,7 +1069,7 @@ mod tests {
   }
 
   #[test]
-  fn list_cached_ci_is_read_only_and_does_not_refetch() {
+  fn get_cached_ci_is_read_only_and_does_not_refetch() {
     let fetch: PrFetchFn = Arc::new(|_, branch| Ok(Some(sample_pr(7, branch))));
     let ci_count = Arc::new(AtomicUsize::new(0));
     let ci_count_clone = Arc::clone(&ci_count);
@@ -1129,7 +1084,6 @@ mod tests {
     mgr.refresh_repo_now("/tmp/repo");
     assert_eq!(ci_count.load(Ordering::SeqCst), 1);
 
-    let _ = mgr.list_cached_ci("/tmp/repo");
     let _ = mgr.get_cached_ci("/tmp/repo", "feat");
     assert_eq!(ci_count.load(Ordering::SeqCst), 1);
   }
@@ -1153,10 +1107,8 @@ mod tests {
     mgr.refresh_repo_now("/tmp/repo");
     assert_eq!(
       mgr
-        .list_cached_ci("/tmp/repo")
-        .get("feat")
+        .get_cached_ci("/tmp/repo", "feat")
         .unwrap()
-        .as_ref()
         .unwrap()
         .state,
       "success"
@@ -1166,10 +1118,8 @@ mod tests {
     mgr.refresh_repo_now("/tmp/repo");
     assert_eq!(
       mgr
-        .list_cached_ci("/tmp/repo")
-        .get("feat")
+        .get_cached_ci("/tmp/repo", "feat")
         .unwrap()
-        .as_ref()
         .unwrap()
         .state,
       "success"
@@ -1375,15 +1325,13 @@ esac
   }
 
   #[test]
-  fn watch_repo_registers_and_unwatch_clears() {
+  fn watch_repo_registers() {
     let fetch: PrFetchFn = Arc::new(|_, _| Ok(None));
     let (mgr, _) = manager_with(fetch, vec!["feat".into()]);
 
     assert!(!mgr.is_watching("/tmp/repo"));
     mgr.watch_repo("/tmp/repo");
     assert!(mgr.is_watching("/tmp/repo"));
-    mgr.unwatch_repo("/tmp/repo");
-    assert!(!mgr.is_watching("/tmp/repo"));
     mgr.shutdown();
   }
 

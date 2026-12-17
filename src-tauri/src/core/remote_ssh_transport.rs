@@ -716,7 +716,6 @@ fn is_managed(endpoint: &SshEndpoint) -> bool {
 
 struct PooledConnection {
   handle: Arc<Handle<TreqSshClientHandler>>,
-  last_used: Instant,
   alive: Arc<AtomicBool>,
 }
 
@@ -738,7 +737,6 @@ pub struct SshConnectionPool {
   /// mapping gone, no FIN or RST) and the connection is treated as dead
   /// instead of holding the caller for the whole command deadline.
   channel_open_timeout: Duration,
-  idle_timeout: Duration,
   pub metrics: Arc<SshTransportMetrics>,
   /// Endpoint IDs currently under hard cutoff (PRD "Hard cutoff on
   /// revocation or expiry"), keyed by `SshEndpoint::id`. Checked before
@@ -772,7 +770,6 @@ impl SshConnectionPool {
       keepalive_interval: Duration::from_secs(30),
       connect_timeout: Duration::from_secs(20),
       channel_open_timeout: CHANNEL_OPEN_TIMEOUT,
-      idle_timeout: Duration::from_secs(600),
       metrics: Arc::new(SshTransportMetrics::default()),
       cutoffs: AsyncMutex::new(HashMap::new()),
       device_key_provider: None,
@@ -967,7 +964,6 @@ impl SshConnectionPool {
       key,
       PooledConnection {
         handle: handle.clone(),
-        last_used: Instant::now(),
         alive,
       },
     );
@@ -986,7 +982,6 @@ impl SshConnectionPool {
     if !existing.alive.load(Ordering::SeqCst) {
       return None;
     }
-    existing.last_used = Instant::now();
     let handle = existing.handle.clone();
     drop(connections);
     self
@@ -1117,33 +1112,6 @@ impl SshConnectionPool {
       self.mark_dead(endpoint).await;
     }
     probed
-  }
-
-  /// Drops idle pooled connections that have exceeded the idle timeout,
-  /// closing them cleanly. Intended to be driven by a periodic background
-  /// task; exposed here as a plain method so callers control scheduling.
-  pub async fn sweep_idle(&self) {
-    let now = Instant::now();
-    // Disconnect stale entries outside the lock so a slow disconnect never blocks other pool users.
-    let stale: Vec<PooledConnection> = {
-      let mut connections = self.connections.lock().await;
-      let keys: Vec<PoolKey> = connections
-        .iter()
-        .filter(|(_, pooled)| now.duration_since(pooled.last_used) > self.idle_timeout)
-        .map(|(key, _)| key.clone())
-        .collect();
-      keys
-        .iter()
-        .filter_map(|key| connections.remove(key))
-        .collect()
-    };
-    for pooled in stale {
-      pooled
-        .handle
-        .disconnect(Disconnect::ByApplication, "idle timeout", "en")
-        .await
-        .ignore_closed();
-    }
   }
 
   pub async fn pooled_connection_count(&self) -> usize {

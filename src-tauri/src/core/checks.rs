@@ -726,16 +726,6 @@ pub fn get_run_logs_sync(
   crate::core::checks_logs::query_logs(repo_path, run_id, job_id, query)
 }
 
-pub fn export_run_logs_sync(
-  repo_path: &str,
-  run_id: i64,
-  job_id: &str,
-  dest_path: &str,
-) -> Result<String, String> {
-  ensure_logs_recorded(repo_path, run_id, job_id)?;
-  crate::core::checks_logs::export_logs(repo_path, run_id, job_id, dest_path)
-}
-
 // ── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -969,22 +959,6 @@ mod tests {
     let runs = list_workflow_runs_sync(&repo, 0, "multi.yaml", 10).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].jobs.len(), 2);
-  }
-
-  #[test]
-  fn test_export_run_logs_writes_file() {
-    let dir = TempDir::new().unwrap();
-    let content = make_workflow(
-      "  greet:\n    steps:\n      - name: Say hi\n        run: echo exported-line\n",
-    );
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
-    run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
-
-    let runs = list_workflow_runs_sync(&repo, 0, "ci.yaml", 10).unwrap();
-    let dest = dir.path().join("out.log").to_string_lossy().to_string();
-    export_run_logs_sync(&repo, runs[0].id, "greet", &dest).unwrap();
-    let contents = fs::read_to_string(&dest).unwrap();
-    assert!(contents.contains("exported-line"));
   }
 
   #[test]

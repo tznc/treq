@@ -914,39 +914,6 @@ pub fn run_logs_sql(repo_path: &str, sql: &str, max_rows: i64) -> Result<SqlResu
   })
 }
 
-/// Render a job's logs as a plain text file suitable for sharing.
-pub fn export_logs(
-  repo_path: &str,
-  run_id: i64,
-  job_id: &str,
-  dest_path: &str,
-) -> Result<String, String> {
-  let lines = query_logs(
-    repo_path,
-    run_id,
-    job_id,
-    &LogQuery {
-      limit: Some(100_000),
-      ..Default::default()
-    },
-  )?;
-
-  let mut out = String::new();
-  for line in &lines {
-    out.push_str(&format!(
-      "{}  [{}] {}\n",
-      line.timestamp, line.severity_text, line.body
-    ));
-  }
-
-  if let Some(parent) = Path::new(dest_path).parent() {
-    std::fs::create_dir_all(parent)
-      .map_err(|e| format!("Failed to create export directory: {}", e))?;
-  }
-  std::fs::write(dest_path, out).map_err(|e| format!("Failed to write export file: {}", e))?;
-  Ok(dest_path.to_string())
-}
-
 // ── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1562,25 +1529,6 @@ mod tests {
       vec!["timestamp", "severityText", "message", "run_id"]
     );
     assert_eq!(result.row_count, 1);
-  }
-
-  #[test]
-  fn test_export_logs_writes_plain_text() {
-    let dir = TempDir::new().unwrap();
-    write_log(
-      &dir,
-      1,
-      "job",
-      &[
-        sample_line(0, "info", "hello"),
-        sample_line(1, "error", "boom"),
-      ],
-    );
-    let dest = dir.path().join("out.log").to_string_lossy().to_string();
-    export_logs(&dir.path().to_string_lossy(), 1, "job", &dest).unwrap();
-    let contents = std::fs::read_to_string(&dest).unwrap();
-    assert!(contents.contains("[ERROR] boom"));
-    assert_eq!(contents.lines().count(), 2);
   }
 
   #[test]

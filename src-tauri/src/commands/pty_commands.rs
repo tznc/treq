@@ -66,36 +66,17 @@ pub(crate) struct Launch {
   pub initial_command: Option<String>,
 }
 
-/// Resolves a session's shell and directory: over ssh for a remote host, in
-/// the repo's devcontainer when it uses one, else on the host in the
-/// workspace's directory.
-#[expect(
-  clippy::too_many_arguments,
-  reason = "flat argument list kept to match callers"
-)]
+/// Resolves a session's shell and directory: in the repo's devcontainer
+/// when it uses one, else on the host in the workspace's directory.
 pub(crate) fn launch(
   state: &AppState,
   session_id: &str,
-  remote_host: Option<&str>,
   repo_path: Option<&str>,
   workspace_id: Option<i64>,
   working_dir: Option<String>,
   shell: Option<String>,
   initial_command: Option<String>,
 ) -> Result<Launch, String> {
-  if let Some(host) = remote_host {
-    let (program, args) = crate::core::remote::build_ssh_shell_command(
-      host,
-      working_dir.as_deref(),
-      initial_command.as_deref(),
-    )?;
-    return Ok(Launch {
-      shell: Some(program),
-      shell_args: args,
-      working_dir: None,
-      initial_command: None,
-    });
-  }
   let working_dir = resolve_local_working_dir(repo_path, workspace_id, working_dir)?;
   Ok(
     match devcontainer_repo(state, repo_path, working_dir.as_deref()) {

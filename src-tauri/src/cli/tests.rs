@@ -1304,17 +1304,6 @@ fn cli_args_to_pairs(args: &[String]) -> (String, Vec<(String, String)>) {
 }
 
 #[test]
-fn every_typed_remote_request_covers_every_kind() {
-  let kinds: Vec<_> = every_typed_remote_request()
-    .iter()
-    .map(|r| r.kind_name())
-    .collect();
-  for kind in crate::core::remote::TreqCommandRequest::KIND_NAMES {
-    assert!(kinds.contains(kind), "missing sample for {kind}");
-  }
-}
-
-#[test]
 fn every_remote_cli_flag_is_declared_in_tauri_config() {
   // The VM's argv parser rejects flags missing from tauri.conf.json, so they'd fail only over SSH.
   let config =

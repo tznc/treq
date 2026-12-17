@@ -70,38 +70,6 @@ pub fn list_configured_hosts_from_paths(paths: Vec<PathBuf>) -> Result<Vec<SshHo
   Ok(all.into_iter().map(|alias| SshHost { alias }).collect())
 }
 
-pub fn build_ssh_shell_command(
-  host: &str,
-  working_dir: Option<&str>,
-  initial_command: Option<&str>,
-) -> Result<(String, Vec<String>), String> {
-  validate_host_alias(host)?;
-  let mut remote_command = String::new();
-  if let Some(dir) = working_dir {
-    validate_remote_path(dir)?;
-    remote_command.push_str("cd ");
-    remote_command.push_str(&shell_quote(dir));
-    remote_command.push_str(" && ");
-  }
-  remote_command.push_str("${SHELL:-/bin/sh} -l");
-  if let Some(command) = initial_command {
-    if !command.trim().is_empty() {
-      remote_command.push_str(" -c ");
-      remote_command.push_str(&shell_quote(command));
-    }
-  }
-  Ok((
-    "ssh".to_string(),
-    // `--` stops ssh reading the host as an option.
-    vec![
-      "-t".to_string(),
-      "--".to_string(),
-      host.to_string(),
-      remote_command,
-    ],
-  ))
-}
-
 pub(super) fn validate_repository_path(repo_path: &str) -> Result<String, String> {
   let trimmed = repo_path.trim();
   if trimmed.is_empty() {
@@ -153,20 +121,6 @@ pub(super) fn ssh_config_paths() -> Vec<PathBuf> {
 
 pub fn shell_quote(value: &str) -> String {
   format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-pub(super) fn validate_host_alias(host: &str) -> Result<(), String> {
-  if host.trim().is_empty() {
-    return Err("SSH host is required".to_string());
-  }
-  if host.starts_with('-')
-    || !host
-      .chars()
-      .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | ':' | '-'))
-  {
-    return Err("SSH host must be a host alias from ssh config".to_string());
-  }
-  Ok(())
 }
 
 pub(super) fn validate_remote_path(path: &str) -> Result<(), String> {
