@@ -72,6 +72,12 @@ pub fn stack_levels(prs: &[GhPullRequest]) -> HashMap<u64, u32> {
     .collect()
 }
 
+/// Whether `#number` holds `q`. Only `#` and digits can, so other text
+/// skips formatting the number.
+fn number_has(number: u64, q: &str) -> bool {
+  q.bytes().all(|b| b == b'#' || b.is_ascii_digit()) && format!("#{number}").contains(q)
+}
+
 /// Whether the PR matches `q`, the trimmed, lowercased search text.
 fn matches_query(pr: &GhPullRequest, q: &str) -> bool {
   if q.is_empty() {
@@ -93,7 +99,7 @@ fn matches_query(pr: &GhPullRequest, q: &str) -> bool {
     || has(&pr.head_ref_name)
     || has(&pr.base_ref_name)
     || has(&pr.author.login)
-    || format!("#{}", pr.number).contains(q)
+    || number_has(pr.number, q)
 }
 
 fn matches_conflict(pr: &GhPullRequest, conflict: Option<&str>) -> bool {
@@ -169,14 +175,18 @@ pub struct FilterOptions {
 }
 
 fn sorted<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
-  let mut values: Vec<String> = values
+  // `localeCompare`: case-insensitive first. Each value is lowercased once,
+  // not on every comparison.
+  let mut values: Vec<(String, &str)> = values
     .collect::<HashSet<_>>()
     .into_iter()
-    .map(str::to_string)
+    .map(|value| (value.to_lowercase(), value))
     .collect();
-  // `localeCompare`: case-insensitive first.
-  values.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
+  values.sort_unstable();
   values
+    .into_iter()
+    .map(|(_, value)| value.to_string())
+    .collect()
 }
 
 pub fn filter_options(prs: &[GhPullRequest]) -> FilterOptions {
@@ -232,7 +242,7 @@ pub fn filter_issue_indices(issues: &[GhIssue], filters: &IssueFilters) -> Vec<u
     .filter(|(_, issue)| {
       (query.is_empty()
         || issue.title.to_lowercase().contains(&query)
-        || format!("#{}", issue.number).contains(&query))
+        || number_has(issue.number, &query))
         && filters
           .author
           .as_deref()
@@ -382,6 +392,31 @@ mod tests {
   }
 
   #[test]
+  fn search_matches_numbers_non_ascii_text_and_any_case_status() {
+    let mut a = pr(12, "fix/ünï", "main");
+    a.merge_state_status = Some("Dirty".into());
+    let mut b = pr(120, "b", "main");
+    b.merge_state_status = Some("unknown".into());
+    let mut c = pr(3, "c", "main");
+    c.merge_state_status = Some("Clean".into());
+    let prs = [a, b, c];
+    let by = |query: &str, conflict: Option<&str>| {
+      let filters = PrFilters {
+        query: query.into(),
+        conflict: conflict.map(Into::into),
+        ..PrFilters::default()
+      };
+      numbers(filter_prs(&prs, &filters, now()))
+    };
+    assert_eq!(by("#12", None), [12, 120]);
+    assert_eq!(by("#3", None), [3]);
+    assert_eq!(by("2#", None), [0u64; 0]);
+    assert_eq!(by("ÜNÏ", None), [12]);
+    assert_eq!(by("", Some("conflicting")), [12]);
+    assert_eq!(by("", Some("clean")), [3]);
+  }
+
+  #[test]
   fn counts_and_clears_filters_but_not_the_search() {
     let filters = PrFilters {
       query: "x".into(),
@@ -459,6 +494,42 @@ mod tests {
     assert_eq!(by(f("", Some("bob"), Some("bug"))), [3]);
     assert_eq!(f("x", Some("bob"), Some("bug")).active_count(), 2);
     assert_eq!(f("x", Some("bob"), None).cleared(), f("x", None, None));
+  }
+
+  #[test]
+  fn issue_search_matches_numbers_and_non_ascii_titles() {
+    let issues = [
+      issue(7, "Ünïcode crash", "ada", &[]),
+      issue(70, "Plain", "bob", &[]),
+      issue(170, "x", "c", &[]),
+    ];
+    let by = |query: &str| -> Vec<u64> {
+      let filters = IssueFilters {
+        query: query.into(),
+        ..IssueFilters::default()
+      };
+      filter_issue_indices(&issues, &filters)
+        .into_iter()
+        .map(|i| issues[i].number)
+        .collect()
+    };
+    assert_eq!(by("ÜNÏ"), [7]);
+    assert_eq!(by("PLAIN"), [70]);
+    assert_eq!(by("#7"), [7, 70]);
+    assert_eq!(by("70"), [70, 170]);
+    assert_eq!(by("#"), [7, 70, 170]);
+    assert!(by("7#").is_empty());
+  }
+
+  #[test]
+  fn options_sort_case_insensitively_then_uppercase_first() {
+    let options = issue_filter_options(&[
+      issue(1, "a", "b", &["bug", "Bug", "a11y", "Æble", "_x"]),
+      issue(2, "b", "B", &[]),
+      issue(3, "c", "a", &[]),
+    ]);
+    assert_eq!(options.authors, ["a", "B", "b"]);
+    assert_eq!(options.labels, ["_x", "a11y", "Bug", "bug", "Æble"]);
   }
 
   #[test]
