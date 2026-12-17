@@ -1166,9 +1166,10 @@ pub fn upsert_workspace_discovery(
 }
 
 /// Upserts discovered workspaces and returns the persisted rows. A row is
-/// written only when discovery changed it (or it was never refreshed), so the
-/// periodic poll commits nothing in the steady state; `refreshed_at` is the
-/// time of the last such change. Discovery falls back to the directory name when no
+/// written only when discovery changed it (or it was never refreshed), and
+/// the rows are read first to find those, so the periodic poll neither takes
+/// the write lock nor commits in the steady state; `refreshed_at` is the time
+/// of the last such change. Discovery falls back to the directory name when no
 /// bookmark matches, as after every rename, so that fallback never replaces a known name.
 pub fn sync_discovered_workspaces(
   repo_path: &str,
@@ -1180,10 +1181,18 @@ pub fn sync_discovered_workspaces(
   }
 
   let mut conn = get_connection(repo_path)?;
+  let rows = all_workspace_rows(&conn, repo_path)?;
+  let changed: Vec<&DiscoveredWorkspace> = discovered
+    .iter()
+    .filter(|workspace| discovery_changes_row(&rows, workspace))
+    .collect();
+  if changed.is_empty() {
+    return Ok(discovered_rows(rows, discovered));
+  }
   let tx = conn
     .transaction()
     .map_err(|e| format!("Failed to start discovery transaction: {}", e))?;
-  for workspace in discovered {
+  for workspace in changed {
     // A canonical bookmark (feat/foo) beats a sanitized fallback (feat-foo), even while conflicted.
     let discovered_has_canonical_bookmark = workspace.branch_name != workspace.workspace_name;
     let update_branch_name = discovered_has_canonical_bookmark;
@@ -1216,31 +1225,55 @@ pub fn sync_discovered_workspaces(
   }
   tx.commit()
     .map_err(|e| format!("Failed to commit discovery transaction: {}", e))?;
+  Ok(discovered_rows(
+    all_workspace_rows(&conn, repo_path)?,
+    discovered,
+  ))
+}
 
+/// Every workspace row, archived ones too, ordered as the sidebar lists them.
+fn all_workspace_rows(conn: &Connection, repo_path: &str) -> Result<Vec<Workspace>, String> {
+  let mut stmt = conn
+    .prepare_cached(&format!(
+      "SELECT {WORKSPACE_SELECT_COLUMNS} FROM workspaces ORDER BY branch_name COLLATE NOCASE ASC"
+    ))
+    .map_err(|e| format!("Failed to prepare synced workspaces query: {}", e))?;
+  let rows = stmt
+    .query_map([], |row| workspace_from_row(repo_path, row))
+    .map_err(|e| format!("Failed to query synced workspaces: {}", e))?;
+  rows
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|e| e.to_string())
+}
+
+/// The live rows discovery found.
+fn discovered_rows(rows: Vec<Workspace>, discovered: &[DiscoveredWorkspace]) -> Vec<Workspace> {
   let discovered_paths: HashSet<&str> = discovered
     .iter()
     .map(|workspace| workspace.workspace_path.as_str())
     .collect();
-  let mut stmt = conn
-    .prepare(&format!(
-      "SELECT {WORKSPACE_SELECT_COLUMNS} FROM workspaces WHERE COALESCE(archived, 0) = 0 ORDER BY branch_name COLLATE NOCASE ASC"
-    ))
-    .map_err(|e| format!("Failed to prepare synced workspaces query: {}", e))?;
+  rows
+    .into_iter()
+    .filter(|row| !row.archived && discovered_paths.contains(row.workspace_path.as_str()))
+    .collect()
+}
 
-  let workspaces = stmt
-    .query_map([], |row| workspace_from_row(repo_path, row))
-    .map_err(|e| format!("Failed to query synced workspaces: {}", e))?;
-
-  workspaces
-    .filter_map(|workspace| match workspace {
-      Ok(workspace) if discovered_paths.contains(workspace.workspace_path.as_str()) => {
-        Some(Ok(workspace))
-      }
-      Ok(_) => None,
-      Err(err) => Some(Err(err)),
-    })
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|e| e.to_string())
+/// Whether discovery's upsert would write `discovered`'s row: its
+/// `WHERE`, checked against the rows already read. An archived row on its
+/// path has to move off it first.
+fn discovery_changes_row(rows: &[Workspace], discovered: &DiscoveredWorkspace) -> bool {
+  let Some(row) = rows
+    .iter()
+    .find(|row| row.workspace_path == discovered.workspace_path)
+  else {
+    return true;
+  };
+  let update_branch_name = discovered.branch_name != discovered.workspace_name;
+  let update_workspace_name = !discovered.has_conflicts;
+  row.archived
+    || row.refreshed_at.is_none()
+    || (update_workspace_name && row.workspace_name != discovered.workspace_name)
+    || (update_branch_name && row.branch_name != discovered.branch_name)
 }
 
 /// Last rebased target commit recorded in an already-loaded workspace's metadata.
@@ -3993,6 +4026,34 @@ mod tests {
       workspaces[0].branch_name, "fix/example",
       "canonical slash bookmark from discovery must repair a prior dashed fallback"
     );
+  }
+
+  #[test]
+  fn unchanged_discovery_does_not_wait_for_another_writer() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    let discovered = vec![crate::jj::DiscoveredWorkspace {
+      workspace_name: "feat-a".to_string(),
+      workspace_path: "feat-a".to_string(),
+      branch_name: "feat/a".to_string(),
+      has_conflicts: false,
+      last_activity_at: None,
+      bookmark_conflicted: false,
+    }];
+    let first = sync_discovered_workspaces(repo_path, &discovered, "2026-08-08T00:00:00Z")
+      .expect("first sync");
+
+    // Another instance holds the write lock; a poll that changes nothing must not need it.
+    let writer = Connection::open(get_local_db_path(repo_path)).expect("open writer");
+    writer
+      .execute_batch("BEGIN IMMEDIATE")
+      .expect("take the write lock");
+    let started = std::time::Instant::now();
+    let second = sync_discovered_workspaces(repo_path, &discovered, "2026-08-08T00:00:10Z")
+      .expect("unchanged sync");
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(second, first);
   }
 
   #[test]
