@@ -59,3 +59,29 @@ fn overlay_branches_perf(cx: &mut TestAppContext) {
     h.shown().len()
   );
 }
+
+/// Time and heap allocations of a keystroke in the branch switcher, which
+/// scores every branch again: `N=5000 cargo test --lib
+/// overlay_branches_keystroke_perf -- --ignored --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark"]
+fn overlay_branches_keystroke_perf(cx: &mut TestAppContext) {
+  use crate::test_alloc::ALLOCS;
+  use std::sync::atomic::Ordering::Relaxed;
+  let count: usize = std::env::var("N")
+    .ok()
+    .and_then(|n| n.parse().ok())
+    .unwrap_or(5000);
+  let mut h = Harness::new(cx, branch_json(), host(count));
+  h.cx.run_until_parked();
+  for typed in ["f", "e", "a", "t", "x"] {
+    let (allocs, started) = (ALLOCS.load(Relaxed), Instant::now());
+    h.type_text(typed);
+    println!(
+      "branches={count:>5}  key {typed:?}: {:?}  allocs={}  rows={}",
+      started.elapsed(),
+      ALLOCS.load(Relaxed) - allocs,
+      h.shown().len()
+    );
+  }
+}
