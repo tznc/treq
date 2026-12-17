@@ -1,0 +1,41 @@
+id: prose-no-semicolon
+snapshots:
+  '## Setup; first run':
+    labels:
+    - source: Setup; first run
+      style: primary
+      start: 3
+      end: 19
+  '- Empty input clears it; `-` reads stdin.':
+    labels:
+    - source: Empty input clears it; `-` reads stdin.
+      style: primary
+      start: 2
+      end: 41
+  Run `jj log`; it lists the stack.:
+    labels:
+    - source: Run `jj log`; it lists the stack.
+      style: primary
+      start: 0
+      end: 33
+  Tom &amp; Jerry; a cartoon.:
+    labels:
+    - source: Tom &amp; Jerry; a cartoon.
+      style: primary
+      start: 0
+      end: 27
+  Treq rebases the stack; then it pushes.:
+    labels:
+    - source: Treq rebases the stack; then it pushes.
+      style: primary
+      start: 0
+      end: 39
+  ? |
+    | Plan | Price |
+    | --- | --- |
+    | Free | Free today; cloud needs Pro |
+  : labels:
+    - source: 'Free today; cloud needs Pro '
+      style: primary
+      start: 40
+      end: 68

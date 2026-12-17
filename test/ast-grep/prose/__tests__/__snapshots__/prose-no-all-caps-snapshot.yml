@@ -1,0 +1,65 @@
+id: prose-no-all-caps
+snapshots:
+  '# IMPORTANT notes':
+    labels:
+    - source: IMPORTANT notes
+      style: primary
+      start: 2
+      end: 17
+  Call the APIX endpoint.:
+    labels:
+    - source: Call the APIX endpoint.
+      style: primary
+      start: 0
+      end: 23
+  DON'T skip review.:
+    labels:
+    - source: DON'T skip review.
+      style: primary
+      start: 0
+      end: 18
+  Do NOT delete the workspace.:
+    labels:
+    - source: Do NOT delete the workspace.
+      style: primary
+      start: 0
+      end: 28
+  Set TREQ_HOME before you start.:
+    labels:
+    - source: Set TREQ_HOME before you start.
+      style: primary
+      start: 0
+      end: 31
+  The MVP ships soon.:
+    labels:
+    - source: The MVP ships soon.
+      style: primary
+      start: 0
+      end: 19
+  The REST API is FAST.:
+    labels:
+    - source: The REST API is FAST.
+      style: primary
+      start: 0
+      end: 21
+  This is VERY important.:
+    labels:
+    - source: This is VERY important.
+      style: primary
+      start: 0
+      end: 23
+  Use API_TOKEN here.:
+    labels:
+    - source: Use API_TOKEN here.
+      style: primary
+      start: 0
+      end: 19
+  ? |
+    | Key | Notes |
+    | --- | --- |
+    | Push | NEVER force |
+  : labels:
+    - source: 'NEVER force '
+      style: primary
+      start: 39
+      end: 51
