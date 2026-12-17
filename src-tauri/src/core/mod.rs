@@ -68,6 +68,7 @@ pub mod remote_sync;
 pub mod repo;
 pub mod resolve;
 pub mod review;
+pub mod review_decisions;
 pub mod review_drafts;
 pub mod review_history;
 pub mod review_prompt;

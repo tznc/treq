@@ -15,8 +15,10 @@ use crate::jj::DiscoveredWorkspace;
 mod agent_messages;
 mod migrations;
 mod pool;
+mod review_decisions;
 pub use agent_messages::*;
 use pool::{ConnectionPool, PooledConnection};
+pub use review_decisions::*;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct Workspace {

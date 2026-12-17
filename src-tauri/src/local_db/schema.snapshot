@@ -100,6 +100,12 @@ table prompt_history
 table repo_trust
   column id|INTEGER|0|NULL|1
   column trusted_at|TEXT|1|NULL|0
+table review_decisions
+  column comparison|TEXT|1|NULL|0
+  column decided_at|INTEGER|1|NULL|0
+  column fragment|TEXT|1|NULL|2
+  column path|TEXT|1|NULL|0
+  column scope|TEXT|1|NULL|1
 table review_history
   column body|TEXT|1|NULL|0
   column comment_id|TEXT|0|NULL|0
