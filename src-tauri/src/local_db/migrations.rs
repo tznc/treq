@@ -25,6 +25,8 @@ mod baseline;
 mod child_and_file_search_indexes;
 #[path = "migrations/1796412926_home_file_browser_review.rs"]
 mod home_file_browser_review;
+#[path = "migrations/1797465600_review_decisions.rs"]
+mod review_decisions;
 #[path = "migrations/1794873600_session_link.rs"]
 mod session_link;
 
@@ -64,6 +66,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_797_107_991,
     transactional: true,
     apply: child_and_file_search_indexes::apply,
+  },
+  Migration {
+    version: 1_797_465_600,
+    transactional: true,
+    apply: review_decisions::apply,
   },
 ];
 
