@@ -4330,8 +4330,10 @@ pub fn jj_resolve_bookmark_conflict_losslessly(
   })
 }
 
-/// Abandon every commit matched by `revset_expr` (by change id) in `workspace_path`.
-/// Returns the list of abandoned change IDs.
+/// Abandon every commit matched by `revset_expr` in `workspace_path`, in one
+/// operation, as `jj abandon` does for several revisions. Returns the list of
+/// abandoned change IDs.
+// home-head-test: abandon_empty_commits
 fn abandon_commits_matching_revset(
   loaded: &LoadedWorkspaceRepo,
   workspace_path: &str,
@@ -4351,28 +4353,54 @@ fn abandon_commits_matching_revset(
     .values()
     .cloned()
     .collect();
-  let change_ids: Vec<String> = revset
+  let commits: Vec<Commit> = revset
     .iter()
     .commits(loaded.repo.store())
-    .filter_map(|commit| {
-      let commit = match commit {
-        Ok(commit) => commit,
-        Err(e) => return Some(Err(JjError::IoError(e.to_string()))),
-      };
-      if wc_commit_ids.contains(commit.id()) {
-        return None;
-      }
-      Some(Ok(
-        HexPrefix::from_id(commit.change_id()).reverse_hex()[..12].to_string(),
-      ))
-    })
-    .collect::<Result<Vec<_>, JjError>>()?;
-
-  for change_id in &change_ids {
-    jj_abandon(workspace_path, change_id)?;
+    .filter(|commit| !matches!(commit, Ok(commit) if wc_commit_ids.contains(commit.id())))
+    .collect::<Result<_, _>>()
+    .map_err(|e| JjError::IoError(e.to_string()))?;
+  if commits.is_empty() {
+    return Ok(Vec::new());
+  }
+  for commit in &commits {
+    reject_root_commit(loaded, commit)?;
   }
 
-  Ok(change_ids)
+  match abandon_commits_once(loaded, &commits) {
+    // Commit times are whole seconds, so a redo right after an undo can recreate existing commits.
+    Err(JjError::InitFailed(msg)) if msg.contains("already exists") => {
+      std::thread::sleep(std::time::Duration::from_secs(1));
+      abandon_commits_once(loaded, &commits)
+    }
+    result => result,
+  }?;
+
+  // rebase_descendants() may have rewritten WC commits of every workspace; reconcile all.
+  let repo_path =
+    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
+  reconcile_all_workspaces_after_rewrite(&repo_path, None)
+    .warn_on_err("reconcile all workspaces after rewrite");
+
+  Ok(
+    commits
+      .iter()
+      .map(|commit| HexPrefix::from_id(commit.change_id()).reverse_hex()[..12].to_string())
+      .collect(),
+  )
+}
+
+/// One attempt at abandoning `commits` and rebasing their descendants in a
+/// single transaction; [`abandon_commits_matching_revset`] retries it.
+fn abandon_commits_once(loaded: &LoadedWorkspaceRepo, commits: &[Commit]) -> Result<(), JjError> {
+  let mut tx = loaded.repo.start_transaction();
+  for commit in commits {
+    tx.repo_mut().record_abandoned_commit(commit);
+  }
+  block_on(tx.repo_mut().rebase_descendants())
+    .map_err(|e| JjError::InitFailed(format!("Failed to rebase descendants: {}", e)))?;
+  block_on(tx.commit("abandon commit"))
+    .map_err(|e| JjError::InitFailed(format!("Failed to abandon commit: {}", e)))?;
+  Ok(())
 }
 
 /// Abandon empty commits between target branch and working copy parent.
@@ -6483,6 +6511,50 @@ mod tests {
     );
     let changed = jj_get_changed_files(workspace_path).expect("snapshot after reconcile");
     assert!(changed.iter().any(|change| change.path == "new.txt"));
+  }
+
+  #[test]
+  fn abandon_empty_commits_records_one_operation() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    let child_name = create_workspace(
+      repo_path,
+      "child",
+      "child",
+      true,
+      None,
+      Some("branch-a"),
+      None,
+    )
+    .expect("create child workspace");
+    let child_path = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(child_name)
+      .to_string_lossy()
+      .into_owned();
+    for index in 0..3 {
+      jj_describe(&child_path, "@", &format!("empty {index}")).expect("describe");
+      jj_new_with_parents(&child_path, &["@".to_string()]).expect("new");
+    }
+    fs::write(Path::new(&child_path).join("kept.txt"), "kept\n").expect("write file");
+    jj_get_changed_files(&child_path).expect("snapshot the file");
+    jj_describe(&child_path, "@", "kept").expect("describe kept");
+    jj_new_with_parents(&child_path, &["@".to_string()]).expect("new");
+    let before = jj_head_operation_id(&child_path).expect("operation before");
+
+    let abandoned = jj_abandon_empty_commits(&child_path, "branch-a").expect("abandon");
+
+    assert_eq!(abandoned.len(), 3);
+    let loaded = load_workspace_repo(&child_path).expect("load child");
+    let parents = block_on(loaded.repo.operation().parents()).expect("operation parents");
+    assert_eq!(
+      parents.iter().map(|op| op.id().hex()).collect::<Vec<_>>(),
+      vec![before],
+      "the abandon should be one operation"
+    );
+    let remaining = jj_log_revset_change_ids(&child_path, "branch-a..@-").expect("log");
+    assert_eq!(remaining.len(), 1, "only the commit with a file is left");
   }
 
   #[test]
