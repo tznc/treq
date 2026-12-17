@@ -95,8 +95,7 @@ Useful flags:
 
 Link resolution matches the Docusaurus build: relative file links (`./x.md`,
 `../a/b.mdx#anchor`) resolve to the target file's route, absolute links to
-routes including `slug:` overrides. Tests: `uv run --with pytest python -m
-pytest .claude/skills/audit-interlinking/tests`.
+routes including `slug:` overrides.
 
 ## Step 2: fix broken links first
 
