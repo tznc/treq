@@ -13,6 +13,7 @@ use regex::Regex;
 use super::commits_data::CommitsHost;
 use crate::{
   conflict_markers::{ConflictLineKind, ConflictLineRole, ConflictRegionView, ConflictStyle},
+  core::review_decisions::{Decision, Fragment},
   core::{self, generated::GeneratedFiles, WorkspaceFileHunksBatch},
   github::GhReviewThread,
   gpui_shell::{native::Backend, remote_repo::unsupported},
@@ -104,6 +105,21 @@ pub trait ChangesHost: CommitsHost {
   fn unmark_viewed(&self, workspace_path: &str, path: &str) -> Result<(), String>;
   /// The files marked viewed, with the hash of the diff each was viewed at.
   fn viewed_files(&self, workspace_path: &str) -> Result<Vec<(String, String)>, String>;
+  /// Keeps `decision` for the workspace, so its hunk folds on the next read.
+  fn mark_reviewed(
+    &self,
+    repo_path: &str,
+    workspace_path: &str,
+    decision: &Decision,
+  ) -> Result<(), String>;
+  fn undo_reviewed(
+    &self,
+    repo_path: &str,
+    workspace_path: &str,
+    fragment: &Fragment,
+  ) -> Result<(), String>;
+  /// The hunks marked reviewed in the workspace.
+  fn reviewed_hunks(&self, repo_path: &str, workspace_path: &str) -> Result<Vec<Decision>, String>;
   /// The repository has a GitHub remote (`useGitRemoteInfo`).
   fn github_remote(&self, repo_path: &str) -> bool;
   fn editor_apps(&self) -> EditorApps;
@@ -438,6 +454,39 @@ impl ChangesHost for Backend {
     let db = state.db.lock().map_err(|e| e.to_string())?;
     db.unmark_file_viewed(&self.state_scope(workspace_path), path)
       .map_err(|e| e.to_string())
+  }
+
+  fn mark_reviewed(
+    &self,
+    repo_path: &str,
+    workspace_path: &str,
+    decision: &Decision,
+  ) -> Result<(), String> {
+    crate::core::review_decisions::mark_reviewed(
+      &self.state_scope(repo_path),
+      &self.state_scope(workspace_path),
+      decision,
+    )
+  }
+
+  fn undo_reviewed(
+    &self,
+    repo_path: &str,
+    workspace_path: &str,
+    fragment: &Fragment,
+  ) -> Result<(), String> {
+    crate::core::review_decisions::undo_reviewed(
+      &self.state_scope(repo_path),
+      &self.state_scope(workspace_path),
+      fragment,
+    )
+  }
+
+  fn reviewed_hunks(&self, repo_path: &str, workspace_path: &str) -> Result<Vec<Decision>, String> {
+    crate::core::review_decisions::reviewed(
+      &self.state_scope(repo_path),
+      &self.state_scope(workspace_path),
+    )
   }
 
   fn viewed_files(&self, workspace_path: &str) -> Result<Vec<(String, String)>, String> {

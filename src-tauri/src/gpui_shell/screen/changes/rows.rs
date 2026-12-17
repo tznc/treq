@@ -82,6 +82,8 @@ pub(super) enum Row {
   /// Lines that arrived unchanged from one file, as one row that opens
   /// them, by the hunk, the block's first line and how many.
   Arrived(usize, usize, usize, usize),
+  /// A hunk marked reviewed, folded to one row.
+  Reviewed(usize, usize),
   /// The space under the last card.
   End,
 }
@@ -96,7 +98,8 @@ impl Row {
       | Row::Conflict(c, _)
       | Row::Below(c, _)
       | Row::Departed(c, ..)
-      | Row::Arrived(c, ..) => Some(c),
+      | Row::Arrived(c, ..)
+      | Row::Reviewed(c, _) => Some(c),
       Row::End => None,
     }
   }
@@ -155,6 +158,8 @@ pub(super) struct DiffRows {
   /// Where moved and merged lines came from and went, with the
   /// move-aware diff.
   pub(super) moves: Option<Rc<Moves>>,
+  /// Each hunk's review status by path and hunk, with the move-aware diff.
+  pub(super) review: HashMap<(String, usize), crate::core::review_decisions::Status>,
 }
 
 /// Every input of `layout_rows`. The snapshot, the hunks and the lines read
@@ -200,6 +205,7 @@ impl Default for DiffRows {
       layout_cost: Duration::ZERO,
       pinned: None,
       moves: None,
+      review: HashMap::new(),
     }
   }
 }
@@ -327,6 +333,12 @@ impl ChangesView {
         .collect();
       Rc::new(Moves::read(&diff))
     });
+    self.diff.review = if self.diff.moves.is_some() {
+      let paths: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
+      self.review_statuses(&paths)
+    } else {
+      HashMap::new()
+    };
     let mut prepared = std::mem::take(&mut self.diff.prepared);
     let mut kept = HashMap::new();
     let mut cards = Vec::with_capacity(files.len());
@@ -430,6 +442,12 @@ impl ChangesView {
         .map_or(0, Vec::len)
     };
     for (h, hunk) in hunks.iter().enumerate() {
+      if self.diff.review.get(&(path.to_string(), h))
+        == Some(&crate::core::review_decisions::Status::Reviewed)
+      {
+        rows.push(Row::Reviewed(c, h));
+        continue;
+      }
       let before = read(h, Dir::Before);
       let (above, below) = self.context_ranges(path, hunks, h);
       // Lines above reaching the previous hunk or the file's start leave nothing to separate.
@@ -438,8 +456,9 @@ impl ChangesView {
           || h
             .checked_sub(1)
             .is_some_and(|prev| read(prev, Dir::After) > 0));
-      // A committed hunk keeps its header for the label.
-      if !joined || card.settled.contains(&h) {
+      // A committed hunk keeps its header for the label, and a reviewable one for Mark reviewed.
+      let reviewable = self.diff.review.contains_key(&(path.to_string(), h));
+      if !joined || card.settled.contains(&h) || reviewable {
         rows.push(Row::HunkHeader(c, h, above.is_some()));
       }
       rows.extend((0..before).map(|i| Row::Context(c, h, Dir::Before, i)));
@@ -825,7 +844,8 @@ impl ChangesView {
       | Row::Line(c, h, _)
       | Row::Below(c, h)
       | Row::Departed(c, h, _)
-      | Row::Arrived(c, h, ..) => (c, h),
+      | Row::Arrived(c, h, ..)
+      | Row::Reviewed(c, h) => (c, h),
       Row::Conflict(c, region) => {
         return self
           .conflict_card(&self.diff.cards[c].regions[region], p, cx)
@@ -917,7 +937,8 @@ impl ChangesView {
                 .then(|| self.expand_all_range(path, hunks, h, Dir::Before))
                 .flatten(),
               |this, range| this.child(self.expand_all_button(path, h, Dir::Before, range, cx)),
-            ),
+            )
+            .children(self.review_controls(path, h, p, cx)),
         )
         .into_any_element()
       }
@@ -1019,6 +1040,7 @@ impl ChangesView {
       }
       Row::Departed(_, _, l) => self.departed_line(path, h, l, p, cx),
       Row::Arrived(_, _, l, n) => self.arrived_line(path, h, l, n, p, cx),
+      Row::Reviewed(..) => self.reviewed_row(path, h, p, cx),
       Row::Head(..) | Row::Conflict(..) | Row::End => div().into_any_element(),
     }
   }

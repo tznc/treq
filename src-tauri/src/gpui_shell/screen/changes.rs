@@ -12,6 +12,7 @@ mod keys;
 mod moves_ui;
 pub(in crate::gpui_shell::screen) mod pr;
 mod review;
+mod reviewed;
 mod rows;
 pub(in crate::gpui_shell::screen) mod search;
 pub(super) mod threads;
@@ -227,6 +228,10 @@ pub struct ChangesView {
   /// Blocks that moved unchanged, opened to show their lines: (path, hunk,
   /// first line).
   pub(super) opened_moves: HashSet<(String, usize, usize)>,
+  /// The hunks kept as reviewed, with the move-aware diff.
+  pub(super) reviewed: Vec<crate::core::review_decisions::Decision>,
+  /// Hunks whose Mark reviewed failed to save, offered again.
+  pub(super) review_failed: HashSet<crate::core::review_decisions::Fragment>,
   /// The line history of the picked lines, with the move-aware diff.
   history: Option<history_panel::HistoryPanel>,
   pub(super) changeset_expanded: bool,
@@ -304,6 +309,7 @@ impl ChangesView {
     let mut this = Self::blank(parent, options, host, react, popups, dark, cx);
     this.hydrate_review(cx);
     this.hydrate_viewed(cx);
+    this.hydrate_reviewed(cx);
     this.hydrate_side_width(cx);
     this.load(cx);
     this.watch_threads(cx);
@@ -354,6 +360,8 @@ impl ChangesView {
       review_open: false,
       picked_file: None,
       opened_moves: HashSet::new(),
+      reviewed: Vec::new(),
+      review_failed: HashSet::new(),
       history: None,
       changeset_expanded: false,
       viewed: HashMap::new(),
@@ -437,6 +445,7 @@ impl ChangesView {
       self.watch_threads(cx);
       self.hydrate_review(cx);
       self.hydrate_viewed(cx);
+      self.hydrate_reviewed(cx);
       self.load_pr(cx);
     }
     if reread {

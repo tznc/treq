@@ -29,6 +29,8 @@ impl WindowHarness for Harness {
 type Sink = Arc<dyn Fn(&[u8]) + Send + Sync>;
 type ExitSink = Arc<dyn Fn(Option<u32>) + Send + Sync>;
 
+use crate::core::review_decisions::{Decision, Fragment};
+
 /// The backend, as the screens see it, recording what they asked of it.
 #[derive(Default)]
 struct FakeHost {
@@ -42,6 +44,8 @@ struct FakeHost {
   fail_repo_settings: bool,
   /// Applying a review suggestion fails, as a moved line would.
   fail_apply: bool,
+  /// Marking a hunk reviewed fails.
+  fail_review: bool,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
   /// What the folder picker returns, and why starting a dev container fails.
@@ -127,6 +131,8 @@ struct FakeHost {
   gitattributes: String,
   /// The kept review's comments JSON.
   review: Mutex<Option<String>>,
+  /// The hunks kept as reviewed.
+  reviewed: Mutex<Vec<Decision>>,
   /// The pull request's review threads and the review agent's comments.
   threads: Vec<crate::github::GhReviewThread>,
   agent: Mutex<Vec<crate::local_db::AgentReviewComment>>,
@@ -1159,6 +1165,31 @@ impl changes_data::ChangesHost for FakeHost {
 
   fn viewed_files(&self, _: &str) -> Result<Vec<(String, String)>, String> {
     Ok(self.viewed.clone())
+  }
+
+  fn mark_reviewed(&self, _: &str, _: &str, decision: &Decision) -> Result<(), String> {
+    self.record(format!("mark reviewed {}", decision.fragment.path));
+    if self.fail_review {
+      return Err("database is locked".into());
+    }
+    let mut kept = self.reviewed.lock().unwrap();
+    kept.retain(|d| d.fragment != decision.fragment);
+    kept.push(decision.clone());
+    Ok(())
+  }
+
+  fn undo_reviewed(&self, _: &str, _: &str, fragment: &Fragment) -> Result<(), String> {
+    self.record(format!("undo reviewed {}", fragment.path));
+    self
+      .reviewed
+      .lock()
+      .unwrap()
+      .retain(|d| &d.fragment != fragment);
+    Ok(())
+  }
+
+  fn reviewed_hunks(&self, _: &str, _: &str) -> Result<Vec<Decision>, String> {
+    Ok(self.reviewed.lock().unwrap().clone())
   }
 
   fn github_remote(&self, _: &str) -> bool {
@@ -3280,6 +3311,7 @@ mod pr_review;
 mod prefetch;
 mod remote_dialog_overflow;
 mod review_comments;
+mod reviewed_hunks;
 mod settings_screen;
 mod skills_screen;
 mod stack_panel;
