@@ -8,7 +8,7 @@ message: >
   the rest. If ignoring it really is correct, keep a comment of at least four
   words inside the catch that says why and which error is expected.
 # Same rule as no-swallowed-catch-ts; see its note.
-files: ["**/*.tsx"]
+files: ["**/*.tsx", "**/*.jsx"]
 utils:
   silent-block:
     kind: statement_block
