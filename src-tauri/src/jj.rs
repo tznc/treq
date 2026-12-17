@@ -217,7 +217,8 @@ use jj_lib::str_util::StringExpression;
 use jj_lib::tree_merge::MergeOptions;
 use jj_lib::working_copy::{SnapshotOptions, WorkingCopyFreshness};
 use jj_lib::workspace::{
-  default_working_copy_factories, default_working_copy_factory, LockedWorkspace, Workspace,
+  default_working_copy_factories, default_working_copy_factory, DefaultWorkspaceLoaderFactory,
+  LockedWorkspace, Workspace, WorkspaceLoaderFactory as _,
 };
 use jj_lib::workspace_store::SimpleWorkspaceStore;
 use serde::{Deserialize, Serialize};
@@ -339,8 +340,26 @@ impl git::GitSubprocessCallback for SilentGitCallback {
 /// underneath it (PRD "Change propagation across concurrent clients") and
 /// decide whether to refresh, without any conflict-resolution logic here.
 pub fn jj_head_operation_id(workspace_path: &str) -> Result<String, JjError> {
+  if let Some(op_id) = single_op_head(workspace_path) {
+    return Ok(op_id.hex());
+  }
   let loaded = load_workspace_repo(workspace_path)?;
   Ok(loaded.repo.op_id().hex())
+}
+
+/// The repo's operation head, read from the op-heads store without loading
+/// the repo. `None` when there is not exactly one head: loading the repo
+/// merges divergent heads.
+fn single_op_head(workspace_path: &str) -> Option<OperationId> {
+  let repo_dir = workspace_repo_dir(workspace_path).ok()?;
+  let settings_path = derive_repo_path_from_workspace(workspace_path);
+  let settings = create_user_settings(settings_path.as_deref().unwrap_or(workspace_path)).ok()?;
+  let op_heads = StoreFactories::default()
+    .load_op_heads_store(&settings, &repo_dir.join("op_heads"))
+    .ok()?;
+  let heads = block_on(op_heads.get_op_heads()).ok()?;
+  let [head] = <[_; 1]>::try_from(heads).ok()?;
+  Some(head)
 }
 
 /// Snapshots the workspace's working copy, then returns the head operation id.
@@ -665,7 +684,25 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+/// The repo directory that the workspace's `.jj/repo` names, resolved
+/// without loading any store.
+fn workspace_repo_dir(workspace_path: &str) -> Result<PathBuf, JjError> {
+  DefaultWorkspaceLoaderFactory
+    .create(Path::new(workspace_path))
+    .map(|loader| loader.repo_path().to_path_buf())
+    .map_err(|e| JjError::IoError(format!("Failed to load workspace: {}", e)))
+}
+
+#[cfg(test)]
+thread_local! {
+  /// Calls to [`load_workspace_repo`] on this thread, so tests can pin how
+  /// many full repo loads a read or write costs.
+  static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
@@ -707,11 +744,10 @@ fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjEr
 /// filesystem snapshot, and refs import cycle. This also serializes concurrent
 /// startup reads in this process and in other jj/Treq processes.
 fn reconcile_colocated_home_repo(repo_path: &str) -> Result<(), JjError> {
-  let initial = load_workspace_repo(repo_path)?;
-  let _git_lock = FileLock::lock(initial.workspace.repo_path().join("git_import_export.lock"))
+  let _git_lock = FileLock::lock(workspace_repo_dir(repo_path)?.join("git_import_export.lock"))
     .map_err(|e| JjError::GitWorkspaceError(format!("Failed to lock Git import/export: {e}")))?;
 
-  // Another process may have published an operation during the wait, so reload under the lock.
+  // Another process may have published an operation during the wait, so load under the lock.
   let mut loaded = load_workspace_repo(repo_path)?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();
 
@@ -5939,6 +5975,73 @@ mod tests {
       jj_head_operation_id(repo_path).expect("operation after"),
       before
     );
+  }
+
+  fn repo_loads() -> usize {
+    REPO_LOADS.with(std::cell::Cell::get)
+  }
+
+  #[test]
+  fn head_operation_id_reads_the_single_op_head_without_loading_the_repo() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    let expected = load_workspace_repo(repo_path)
+      .expect("load workspace")
+      .repo
+      .op_id()
+      .hex();
+
+    let loads = repo_loads();
+    assert_eq!(jj_head_operation_id(repo_path).expect("head op"), expected);
+    assert_eq!(repo_loads() - loads, 0);
+  }
+
+  #[test]
+  fn head_operation_id_merges_divergent_op_heads() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    let first = load_workspace_repo(repo_path).expect("load first");
+    let second = load_workspace_repo(repo_path).expect("load second");
+    for (loaded, message) in [(first, "first"), (second, "second")] {
+      let mut tx = loaded.repo.start_transaction();
+      let root = loaded.repo.store().root_commit_id().clone();
+      tx.repo_mut()
+        .set_local_bookmark_target(RefName::new(message), RefTarget::normal(root));
+      block_on(tx.commit(message)).expect("commit divergent op");
+    }
+
+    let head = jj_head_operation_id(repo_path).expect("head op");
+
+    let merged = load_workspace_repo(repo_path).expect("load merged");
+    assert_eq!(head, merged.repo.op_id().hex());
+    assert_eq!(
+      block_on(merged.repo.operation().parents())
+        .expect("parents")
+        .len(),
+      2
+    );
+  }
+
+  #[test]
+  fn reconcile_home_loads_the_repo_once() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    reconcile_colocated_home_repo(repo_path).expect("initial reconciliation");
+
+    let loads = repo_loads();
+    reconcile_colocated_home_repo(repo_path).expect("reconciliation");
+    assert_eq!(repo_loads() - loads, 1);
+  }
+
+  #[test]
+  fn home_git_head_sync_loads_the_repo_once() {
+    let temp = init_colocated_repo_with_two_branches();
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    reconcile_colocated_home_repo(repo_path).expect("initial reconciliation");
+
+    let loads = repo_loads();
+    sync_home_git_head_to_wc_parent_inner(repo_path, None).expect("sync git head");
+    assert_eq!(repo_loads() - loads, 1);
   }
 
   #[test]
