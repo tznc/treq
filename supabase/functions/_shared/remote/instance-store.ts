@@ -23,8 +23,6 @@ export type OperationType =
   | "issue_certificate"
   | "register_endpoint"
   | "register_repository"
-  | "install_authorized_key"
-  | "remove_authorized_key"
   | "keyscan_host_key";
 export type OperationStatus = "pending" | "in_progress" | "succeeded" | "failed";
 

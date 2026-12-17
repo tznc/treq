@@ -2,10 +2,8 @@
 // managed VM. These are run
 // through `ManagedComputeProvider.execOnMachine`, not interpolated from
 // frontend text (PRD "Do not interpolate frontend text into remote shell
-// scripts") - every value here is server-generated: a CA public key line or
-// an already-validated OpenSSH public key line.
+// scripts") - every value here is server-generated, such as a CA public key line.
 
-const MANAGED_SSH_USER_HOME = "/home/treq";
 const TRUSTED_CA_MARKER_FILE = "/etc/ssh/treq_ca.pub";
 const SSHD_CONFIG_DROPIN = "/etc/ssh/sshd_config.d/60-treq-ca.conf";
 
@@ -140,44 +138,4 @@ export function gatewayServiceSpec(placementId: string, listen = GATEWAY_LISTEN)
 // fingerprint comes from the machine itself instead of trust on first use.
 export function readHostKeysCommand(): string[] {
   return ["/bin/sh", "-c", "cat /etc/ssh/ssh_host_ed25519_key.pub"];
-}
-
-// Idempotent authorized_keys install: appends the key only if a line with
-// the same fingerprint marker comment is not already present, so repeated
-// installs (retry, re-registration) never duplicate an entry.
-export function installAuthorizedKeyCommand(publicKeyLine: string, fingerprintSha256: string): string[] {
-  const marker = `# treq-client-key:${fingerprintSha256}`;
-  const script = `#!/bin/sh
-set -eu
-mkdir -p "${MANAGED_SSH_USER_HOME}/.ssh"
-chmod 700 "${MANAGED_SSH_USER_HOME}/.ssh"
-touch "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
-if ! grep -qF "${marker}" "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys" 2>/dev/null; then
-  printf '%s\\n%s\\n' "${marker}" "${publicKeyLine}" >> "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
-fi
-chmod 600 "${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
-echo "treq: authorized key installed"
-`;
-  return ["/bin/sh", "-c", script];
-}
-
-// Removes exactly the two lines (marker + key) this module's install added
-// for a given fingerprint, leaving every other entry untouched.
-export function removeAuthorizedKeyCommand(fingerprintSha256: string): string[] {
-  const marker = `# treq-client-key:${fingerprintSha256}`;
-  const script = `#!/bin/sh
-set -eu
-FILE="${MANAGED_SSH_USER_HOME}/.ssh/authorized_keys"
-if [ -f "$FILE" ]; then
-  MARKER="${marker}"
-  awk -v marker="$MARKER" '
-    $0 == marker { skip = 2; next }
-    skip > 0 { skip--; next }
-    { print }
-  ' "$FILE" > "$FILE.treq_tmp"
-  mv "$FILE.treq_tmp" "$FILE"
-fi
-echo "treq: authorized key removed"
-`;
-  return ["/bin/sh", "-c", script];
 }

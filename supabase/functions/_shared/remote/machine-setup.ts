@@ -251,7 +251,7 @@ export async function recordHostKeys(
 // Brings up the loopback sshd, trusts the Treq SSH CA, and records the real
 // host key read over the provider's exec API. A failure is audited as a
 // readiness-stage failure rather than failing the whole operation, so a
-// later repair or explicit `keyscan_endpoint` can complete it.
+// later repair can complete it.
 export async function establishSshTrust(
   supabase: SupabaseClient,
   provider: ManagedComputeProvider,

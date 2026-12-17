@@ -1,5 +1,5 @@
 // Minimal SSH wire-format primitives (RFC 4251 section 5), shared by
-// certificate signing (ssh-cert.ts) and host-key scanning (ssh-keyscan.ts).
+// certificate signing (ssh-cert.ts) and public-key parsing (ssh-keys.ts).
 // No SSH library dependency: these are the handful of encode/decode rules
 // (string, uint32, uint64, mpint) actually needed for those two jobs.
 
