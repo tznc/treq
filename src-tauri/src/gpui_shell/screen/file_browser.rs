@@ -599,9 +599,8 @@ impl FileBrowserView {
     relative(&self.base(), path)
   }
 
-  /// The file's working-copy status.
-  fn file_status(&self, path: &str) -> Option<&str> {
-    let rel = self.rel(path);
+  /// The working-copy status of the file at `rel`.
+  fn file_status(&self, rel: &str) -> Option<&str> {
     self
       .changed
       .iter()
@@ -1125,22 +1124,29 @@ impl FileBrowserView {
       .collect()
   }
 
-  /// Measures rows again when what follows a line changed.
+  /// Measures rows again when what follows a line changed. Runs every
+  /// frame, so it copies the open file's comments only when they changed.
   fn sync_rows(&mut self) {
-    self.file_comments = Rc::new(self.file_comments().into_iter().cloned().collect());
-    let mut key: Vec<(u32, String, usize)> = self
+    let comments = self.file_comments();
+    if !comments.iter().copied().eq(self.file_comments.iter()) {
+      self.file_comments = Rc::new(comments.into_iter().cloned().collect());
+    }
+    let edit = self.editing.as_ref().map(|id| format!("edit-{id}"));
+    let key = self
       .file_comments
       .iter()
-      .map(|c| (c.end_line, c.id.clone(), c.text.len()))
-      .collect();
-    if let Some(d) = self.draft.as_ref().filter(|_| self.draft_open) {
-      key.push((d.end, "draft".into(), 0));
-    }
-    if let Some(id) = &self.editing {
-      key.push((0, format!("edit-{id}"), 0));
-    }
-    if key != self.rows_key {
-      self.rows_key = key;
+      .map(|c| (c.end_line, c.id.as_str(), c.text.len()))
+      .chain(
+        self
+          .draft
+          .as_ref()
+          .filter(|_| self.draft_open)
+          .map(|d| (d.end, "draft", 0)),
+      )
+      .chain(edit.as_deref().map(|id| (0, id, 0)));
+    let kept = self.rows_key.iter().map(|(l, id, n)| (*l, id.as_str(), *n));
+    if !key.clone().eq(kept) {
+      self.rows_key = key.map(|(l, id, n)| (l, id.to_string(), n)).collect();
       let count = self.list.item_count();
       self.list.remeasure_items(0..count);
       let count = self.blocks_list.item_count();
@@ -1305,6 +1311,13 @@ impl Findable for FileBrowserView {
       offset_in_item: px(0.),
     });
   }
+}
+
+/// What every row of the file tree reads: the workspace's directory, and
+/// the pending comments by file.
+struct TreeLookups<'a> {
+  base: String,
+  comments: HashMap<&'a str, usize>,
 }
 
 impl Render for FileBrowserView {
@@ -1535,9 +1548,14 @@ impl FileBrowserView {
           count,
           cx.processor(move |view, range: Range<usize>, _, cx| {
             let p = theme::palette(view.dark);
+            // Read once for the rows on screen, not once per row.
+            let lookups = TreeLookups {
+              base: view.base(),
+              comments: comment_counts(&view.comments),
+            };
             range
               .filter_map(|i| rows.get(i))
-              .map(|row| view.tree_row(&row.entry, row.depth, &p, cx))
+              .map(|row| view.tree_row(&row.entry, row.depth, &lookups, &p, cx))
               .collect::<Vec<_>>()
           }),
         )
@@ -1557,10 +1575,12 @@ impl FileBrowserView {
     &self,
     entry: &WorkspaceEntry,
     depth: usize,
+    lookups: &TreeLookups,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> gpui::AnyElement {
-    let id = SharedString::from(format!("file-tree-{}", self.rel(&entry.path)));
+    let rel = relative(&lookups.base, &entry.path);
+    let id = SharedString::from(format!("file-tree-{rel}"));
     let mono = |text: &str, color: Hsla| {
       ui::text(div(), TextSize::Code)
         .font_family(theme::MONO_FONT)
@@ -1584,7 +1604,6 @@ impl FileBrowserView {
     let path = entry.path.clone();
     if entry.is_directory {
       let open = self.expanded.contains(&entry.path);
-      let rel = self.rel(&entry.path);
       let status = dir_status(&self.changed, &rel);
       let color = if is_ignored(entry) {
         p.muted_foreground
@@ -1614,12 +1633,8 @@ impl FileBrowserView {
         .on_click(cx.listener(move |view, _, _, cx| view.click_dir(path.clone(), cx)))
         .into_any_element();
     }
-    let rel = self.rel(&entry.path);
-    let status = self.file_status(&entry.path).map(str::to_string);
-    let count = comment_counts(&self.comments)
-      .get(&rel)
-      .copied()
-      .unwrap_or(0);
+    let status = self.file_status(&rel).map(str::to_string);
+    let count = lookups.comments.get(rel.as_str()).copied().unwrap_or(0);
     let color = if is_ignored(entry) {
       p.muted_foreground
     } else {
