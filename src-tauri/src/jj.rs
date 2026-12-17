@@ -665,7 +665,15 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Repository loads on this thread, for tests that pin how many a call makes.
+  pub(crate) static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
@@ -5683,6 +5691,22 @@ mod tests {
       !finished_while_held,
       "fetch ran while another op held the lock"
     );
+  }
+
+  #[test]
+  fn dry_run_home_rebase_loads_the_repo_once() {
+    let (_origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    crate::test_cli::jj(home.path(), &["new", "main"]);
+    fs::write(home.path().join("feature.txt"), "feature\n").expect("write");
+    crate::test_cli::jj(home.path(), &["commit", "-m", "feature"]);
+    crate::test_cli::jj(home.path(), &["bookmark", "set", "feature", "-r", "@-"]);
+    REPO_LOADS.with(|loads| loads.set(0));
+
+    let dry_run = jj_dry_run_home_repo_rebase(home_path, "feature", "main").expect("dry run");
+
+    assert!(!dry_run.would_conflict);
+    assert_eq!(REPO_LOADS.with(std::cell::Cell::get), 1);
   }
 
   #[test]
