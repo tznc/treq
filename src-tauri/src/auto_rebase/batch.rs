@@ -27,6 +27,8 @@ pub fn check_and_rebase_all(
   // Rebase each group
   let mut results = Vec::new();
   let mut errors = Vec::new();
+  // Every target group syncs from the same fetch.
+  let fetch = crate::core::rebase_guard::FetchOnce::default();
 
   for (target_branch, workspaces) in grouped {
     // Filter out workspaces where branch_name == target_branch (self-rebase)
@@ -39,7 +41,7 @@ pub fn check_and_rebase_all(
       continue;
     }
 
-    let sync = crate::core::rebase_guard::sync_target(repo_path, &target_branch);
+    let sync = fetch.sync_target(repo_path, &target_branch);
 
     // Convert target branch to jj format (origin/main -> main@origin)
     let jj_target_branch = convert_to_jj_branch_format(&target_branch, repo_path);
