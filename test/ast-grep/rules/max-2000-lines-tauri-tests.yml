@@ -1,6 +1,6 @@
 id: max-2000-lines-tauri-tests
 language: rust
-severity: warning
+severity: error
 message: >
   Keep test files in src-tauri/tests/ at 2000 lines or fewer. Split oversized test
   files into focused modules.
