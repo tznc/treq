@@ -1219,14 +1219,16 @@ fn read_all(
         .collect(),
     );
   }
-  let reads = std::iter::once(main.to_string())
+  let paths = std::iter::once(main.to_string())
     .chain(repos.iter().filter(|r| r.exists).map(|r| r.path.clone()))
-    .map(|path| {
-      let ids = known.get(&path).map(Vec::as_slice).unwrap_or_default();
-      let repo = read_repo(host, &path, read, ids);
-      (path, repo)
-    })
     .collect();
+  // Side by side: each repository is its own jj and database read, and for
+  // a remote one a round trip.
+  let reads = crate::gpui_shell::remote_repo::parallel_map(paths, |path| {
+    let ids = known.get(&path).map(Vec::as_slice).unwrap_or_default();
+    let repo = read_repo(host, &path, read, ids);
+    (path, repo)
+  });
   (main.to_string(), listed, reads)
 }
 
