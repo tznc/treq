@@ -1,6 +1,7 @@
 //! A shell window's toasts, drawn in that window above its screen and
 //! dialogs, in its bottom-left corner. `toasts` keeps each window's list.
 
+use gpui_kit::base::TestSupportExt as _;
 use std::rc::Rc;
 use treq_ui::SelectorExt as _;
 
