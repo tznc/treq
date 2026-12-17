@@ -93,22 +93,17 @@ fn extract_conflict_info(line: &str) -> Option<(usize, usize)> {
   Some((num, total))
 }
 
-fn classify_style(content: &str, start_marker: &str) -> ConflictStyle {
-  let has_percent = content
-    .lines()
-    .any(|l| l.trim_start().starts_with("%%%%%%%"));
-  let has_pipe = content
-    .lines()
-    .any(|l| l.trim_start().starts_with("|||||||"));
-  let has_equal = content
-    .lines()
-    .any(|l| l.trim_start().starts_with("======="));
-  let has_plus = content
-    .lines()
-    .any(|l| l.trim_start().starts_with("+++++++"));
-  let has_minus = content
-    .lines()
-    .any(|l| l.trim_start().starts_with("-------"));
+fn classify_style(block: &[&str], start_marker: &str) -> ConflictStyle {
+  let (mut has_percent, mut has_pipe, mut has_equal, mut has_plus, mut has_minus) =
+    (false, false, false, false, false);
+  for line in block {
+    let trimmed = line.trim_start();
+    has_percent |= trimmed.starts_with("%%%%%%%");
+    has_pipe |= trimmed.starts_with("|||||||");
+    has_equal |= trimmed.starts_with("=======");
+    has_plus |= trimmed.starts_with("+++++++");
+    has_minus |= trimmed.starts_with("-------");
+  }
   let has_side = start_marker.contains("Side #");
 
   if has_percent {
@@ -145,6 +140,10 @@ fn marker_role(line: &str) -> Option<ConflictLineRole> {
 }
 
 pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictRegionView> {
+  // Every start marker line holds this. Most files hold none: skip splitting them.
+  if !content.contains("<<<<<<<") {
+    return Vec::new();
+  }
   let lines: Vec<&str> = content.split('\n').collect();
   let mut regions = Vec::new();
   let mut i = 0;
@@ -161,36 +160,28 @@ pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictReg
       extract_conflict_info(line).unwrap_or((regions.len() + 1, 0));
 
     // With no end marker the block runs to the end of the file.
-    let mut end_line = lines.len();
-    let mut block_lines: Vec<&str> = vec![line];
-    let mut j = i + 1;
-    while j < lines.len() {
-      block_lines.push(lines[j]);
-      if lines[j].trim_start().starts_with(">>>>>>>") {
-        end_line = j + 1;
-        i = j;
-        break;
-      }
-      j += 1;
-    }
-    if j == lines.len() {
-      i = j - 1;
-    }
+    let end_line = lines[i + 1..]
+      .iter()
+      .position(|l| l.trim_start().starts_with(">>>>>>>"))
+      .map_or(lines.len(), |at| i + 1 + at + 1);
+    let block_lines = &lines[i..end_line];
+    i = end_line;
 
     let block_content = block_lines.join("\n");
-    let style = classify_style(&block_content, line);
+    let style = classify_style(block_lines, line);
 
-    let mut line_views = Vec::new();
+    let mut line_views = Vec::with_capacity(block_lines.len());
     let mut left_line_indexes = Vec::new();
     let mut base_line_indexes = Vec::new();
     let mut right_line_indexes = Vec::new();
-    let mut line_map = Vec::new();
+    let mut line_map = Vec::with_capacity(block_lines.len());
 
     let mut section = ConflictLineRole::Left;
     for (idx, raw) in block_lines.iter().enumerate() {
       let file_line = start_line + idx;
       line_map.push(file_line);
-      let role = if let Some(marker) = marker_role(raw) {
+      let marker = marker_role(raw);
+      let role = if let Some(marker) = marker {
         match marker {
           ConflictLineRole::Start => section = ConflictLineRole::Left,
           ConflictLineRole::Base => section = ConflictLineRole::Base,
@@ -206,7 +197,7 @@ pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictReg
       } else {
         section
       };
-      let kind = if marker_role(raw).is_some() {
+      let kind = if marker.is_some() {
         ConflictLineKind::Marker
       } else {
         ConflictLineKind::Content
@@ -244,8 +235,6 @@ pub fn parse_conflict_markers(content: &str, file_path: &str) -> Vec<ConflictReg
         right_line_indexes,
       },
     });
-
-    i += 1;
   }
 
   // Git-style markers carry no "Conflict N of M" suffix to parse a total from.
@@ -374,6 +363,84 @@ line after\n";
     assert_eq!(region.comparison.left_line_indexes, vec![1]);
     assert_eq!(region.comparison.base_line_indexes, vec![3]);
     assert_eq!(region.comparison.right_line_indexes, vec![5]);
+  }
+
+  #[test]
+  fn finds_no_regions_without_a_start_marker_at_a_line_start() {
+    for content in [
+      "",
+      "plain\ntext\n",
+      "=======\n>>>>>>> theirs\n",
+      "<<<<<< six\n=======\n>>>>>>> end\n",
+      "a <<<<<<< mid-line\n=======\n>>>>>>> end\n",
+    ] {
+      assert!(
+        parse_conflict_markers(content, "f.txt").is_empty(),
+        "{content:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn classifies_each_marker_style() {
+    let style = |content: &str| parse_conflict_markers(content, "f.txt")[0].marker_style;
+    assert_eq!(
+      style("<<<<<<< Conflict 1 of 1\n%%%%%%% diff\n-a\n+b\n+++++++ side\nc\n>>>>>>> end\n"),
+      ConflictStyle::JjDiff
+    );
+    assert_eq!(
+      style(
+        "<<<<<<< Conflict 1 of 1\n+++++++ side\na\n------- base\nb\n+++++++ side\nc\n>>>>>>> end\n"
+      ),
+      ConflictStyle::JjSnapshot
+    );
+    assert_eq!(style(GIT_DIFF3_CONFLICT), ConflictStyle::JjGitDiff3);
+    assert_eq!(
+      style("<<<<<<< ours\na\n||||||| base\nb\n=======\nc\n>>>>>>> theirs\n"),
+      ConflictStyle::GitDiff3
+    );
+    assert_eq!(
+      style("<<<<<<< ours\na\n=======\nc\n>>>>>>> theirs\n"),
+      ConflictStyle::GitMerge
+    );
+    assert_eq!(
+      style("<<<<<<< ours\na\n>>>>>>> theirs\n"),
+      ConflictStyle::Unknown
+    );
+  }
+
+  #[test]
+  fn marks_indented_marker_lines_with_their_roles() {
+    let regions = parse_conflict_markers(
+      "x\n  <<<<<<< ours\na\n\t||||||| base\nb\n =======\nc\n  >>>>>>> theirs\ny",
+      "f.txt",
+    );
+    assert_eq!(regions.len(), 1);
+    let views: Vec<_> = regions[0]
+      .lines
+      .iter()
+      .map(|l| (l.kind, l.role, l.file_line))
+      .collect();
+    use ConflictLineKind::{Content, Marker};
+    use ConflictLineRole::{Base, End, Left, Right, Separator, Start};
+    assert_eq!(
+      views,
+      [
+        (Marker, Start, 2),
+        (Content, Left, 3),
+        (Marker, Base, 4),
+        (Content, Base, 5),
+        (Marker, Separator, 6),
+        (Content, Right, 7),
+        (Marker, End, 8),
+      ]
+    );
+    assert_eq!(regions[0].line_map, [2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(
+      regions[0].content,
+      "  <<<<<<< ours\na\n\t||||||| base\nb\n =======\nc\n  >>>>>>> theirs"
+    );
+    assert_eq!(regions[0].id, "f.txt-conflict-1");
   }
 }
 
