@@ -665,7 +665,15 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Repository loads on this thread, for tests that pin how many a call makes.
+  pub(crate) static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;

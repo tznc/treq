@@ -1740,6 +1740,45 @@ pub fn workspaces_have_changes(
   })
 }
 
+/// [`workspace_status`]'s `commits_ahead_of_target` alone, on one
+/// repository load instead of the whole status's.
+pub fn workspace_commits_ahead(
+  repo_path: &str,
+  workspace_id: i64,
+) -> Result<Vec<WorkspaceCommit>, String> {
+  let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)
+    .map_err(|e| format!("Failed to get workspace: {}", e))?
+    .ok_or_else(|| format!("Workspace not found: {}", workspace_id))?;
+  // Ahead of the target branch, held by a workspace or not, else of the default branch.
+  let ahead_base = workspace
+    .target_branch
+    .filter(|target| !target.is_empty())
+    .unwrap_or_else(|| jj::get_default_branch(repo_path).unwrap_or_default());
+  if ahead_base.is_empty() {
+    return Ok(Vec::new());
+  }
+  let workspace_path = Path::new(repo_path)
+    .join(".treq")
+    .join("workspaces")
+    .join(&workspace.workspace_path);
+  let workspace_path = workspace_path
+    .to_str()
+    .ok_or("Failed to convert workspace path to string")?;
+  let commits = jj::jj_get_commits_ahead(workspace_path, &ahead_base)
+    .map(|ahead| ahead.commits)
+    .unwrap_or_default();
+  Ok(
+    commits
+      .into_iter()
+      .map(|c| WorkspaceCommit {
+        hash: c.commit_id,
+        timestamp: c.timestamp,
+        message: c.description,
+      })
+      .collect(),
+  )
+}
+
 pub fn workspace_status(
   repo_path: &str,
   workspace_id: Option<i64>,
@@ -2787,6 +2826,31 @@ mod tests {
     crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
 
     super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
+  }
+
+  #[test]
+  fn workspace_commits_ahead_matches_status_on_one_load() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/ahead", None, None, None, None, None)
+      .expect("create workspace");
+    let ws_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&ws.workspace_path);
+    fs::write(ws_dir.join("committed.txt"), "one\n").expect("write committed file");
+    super::commit_workspace(&repo_path, ws.id, "add committed file").expect("commit");
+    let status = super::workspace_status(&repo_path, Some(ws.id)).expect("workspace status");
+    crate::jj::REPO_LOADS.with(|loads| loads.set(0));
+
+    let ahead = super::workspace_commits_ahead(&repo_path, ws.id).expect("commits ahead");
+
+    assert_eq!(crate::jj::REPO_LOADS.with(std::cell::Cell::get), 1);
+    let hashes = |commits: &[super::WorkspaceCommit]| -> Vec<String> {
+      commits.iter().map(|commit| commit.hash.clone()).collect()
+    };
+    assert_eq!(hashes(&ahead).len(), 1);
+    assert_eq!(hashes(&ahead), hashes(&status.commits_ahead_of_target));
   }
 
   #[test]
