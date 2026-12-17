@@ -12,8 +12,8 @@ use treq_ui::SelectorExt as _;
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, svg, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Role,
-  SharedString, StyleRefinement, Transformation, Window,
+  Context, Entity, FocusHandle, Hsla, KeyDownEvent, ListAlignment, ListState, MouseButton,
+  MouseDownEvent, Pixels, Role, SharedString, StyleRefinement, Transformation, Window,
 };
 
 use super::{
@@ -238,6 +238,9 @@ pub enum SidebarAction {
     id: i64,
     descendants: bool,
   },
+  /// Cmd+A (Ctrl+A) with the sidebar focused: selects the open workspace's
+  /// stack, then its whole repository.
+  SelectAll,
   /// A click on the empty list background.
   ClearSelection,
   OpenSettings,
@@ -388,6 +391,8 @@ pub struct Sidebar {
   /// The directory of the terminal the pointer rests on, whose workspace
   /// row shows a faint highlight.
   peek: Option<String>,
+  /// Taken by a press anywhere in the sidebar, so Cmd+A selects its rows.
+  focus: FocusHandle,
 }
 
 /// The directory of the terminal under the pointer, app-wide.
@@ -451,6 +456,12 @@ fn workspace_count(repo: &RepoSection) -> Option<usize> {
   (!(repo.loading && repo.workspaces.is_empty())).then_some(repo.workspaces.len())
 }
 
+/// Whether a key press is Cmd+A (Ctrl+A off macOS), with no other modifier.
+fn selects_all(keystroke: &gpui::Keystroke) -> bool {
+  let m = crate::gpui_shell::keys::held(keystroke.modifiers);
+  keystroke.key == "a" && m.secondary() && !m.shift && !m.alt
+}
+
 /// Whether a repository group holds the focus: its repository is on screen
 /// and one of its rows, home included, is selected.
 fn group_focused(repo: &RepoSection) -> bool {
@@ -458,7 +469,7 @@ fn group_focused(repo: &RepoSection) -> bool {
 }
 
 impl Sidebar {
-  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
+  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink, cx: &mut Context<Self>) -> Self {
     let items = items(&snapshot);
     Self {
       list: ListState::new(items.len(), ListAlignment::Top, px(200.)),
@@ -475,6 +486,7 @@ impl Sidebar {
       drag_width: None,
       prefetch: prefetch::Intent::default(),
       peek: None,
+      focus: cx.focus_handle(),
     }
   }
 
@@ -802,6 +814,17 @@ impl Render for Sidebar {
 
     let mut sidebar = ui::text(div(), TextSize::Sm)
       .selector("sidebar")
+      .track_focus(&self.focus)
+      .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)),
+      )
+      .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+        if selects_all(&event.keystroke) {
+          cx.stop_propagation();
+          (this.sink.clone())(SidebarAction::SelectAll, cx);
+        }
+      }))
       .relative()
       .flex()
       .flex_col()
