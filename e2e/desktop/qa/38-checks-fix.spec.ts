@@ -24,7 +24,7 @@ test("checks-fix: failing checks offer a Fix button", async ({ page }) => {
     screen: true,
     rest: false,
     expectations: [
-      "A send (paper plane) icon button sits at the right end of the 'GitHub checks' heading row",
+      "An outline 'Fix' button with a send icon sits at the right end of the 'GitHub checks' heading row",
       "The failing 'test' check is listed first with a red X",
       "A tooltip under the button reads 'Start an agent to fix the failing checks'",
     ],
@@ -51,7 +51,7 @@ test("checks-fix: all checks passing disables the Fix button", async ({ page }) 
     screen: true,
     rest: false,
     expectations: [
-      "The send icon button at the right of the 'GitHub checks · 4/4' heading is greyed out",
+      "The 'Fix' button at the right of the 'GitHub checks · 4/4' heading is greyed out",
       "Every check shows a green check",
       "A tooltip under the button reads 'No failing checks to fix'",
     ],

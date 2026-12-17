@@ -364,8 +364,14 @@ impl Popover {
       } else {
         "No failing checks to fix"
       };
-      let button = ui::IconButton::new("checks-fix", theme::ICON_SEND, "Fix failing checks", &p)
+      let button = Button::new("checks-fix", &p)
+        .aria_label("Fix failing checks")
+        .variant(Variant::Outline)
+        .size(Size::Sm)
+        .gap_1()
         .disabled(prompt.is_none())
+        .icon(theme::ICON_SEND, 12.)
+        .label("Fix")
         .on_click(cx.listener(move |this, _, _, cx| {
           if let Some(prompt) = &prompt {
             this.fix_checks(prompt.clone(), cx);
