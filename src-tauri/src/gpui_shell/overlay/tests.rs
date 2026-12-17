@@ -372,6 +372,13 @@ fn palette_filters_as_cmdk_does(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn palette_finds_switch_branch_by_checkout(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, palette_json(false), FakeHost::default());
+  h.type_text("checkout");
+  assert_eq!(h.shown(), vec!["Switch branch"]);
+}
+
+#[gpui::test]
 fn palette_runs_a_clicked_command(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, palette_json(false), FakeHost::default());
   h.click("overlay-item-1");
