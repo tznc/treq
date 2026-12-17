@@ -1,9 +1,19 @@
-#![expect(clippy::expect_used, reason = "test code")]
+#![expect(
+  clippy::unwrap_used,
+  clippy::let_underscore_must_use,
+  clippy::expect_used,
+  reason = "test code"
+)]
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use tempfile::TempDir;
+use treq_lib::core::remote::{execute_local_request, TreqCommandRequest};
 use treq_lib::file_indexer::FileIndex;
 use treq_lib::local_db::{search_workspace_files, sync_workspace_files, CachedWorkspaceFile};
+
+#[path = "../tests/common/mod.rs"]
+mod e2e_test_helpers;
+use e2e_test_helpers::TestRepo;
 
 const FILE_COUNTS: [usize; 3] = [20_000, 50_000, 100_000];
 const FILES_PER_DIR: usize = 25;
@@ -91,5 +101,33 @@ fn bench_file_search(c: &mut Criterion) {
   }
 }
 
-criterion_group!(benches, bench_file_search);
+/// A remote host's search (`SearchFiles`) whose query matches no file, as
+/// each keystroke past the last match sends, in a repo of 30k tracked files.
+fn bench_remote_search_no_hit(c: &mut Criterion) {
+  const FILES: usize = 30_000;
+  let repo = TestRepo::new().expect("test repo");
+  for path in bench_paths(FILES) {
+    repo.create_file(&path, "x\n").expect("write file");
+  }
+  let search = |query: &str| {
+    execute_local_request(TreqCommandRequest::SearchFiles {
+      repo: repo.repo_path.clone(),
+      workspace: None,
+      query: query.to_string(),
+      limit: Some(50),
+    })
+    .expect("search files")
+  };
+  // The first search builds the index.
+  assert!(!search("file_123.rs").as_array().expect("array").is_empty());
+
+  let mut group = c.benchmark_group("remote_file_search");
+  group.sample_size(10);
+  group.bench_function(format!("no_hit_{FILES}"), |b| {
+    b.iter(|| search(std::hint::black_box("zzqqxx")));
+  });
+  group.finish();
+}
+
+criterion_group!(benches, bench_file_search, bench_remote_search_no_hit);
 criterion_main!(benches);
