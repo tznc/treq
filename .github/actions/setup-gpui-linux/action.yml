@@ -1,0 +1,44 @@
+name: Set up the Linux GPUI build
+description: >-
+  Installs mold and the apt packages the app links on Linux (Tauri's
+  WebKit/GTK, GPUI's X11/Wayland/Vulkan), cached by cache-apt-pkgs-action.
+inputs:
+  base:
+    description: Install the build packages.
+    default: "true"
+  e2e:
+    description: >-
+      Install the build packages plus Xvfb, Mesa's software Vulkan (lavapipe)
+      that GPUI renders with on a runner without a GPU, and xdotool.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    # mold links the large test binaries several times faster than ld.
+    - name: Use mold linker
+      uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+
+    # A stale runner apt index resolves versions the mirror no longer has
+    # (404s), and the action still saves the empty result under the key.
+    - name: Refresh apt index
+      shell: bash
+      run: sudo apt-get update
+
+    # packages and version make the cache key: keep them identical across
+    # jobs so they share one entry, and bump `version` to replace it.
+    # execute_install_scripts runs dpkg postinst (ldconfig) on restore.
+    - name: Install build dependencies
+      if: inputs.base == 'true'
+      uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      with:
+        packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev mesa-vulkan-drivers
+        version: webkit-4.1-gpui-5
+        execute_install_scripts: true
+
+    - name: Install e2e dependencies
+      if: inputs.e2e == 'true'
+      uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      with:
+        packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev xvfb mesa-vulkan-drivers xdotool
+        version: webkit-4.1-gpui-e2e-5
+        execute_install_scripts: true
