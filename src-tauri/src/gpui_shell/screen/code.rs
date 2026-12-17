@@ -1354,8 +1354,10 @@ pub(super) struct UrlOpener(pub(super) Rc<dyn Fn(&str)>);
 
 impl gpui::Global for UrlOpener {}
 
-/// The texts [`prepared_markdown`] keeps; a page shows only a few.
-const PREPARED_MAX: usize = 64;
+/// The texts [`prepared_markdown`] keeps. More than a page draws at once:
+/// past the cap the cache empties, and a thread with more comments than it
+/// holds would prepare every one of them again on every frame.
+const PREPARED_MAX: usize = 512;
 
 thread_local! {
   /// Markdown texts as drawn, by their source.
@@ -2983,7 +2985,7 @@ impl CodeView {
     if overview.error.is_some() {
       return None;
     }
-    let readme = overview.readme.clone();
+    let readme = overview.readme.as_deref();
     Some(
       section(p)
         .id("code-readme")
@@ -3004,7 +3006,7 @@ impl CodeView {
                 .child("README.md")
                 .test_support(),
             )
-            .child(markdown("code-readme-md", &text, self.dark))
+            .child(markdown("code-readme-md", text, self.dark))
             .into_any_element(),
           None => ui::EmptyState::new("code-readme-none", "No README.md", p)
             .icon(theme::ICON_FILE_MARKDOWN)
