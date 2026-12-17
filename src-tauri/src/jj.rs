@@ -3800,7 +3800,7 @@ pub fn jj_get_committed_files(
     .map_err(|e| JjError::IoError(format!("Failed to load parent commit: {}", e)))?;
 
   let target_sym = format_revset_symbol(&effective_target);
-  let merge_base_revset = format!("latest(::{target_sym} & ::{})", parent_id.hex());
+  let merge_base_revset = format!("latest(heads(::{target_sym} & ::{}))", parent_id.hex());
   let merge_base_commit = {
     let revset = evaluate_revset(&loaded, &merge_base_revset)
       .map_err(|e| JjError::IoError(format!("Failed to find merge base: {}", e)))?;
