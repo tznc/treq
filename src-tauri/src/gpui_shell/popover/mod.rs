@@ -93,6 +93,8 @@ pub struct Popover {
   focus: FocusHandle,
   focused: bool,
   content: Content,
+  /// The element whose tooltip is pending or shown (`true`).
+  tooltip: Option<(gpui::SharedString, bool)>,
   _load: Option<Task<()>>,
 }
 
@@ -122,6 +124,7 @@ impl Popover {
       focus: cx.focus_handle(),
       focused: false,
       content,
+      tooltip: None,
       _load: None,
     };
     this.load(cx);
@@ -159,6 +162,72 @@ impl Popover {
       },
       cx,
     );
+  }
+
+  /// Starts or stops the tooltip timer for element `key`. The tooltip draws
+  /// in the window: a tooltip popup window would swallow the popover's next
+  /// click.
+  fn hover_tooltip(&mut self, key: gpui::SharedString, hovered: bool, cx: &mut Context<Self>) {
+    use crate::{gpui_shell::tooltips, result_ext::ResultExt as _};
+    if !hovered {
+      if self.tooltip.as_ref().is_some_and(|(k, _)| *k == key) {
+        self.tooltip = None;
+        cx.notify();
+      }
+      return;
+    }
+    if !tooltips::enter(&mut self.tooltip, &key) {
+      return;
+    }
+    cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(tooltips::DELAY).await;
+      this
+        .update(cx, |this, cx| {
+          if tooltips::settle(&mut this.tooltip, &key, false) {
+            cx.notify();
+          }
+        })
+        .ignore_closed();
+    })
+    .detach();
+  }
+
+  /// Wraps `el` so hovering it shows `text` below it.
+  fn with_tooltip(
+    &self,
+    key: &'static str,
+    text: impl Into<gpui::SharedString>,
+    el: impl IntoElement,
+    cx: &mut Context<Self>,
+  ) -> gpui::Stateful<gpui::Div> {
+    let shown = matches!(&self.tooltip, Some((k, true)) if k.as_ref() == key);
+    let content = crate::gpui_shell::popup::TooltipContent::Text(text.into());
+    let dark = self.dark;
+    div()
+      .id(gpui::SharedString::from(format!("{key}-tooltip")))
+      .relative()
+      .flex_none()
+      .child(el)
+      .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        this.hover_tooltip(key.into(), *hovered, cx);
+      }))
+      .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+          if this.tooltip.take().is_some() {
+            cx.notify();
+          }
+        }),
+      )
+      .when(shown, |this| {
+        this.child(crate::gpui_shell::tooltips::overlay(
+          crate::gpui_shell::popup::Side::Bottom,
+          &content,
+          dark,
+          0.,
+          cx,
+        ))
+      })
   }
 
   pub fn close(&mut self, cx: &mut Context<Self>) {
