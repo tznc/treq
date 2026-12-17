@@ -496,21 +496,49 @@ pub fn jj_get_commits_ahead(
   WorkspaceRepo::load(workspace_path)?.commits_ahead(target_branch)
 }
 
-pub(super) fn commits_ahead_in(
+/// How many commits [`jj_get_commits_ahead`] lists, without building them.
+pub fn jj_count_commits_ahead(workspace_path: &str, target_branch: &str) -> Result<usize, JjError> {
+  let loaded = load_workspace_repo(workspace_path)?;
+  let (revset_expr, _) = commits_ahead_revset(&loaded, workspace_path, target_branch)?;
+  let revset = evaluate_revset(&loaded, &revset_expr)?;
+  let count = revset
+    .iter()
+    .try_fold(0, |count, id| id.map(|_| count + 1))
+    .map_err(|e| {
+      JjError::IoError(format!(
+        "Failed to iterate commits-ahead revset '{}': {}",
+        revset_expr, e
+      ))
+    });
+  count
+}
+
+/// The commits-ahead revset, and the target revision it resolved.
+fn commits_ahead_revset(
   loaded: &LoadedWorkspaceRepo,
   workspace_path: &str,
   target_branch: &str,
-) -> Result<JjCommitsAhead, JjError> {
+) -> Result<(String, String), JjError> {
   if target_branch.starts_with('-') || target_branch.contains('\0') || target_branch.is_empty() {
     return Err(JjError::IoError("Invalid target branch name".to_string()));
   }
-  let cache_repo_path =
-    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
   let selected_target_ref =
     resolve_local_target_branch_revision(loaded, workspace_path, target_branch)?;
   let comparison_base = resolve_tree_equivalent_workspace_base(loaded, &selected_target_ref)
     .unwrap_or_else(|| selected_target_ref.clone());
   let revset_expr = format!("({}..@-) ~ empty()", format_revset_symbol(&comparison_base));
+  Ok((revset_expr, selected_target_ref))
+}
+
+pub(super) fn commits_ahead_in(
+  loaded: &LoadedWorkspaceRepo,
+  workspace_path: &str,
+  target_branch: &str,
+) -> Result<JjCommitsAhead, JjError> {
+  let (revset_expr, selected_target_ref) =
+    commits_ahead_revset(loaded, workspace_path, target_branch)?;
+  let cache_repo_path =
+    derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
   let revset = evaluate_revset(loaded, &revset_expr).map_err(|e| {
     JjError::IoError(format!(
       "Failed to evaluate commits-ahead revset '{}': {}",

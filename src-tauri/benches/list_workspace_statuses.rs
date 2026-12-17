@@ -120,9 +120,58 @@ fn bench_list_workspace_statuses_hierarchy(c: &mut Criterion) {
   group.finish();
 }
 
+/// 8 workspaces of 10 commits each, one with an uncommitted edit: what the
+/// remote host's sidebar poll summarises every 10 seconds.
+fn setup_summaries() -> TestRepo {
+  let repo = TestRepo::new().expect("failed to init test repo");
+  for index in 1..=8 {
+    let workspace = treq_lib::core::create_workspace(
+      &repo.repo_path,
+      &format!("feat/summary-{index}"),
+      None,
+      None,
+      None,
+      None,
+      None,
+    )
+    .expect("failed to create workspace");
+    let dir = repo.workspaces_dir().join(&workspace.workspace_path);
+    for commit in 0..10 {
+      fs::write(
+        dir.join(format!("summary-{commit}.txt")),
+        format!("{commit}\n"),
+      )
+      .expect("failed to write workspace file");
+      treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, &format!("Commit {commit}"))
+        .expect("failed to commit");
+    }
+    if index == 1 {
+      write_workspace_file(&repo, &workspace, "uncommitted.txt");
+    }
+  }
+  repo
+}
+
+fn bench_workspace_summaries(c: &mut Criterion) {
+  let mut group = c.benchmark_group("workspace_summaries");
+  group.sample_size(10);
+  group.bench_function("8_workspaces_10_commits", |b| {
+    let repo = setup_summaries();
+    let summaries =
+      treq_lib::core::workspaces::workspace_summaries(&repo.repo_path).expect("summaries");
+    assert!(summaries.iter().all(|s| s.commits_ahead == 10));
+    b.iter(|| {
+      treq_lib::core::workspaces::workspace_summaries(std::hint::black_box(&repo.repo_path))
+        .expect("workspace_summaries failed")
+    });
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_list_workspace_statuses_flat,
-  bench_list_workspace_statuses_hierarchy
+  bench_list_workspace_statuses_hierarchy,
+  bench_workspace_summaries
 );
 criterion_main!(benches);

@@ -1623,31 +1623,38 @@ pub fn workspace_summaries(repo_path: &str) -> Result<Vec<WorkspaceSummary>, Str
   let statuses = list_workspace_statuses(repo_path)?;
   let default_branch = jj::get_default_branch(repo_path).unwrap_or_default();
   let sessions = crate::core::pty_remote_supervisor::list_all_sessions(repo_path, None);
+  let statuses: Vec<_> = statuses
+    .into_iter()
+    .filter(|s| !crate::core::resolve::is_resolve_workspace(&s.current))
+    .collect();
+  // Each workspace snapshots and reads its own history: a few at a time.
+  let reads = read_few_at_a_time(&statuses, |status| {
+    let workspace = &status.current;
+    let dir = Path::new(repo_path)
+      .join(".treq")
+      .join("workspaces")
+      .join(&workspace.workspace_path);
+    let dir = dir.to_string_lossy();
+    let has_changes = jj::jj_get_changed_files(&dir)
+      .map(|files| !files.is_empty())
+      .unwrap_or(false);
+    let target = workspace
+      .target_branch
+      .as_deref()
+      .unwrap_or(&default_branch);
+    let commits_ahead = if target.is_empty() {
+      0
+    } else {
+      jj::jj_count_commits_ahead(&dir, target).unwrap_or(0)
+    };
+    (has_changes, commits_ahead)
+  });
   Ok(
     statuses
       .into_iter()
-      .filter(|s| !crate::core::resolve::is_resolve_workspace(&s.current))
-      .map(|status| {
+      .zip(reads)
+      .map(|(status, (has_changes, commits_ahead))| {
         let workspace = status.current;
-        let dir = Path::new(repo_path)
-          .join(".treq")
-          .join("workspaces")
-          .join(&workspace.workspace_path);
-        let dir = dir.to_string_lossy();
-        let has_changes = jj::jj_get_changed_files(&dir)
-          .map(|files| !files.is_empty())
-          .unwrap_or(false);
-        let target = workspace
-          .target_branch
-          .clone()
-          .unwrap_or_else(|| default_branch.clone());
-        let commits_ahead = if target.is_empty() {
-          0
-        } else {
-          jj::jj_get_commits_ahead(&dir, &target)
-            .map(|ahead| ahead.commits.len())
-            .unwrap_or(0)
-        };
         let id = workspace.id.to_string();
         let terminals = sessions
           .iter()
@@ -1664,6 +1671,27 @@ pub fn workspace_summaries(repo_path: &str) -> Result<Vec<WorkspaceSummary>, Str
       })
       .collect(),
   )
+}
+
+/// `read` of each of `items`, in order, running up to 4 at once.
+fn read_few_at_a_time<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+  let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+  let per_thread = items.len().div_ceil(threads).max(1);
+  let read = &read;
+  std::thread::scope(|scope| {
+    let handles: Vec<_> = items
+      .chunks(per_thread)
+      .map(|chunk| scope.spawn(move || chunk.iter().map(read).collect::<Vec<_>>()))
+      .collect();
+    handles
+      .into_iter()
+      .flat_map(|handle| {
+        handle
+          .join()
+          .unwrap_or_else(|e| std::panic::resume_unwind(e))
+      })
+      .collect()
+  })
 }
 
 /// Gets the status of a workspace, including parent, children, and full DAG hierarchy.
