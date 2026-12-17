@@ -1,5 +1,6 @@
 use crate::result_ext::ResultExt;
-use serde_json::{json, Map, Value};
+use serde::ser::{SerializeMap, Serializer};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::field::{Field, Visit};
@@ -146,35 +147,58 @@ where
     let mut visitor = MessageVisitor::default();
     event.record(&mut visitor);
 
-    let time_unix_nano = SystemTime::now()
-      .duration_since(UNIX_EPOCH)
-      .map(|d| d.as_nanos().to_string())
-      .unwrap_or_default();
-
     let metadata = event.metadata();
-    let mut fields = Map::new();
-    for (k, v) in visitor.fields {
-      fields.insert(k, v);
+    let line = JsonLine {
+      time_unix_nano: SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos().to_string())
+        .unwrap_or_default(),
+      severity_text: metadata.level().as_str(),
+      target: metadata.target(),
+      message: &visitor.message,
+      fields: Fields(&visitor.fields),
+    };
+    let mut buf = Vec::with_capacity(256);
+    if serde_json::to_writer(&mut buf, &line).is_err() {
+      return;
     }
-
-    let line = json!({
-        "timeUnixNano": time_unix_nano,
-        "severityText": metadata.level().as_str(),
-        "target": metadata.target(),
-        "message": visitor.message,
-        "fields": fields,
-    });
-
+    buf.push(b'\n');
+    // The non-blocking writer queues every `write` call as its own message,
+    // and messages from different threads interleave, so the whole line goes
+    // out in one call.
     use std::io::Write;
-    let mut writer = self.writer.clone();
-    writeln!(writer, "{}", line).best_effort();
+    self.writer.clone().write_all(&buf).best_effort();
+  }
+}
+
+/// One log line, serialized in this key order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonLine<'a> {
+  time_unix_nano: String,
+  severity_text: &'a str,
+  target: &'a str,
+  message: &'a str,
+  fields: Fields<'a>,
+}
+
+/// The event's other fields, as a JSON object of strings.
+struct Fields<'a>(&'a [(&'static str, String)]);
+
+impl Serialize for Fields<'_> {
+  fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(Some(self.0.len()))?;
+    for (name, value) in self.0 {
+      map.serialize_entry(name, value)?;
+    }
+    map.end()
   }
 }
 
 #[derive(Default)]
 struct MessageVisitor {
   message: String,
-  fields: Vec<(String, Value)>,
+  fields: Vec<(&'static str, String)>,
 }
 
 impl Visit for MessageVisitor {
@@ -182,9 +206,7 @@ impl Visit for MessageVisitor {
     if field.name() == "message" {
       self.message = value.to_string();
     } else {
-      self
-        .fields
-        .push((field.name().to_string(), Value::String(value.to_string())));
+      self.fields.push((field.name(), value.to_string()));
     }
   }
 
@@ -193,17 +215,115 @@ impl Visit for MessageVisitor {
     if field.name() == "message" {
       self.message = rendered;
     } else {
-      self
-        .fields
-        .push((field.name().to_string(), Value::String(rendered)));
+      self.fields.push((field.name(), rendered));
     }
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::panic_message;
+  use super::{panic_message, JsonLogLayer};
   use std::any::Any;
+  use std::io::Write;
+  use std::sync::atomic::{AtomicUsize, Ordering};
+  use std::sync::{Arc, Mutex};
+  use tracing_subscriber::layer::SubscriberExt;
+  use tracing_subscriber::Registry;
+
+  /// Stands in for the log file behind the non-blocking writer. Its worker
+  /// thread makes one `write` per message the layer sent.
+  #[derive(Clone, Default)]
+  struct Capture {
+    writes: Arc<AtomicUsize>,
+    bytes: Arc<Mutex<Vec<u8>>>,
+  }
+
+  impl Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+      self.writes.fetch_add(1, Ordering::Relaxed);
+      self.bytes.lock().unwrap().extend_from_slice(buf);
+      Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+      Ok(())
+    }
+  }
+
+  /// Logs `per_thread` events, longer than serde_json's 128-byte write
+  /// buffer, from each of `threads` threads. Returns the writer's message
+  /// count and the text written.
+  fn log_events(threads: usize, per_thread: usize) -> (usize, String) {
+    let capture = Capture::default();
+    let (writer, guard) = tracing_appender::non_blocking(capture.clone());
+    let dispatch = tracing::Dispatch::new(Registry::default().with(JsonLogLayer::new(writer)));
+    std::thread::scope(|scope| {
+      for thread in 0..threads {
+        let dispatch = dispatch.clone();
+        scope.spawn(move || {
+          tracing::dispatcher::with_default(&dispatch, || {
+            for i in 0..per_thread {
+              tracing::info!(source = "webview", "event {thread}-{i} {}", "x".repeat(200));
+            }
+          })
+        });
+      }
+    });
+    drop(dispatch);
+    // Dropping the guard waits for the worker to write everything queued.
+    drop(guard);
+    let text = String::from_utf8(capture.bytes.lock().unwrap().clone()).unwrap();
+    (capture.writes.load(Ordering::Relaxed), text)
+  }
+
+  #[test]
+  fn writes_each_event_as_one_message() {
+    let (writes, text) = log_events(1, 10);
+    assert_eq!(text.lines().count(), 10);
+    assert_eq!(writes, 10);
+  }
+
+  #[test]
+  fn keeps_lines_whole_when_threads_log_at_once() {
+    let (_, text) = log_events(4, 500);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2000);
+    for line in lines {
+      serde_json::from_str::<serde_json::Value>(line)
+        .unwrap_or_else(|e| panic!("corrupt line: {line}: {e}"));
+    }
+  }
+
+  #[test]
+  fn writes_one_json_object_per_event() {
+    let (_, text) = log_events(1, 1);
+    let line: serde_json::Value = serde_json::from_str(text.trim_end()).unwrap();
+    let keys: Vec<&str> = line
+      .as_object()
+      .unwrap()
+      .keys()
+      .map(String::as_str)
+      .collect();
+    assert_eq!(
+      keys,
+      [
+        "timeUnixNano",
+        "severityText",
+        "target",
+        "message",
+        "fields"
+      ]
+    );
+    line["timeUnixNano"]
+      .as_str()
+      .unwrap()
+      .parse::<u128>()
+      .unwrap();
+    assert_eq!(line["severityText"], "INFO");
+    assert_eq!(line["target"], "treq_lib::telemetry::tests");
+    assert_eq!(line["message"], format!("event 0-0 {}", "x".repeat(200)));
+    assert_eq!(line["fields"], serde_json::json!({ "source": "webview" }));
+  }
 
   #[test]
   fn reads_the_text_of_a_panic_payload() {
