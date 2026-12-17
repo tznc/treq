@@ -349,14 +349,16 @@ impl FileBrowserView {
     self.apply_route(route, cx);
   }
 
+  /// Whether the tab draws differently now.
   pub fn set_parent(
     &mut self,
     parent: Parent,
     Opening { route, revision }: Opening,
     dark: bool,
     cx: &mut Context<Self>,
-  ) {
-    if self.dark != dark {
+  ) -> bool {
+    let restyled = self.dark != dark;
+    if restyled {
       self.dark = dark;
       self.tips.dark = dark;
       cx.notify();
@@ -366,15 +368,16 @@ impl FileBrowserView {
       let opening = Opening { route, revision };
       *self = Self::new(parent, opening, host, react, popups, dark, cx);
       cx.notify();
-      return;
+      return true;
     }
     let refresh = self.revision != revision;
+    let moved = self.parent != parent;
     self.parent = parent;
     self.revision = revision;
     if refresh {
       self.refresh(cx);
     }
-    self.apply_route(route, cx);
+    self.apply_route(route, cx) || refresh || moved || restyled
   }
 
   /// Its tree's first read landed.
@@ -404,9 +407,10 @@ impl FileBrowserView {
   }
 
   /// `initialSelectedFile` and `initialExpandedDir`, when they change.
-  fn apply_route(&mut self, route: Route, cx: &mut Context<Self>) {
+  /// Whether the route changed.
+  fn apply_route(&mut self, route: Route, cx: &mut Context<Self>) -> bool {
     if self.route == route {
-      return;
+      return false;
     }
     let old = std::mem::replace(&mut self.route, route.clone());
     if route.selected_file != old.selected_file {
@@ -419,6 +423,7 @@ impl FileBrowserView {
         self.load_dir(dir, true, true, cx);
       }
     }
+    true
   }
 
   /// The workspace's files changed: read the open file, the expanded

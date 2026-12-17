@@ -285,14 +285,16 @@ impl CommitsView {
     this
   }
 
+  /// Whether the tab draws differently now.
   pub fn set_parent(
     &mut self,
     parent: Parent,
     scroll_to: Option<String>,
     dark: bool,
     cx: &mut Context<Self>,
-  ) {
-    if self.dark != dark {
+  ) -> bool {
+    let mut changed = self.dark != dark;
+    if changed {
       self.dark = dark;
       self.tips.dark = dark;
       cx.notify();
@@ -302,11 +304,12 @@ impl CommitsView {
       self.requested = scroll_to.clone();
       if scroll_to.is_some() {
         self.scroll_to = scroll_to;
+        changed = true;
         cx.notify();
       }
     }
     if self.parent == parent {
-      return;
+      return changed;
     }
     let moved = self.parent.key() != parent.key();
     // The log depends on nothing else, so conflicted files or the record alone don't reread it.
@@ -335,6 +338,7 @@ impl CommitsView {
       self.load(cx);
     }
     cx.notify();
+    true
   }
 
   /// Its first read landed.

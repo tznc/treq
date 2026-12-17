@@ -1966,8 +1966,8 @@ struct Framed {
 }
 
 impl Render for Framed {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    div().size_full().child(Screen::element(&self.screen))
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    div().size_full().child(Screen::element(&self.screen, cx))
   }
 }
 

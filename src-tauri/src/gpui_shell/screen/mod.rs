@@ -251,6 +251,10 @@ pub struct Screen {
   onboarding: Option<Entity<onboarding::OnboardingView>>,
   settings: Option<Entity<settings::SettingsView>>,
   workspace: Option<Entity<workspace::WorkspaceView>>,
+  /// The workspace view asked to draw again since the screen was last laid
+  /// out ([`Screen::element`]), and the subscription that notes it.
+  workspace_drew: std::cell::Cell<bool>,
+  _workspace_drew: Option<gpui::Subscription>,
   /// The terminal pane, while another screen replaces the workspace view:
   /// its terminals keep running and show again when the workspace does.
   terminal: Option<Entity<terminal::TerminalPane>>,
@@ -330,6 +334,8 @@ impl Screen {
       onboarding: None,
       settings: None,
       workspace: None,
+      workspace_drew: std::cell::Cell::new(false),
+      _workspace_drew: None,
       terminal: None,
       merge: None,
       linear: None,
@@ -455,15 +461,23 @@ impl Screen {
   /// The screen, cached, after the window's text-selection layer, without
   /// which no `SelectableText` in it can be selected. The layer paints every
   /// frame, so it stays outside the cache.
-  pub fn element(this: &Entity<Self>) -> impl IntoElement {
+  ///
+  /// Uncached for a frame the workspace view asked for itself (its
+  /// header's spinners): a cached view that draws again draws every cached
+  /// view inside it again too, so a cached screen would draw the whole tab
+  /// below the header for each frame of a spinner.
+  pub fn element(this: &Entity<Self>, cx: &App) -> impl IntoElement {
+    let screen = this.clone();
+    let screen = match this.read(cx).workspace_drew.replace(false) {
+      true => screen.into_any_element(),
+      false => screen
+        .cached(gpui::StyleRefinement::default().size_full())
+        .into_any_element(),
+    };
     div()
       .size_full()
       .child(gpui_kit::base::TextSelectionLayer)
-      .child(
-        this
-          .clone()
-          .cached(gpui::StyleRefinement::default().size_full()),
-      )
+      .child(screen)
   }
 
   /// Whether the screen may run `action` itself ([`Screen::run`]).
@@ -735,6 +749,8 @@ impl Render for Screen {
             let (host, sink, popups) = (self.host.clone(), self.sink.clone(), self.popups.clone());
             let view =
               cx.new(|cx| workspace::WorkspaceView::new(route, host, sink, dark, popups, cx));
+            self._workspace_drew =
+              Some(cx.observe(&view, |screen, _, _| screen.workspace_drew.set(true)));
             if let Some(pane) = self.terminal.take() {
               view.update(cx, |view, cx| view.adopt_terminal(pane, cx));
             }

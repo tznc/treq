@@ -277,19 +277,23 @@ impl LogsView {
     self.hidden = !shown;
   }
 
-  pub fn set_repo(&mut self, repo_path: String, dark: bool, cx: &mut Context<Self>) {
-    if self.dark != dark {
+  /// Whether the tab draws differently now.
+  pub fn set_repo(&mut self, repo_path: String, dark: bool, cx: &mut Context<Self>) -> bool {
+    let restyled = self.dark != dark;
+    if restyled {
       self.dark = dark;
       cx.notify();
     }
-    if self.repo_path != repo_path {
-      self.repo_path = repo_path;
-      self.checks.clear();
-      self.chats = None;
-      self.chat_id = None;
-      self.read_workflows(cx);
-      self.load(cx);
+    if self.repo_path == repo_path {
+      return restyled;
     }
+    self.repo_path = repo_path;
+    self.checks.clear();
+    self.chats = None;
+    self.chat_id = None;
+    self.read_workflows(cx);
+    self.load(cx);
+    true
   }
 
   /// Runs `work` off the main thread, then `apply`s it unless another read

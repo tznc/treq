@@ -806,7 +806,7 @@ struct BesideSidebar {
 }
 
 impl Render for BesideSidebar {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     div()
       .size_full()
       .flex()
@@ -822,7 +822,7 @@ impl Render for BesideSidebar {
           .flex_1()
           .min_w_0()
           .h_full()
-          .child(Screen::element(&self.screen)),
+          .child(Screen::element(&self.screen, cx)),
       )
   }
 }

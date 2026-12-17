@@ -142,6 +142,23 @@ fn commits_tab_opens_the_commit_react_asked_for(cx: &mut TestAppContext) {
   assert_eq!(fields(&h, "commits.scrolled").len(), 1);
 }
 
+/// A commit React asks for once the tab is drawn opens in the same frame:
+/// the tab draws afresh for what it was handed, though its drawing is cached.
+#[gpui::test]
+fn commits_tab_opens_a_commit_react_asks_for_once_drawn(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, commits_host(), commits_route());
+  h.cx.run_until_parked();
+  assert!(!host.calls().contains(&"read diff b".to_string()));
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.scroll_to_commit = Some("b".into());
+    }
+  });
+  h.cx.run_until_parked();
+  assert!(host.calls().contains(&"read diff b".to_string()));
+  assert_eq!(fields(&h, "commits.scrolled").len(), 1);
+}
+
 #[gpui::test]
 fn commits_tab_drag_over_code_copies_the_text(cx: &mut TestAppContext) {
   use gpui::{Modifiers, MouseButton};

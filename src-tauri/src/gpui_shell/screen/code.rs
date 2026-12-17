@@ -534,15 +534,17 @@ impl CodeView {
     this
   }
 
-  pub fn set_parent(&mut self, parent: Parent, dark: bool, cx: &mut Context<Self>) {
-    if self.dark != dark {
+  /// Whether the tab draws differently now.
+  pub fn set_parent(&mut self, parent: Parent, dark: bool, cx: &mut Context<Self>) -> bool {
+    let restyled = self.dark != dark;
+    if restyled {
       self.dark = dark;
       self.tips.dark = dark;
       cx.notify();
     }
     let current = self.next.as_ref().unwrap_or(&self.parent);
     if current == &parent {
-      return;
+      return restyled;
     }
     // Conflicted files or the workspace record changing alone (a late header read) don't reread.
     let reread = current.key() != parent.key()
@@ -578,6 +580,7 @@ impl CodeView {
     } else if resync {
       self.read(read_pr_sync, |view, read, _| view.take_pr_sync(read), cx);
     }
+    true
   }
 
   /// Reads everything the tab shows off the main thread and applies it in

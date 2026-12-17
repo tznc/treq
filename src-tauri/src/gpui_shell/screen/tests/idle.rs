@@ -19,9 +19,9 @@ struct Counted {
 }
 
 impl Render for Counted {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.frames.set(self.frames.get() + 1);
-    div().size_full().child(Screen::element(&self.screen))
+    div().size_full().child(Screen::element(&self.screen, cx))
   }
 }
 
@@ -156,6 +156,94 @@ fn a_background_terminal_does_not_blink(cx: &mut TestAppContext) {
   idle_for(&mut h, &host, &frames, 2);
   let idle = idle_for(&mut h, &host, &frames, 10);
   assert_eq!(idle.frames, 0, "{idle:?}");
+}
+
+/// Starts the header's Sync spinning, as a sync of the repository does.
+fn spin_sync(h: &mut Harness) {
+  use crate::gpui_shell::screen::workspace::RemoteSyncing;
+  h.cx
+    .update(|_, cx| cx.set_global(RemoteSyncing(["/repo".to_string()].into())));
+  h.cx.run_until_parked();
+}
+
+/// A spinner in the header redraws the header alone: the tab below it keeps
+/// its last drawing.
+#[gpui::test]
+fn a_spinning_header_leaves_the_tab_drawn_as_it_was(cx: &mut TestAppContext) {
+  let (mut h, host, frames) = changes(cx);
+  spin_sync(&mut h);
+  idle_for(&mut h, &host, &frames, 1);
+  let before = super::super::changes::renders();
+  let idle = idle_for(&mut h, &host, &frames, 2);
+  assert!(idle.frames >= 2 * 25, "the Sync button spins: {idle:?}");
+  let renders = super::super::changes::renders() - before;
+  assert_eq!(renders, 0, "the tab redrew {renders} times in {idle:?}");
+}
+
+/// The large working copy, every file shown, while the header's Sync spins:
+/// `cargo test --lib idle_spinning_perf -- --ignored --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
+fn idle_spinning_perf(cx: &mut TestAppContext) {
+  use super::changes_large::{large_host, leak, FILES};
+  const SECS: u64 = 10;
+  let (mut h, host, frames) = counted(cx, large_host(), changes_route());
+  if h.drawn("view-large-changeset") {
+    h.click("view-large-changeset");
+  }
+  for f in (0..FILES).rev() {
+    h.click(leak(format!("file-row-src/module_{f}.rs")));
+  }
+  settle(&mut h, &host, &frames);
+  spin_sync(&mut h);
+  idle_for(&mut h, &host, &frames, 1);
+  let (renders, allocs) = (super::super::changes::renders(), super::allocs::counts().0);
+  let start = std::time::Instant::now();
+  let idle = idle_for(&mut h, &host, &frames, SECS);
+  let elapsed = start.elapsed();
+  let n = idle.frames.max(1) as f64;
+  println!(
+    "changes large, sync spinning  frames/s={:>6.2}  tab renders/s={:>6.2}  allocs/frame={:>8.0}  us/frame={:>8.1}",
+    idle.frames as f64 / SECS as f64,
+    (super::super::changes::renders() - renders) as f64 / SECS as f64,
+    (super::allocs::counts().0 - allocs) as f64 / n,
+    elapsed.as_secs_f64() * 1e6 / n,
+  );
+}
+
+/// The large working copy, every file shown, while a frame beside the
+/// screen (the sidebar's spinning dot) draws the window: what it draws of
+/// the workspace.
+/// `cargo test --lib idle_beside_perf -- --ignored --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
+fn idle_beside_perf(cx: &mut TestAppContext) {
+  use super::changes_large::{large_host, leak, FILES};
+  const N: usize = 60;
+  let (mut h, host, frames) = counted(cx, large_host(), changes_route());
+  if h.drawn("view-large-changeset") {
+    h.click("view-large-changeset");
+  }
+  for f in (0..FILES).rev() {
+    h.click(leak(format!("file-row-src/module_{f}.rs")));
+  }
+  settle(&mut h, &host, &frames);
+  let (renders, allocs) = (super::super::changes::renders(), super::allocs::counts().0);
+  let start = std::time::Instant::now();
+  for _ in 0..N {
+    h.cx.update(|window, cx| {
+      if let Some(Some(root)) = window.root::<Counted>() {
+        root.update(cx, |_, cx| cx.notify());
+      }
+    });
+    h.cx.run_until_parked();
+  }
+  println!(
+    "changes large, a frame beside  tab renders/frame={:>5.2}  allocs/frame={:>8.0}  us/frame={:>8.1}",
+    (super::super::changes::renders() - renders) as f64 / N as f64,
+    (super::allocs::counts().0 - allocs) as f64 / N as f64,
+    start.elapsed().as_secs_f64() * 1e6 / N as f64,
+  );
 }
 
 #[gpui::test]
