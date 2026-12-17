@@ -1773,7 +1773,7 @@ pub fn workspace_status(
       refreshed_at: None,
       metadata: None,
       target_branch: None,
-      title: home_branch.clone(),
+      title: home_branch,
       description: None,
       moved_files: None,
       not_on_remote: matches!(rs.remote_sync, RemoteSyncStatus::NotOnRemote),
@@ -1781,17 +1781,14 @@ pub fn workspace_status(
       archived: false,
     };
 
-    let conflicted_files =
-      jj::get_conflicted_files(repo_path, Some(&home_branch)).unwrap_or_default();
-
     return Ok(WorkspaceStatus {
       partial: WorkspacePartialStatus {
         current: home_workspace,
-        has_conflicts: rs.has_conflicts || !conflicted_files.is_empty(),
+        has_conflicts: rs.has_conflicts,
         has_changes: rs.has_changes,
         commits_ahead: 0,
       },
-      conflicted_files,
+      conflicted_files: rs.conflicted_files,
       remote_sync: rs.remote_sync,
       target: None,
       children: Vec::new(),
@@ -2787,6 +2784,23 @@ mod tests {
     crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
 
     super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
+  }
+
+  #[test]
+  fn home_status_loads_no_more_than_repo_status() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::REPO_LOADS.with(|loads| loads.set(0));
+    super::repo_status(&repo_path).expect("repo status");
+    let repo_status_loads = crate::jj::REPO_LOADS.with(std::cell::Cell::get);
+    crate::jj::REPO_LOADS.with(|loads| loads.set(0));
+
+    super::workspace_status(&repo_path, None).expect("home status");
+
+    assert_eq!(
+      crate::jj::REPO_LOADS.with(std::cell::Cell::get),
+      repo_status_loads
+    );
   }
 
   #[test]
