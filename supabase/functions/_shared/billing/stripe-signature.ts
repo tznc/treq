@@ -5,6 +5,8 @@
 // any matching v1 is enough. v0 is a legacy scheme and never counts.
 // https://docs.stripe.com/webhooks#verify-manually
 
+import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
+
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 export type SignatureFailure =
@@ -34,33 +36,6 @@ function parseSignatureHeader(header: string): ParsedHeader {
     }
   }
   return { timestamp, v1 };
-}
-
-async function hmacSha256Hex(secret: string, message: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
-  return Array.from(new Uint8Array(mac))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-// Compares every character, so the time taken does not reveal how many
-// leading characters of a forged signature were right. The expected value is
-// always 64 hex characters, so a length mismatch leaks nothing secret.
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   type GitHubWebhookPayload,
 } from "./webhook-handlers.ts";
 import { errorMessage } from "../_shared/error-message.ts";
+import { sha256Hex } from "../_shared/crypto.ts";
 
 async function verifySignature(
   secret: string,
@@ -42,16 +43,6 @@ async function verifySignature(
     sigBytes,
     new TextEncoder().encode(body),
   );
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(input),
-  );
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 Deno.serve(async (req) => {

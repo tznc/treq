@@ -22,6 +22,7 @@ import type {
 } from "./provider.ts";
 import { DEFAULT_PROVIDER_AUTOSTOP_MIN, GATEWAY_PORT, ProviderError, providerAutoStopMinutes } from "./provider.ts";
 import { BRIDGE_SCRIPT } from "./cloudflare-bridge.generated.ts";
+import { hex } from "../crypto.ts";
 import {
   assertExecArgs,
   ensurePidfileService,
@@ -156,7 +157,7 @@ export interface ProvisionDeps {
 }
 
 function randomHex(): string {
-  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 /**
