@@ -1401,6 +1401,34 @@ mod commit_outcomes {
   }
 
   #[test]
+  fn reports_conflicts_a_commit_leaves_in_a_stacked_child() {
+    let repo = TestRepo::new().unwrap();
+    let parent = repo.create_workspace_simple("feat/parent").unwrap();
+    let child = crate::core::create_workspace(
+      &repo.repo_path,
+      "feat/child",
+      None,
+      None,
+      Some(&parent.branch_name),
+      None,
+      None,
+    )
+    .unwrap();
+    TestRepo::write_workspace_file(&repo.workspace_full_path(&child), "f.txt", "child\n").unwrap();
+    commit_workspace_for_cli(&repo.repo_path, &child, "child", false).unwrap();
+    TestRepo::write_workspace_file(&repo.workspace_full_path(&parent), "f.txt", "parent\n")
+      .unwrap();
+
+    let lines = commit_workspace_for_cli(&repo.repo_path, &parent, "parent", false).unwrap();
+
+    let output = lines.join("\n");
+    assert!(
+      output.contains("'feat/child'") && output.contains("conflicts") && output.contains("f.txt"),
+      "{output}"
+    );
+  }
+
+  #[test]
   fn a_failed_push_says_the_commit_landed() {
     let repo = TestRepo::new().unwrap();
     let ws = repo.create_workspace_simple("feat/push").unwrap();

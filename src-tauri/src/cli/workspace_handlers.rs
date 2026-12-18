@@ -718,6 +718,24 @@ pub(super) fn commit_workspace_for_cli(
     })?;
     lines.push(pushed);
   }
+  // A commit rebases the workspaces stacked on it, and Treq may rebase this one onto its target.
+  let stacked = local_db::get_workspaces_by_target_branch(repo_path, &workspace.branch_name)
+    .unwrap_or_default();
+  for affected in std::iter::once(workspace).chain(stacked.iter()) {
+    let path = crate::auto_rebase::get_full_workspace_path(affected);
+    let Ok(files) = crate::jj::get_conflicted_files(&path, affected.target_branch.as_deref())
+    else {
+      continue;
+    };
+    if !files.is_empty() {
+      lines.push(format!(
+        "warning: '{}' has conflicts in {} after the commit; see `treq diff {} --conflicts`",
+        affected.branch_name,
+        files.join(", "),
+        affected.branch_name
+      ));
+    }
+  }
   Ok(lines)
 }
 
