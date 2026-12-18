@@ -58,6 +58,11 @@
               "description": "Use the branch name as given; by default a new branch gets a random suffix"
             },
             {
+              "name": "below",
+              "takesValue": true,
+              "description": "Insert the new workspace below this workspace: it takes the workspace's target, and the workspace is rebased onto it"
+            },
+            {
               "name": "repo",
               "short": "r",
               "takesValue": true,
