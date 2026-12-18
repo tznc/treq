@@ -715,14 +715,20 @@ pub fn jj_get_file_lines(
 
 // Mutation Operations (CLI fallbacks)
 
-/// Restore a file to parent state (discard changes).
+/// Restore a file to parent state (discard changes). See [`jj_restore_files`].
+// home-head-test: restore_file
+pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, JjError> {
+  jj_restore_files(workspace_path, &[file_path.to_string()])
+}
+
+/// Restore `file_paths` to parent state (discard changes) in one jj operation.
 ///
 /// Snapshots on-disk content and restores in a single WC rewrite so we never
 /// publish an intermediate dirty WC commit (which would rebase sibling
-/// workspace WCs onto unrelated dirty paths).
-// home-head-test: restore_file
-pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, JjError> {
-  if !Path::new(workspace_path).exists() {
+/// workspace WCs onto unrelated dirty paths). One snapshot and one lock for
+/// the whole batch, so it either discards every path or none.
+pub fn jj_restore_files(workspace_path: &str, file_paths: &[String]) -> Result<String, JjError> {
+  if !Path::new(workspace_path).exists() || file_paths.is_empty() {
     return Ok(String::new());
   }
   let mut loaded = load_workspace_repo_for_history_edit(workspace_path)?;
@@ -747,9 +753,14 @@ pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, 
   let (snapshotted_tree, _) = block_on(locked_ws.locked_wc().snapshot(&opts))
     .map_err(|e| JjError::IoError(format!("Failed to snapshot working copy: {}", e)))?;
 
-  let repo_file = RepoPathBuf::from_internal_string(file_path)
-    .map_err(|e| JjError::IoError(format!("Invalid file path '{}': {}", file_path, e)))?;
-  let matcher = PrefixMatcher::new([repo_file.as_ref()]);
+  let repo_files = file_paths
+    .iter()
+    .map(|file_path| {
+      RepoPathBuf::from_internal_string(file_path)
+        .map_err(|e| JjError::IoError(format!("Invalid file path '{}': {}", file_path, e)))
+    })
+    .collect::<Result<Vec<_>, _>>()?;
+  let matcher = PrefixMatcher::new(&repo_files);
   let restored_tree = block_on(rewrite::restore_tree(
     &source_tree,
     &snapshotted_tree,
@@ -757,7 +768,7 @@ pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, 
     "destination".to_string(),
     &matcher,
   ))
-  .map_err(|e| JjError::IoError(format!("Failed to restore file: {}", e)))?;
+  .map_err(|e| JjError::IoError(format!("Failed to restore files: {}", e)))?;
 
   let commit_needs_rewrite = restored_tree.tree_ids() != wc_commit.tree_ids();
   let disk_needs_checkout = restored_tree.tree_ids() != snapshotted_tree.tree_ids();
@@ -784,7 +795,7 @@ pub fn jj_restore_file(workspace_path: &str, file_path: &str) -> Result<String, 
     })?;
     block_on(tx.repo_mut().rebase_descendants())
       .map_err(|e| JjError::IoError(format!("Failed to rebase descendants: {}", e)))?;
-    let new_repo = block_on(tx.commit("restore file"))
+    let new_repo = block_on(tx.commit("restore files"))
       .map_err(|e| JjError::IoError(format!("Failed to commit restore: {}", e)))?;
     block_on(locked_ws.finish(new_repo.op_id().clone()))
       .map_err(|e| JjError::IoError(format!("Failed to finish working copy snapshot: {}", e)))?;
@@ -993,5 +1004,62 @@ mod move_tests {
         (Some("old/a.txt"), "new/a.txt")
       ]
     );
+  }
+}
+
+#[cfg(test)]
+mod restore_tests {
+  use super::*;
+  use crate::test_cli::jj;
+  use tempfile::TempDir;
+
+  fn op_count(dir: &Path) -> usize {
+    jj(
+      dir,
+      &[
+        "op",
+        "log",
+        "--ignore-working-copy",
+        "--no-graph",
+        "-T",
+        "id.short() ++ \"\\n\"",
+      ],
+    )
+    .lines()
+    .count()
+  }
+
+  #[test]
+  fn restore_files_discards_every_path_in_one_operation() {
+    let temp = TempDir::new().expect("tempdir");
+    let dir = temp.path();
+    jj(dir, &["git", "init", "--colocate", "."]);
+    for name in ["a.txt", "old.txt", "keep.txt"] {
+      fs::write(dir.join(name), format!("{name}\n")).expect("write");
+    }
+    jj(dir, &["commit", "-m", "base"]);
+
+    fs::write(dir.join("a.txt"), "changed\n").expect("modify");
+    fs::write(dir.join("keep.txt"), "kept\n").expect("modify");
+    fs::write(dir.join("new.txt"), "untracked\n").expect("add");
+    fs::rename(dir.join("old.txt"), dir.join("moved.txt")).expect("rename");
+    let before = op_count(dir);
+
+    let paths: Vec<String> = ["a.txt", "moved.txt", "new.txt", "old.txt"]
+      .map(String::from)
+      .to_vec();
+    jj_restore_files(dir.to_str().expect("utf8"), &paths).expect("restore files");
+
+    assert_eq!(op_count(dir), before + 1, "one jj operation for the batch");
+    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "a.txt\n");
+    assert_eq!(
+      fs::read_to_string(dir.join("old.txt")).unwrap(),
+      "old.txt\n"
+    );
+    assert!(!dir.join("moved.txt").exists());
+    assert!(!dir.join("new.txt").exists());
+    assert_eq!(fs::read_to_string(dir.join("keep.txt")).unwrap(), "kept\n");
+    let summary = jj(dir, &["diff", "--summary"]);
+    assert_eq!(summary.trim(), "M keep.txt");
   }
 }
