@@ -66,6 +66,20 @@ fn get_arg_values(matches: &Matches, name: &str) -> Vec<String> {
   }
 }
 
+/// A workspace stacked on a conflicted one starts with its conflicts. Says so,
+/// naming the files, or `None` when the source has none.
+pub(super) fn conflicted_source_warning(repo_path: &str, source_branch: &str) -> Option<String> {
+  let source = local_db::get_workspace_by_branch(repo_path, source_branch).ok()??;
+  let path = crate::auto_rebase::get_full_workspace_path(&source);
+  let files = crate::jj::get_conflicted_files(&path, source.target_branch.as_deref()).ok()?;
+  (!files.is_empty()).then(|| {
+    format!(
+      "Warning: '{source_branch}' has conflicts in {}; the new workspace starts with them. Resolve them in '{source_branch}' first to avoid that.",
+      files.join(", ")
+    )
+  })
+}
+
 pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let Some(branch_name) = get_arg_value(matches, "branch_name") else {
     super::log_cli_error("Error: branch name is required");
@@ -114,6 +128,13 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
     exact_branch,
     ..Default::default()
   };
+
+  if let Some(warning) = source_branch
+    .as_deref()
+    .and_then(|source| conflicted_source_warning(&repo_path, source))
+  {
+    eprintln!("{warning}");
+  }
 
   match core::create_new_workspace(
     &repo_path,
