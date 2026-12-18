@@ -838,6 +838,7 @@ fn snapshot_loaded_working_copy_inner(
   // Under the lock, head has every earlier snapshot; a repo loaded before it may not.
   loaded.repo = block_on(loaded.workspace.repo_loader().load_at_head())
     .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
+  loaded.repo = update_stale_before_snapshot(&mut loaded.workspace, &loaded.repo)?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();
   let Some(wc_id) = loaded
     .repo
@@ -2579,6 +2580,19 @@ fn reconcile_single_workspace(workspace_path: &str) -> Result<(), JjError> {
     .map_err(|e| JjError::InitFailed(format!("Failed to load repo: {}", e)))?;
 
   reconcile_loaded_workspace(&mut workspace, &repo)
+}
+
+/// Brings a stale working copy up to its commit before a snapshot, as the jj
+/// CLI's `workspace update-stale` does, and returns the repo at head. A
+/// snapshot of a stale disk would record the old files (a parent's conflict
+/// markers, say) as edits on top of the rewritten commit.
+pub(crate) fn update_stale_before_snapshot(
+  workspace: &mut Workspace,
+  repo: &Arc<ReadonlyRepo>,
+) -> Result<Arc<ReadonlyRepo>, JjError> {
+  reconcile_loaded_workspace(workspace, repo)?;
+  block_on(workspace.repo_loader().load_at_head())
+    .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))
 }
 
 /// Checks out `repo`'s WC commit if the working copy is behind it.

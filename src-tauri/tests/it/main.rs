@@ -31,6 +31,7 @@ mod core_commits_split_test;
 mod core_commits_test;
 mod core_commits_test_edit;
 mod core_commits_timestamp_test;
+mod core_conflicted_parent_test;
 mod core_git_head_sync_test;
 mod core_jj_sync_status_test;
 mod core_logging_test;
