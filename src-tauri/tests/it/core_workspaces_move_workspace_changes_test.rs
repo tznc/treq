@@ -1108,7 +1108,7 @@ fn moving_a_commit_keeps_it_a_commit_in_the_destination() {
     &a.branch_name,
     &s.branch_name,
     WorkspaceMoveRequest {
-      commits: vec![secrets.clone()],
+      commits: vec![secrets],
       ..WorkspaceMoveRequest::default()
     },
   )
