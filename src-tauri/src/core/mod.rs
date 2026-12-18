@@ -38,6 +38,7 @@ pub mod idempotency_store;
 pub mod linear_review;
 pub mod managed;
 pub mod merge_preview;
+pub mod mise;
 pub mod new_workspaces;
 pub mod palette_commands;
 pub mod pr_link;
