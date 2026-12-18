@@ -1738,7 +1738,7 @@ pub fn rebase_commit_into_workspace(
     set_local_bookmark_target(tx.repo_mut(), bookmark, commit_parent.clone());
   }
   if let Some(bookmark) = target_tip_bookmark {
-    set_local_bookmark_target(tx.repo_mut(), bookmark, moved_id.clone());
+    set_local_bookmark_target(tx.repo_mut(), bookmark, moved_id);
   }
   git::export_refs(tx.repo_mut()).warn_on_err("export refs");
   let new_repo = block_on(tx.commit("move commit to workspace"))
