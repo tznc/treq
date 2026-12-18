@@ -151,3 +151,18 @@ test("home-sidebar: workspaces create button is icon-only", async ({ page }) => 
     expectations: ["A tooltip reading 'New workspace…' shows above the WORKSPACES icon button, clear of the first row"],
   });
 });
+
+test("home-sidebar: group header count uses the UI font", async ({ page }) => {
+  await home(page);
+  await settle(page, 2000);
+  await expect(page.getByTestId(/^count-/).first()).toBeVisible();
+  await capture(page, {
+    name: "02-group-header-count",
+    title: "WORKSPACES group headers: workspace count pill",
+    clip: { x: 0, y: 0, width: 300, height: 360 },
+    expectations: [
+      "Each repo group header shows its workspace count in a pill after the name",
+      "The count digits are in the sans UI font, matching the header text, not monospace",
+    ],
+  });
+});
