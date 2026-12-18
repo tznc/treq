@@ -558,7 +558,7 @@
               "index": 1,
               "takesValue": true,
               "required": true,
-              "description": "Action: list, search, read, restore, patch"
+              "description": "Action: list, search, read, restore, restore-files, patch"
             },
             {
               "name": "repo",
@@ -575,6 +575,11 @@
               "name": "path",
               "takesValue": true,
               "description": "Repository-relative file path (read, restore, patch), or directory for list (default: the root)"
+            },
+            {
+              "name": "paths",
+              "takesValue": true,
+              "description": "restore-files: the repository-relative paths, as a JSON list"
             },
             {
               "name": "revision",

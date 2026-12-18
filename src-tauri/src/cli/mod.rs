@@ -620,6 +620,14 @@ pub(crate) fn parse_remote_command_request(
       workspace,
       path: path.ok_or_else(|| "--path is required".to_string())?,
     }),
+    ("file", "restore-files") => Ok(TreqCommandRequest::RestoreFiles {
+      repo,
+      workspace,
+      paths: serde_json::from_str(
+        &get_arg_value(matches, "paths").ok_or_else(|| "--paths is required".to_string())?,
+      )
+      .map_err(|e| format!("invalid_arguments: --paths must be a JSON list of paths: {e}"))?,
+    }),
     ("file", "patch") => Ok(TreqCommandRequest::PatchFile {
       repo,
       workspace,

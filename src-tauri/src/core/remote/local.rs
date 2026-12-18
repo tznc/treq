@@ -615,6 +615,17 @@ fn execute(request: &TreqCommandRequest) -> Result<serde_json::Value, String> {
         path,
       ))
     }
+    TreqCommandRequest::RestoreFiles {
+      repo,
+      workspace,
+      paths,
+    } => {
+      let workspace_path = resolve_workspace_path(repo, workspace_id(workspace.as_ref())?)?;
+      json(crate::core::changes::discard_files_changes(
+        &workspace_path,
+        paths,
+      ))
+    }
     TreqCommandRequest::SnapshotWorkingCopy { repo, workspace } => {
       json(crate::core::snapshot_working_copy(&resolve_workspace_path(
         repo,
