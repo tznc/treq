@@ -80,11 +80,30 @@ fn working_copy_lock(workspace_path: &str) -> std::sync::Arc<std::sync::Mutex<()
 
 /// Serializes working-copy mutations for a single workspace, keyed by its
 /// normalised path, without blocking unrelated workspaces on each other.
+/// Re-entrant: a thread that holds the lock runs `f` without taking it again,
+/// so every snapshot can take it whatever its caller holds.
 fn with_working_copy_lock<T>(workspace_path: &str, f: impl FnOnce() -> T) -> T {
+  use std::cell::RefCell;
+  use std::collections::HashSet;
+  thread_local! {
+    static HELD: RefCell<HashSet<std::path::PathBuf>> = RefCell::new(HashSet::new());
+  }
+  let key = working_copy_lock_key(workspace_path);
+  if HELD.with(|held| held.borrow().contains(&key)) {
+    return f();
+  }
   let workspace_lock = working_copy_lock(workspace_path);
   let _guard = workspace_lock
     .lock()
     .unwrap_or_else(|poisoned| poisoned.into_inner());
+  HELD.with(|held| held.borrow_mut().insert(key.clone()));
+  struct Release(std::path::PathBuf);
+  impl Drop for Release {
+    fn drop(&mut self) {
+      HELD.with(|held| held.borrow_mut().remove(&self.0));
+    }
+  }
+  let _release = Release(key);
   f()
 }
 
@@ -816,6 +835,9 @@ fn snapshot_loaded_working_copy_inner(
   loaded: &mut LoadedWorkspaceRepo,
   workspace_path: &str,
 ) -> Result<(), JjError> {
+  // Under the lock, head has every earlier snapshot; a repo loaded before it may not.
+  loaded.repo = block_on(loaded.workspace.repo_loader().load_at_head())
+    .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();
   let Some(wc_id) = loaded
     .repo
@@ -932,7 +954,9 @@ fn snapshot_working_copy_tree(
 ) -> Result<Option<(jj_lib::backend::CommitId, MergedTree)>, JjError> {
   let ignore_root =
     derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  snapshot_loaded_working_copy_inner(loaded, &ignore_root)?;
+  with_working_copy_lock(workspace_path, || {
+    snapshot_loaded_working_copy_inner(loaded, &ignore_root)
+  })?;
 
   let Some(wc_commit_id) = loaded
     .repo
