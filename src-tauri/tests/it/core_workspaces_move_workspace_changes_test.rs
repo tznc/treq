@@ -283,7 +283,10 @@ fn moves_commit_selected_by_short_change_id_prefix() {
   let (parent, child) = setup_parent_child_graph(&repo);
   let commit_id = make_commit_fixture(&repo, &parent, "by-change-id.txt", "by-change-id");
   // jj log prints 8-character change IDs; treq stores 12.
-  let short_change_id = change_id_of(&repo, &parent, &commit_id)[..8].to_string();
+  let short_change_id: String = change_id_of(&repo, &parent, &commit_id)
+    .chars()
+    .take(8)
+    .collect();
 
   let result = treq_lib::core::move_workspace_changes(
     &repo.repo_path,
@@ -311,7 +314,7 @@ fn moves_commit_selected_by_commit_hash_prefix() {
     &parent.branch_name,
     &child.branch_name,
     WorkspaceMoveRequest {
-      commits: vec![commit_id[..8].to_string()],
+      commits: vec![commit_id.chars().take(8).collect()],
       ..WorkspaceMoveRequest::default()
     },
   )
