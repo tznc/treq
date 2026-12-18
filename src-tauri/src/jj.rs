@@ -835,8 +835,7 @@ fn snapshot_loaded_working_copy_inner(
   loaded: &mut LoadedWorkspaceRepo,
   workspace_path: &str,
 ) -> Result<(), JjError> {
-  // Under the working-copy lock the head has every earlier snapshot of this
-  // workspace; a repo loaded before the lock may predate one.
+  // Under the lock, head has every earlier snapshot; a repo loaded before it may not.
   loaded.repo = block_on(loaded.workspace.repo_loader().load_at_head())
     .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();

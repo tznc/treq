@@ -82,16 +82,17 @@ fn concurrent_reads_during_a_bulk_delete_do_not_restore_files() {
   for i in 0..400 {
     let _ = std::fs::remove_file(Path::new(&path).join(format!("dist/f{i}.js")));
     if i % 50 == 0 {
-      std::thread::sleep(std::time::Duration::from_millis(5));
+      std::thread::yield_now();
     }
   }
-  let removed = std::fs::remove_dir(Path::new(&path).join("dist"));
+  let removed = std::fs::remove_dir(Path::new(&path).join("dist"))
+    .map_err(|e| format!("dist was refilled mid-delete: {e}"));
   done.store(true, std::sync::atomic::Ordering::SeqCst);
   for reader in readers {
     reader.join().unwrap();
   }
 
-  assert!(removed.is_ok(), "dist was refilled mid-delete: {removed:?}");
+  removed.unwrap();
   assert_eq!(op_heads(&repo.repo_path), 1, "op log diverged");
   let ops = TestRepo::run_jj_cli(
     &repo.repo_path,
