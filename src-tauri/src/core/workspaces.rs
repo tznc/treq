@@ -4633,22 +4633,19 @@ fn resolve_move_endpoint(
 
 /// Resolves a `-c` selector to a commit ID from `history`. Accepts a change ID
 /// or commit hash, either as printed by jj (a prefix) or longer than treq stores.
-fn resolve_commit_selector(history: &[jj::JjLogCommit], selector: &str) -> Result<String, String> {
+fn resolve_commit_selector(history: &[jj::JjLogCommit], selector: &str) -> Result<usize, String> {
   let selector = selector.trim().to_ascii_lowercase();
   let matches_id = |id: &str| {
     !id.is_empty()
       && !selector.is_empty()
       && (id.starts_with(&selector) || selector.starts_with(id))
   };
-  let mut matches: Vec<&str> = history
-    .iter()
-    .filter(|commit| matches_id(&commit.change_id) || matches_id(&commit.commit_id))
-    .map(|commit| commit.commit_id.as_str())
+  let mut matches: Vec<usize> = (0..history.len())
+    .filter(|&i| matches_id(&history[i].change_id) || matches_id(&history[i].commit_id))
     .collect();
-  matches.sort_unstable();
-  matches.dedup();
+  matches.dedup_by_key(|&mut i| history[i].commit_id.clone());
   match matches.as_slice() {
-    [only] => Ok(only.to_string()),
+    [only] => Ok(*only),
     [] => Err(format!(
       "Commit '{}' not found in source workspace history (pass a change ID or commit hash from `treq log`)",
       selector
@@ -4656,7 +4653,11 @@ fn resolve_commit_selector(history: &[jj::JjLogCommit], selector: &str) -> Resul
     _ => Err(format!(
       "Commit '{}' is ambiguous in source workspace history: matches {}",
       selector,
-      matches.join(", ")
+      matches
+        .iter()
+        .map(|&i| history[i].commit_id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
     )),
   }
 }
@@ -4689,16 +4690,23 @@ pub fn move_workspace_changes(
     hunks_skipped: 0,
     warnings: Vec::new(),
   };
-  let mut commits_to_abandon_from_source: Vec<String> = Vec::new();
 
   if !request.commits.is_empty() {
     let source_log =
       crate::core::commits::list_commits(repo_path, source.workspace_id, false, None, None)?;
-    let resolved_commits = request
+    let mut selected = request
       .commits
       .iter()
       .map(|id| resolve_commit_selector(&source_log.commits, id))
-      .collect::<Result<Vec<String>, String>>()?;
+      .collect::<Result<Vec<usize>, String>>()?;
+    // The log lists newest first. Moving oldest first keeps their order in the destination.
+    selected.sort_unstable_by(|a, b| b.cmp(a));
+    selected.dedup();
+    // Change IDs survive the rewrite each move makes to the commits above it.
+    let resolved_commits: Vec<String> = selected
+      .into_iter()
+      .map(|i| source_log.commits[i].change_id.clone())
+      .collect();
     let source_workspace = match source.workspace_id {
       Some(id) => local_db::get_workspace_by_id(repo_path, id)?,
       None => None,
@@ -4709,32 +4717,17 @@ pub fn move_workspace_changes(
       }
     }
 
+    let destination_bookmark =
+      (!is_home_move_endpoint(destination_branch)).then_some(destination_branch);
     for commit_id in &resolved_commits {
-      let commit_paths = jj::jj_diff_summary(&source_full_path_str, commit_id)
-        .map_err(|e| format!("Failed to diff commit '{}': {}", commit_id, e))?;
-      jj::move_paths_between_workspace_paths(
+      jj::rebase_commit_into_workspace(
         &source_full_path_str,
+        commit_id,
         &destination_full_path_str,
-        Some(commit_paths),
+        destination_bookmark,
       )
-      .map_err(|e| format!("Failed to move commit to destination workspace: {}", e))?;
-      jj::update_stale_workspace(&destination_full_path_str)
-        .map_err(|e| format!("Failed to update destination workspace working copy: {}", e))?;
-      commits_to_abandon_from_source.push(commit_id.clone());
+      .map_err(|e| format!("Failed to move commit '{}': {}", commit_id, e))?;
       result.commits_moved += 1;
-    }
-  }
-
-  // Preserve commit-moved files across abandon-triggered destination checkout.
-  let mut commit_moved_file_saves: Vec<(String, Vec<u8>)> = Vec::new();
-  for commit_id in &commits_to_abandon_from_source {
-    if let Ok(file_paths) = jj::jj_diff_summary(&source_full_path_str, commit_id) {
-      for file_path in file_paths {
-        let dest_file = std::path::Path::new(&destination_full_path_str).join(&file_path);
-        if let Ok(content) = std::fs::read(&dest_file) {
-          commit_moved_file_saves.push((file_path, content));
-        }
-      }
     }
   }
 
@@ -4816,22 +4809,6 @@ pub fn move_workspace_changes(
     result.hunks_applied = hunk_outcome.applied;
     result.hunks_skipped = hunk_outcome.skipped;
     result.warnings.extend(hunk_outcome.warnings);
-  }
-
-  for commit_id in &commits_to_abandon_from_source {
-    jj::jj_abandon(&source_full_path_str, commit_id)
-      .map_err(|e| format!("Failed to abandon commit: {}", e))?;
-    jj::update_stale_workspace(&source_full_path_str)
-      .map_err(|e| format!("Failed to update source workspace working copy: {}", e))?;
-  }
-
-  // Restore files that destination checkout may have removed.
-  for (file_path, content) in &commit_moved_file_saves {
-    let dest_file = std::path::Path::new(&destination_full_path_str).join(file_path);
-    if let Some(parent) = dest_file.parent() {
-      std::fs::create_dir_all(parent).warn_on_err("create dir all");
-    }
-    std::fs::write(&dest_file, content).warn_on_err("write");
   }
 
   jj::update_stale_workspace(&source_full_path_str).warn_on_err("update stale workspace");
