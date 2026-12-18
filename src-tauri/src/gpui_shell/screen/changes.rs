@@ -1166,6 +1166,10 @@ impl ChangesView {
 
   /// `handleDiscardFiles`: the row, or the selection it is in, with an Undo.
   fn discard_files(&mut self, path: &str, cx: &mut Context<Self>) {
+    // One discard at a time: another would snapshot over this one.
+    if self.file_action.is_some() {
+      return;
+    }
     let paths = self.staging.targets(path);
     let restore = with_moved_from(&paths, self.files());
     self.file_action = Some(path.to_string());
@@ -1174,9 +1178,7 @@ impl ChangesView {
       move |host, parent| {
         let workspace = parent.working_directory();
         let snapshot = host.snapshot_working_copy(&workspace)?;
-        for path in &restore {
-          host.discard_file(&workspace, path)?;
-        }
+        host.discard_files(&workspace, &restore)?;
         Ok::<_, String>((workspace, snapshot, paths))
       },
       |view, result, cx| {
@@ -1821,7 +1823,7 @@ impl ChangesView {
     };
     let mut items = Vec::new();
     let dirty = self.files().iter().any(|f| f.path == path);
-    if dirty && self.file_action.as_deref() != Some(path) {
+    if dirty && self.file_action.is_none() {
       let n = self.staging.selected.len();
       let label = if self.staging.selected.contains(path) && n > 1 {
         format!("Discard {n} files")
