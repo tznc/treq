@@ -548,6 +548,53 @@ pub fn resolve_new_branch_name(repo_path: &str, requested: &str) -> Result<Strin
 
 /// Creates a workspace the way the app and the CLI both expect: jj workspace,
 /// DB row, title, and the flag that triggers a rebase on first view.
+/// Creates a workspace between `below` and its target: `target → new → below`.
+/// The new workspace takes `below`'s target, then `below` is retargeted onto it,
+/// which rebases `below`'s own commits onto the new branch.
+pub fn insert_workspace_below(
+  repo_path: &str,
+  branch_name: &str,
+  below: &str,
+  metadata: WorkspaceMetadata,
+  included_copy_files: Option<Vec<String>>,
+) -> Result<local_db::Workspace, String> {
+  let below_workspace = local_db::get_workspace_by_branch(repo_path, below)?
+    .ok_or_else(|| format!("Workspace '{}' not found", below))?;
+  let below_target = below_workspace
+    .target_branch
+    .clone()
+    .unwrap_or_else(|| default_branch_or_main(repo_path));
+  let stacks_on_workspace = local_db::get_workspace_by_branch(repo_path, &below_target)?.is_some();
+  let mut created = create_new_workspace(
+    repo_path,
+    branch_name,
+    stacks_on_workspace.then_some(below_target.as_str()),
+    metadata,
+    included_copy_files,
+  )?;
+  if created.target_branch.as_deref() != Some(below_target.as_str()) {
+    created = update_workspace(
+      repo_path,
+      created.id,
+      MaybeEmptyParam::Some(below_target),
+      MaybeEmptyParam::Omitted,
+    )?;
+  }
+  update_workspace(
+    repo_path,
+    below_workspace.id,
+    MaybeEmptyParam::Some(created.branch_name.clone()),
+    MaybeEmptyParam::Omitted,
+  )
+  .map_err(|e| {
+    format!(
+      "Created '{}', but moving '{}' onto it failed: {}",
+      created.branch_name, below, e
+    )
+  })?;
+  Ok(created)
+}
+
 pub fn create_new_workspace(
   repo_path: &str,
   branch_name: &str,
