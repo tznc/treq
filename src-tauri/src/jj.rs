@@ -2742,8 +2742,7 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
     &repo,
   ))
   .map_err(|e| JjError::InitFailed(format!("Failed to check staleness: {}", e)))?;
-  // A check only: dropping the lock unfinished leaves the working copy as it was. Finishing a
-  // stale one at the head operation would mark it current while its files stay old.
+  // Read-only: finishing at head would mark a stale working copy current with old files.
   drop(locked_ws);
   Ok(matches!(
     freshness,
@@ -3269,8 +3268,7 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
-  // A rewrite outside this workspace (a raw `jj rebase`) leaves its files behind
-  // its working-copy commit; checking the rebase out over them reads as a concurrent checkout.
+  // Files left behind by an outside rewrite (a raw `jj rebase`) fail the checkout as concurrent.
   if is_workspace_stale(workspace_path)? {
     update_stale_workspace(workspace_path)?;
   }
