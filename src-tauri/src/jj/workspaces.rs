@@ -1642,6 +1642,115 @@ pub fn squash_commit_to_workspace(
     .map_err(|e| JjError::IoError(format!("Failed to update target working copy: {e}")))
 }
 
+/// Moves one commit from a source workspace's history into a destination
+/// workspace as a commit: like `jj rebase -r <commit> -A <dest@->  -B <dest@>`.
+/// The description is kept. Commits above it in the source move down onto its
+/// parent, and every workspace whose working copy was rewritten is updated once.
+/// A bookmark on the moved commit stays in the source, on the commit below it;
+/// the destination branch's bookmark, if it marked the destination tip, moves onto it.
+// home-head-test: rebase_commit_into_workspace
+pub fn rebase_commit_into_workspace(
+  workspace_path: &str,
+  commit_id: &str,
+  target_workspace_path: &str,
+  target_branch: Option<&str>,
+) -> Result<(), JjError> {
+  // Record pending edits in both working copies so the rewrite cannot drop them.
+  jj_get_changed_files(workspace_path)?;
+  jj_get_changed_files(target_workspace_path)?;
+  let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(workspace_path)?;
+  let old_wc_commit = get_workspace_wc_commit(&loaded)?;
+  let commit = resolve_commit_by_revision(&loaded, commit_id)?;
+  reject_root_commit(&loaded, &commit)?;
+  if loaded
+    .repo
+    .view()
+    .wc_commit_ids()
+    .values()
+    .any(|id| id == commit.id())
+  {
+    return Err(JjError::IoError(
+      "Commit is a working copy; move its files with -f instead".to_string(),
+    ));
+  }
+  let target_name = load_workspace_repo(target_workspace_path)?
+    .workspace
+    .workspace_name()
+    .to_owned();
+  let target_wc = loaded
+    .repo
+    .view()
+    .get_wc_commit_id(&target_name)
+    .map(|id| loaded.repo.store().get_commit(id))
+    .transpose()
+    .map_err(|e| JjError::IoError(format!("Failed to load target working copy: {}", e)))?
+    .ok_or_else(|| JjError::IoError("Target workspace has no working-copy commit".to_string()))?;
+  // A destination stacked on the commit keeps it where it is; only the source moves off it.
+  let new_parent_ids = if target_wc.parent_ids().contains(commit.id()) {
+    commit.parent_ids().to_vec()
+  } else {
+    target_wc.parent_ids().to_vec()
+  };
+
+  // Bookmarks that mark the commit or the destination tip, to put right after the move.
+  let view = loaded.repo.view();
+  let commit_bookmarks: Vec<String> = view
+    .local_bookmarks_for_commit(commit.id())
+    .map(|(name, _)| name.as_str().to_string())
+    .collect();
+  // The destination branch marks its tip, even a tip shared with trunk: it moves onto the commit.
+  let target_tip_bookmark = target_branch.filter(|branch| {
+    matches!(
+      (view.get_local_bookmark(RefName::new(branch)).as_normal(), target_wc.parent_ids()),
+      (Some(bookmarked), [tip]) if bookmarked == tip || bookmarked == commit.id()
+    )
+  });
+  let commit_parent_ids = commit.parent_ids().to_vec();
+
+  let rebase_options = RebaseOptions {
+    empty: EmptyBehavior::Keep,
+    rewrite_refs: RewriteRefsOptions {
+      delete_abandoned_bookmarks: false,
+    },
+    simplify_ancestor_merge: false,
+  };
+  let mut tx = loaded.repo.start_transaction();
+  let location = MoveCommitsLocation {
+    new_parent_ids,
+    new_child_ids: vec![target_wc.id().clone()],
+    target: MoveCommitsTarget::Commits(vec![commit.id().clone()]),
+  };
+  let stats = block_on(async {
+    rewrite::compute_move_commits(tx.repo_mut(), &location)
+      .await?
+      .apply(tx.repo_mut(), &rebase_options)
+      .await
+  })
+  .map_err(|e| JjError::IoError(format!("Failed to move commit: {}", e)))?;
+  let moved_id = match stats.rebased_commits.get(commit.id()) {
+    Some(rewrite::RebasedCommit::Rewritten(moved)) => moved.id().clone(),
+    _ => commit.id().clone(),
+  };
+  block_on(tx.repo_mut().rebase_descendants())
+    .map_err(|e| JjError::IoError(format!("Failed to rebase descendants: {}", e)))?;
+  let commit_parent = tx.repo_mut().new_parents(&commit_parent_ids)[0].clone();
+  for bookmark in &commit_bookmarks {
+    set_local_bookmark_target(tx.repo_mut(), bookmark, commit_parent.clone());
+  }
+  if let Some(bookmark) = target_tip_bookmark {
+    set_local_bookmark_target(tx.repo_mut(), bookmark, moved_id.clone());
+  }
+  git::export_refs(tx.repo_mut()).warn_on_err("export refs");
+  let new_repo = block_on(tx.commit("move commit to workspace"))
+    .map_err(|e| JjError::IoError(format!("Failed to commit move: {}", e)))?;
+  update_workspace_after_history_edit(
+    &mut loaded,
+    &new_repo,
+    old_wc_commit.as_ref(),
+    CheckoutMode::Immediate,
+  )
+}
+
 #[derive(Debug, Clone)]
 pub struct HunkMoveOutcome {
   pub applied: usize,
