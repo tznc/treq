@@ -1054,6 +1054,26 @@ impl Remote {
     Ok(restored.unwrap_or_else(|| ALREADY_APPLIED.into()))
   }
 
+  /// One `RestoreFiles` for every path; a host older than it is asked one
+  /// `RestoreFile` per path.
+  pub fn restore_files(&self, workspace_path: &str, paths: &[String]) -> Result<(), String> {
+    let workspace = self.location(workspace_path)?.workspace;
+    let batch = self.mutation::<Value>(TreqCommandRequest::RestoreFiles {
+      repo: self.repo_arg(),
+      workspace,
+      paths: paths.to_vec(),
+    });
+    match batch {
+      Err(err) if err.contains("unknown file action") => {
+        log::info!("RestoreFiles failed, restoring file by file: {err}");
+        paths
+          .iter()
+          .try_for_each(|path| self.restore_file(workspace_path, path).map(drop))
+      }
+      batch => batch.map(drop),
+    }
+  }
+
   /// `transportWorkingCopyMutation` for `RestoreAll`.
   pub fn restore_all(&self, workspace_path: &str) -> Result<(), String> {
     let workspace = self.location(workspace_path)?.workspace;
@@ -1188,6 +1208,8 @@ pub(crate) mod tests {
     pub answers: Mutex<HashMap<&'static str, Result<Value, String>>>,
     pub mutations: Mutex<HashMap<&'static str, Mutation>>,
     pub sent: Mutex<Vec<TreqCommandRequest>>,
+    /// Mutations the host fails, by kind, with its error.
+    pub failed_mutations: Mutex<HashMap<&'static str, String>>,
     pub reported: Mutex<Vec<&'static str>>,
     pub cutoffs: Mutex<Vec<(String, Cutoff)>>,
     pub reachability: Mutex<Vec<(String, bool)>>,
@@ -1258,6 +1280,9 @@ pub(crate) mod tests {
     fn mutate(&self, _: &SshEndpoint, request: TreqCommandRequest) -> Result<Mutation, String> {
       let kind = request.kind_name();
       self.sent.lock().unwrap().push(request);
+      if let Some(err) = self.failed_mutations.lock().unwrap().get(kind) {
+        return Err(err.clone());
+      }
       Ok(
         self
           .mutations
@@ -1365,6 +1390,54 @@ pub(crate) mod tests {
     );
     set_window("remote-test-window", None);
     assert!(for_window("remote-test-window").is_none());
+  }
+
+  #[test]
+  fn restore_files_asks_the_host_once() {
+    let (remote, transport) = remote();
+    let paths = vec!["a.rs".to_string(), "b.rs".to_string()];
+    remote.restore_files("/srv/app", &paths).unwrap();
+    assert_eq!(
+      transport.sent(),
+      [TreqCommandRequest::RestoreFiles {
+        repo: "/srv/app".into(),
+        workspace: None,
+        paths,
+      }]
+    );
+  }
+
+  /// A host older than `RestoreFiles` restores one file at a time.
+  #[test]
+  fn restore_files_falls_back_to_restore_file_on_an_older_host() {
+    let (remote, transport) = remote();
+    transport
+      .failed_mutations
+      .lock()
+      .unwrap()
+      .insert("RestoreFiles", "unknown file action 'restore-files'".into());
+    transport
+      .mutations
+      .lock()
+      .unwrap()
+      .insert("RestoreFile", Mutation::Applied(serde_json::json!("")));
+    let paths = vec!["a.rs".to_string(), "b.rs".to_string()];
+    remote.restore_files("/srv/app", &paths).unwrap();
+    let kinds: Vec<_> = transport.sent().iter().map(|r| r.kind_name()).collect();
+    assert_eq!(kinds, ["RestoreFiles", "RestoreFile", "RestoreFile"]);
+  }
+
+  #[test]
+  fn restore_files_reports_other_failures() {
+    let (remote, transport) = remote();
+    transport
+      .failed_mutations
+      .lock()
+      .unwrap()
+      .insert("RestoreFiles", "working copy is stale".into());
+    let paths = vec!["a.rs".to_string()];
+    assert!(remote.restore_files("/srv/app", &paths).is_err());
+    assert_eq!(transport.sent().len(), 1);
   }
 
   #[test]

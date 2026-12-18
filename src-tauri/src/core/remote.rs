@@ -349,6 +349,13 @@ pub enum TreqCommandRequest {
     workspace: Option<String>,
     path: String,
   },
+  /// `RestoreFile` for several files in one jj operation; a host older than
+  /// it fails, so callers fall back to `RestoreFile`.
+  RestoreFiles {
+    repo: String,
+    workspace: Option<String>,
+    paths: Vec<String>,
+  },
   PatchFile {
     repo: String,
     workspace: Option<String>,
@@ -784,6 +791,7 @@ impl TreqCommandRequest {
       | Self::RebaseWorkspace { .. }
       | Self::SwitchRepoBranch { .. }
       | Self::RestoreFile { .. }
+      | Self::RestoreFiles { .. }
       | Self::PatchFile { .. }
       | Self::SnapshotWorkingCopy { .. }
       | Self::RestoreAll { .. }
@@ -876,6 +884,7 @@ impl TreqCommandRequest {
       | Self::ArchiveWorkspace { .. }
       | Self::SwitchRepoBranch { .. }
       | Self::RestoreFile { .. }
+      | Self::RestoreFiles { .. }
       | Self::SnapshotWorkingCopy { .. }
       | Self::RestoreAll { .. }
       | Self::RestoreSnapshot { .. }
@@ -944,6 +953,7 @@ impl TreqCommandRequest {
       Self::RebaseWorkspace { .. } => "RebaseWorkspace",
       Self::SwitchRepoBranch { .. } => "SwitchRepoBranch",
       Self::RestoreFile { .. } => "RestoreFile",
+      Self::RestoreFiles { .. } => "RestoreFiles",
       Self::PatchFile { .. } => "PatchFile",
       Self::SnapshotWorkingCopy { .. } => "SnapshotWorkingCopy",
       Self::RestoreAll { .. } => "RestoreAll",
@@ -1023,6 +1033,7 @@ impl TreqCommandRequest {
     "RebaseWorkspace",
     "SwitchRepoBranch",
     "RestoreFile",
+    "RestoreFiles",
     "PatchFile",
     "SnapshotWorkingCopy",
     "RestoreAll",
@@ -1390,6 +1401,17 @@ impl TreqCommandRequest {
         fields.workspace = workspace.as_deref();
         fields.path = Some(path);
         ("file", "restore", repo)
+      }
+      Self::RestoreFiles {
+        repo,
+        workspace,
+        paths,
+      } => {
+        fields.workspace = workspace.as_deref();
+        // JSON, as paths may hold commas.
+        let paths = serde_json::to_string(paths).map_err(|e| e.to_string())?;
+        fields.extra.push(("paths", paths));
+        ("file", "restore-files", repo)
       }
       Self::PatchFile {
         repo,
@@ -3588,7 +3610,7 @@ mod tests {
     let value = serde_json::to_value(&sample).unwrap();
     assert_eq!(value["kind"], "GitFetch");
     assert!(TreqCommandRequest::KIND_NAMES.contains(&sample.kind_name()));
-    assert_eq!(TreqCommandRequest::KIND_NAMES.len(), 78);
+    assert_eq!(TreqCommandRequest::KIND_NAMES.len(), 79);
   }
 
   #[test]

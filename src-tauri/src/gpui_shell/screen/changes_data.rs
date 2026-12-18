@@ -261,9 +261,7 @@ impl ChangesHost for Backend {
 
   fn discard_files(&self, workspace_path: &str, paths: &[String]) -> Result<(), String> {
     match self.remote_containing(workspace_path) {
-      Some(remote) => paths
-        .iter()
-        .try_for_each(|path| remote.restore_file(workspace_path, path).map(drop)),
+      Some(remote) => remote.restore_files(workspace_path, paths),
       None => core::discard_files_changes(workspace_path, paths).map(drop),
     }
   }

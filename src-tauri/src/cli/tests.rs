@@ -1043,6 +1043,11 @@ fn every_typed_remote_request() -> Vec<crate::core::remote::TreqCommandRequest> 
       workspace: Some("1".into()),
       path: "a.rs".into(),
     },
+    R::RestoreFiles {
+      repo: repo(),
+      workspace: Some("1".into()),
+      paths: vec!["a.rs".into(), "b,c.rs".into()],
+    },
     R::SnapshotWorkingCopy {
       repo: repo(),
       workspace: Some("1".into()),
