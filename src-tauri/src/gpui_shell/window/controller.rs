@@ -358,8 +358,7 @@ impl WindowController {
           return;
         };
         while changes.next().await.is_some() {
-          // Wait for the checkout to settle: every read snapshots it, and each snapshot's
-          // operation is itself a change the watch sees. A long burst still reads every WATCH_MAX.
+          // Reads snapshot, and each snapshot is itself a change the watch sees: wait for quiet.
           let started = std::time::Instant::now();
           loop {
             let quiet = cx.background_executor().timer(WATCH_QUIET);
