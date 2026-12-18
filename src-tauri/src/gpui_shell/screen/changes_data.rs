@@ -83,7 +83,8 @@ pub trait ChangesHost: CommitsHost {
   ) -> Result<Vec<String>, String>;
   /// The workspace's `linguist-generated` rules (`.gitattributes`).
   fn generated_files(&self, repo_path: &str, workspace_id: Option<i64>) -> GeneratedFiles;
-  fn discard_file(&self, workspace_path: &str, path: &str) -> Result<(), String>;
+  /// Discards `paths` in one jj operation: all of them or none.
+  fn discard_files(&self, workspace_path: &str, paths: &[String]) -> Result<(), String>;
   /// `create_commit`: the whole working copy, pushed if the repository
   /// auto-pushes.
   fn commit(
@@ -258,10 +259,12 @@ impl ChangesHost for Backend {
       .unwrap_or_default()
   }
 
-  fn discard_file(&self, workspace_path: &str, path: &str) -> Result<(), String> {
+  fn discard_files(&self, workspace_path: &str, paths: &[String]) -> Result<(), String> {
     match self.remote_containing(workspace_path) {
-      Some(remote) => remote.restore_file(workspace_path, path).map(drop),
-      None => core::discard_file_changes(workspace_path, path).map(|_| ()),
+      Some(remote) => paths
+        .iter()
+        .try_for_each(|path| remote.restore_file(workspace_path, path).map(drop)),
+      None => core::discard_files_changes(workspace_path, paths).map(drop),
     }
   }
 

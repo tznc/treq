@@ -1095,8 +1095,8 @@ impl changes_data::ChangesHost for FakeHost {
     crate::core::generated::GeneratedFiles::parse(&self.gitattributes)
   }
 
-  fn discard_file(&self, _: &str, path: &str) -> Result<(), String> {
-    self.record(format!("discard {path}"));
+  fn discard_files(&self, _: &str, paths: &[String]) -> Result<(), String> {
+    self.record(format!("discard {paths:?}"));
     Ok(())
   }
 

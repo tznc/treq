@@ -170,6 +170,15 @@ pub fn discard_file_changes(workspace_path: &str, file_path: &str) -> Result<Str
     .map_err(|e| format!("Failed to discard file changes: {}", e))
 }
 
+/// Discard uncommitted changes for several files in one jj operation.
+pub fn discard_files_changes(
+  workspace_path: &str,
+  file_paths: &[String],
+) -> Result<String, String> {
+  jj::jj_restore_files(workspace_path, file_paths)
+    .map_err(|e| format!("Failed to discard file changes: {}", e))
+}
+
 /// Commits only `file_paths` of the working copy (`jj split`), then rebases
 /// the branch's stack onto it so jj is settled when this returns.
 pub fn split_working_copy(

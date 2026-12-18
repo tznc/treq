@@ -3172,3 +3172,40 @@ fn a_shortened_path_heading_shows_its_full_text_on_hover(cx: &mut TestAppContext
   let (mut h, _) = workspace_harness(cx, renamed_host(), changes_route());
   assert!(tooltips_on_hover(&mut h, "file-path-a.rs").is_empty());
 }
+
+/// Discarding a selection asks the host once for every path, a move's old
+/// path included, so the discard is all or nothing.
+#[gpui::test]
+fn changes_tab_discards_a_selection_in_one_call(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [],
+    "uncommitted_files": [
+      {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false},
+      {"path": "b.rs", "status": "R", "previous_path": "old.rs", "changed_line_count": 1, "diff_deferred": false}
+    ],
+    "hunks_by_file": [
+      {"path": "a.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-a", "+b"], "patch": ""}]},
+      {"path": "b.rs", "hunks": [{"id": "h", "header": "@@ -1 +1 @@", "lines": ["-c", "+d"], "patch": ""}]}
+    ],
+    "too_large_to_render": false
+  }))
+  .ok();
+  let (mut h, host) = workspace_harness(cx, host, changes_route());
+  h.click("file-row-a.rs");
+  let b = h.cx.debug_bounds("file-row-b.rs").expect("row").center();
+  h.cx.simulate_click(b, Modifiers::shift());
+  h.click("discard-b.rs");
+  h.cx.run_until_parked();
+  let discards: Vec<String> = host
+    .writes()
+    .into_iter()
+    .filter(|w| w.starts_with("discard"))
+    .collect();
+  assert_eq!(
+    discards,
+    [r#"discard ["a.rs", "b.rs", "old.rs"]"#.to_string()],
+    "{:?}",
+    host.writes()
+  );
+}
