@@ -117,7 +117,7 @@ treq mv <source> <destination> -c <commit> [-c <commit> ...]
 - `source`: source workspace branch name.
 - `destination`: destination workspace branch name.
 - `-f`: file path to move.
-- `-c`: commit ID to move.
+- `-c`: commit to move, as a change ID or commit hash (a prefix such as the 8 characters `jj log` prints works).
 
 ### `treq agent start`
 

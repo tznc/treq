@@ -4631,6 +4631,36 @@ fn resolve_move_endpoint(
   })
 }
 
+/// Resolves a `-c` selector to a commit ID from `history`. Accepts a change ID
+/// or commit hash, either as printed by jj (a prefix) or longer than treq stores.
+fn resolve_commit_selector(history: &[jj::JjLogCommit], selector: &str) -> Result<String, String> {
+  let selector = selector.trim().to_ascii_lowercase();
+  let matches_id = |id: &str| {
+    !id.is_empty()
+      && !selector.is_empty()
+      && (id.starts_with(&selector) || selector.starts_with(id))
+  };
+  let mut matches: Vec<&str> = history
+    .iter()
+    .filter(|commit| matches_id(&commit.change_id) || matches_id(&commit.commit_id))
+    .map(|commit| commit.commit_id.as_str())
+    .collect();
+  matches.sort_unstable();
+  matches.dedup();
+  match matches.as_slice() {
+    [only] => Ok(only.to_string()),
+    [] => Err(format!(
+      "Commit '{}' not found in source workspace history (pass a change ID or commit hash from `treq log`)",
+      selector
+    )),
+    _ => Err(format!(
+      "Commit '{}' is ambiguous in source workspace history: matches {}",
+      selector,
+      matches.join(", ")
+    )),
+  }
+}
+
 pub fn move_workspace_changes(
   repo_path: &str,
   source_branch: &str,
@@ -4664,29 +4694,22 @@ pub fn move_workspace_changes(
   if !request.commits.is_empty() {
     let source_log =
       crate::core::commits::list_commits(repo_path, source.workspace_id, false, None, None)?;
-    let history_ids: HashSet<String> = source_log
+    let resolved_commits = request
       .commits
       .iter()
-      .flat_map(|commit| [commit.change_id.clone(), commit.commit_id.clone()])
-      .filter(|id| !id.is_empty())
-      .collect();
+      .map(|id| resolve_commit_selector(&source_log.commits, id))
+      .collect::<Result<Vec<String>, String>>()?;
     let source_workspace = match source.workspace_id {
       Some(id) => local_db::get_workspace_by_id(repo_path, id)?,
       None => None,
     };
-    for commit_id in &request.commits {
-      if !history_ids.contains(commit_id) {
-        return Err(format!(
-          "Commit '{}' not found in source workspace history",
-          commit_id
-        ));
-      }
+    for commit_id in &resolved_commits {
       if let Some(workspace) = &source_workspace {
         crate::core::commits::ensure_rewritable(repo_path, workspace, commit_id)?;
       }
     }
 
-    for commit_id in &request.commits {
+    for commit_id in &resolved_commits {
       let commit_paths = jj::jj_diff_summary(&source_full_path_str, commit_id)
         .map_err(|e| format!("Failed to diff commit '{}': {}", commit_id, e))?;
       jj::move_paths_between_workspace_paths(
