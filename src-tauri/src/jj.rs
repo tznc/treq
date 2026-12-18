@@ -2742,13 +2742,9 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
     &repo,
   ))
   .map_err(|e| JjError::InitFailed(format!("Failed to check staleness: {}", e)))?;
-  // `Updated`: `repo` is stale, not the working copy (see `reconcile_loaded_workspace`).
-  let finish_op_id = match freshness {
-    WorkingCopyFreshness::Updated(_) => locked_ws.locked_wc().old_operation_id().clone(),
-    _ => repo.op_id().clone(),
-  };
-  block_on(locked_ws.finish(finish_op_id))
-    .map_err(|e| JjError::InitFailed(format!("Failed to finish wc: {}", e)))?;
+  // A check only: dropping the lock unfinished leaves the working copy as it was. Finishing a
+  // stale one at the head operation would mark it current while its files stay old.
+  drop(locked_ws);
   Ok(matches!(
     freshness,
     WorkingCopyFreshness::WorkingCopyStale | WorkingCopyFreshness::SiblingOperation
@@ -3273,6 +3269,11 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
+  // A rewrite outside this workspace (a raw `jj rebase`) leaves its files behind
+  // its working-copy commit; checking the rebase out over them reads as a concurrent checkout.
+  if is_workspace_stale(workspace_path)? {
+    update_stale_workspace(workspace_path)?;
+  }
 
   let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(workspace_path)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
