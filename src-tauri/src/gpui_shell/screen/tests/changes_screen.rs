@@ -2067,6 +2067,8 @@ fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   save_quote(&mut h);
   let at = a11y_screen(&mut h)
     .get_by_role(by::role(gpui::Role::Button).name("Expand quote"))
@@ -2832,6 +2834,8 @@ fn the_file_list_width_is_saved_and_restored(cx: &mut TestAppContext) {
 fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::PopupRequest;
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h
     .cx
@@ -3123,6 +3127,8 @@ fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
 /// The tooltips that showed after resting on the element `id`.
 fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
   use crate::gpui_shell::popup::PopupRequest;
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h.cx.debug_bounds(id).expect(id).center();
   h.cx.simulate_mouse_move(at, None, Modifiers::none());
