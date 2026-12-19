@@ -153,7 +153,10 @@ fn ignores_for_dir(
       .or_insert_with(|| {
         ignores
           .chain_with_file(dir, workspace_root.join(dir).join(".gitignore"))
-          .unwrap_or_else(|_| ignores.clone())
+          .unwrap_or_else(|error| {
+            tracing::warn!(%error, dir, "skipping a .gitignore that did not parse");
+            ignores.clone()
+          })
       })
       .clone();
   }
