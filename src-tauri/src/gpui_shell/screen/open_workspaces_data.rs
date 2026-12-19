@@ -10,7 +10,7 @@ use super::{
   github_data::GithubHost, linear_data::LinearHost, workspace_dialog_data::WorkspaceDialogHost,
 };
 use crate::{
-  core::{self, new_workspaces::apply_branch_name_pattern, BranchWorkspaceRequest},
+  core::{self, new_workspaces::apply_branch_name_pattern, BranchWorkspaceRequest, ForkHead},
   github::GhPullRequest,
   gpui_shell::{native::Backend, remote_repo::Remote},
   linear::LinearIssue,
@@ -107,6 +107,8 @@ pub struct Target {
   pub existing: bool,
   /// The branch does not exist yet, so the workspace makes it.
   pub create: bool,
+  /// The fork a fork's pull request branch is fetched from.
+  pub fork: Option<ForkHead>,
 }
 
 impl Target {
@@ -118,6 +120,7 @@ impl Target {
       title: self.title.clone(),
       description: None,
       pr_number: self.pr,
+      fork: self.fork.clone(),
     }
   }
 
@@ -132,6 +135,9 @@ impl Target {
       issue: None,
       existing,
       create: false,
+      fork: pr
+        .head_fork()
+        .map(|(owner, name)| ForkHead::new(owner, name)),
     }
   }
 
@@ -146,6 +152,7 @@ impl Target {
       issue: Some(issue.clone()),
       existing,
       create: false,
+      fork: None,
     }
   }
 }
@@ -300,6 +307,9 @@ fn open_remote_workspace(
   request: &BranchWorkspaceRequest,
 ) -> Result<(i64, bool), String> {
   let head = request.head_branch.trim();
+  if request.fork.is_some() {
+    return Err("Fork pull requests open only in local repositories".into());
+  }
   if let Some(existing) = remote
     .workspaces()?
     .into_iter()
@@ -389,13 +399,23 @@ pub fn check(
           pr.state.to_lowercase()
         ));
       }
+      let existing = is_open(host, &path, &pr.head_ref_name);
+      if let Some((owner, _)) = pr.head_fork() {
+        // The fork's branch is fetched when the workspace opens.
+        if !existing && branch_exists(host, &path, &pr.head_ref_name)? {
+          return Err(format!(
+            "Pull request #{number}'s branch '{}' is in the {owner} fork, and {repo} has a branch of that name",
+            pr.head_ref_name
+          ));
+        }
+        return Ok(Target::from_pr(&path, &pr, existing));
+      }
       if !branch_exists(host, &path, &pr.head_ref_name)? {
         return Err(format!(
           "Pull request #{number}'s branch '{}' is not on the remote",
           pr.head_ref_name
         ));
       }
-      let existing = is_open(host, &path, &pr.head_ref_name);
       Ok(Target::from_pr(&path, &pr, existing))
     }
   }
@@ -429,6 +449,7 @@ fn branch_target(
     issue: None,
     existing: is_open(host, repo_path, branch),
     create: false,
+    fork: None,
   })
 }
 
@@ -709,6 +730,7 @@ mod tests {
       issue: None,
       existing: false,
       create: true,
+      fork: None,
     };
     let child = Ok(target("/r", "feat/b"));
     let stacked = stack_on_line(&child, &Ok(target("/r", "feat/a"))).unwrap();
@@ -734,6 +756,7 @@ mod tests {
       issue: None,
       existing: false,
       create: true,
+      fork: None,
     }
   }
 
