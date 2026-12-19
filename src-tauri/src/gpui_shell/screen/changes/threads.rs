@@ -1264,21 +1264,7 @@ fn quotes(c: &LineComment, thread: &GhReviewThread) -> bool {
 }
 
 fn resolved_badge(p: &Palette) -> impl IntoElement {
-  let grey = p.muted_foreground;
-  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
-  ui::text(div(), TextSize::Xs)
-    .flex_none()
-    .flex()
-    .items_center()
-    .gap_1()
-    .px_1p5()
-    .py_0p5()
-    .rounded(radius::SM)
-    .bg(p.muted)
-    .text_color(grey)
-    .font_weight(FontWeight::MEDIUM)
-    .child(ui::icon(theme::ICON_CIRCLE_CHECK, 12., grey))
-    .child("Resolved")
+  ui::Badge::new("Resolved", p).icon(theme::ICON_CIRCLE_CHECK)
 }
 
 fn sky(p: &Palette, alpha: f32) -> Hsla {
