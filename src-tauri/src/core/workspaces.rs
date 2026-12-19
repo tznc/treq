@@ -3131,6 +3131,23 @@ mod tests {
   }
 
   #[test]
+  fn merge_landing_keeps_landed_workspaces_that_still_carry_a_stack() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+    let c = test_workspace(3, "feat/c", Some("feat/b"));
+    let sibling = test_workspace(4, "feat/sibling", Some("feat/a"));
+    let lone = test_workspace(5, "feat/lone", Some("main"));
+    let all = [a, b, c, sibling, lone];
+
+    let rollup = plan_merge_landing(&all, 3, "main", true).expect("plan");
+    assert_eq!(rollup.kept_landed_branches(), ["feat/a".to_string()]);
+    let base = plan_merge_landing(&all, 1, "main", false).expect("plan");
+    assert_eq!(base.kept_landed_branches(), ["feat/a".to_string()]);
+    let alone = plan_merge_landing(&all, 5, "main", false).expect("plan");
+    assert!(alone.kept_landed_branches().is_empty());
+  }
+
+  #[test]
   fn plan_merge_landing_errors_for_unknown_workspace() {
     let a = test_workspace(1, "feat/a", Some("main"));
     plan_merge_landing(&[a], 99, "main", false).unwrap_err();
@@ -3657,6 +3674,35 @@ pub struct MergeLandingPlan {
   pub can_rollup: bool,
 }
 
+/// The merged branch each workspace still nests under in the sidebar, by id.
+pub fn workspace_stack_parents(repo_path: &str) -> Result<HashMap<i64, String>, String> {
+  local_db::get_workspace_stack_parents(repo_path)
+}
+
+/// Archived workspaces an open workspace still nests under in the sidebar.
+pub fn archived_stack_parents(repo_path: &str) -> Result<Vec<local_db::Workspace>, String> {
+  local_db::get_archived_stack_parents(repo_path)
+}
+
+impl MergeLandingPlan {
+  /// Landed branches a remaining workspace still stacks on, root-first. They
+  /// stay in place after the merge, so the stack keeps its shape until the
+  /// user archives them.
+  pub fn kept_landed_branches(&self) -> Vec<String> {
+    let deepest = self
+      .retargeted
+      .iter()
+      .filter_map(|r| {
+        self
+          .landed_branches
+          .iter()
+          .position(|b| *b == r.from_branch)
+      })
+      .max();
+    deepest.map_or_else(Vec::new, |i| self.landed_branches[..=i].to_vec())
+  }
+}
+
 /// Plan a merge of `workspace_id`. With `rollup`, the workspace and every
 /// workspace it is stacked on land together in the stack's root branch.
 pub fn plan_merge_landing(
@@ -3750,7 +3796,8 @@ pub fn get_merge_landing_plan(
   load_merge_landing_plan(repo_path, workspace_id, rollup)
 }
 
-/// Retarget children of landed workspaces, then remove the landed workspaces.
+/// Retarget children of landed workspaces, then remove the landed workspaces
+/// no remaining workspace stacks on.
 /// Children go first: their rebase lifts only their own commits off a parent
 /// that must still be in the database.
 fn finish_merge_landing(
@@ -3767,8 +3814,15 @@ fn finish_merge_landing(
         )
       },
     )?;
+    local_db::set_workspace_stack_parent(repo_path, retarget.workspace_id, &retarget.from_branch)?;
   }
-  for branch in plan.landed_branches.iter().rev() {
+  let kept = plan.kept_landed_branches();
+  for branch in plan
+    .landed_branches
+    .iter()
+    .rev()
+    .filter(|b| !kept.contains(b))
+  {
     let Some(landed) = local_db::get_workspace_by_branch(repo_path, branch)
       .map_err(|e| format!("Failed to get workspace by branch: {}", e))?
     else {
