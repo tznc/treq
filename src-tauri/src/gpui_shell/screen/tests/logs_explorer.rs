@@ -33,6 +33,31 @@ fn logs_tab_filters_by_level(cx: &mut TestAppContext) {
   );
 }
 
+/// A new level keeps the lines shown until the new ones arrive, rather
+/// than flashing the loading state.
+#[gpui::test]
+fn a_level_filter_keeps_the_system_logs_shown_while_reading(cx: &mut TestAppContext) {
+  use crate::gpui_shell::screen::logs::LogsView;
+  let view = cx.new(|cx| {
+    LogsView::new(
+      "/repo".into(),
+      Some("system"),
+      Arc::new(logs_host()),
+      Rc::new(|_, _| {}),
+      Rc::new(|_, _| {}),
+      false,
+      cx,
+    )
+  });
+  cx.run_until_parked();
+  view.update(cx, |view, cx| {
+    view.filter_levels(vec!["warn".into()], cx);
+    assert!(!view.is_loading(), "the lines read before stay shown");
+  });
+  cx.run_until_parked();
+  view.read_with(cx, |view, _| assert!(!view.is_loading()));
+}
+
 #[gpui::test]
 fn escape_closes_the_level_menu(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, logs_host(), logs_route(None));
