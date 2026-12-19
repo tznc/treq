@@ -1254,3 +1254,66 @@ fn home_diff_lists_no_commits_on_the_default_branch() {
     .collect();
   assert_eq!(uncommitted, ["dirty.txt"]);
 }
+
+fn changed_paths(repo: &TestRepo, workspace_id: i64) -> Vec<String> {
+  let mut paths: Vec<String> =
+    treq_lib::core::list_changed_files(&repo.repo_path, Some(workspace_id))
+      .expect("list changed files")
+      .into_iter()
+      .map(|change| change.path)
+      .collect();
+  paths.sort();
+  paths
+}
+
+fn new_workspace(repo: &TestRepo, branch: &str) -> (treq_lib::local_db::Workspace, String) {
+  let workspace =
+    treq_lib::core::create_workspace(&repo.repo_path, branch, None, None, None, None, None)
+      .expect("create workspace");
+  let path = repo.workspaces_dir().join(&workspace.workspace_path);
+  (workspace, path.to_str().unwrap().to_string())
+}
+
+#[test]
+fn drops_new_files_from_changes_when_gitignore_starts_ignoring_them() {
+  let repo = TestRepo::new().expect("test repo");
+  let (workspace, ws) = new_workspace(&repo, "feat/ignore-later");
+  TestRepo::write_workspace_file(&ws, "cache/a.bin", "a").unwrap();
+  TestRepo::write_workspace_file(&ws, "keep.txt", "k").unwrap();
+  assert_eq!(
+    changed_paths(&repo, workspace.id),
+    vec!["cache/a.bin", "keep.txt"]
+  );
+
+  TestRepo::write_workspace_file(&ws, ".gitignore", "cache/\n").unwrap();
+
+  assert_eq!(
+    changed_paths(&repo, workspace.id),
+    vec![".gitignore", "keep.txt"]
+  );
+  // Stays untracked on the next snapshot.
+  assert_eq!(
+    changed_paths(&repo, workspace.id),
+    vec![".gitignore", "keep.txt"]
+  );
+  assert!(
+    std::path::Path::new(&ws).join("cache/a.bin").exists(),
+    "the file stays on disk"
+  );
+}
+
+#[test]
+fn keeps_committed_files_tracked_when_gitignore_starts_ignoring_them() {
+  let repo = TestRepo::new().expect("test repo");
+  let (workspace, ws) = new_workspace(&repo, "feat/ignore-committed");
+  TestRepo::write_workspace_file(&ws, "cache/a.bin", "a").unwrap();
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "add cache").unwrap();
+
+  TestRepo::write_workspace_file(&ws, ".gitignore", "cache/\n").unwrap();
+  TestRepo::write_workspace_file(&ws, "cache/a.bin", "b").unwrap();
+
+  assert_eq!(
+    changed_paths(&repo, workspace.id),
+    vec![".gitignore", "cache/a.bin"]
+  );
+}
