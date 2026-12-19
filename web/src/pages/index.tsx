@@ -7,6 +7,7 @@ import Heading from '@theme/Heading';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {DownloadButton} from '@site/src/components/DownloadLinks';
+import {DISCORD_INVITE_URL} from '@site/src/discord';
 import {SOFTWARE_APP_SCHEMA} from '@site/src/lib/appSchema';
 import {CloseRail, HeroLines, RebaseDiagram} from '@site/src/components/landing/BranchLines';
 
@@ -582,6 +583,9 @@ function ClosingCTA(): ReactNode {
           <div className={styles.after}>
             <Link className={styles.textLink ?? ''} to="/pricing">
               See pricing
+            </Link>
+            <Link className={styles.textLink ?? ''} href={DISCORD_INVITE_URL}>
+              Join the Discord
             </Link>
           </div>
         </div>
