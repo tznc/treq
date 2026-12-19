@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import pkg from '../../package.json';
+import { DISCORD_INVITE_URL } from '../src/discord';
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Docs sidebar' });
@@ -453,6 +454,13 @@ test.describe('Footer navigation', () => {
       .toHaveAttribute('href', 'https://github.com/tznc/treq');
   });
 
+  test('Discord link opens the Treq community invite', async ({ page }) => {
+    await page.goto('/');
+    expect(DISCORD_INVITE_URL).toMatch(/^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/);
+    await expect(footer(page).getByRole('link', { name: 'Discord' }))
+      .toHaveAttribute('href', DISCORD_INVITE_URL);
+  });
+
   test('Pricing link navigates to pricing page', async ({ page }) => {
     await page.goto('/');
     await footer(page).getByRole('link', { name: 'Pricing' }).click();
@@ -464,6 +472,13 @@ test.describe('Footer navigation', () => {
     await footer(page).getByRole('link', { name: 'Roadmap' }).click();
     await expect(page.getByRole('heading', { name: 'Roadmap', level: 1 })).toBeVisible();
   });
+});
+
+test('closing download section links to the Discord community', async ({ page }) => {
+  await page.goto('/');
+  const closing = page.getByRole('region', { name: 'Download Treq.' });
+  await expect(closing.getByRole('link', { name: 'Join the Discord' }))
+    .toHaveAttribute('href', DISCORD_INVITE_URL);
 });
 
 test('homepage title leads with the brand', async ({ page }) => {
