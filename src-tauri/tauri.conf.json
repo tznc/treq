@@ -58,9 +58,9 @@
               "description": "Use the branch name as given; by default a new branch gets a random suffix"
             },
             {
-              "name": "below",
+              "name": "before",
               "takesValue": true,
-              "description": "Insert the new workspace below this workspace: it takes the workspace's target, and the workspace is rebased onto it"
+              "description": "Insert the new workspace before this workspace in its stack: it takes the workspace's target, and the workspace is rebased onto it"
             },
             {
               "name": "repo",

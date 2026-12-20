@@ -70,7 +70,7 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let Some(branch_name) = get_arg_value(matches, "branch_name") else {
     super::log_cli_error("Error: branch name is required");
     eprintln!(
-                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch | --below workspace] [-p sparse_path]... [-k symlink_path]... [--exact-branch]"
+                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch | --before workspace] [-p sparse_path]... [-k symlink_path]... [--exact-branch]"
             );
     return false;
   };
@@ -78,9 +78,9 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let description = get_arg_value(matches, "description");
   let title = get_arg_value(matches, "title");
   let source_branch = get_arg_value(matches, "source-branch");
-  let below = get_arg_value(matches, "below");
-  if source_branch.is_some() && below.is_some() {
-    super::log_cli_error("Error: pass either -s or --below, not both");
+  let before = get_arg_value(matches, "before");
+  if source_branch.is_some() && before.is_some() {
+    super::log_cli_error("Error: pass either -s or --before, not both");
     return false;
   }
   let sparse_patterns = get_arg_values(matches, "sparse");
@@ -121,11 +121,11 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   };
 
   let included_copy_files = core::parse_included_copy_files(included_copy_files.as_deref());
-  let created = match below.as_deref() {
-    Some(below) => core::insert_workspace_below(
+  let created = match before.as_deref() {
+    Some(before) => core::insert_workspace_before(
       &repo_path,
       &branch_name,
-      below,
+      before,
       metadata,
       included_copy_files,
     ),
