@@ -1,7 +1,6 @@
 //! A shell window's toasts, drawn in that window above its screen and
 //! dialogs, in its bottom-left corner. `toasts` keeps each window's list.
 
-use gpui_kit::base::TestSupportExt as _;
 use std::rc::Rc;
 use treq_ui::SelectorExt as _;
 
@@ -119,7 +118,6 @@ fn item(toast: &Toast, palette: Palette, on_click: ToastClick) -> AnyElement {
               .selector(format!("toast-progress-{}", toast.id))
               .role(gpui::Role::ProgressIndicator)
               .aria_label(SharedString::from(toast.title.clone()))
-              .test_support()
               .mt_1()
               .h(zpx(4.))
               .rounded_full()
