@@ -1080,6 +1080,11 @@ pub fn create_workspace_with_symlinked_dirs(
       }
     }
 
+    // mise trusts configs by path, so the workspace's copy needs trust of its own.
+    if let Some(mise) = crate::binary_paths::detect_binary_cached("mise") {
+      crate::core::mise::trust_workspace_configs(&mise, Path::new(repo_path), &ws_full);
+    }
+
     if let Err(error) =
       crate::core::submodules::populate_synced_submodules(repo_path, Some(workspace.id))
     {
