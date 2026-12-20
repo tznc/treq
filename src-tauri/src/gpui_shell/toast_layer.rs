@@ -118,7 +118,6 @@ fn item(toast: &Toast, palette: Palette, on_click: ToastClick) -> AnyElement {
               .selector(format!("toast-progress-{}", toast.id))
               .role(gpui::Role::ProgressIndicator)
               .aria_label(SharedString::from(toast.title.clone()))
-              .test_support()
               .mt_1()
               .h(zpx(4.))
               .rounded_full()
