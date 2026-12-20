@@ -597,6 +597,9 @@ impl settings_data::SettingsHost for FakeHost {
     if let Some(title) = json["title"].as_str() {
       line += &format!(" {title}");
     }
+    if let (Some(done), Some(total)) = (json["done"].as_u64(), json["total"].as_u64()) {
+      line += &format!(" {done}/{total}");
+    }
     self.record(line);
   }
 }

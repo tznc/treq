@@ -38,7 +38,7 @@ treq st
 treq st <workspace_name>
 treq diff [--stat]
 treq diff <workspace_name>
-treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
+treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch> | --before <workspace>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
 treq set [<workspace_name>] [-d <description>] [-l <title>] [-t <target_branch>]
 treq mv <source> <destination> -f <file> [-f <file> ...]
 treq mv <source> <destination> -c <commit> [-c <commit> ...]
@@ -57,11 +57,14 @@ Do not edit sibling workspace directories by hand.
 Workspaces you create must be nested under the branch they are based on. From
 the home repository, `treq add <branch_name>` targets the repository's default
 branch. When stacking more work on an existing workspace, pass its branch to
-`treq add` with `-s`. A new branch gets a random suffix (`feat/x-a1b2c3`), so use
+`treq add` with `-s`. To put new work underneath an existing workspace, use
+`treq add <branch_name> --before <workspace>`. A new branch gets a random suffix (`feat/x-a1b2c3`), so use
 the name `treq add` prints, or pass `--exact-branch` to keep the name as given.
 After creation, run `treq st` from the home repository and
-confirm the new workspace appears below its target. If it does not, correct the
-metadata with `treq set <workspace_name> -t <target_branch>` before continuing.
+confirm the new workspace appears below its target. If it does not, run
+`treq set <workspace_name> -t <target_branch>` before continuing. It rebases the
+workspace's own commits onto the target and records the new target; use it,
+not a raw `jj rebase`, to move a workspace in a stack.
 
 ## Git and jj
 
