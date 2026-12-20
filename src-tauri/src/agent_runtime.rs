@@ -8,20 +8,6 @@ use crate::agent_dispatch;
 use crate::local_db;
 use crate::AppState;
 
-pub(crate) fn extract_repo_from_agent_deep_link(url: &str) -> Option<String> {
-  let prefix = "treq://agent/start?";
-  let query = url.strip_prefix(prefix)?;
-  for pair in query.split('&') {
-    let (key, value) = pair.split_once('=')?;
-    if key != "repo" {
-      continue;
-    }
-    let decoded = urlencoding::decode(value).ok()?;
-    return Some(decoded.into_owned());
-  }
-  None
-}
-
 pub(crate) fn find_target_window_label_for_repo(app: &AppHandle, repo: &str) -> Option<String> {
   let state = app.state::<AppState>();
   let normalized_target = agent_dispatch::normalize_repo_path(repo);
@@ -85,43 +71,6 @@ fn shell_deep_link(app: &AppHandle, label: Option<&str>, url: &str) -> bool {
     let _ = (app, label, url);
     false
   }
-}
-
-/// An agent link no window can take: the shell opens a window for its
-/// repository. Returns whether it did.
-pub(crate) fn open_window_for_agent_link(app: &AppHandle, url: &str) -> bool {
-  shell_deep_link(app, None, url)
-}
-
-pub(crate) fn route_agent_deep_link(app: &AppHandle, url: String) -> bool {
-  if let Some(repo) = extract_repo_from_agent_deep_link(&url) {
-    if let Some(label) = find_target_window_label_for_repo(app, &repo) {
-      return shell_deep_link(app, Some(&label), &url);
-    }
-  }
-  false
-}
-
-pub(crate) fn parse_agent_request_from_url(
-  url: &str,
-) -> Option<agent_dispatch::AgentDispatchRequest> {
-  let prefix = "treq://agent/start?";
-  let query = url.strip_prefix(prefix)?;
-  let mut values = std::collections::HashMap::new();
-  for pair in query.split('&') {
-    let (key, value) = pair.split_once('=')?;
-    let decoded = urlencoding::decode(value).ok()?.into_owned();
-    values.insert(key.to_string(), decoded);
-  }
-  Some(agent_dispatch::AgentDispatchRequest {
-    request_id: values.get("request_id")?.clone(),
-    repo: values.get("repo")?.clone(),
-    branch: values.get("branch")?.clone(),
-    prompt: values.get("prompt")?.clone(),
-    mode: values.get("mode")?.clone(),
-    agent: values.get("agent")?.clone(),
-    profile: values.get("profile").cloned(),
-  })
 }
 
 pub(crate) fn build_agent_deep_link_url(request: &agent_dispatch::AgentDispatchRequest) -> String {

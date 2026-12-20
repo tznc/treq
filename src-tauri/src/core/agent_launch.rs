@@ -35,7 +35,7 @@ pub fn agent_kind(value: Option<&str>) -> Option<String> {
     .map(|(id, _)| (*id).to_string())
 }
 
-fn agent_label(agent: Option<&str>) -> &'static str {
+pub fn agent_label(agent: Option<&str>) -> &'static str {
   AGENTS
     .iter()
     .find(|(id, _)| Some(*id) == agent)
@@ -626,6 +626,19 @@ pub fn parse_agent_deep_link_url(url: &str) -> Option<AgentDeepLinkRequest> {
     request_id: get("request_id")?,
     profile: get("profile"),
   })
+}
+
+/// A `treq://agent/start` link opened from outside Treq (a web page, a
+/// document), as the app offers it: in plan mode whatever the link asks,
+/// and never Copilot, which always runs with every tool allowed. `None`
+/// for a link the app ignores.
+pub fn parse_external_agent_link(url: &str) -> Option<AgentDeepLinkRequest> {
+  let mut request = parse_agent_deep_link_url(url)?;
+  if request.agent == "copilot" {
+    return None;
+  }
+  request.mode = "plan".into();
+  Some(request)
 }
 
 /// What to do with a deep link request.
@@ -1474,6 +1487,25 @@ mod tests {
       "treq://agent/start?repo=r&branch=b&prompt=p&mode=plan&agent=claude&request_id=1&profile=work",
     );
     assert_eq!(with_profile.unwrap().profile.as_deref(), Some("work"));
+  }
+
+  #[test]
+  fn a_link_from_outside_starts_in_plan_mode_and_never_as_copilot() {
+    let link = |agent: &str| {
+      format!(
+        "treq://agent/start?repo=r&branch=b&prompt=p&mode=acceptEdits&agent={agent}&request_id=1"
+      )
+    };
+    for agent in ["claude", "codex", "cursor", "devin", "gemini"] {
+      let request = parse_external_agent_link(&link(agent)).expect(agent);
+      assert_eq!(
+        (request.agent.as_str(), request.mode.as_str()),
+        (agent, "plan")
+      );
+    }
+    // Copilot has no mode that asks before it runs a tool.
+    assert_eq!(parse_external_agent_link(&link("copilot")), None);
+    assert_eq!(parse_external_agent_link("treq://agent/start?repo=r"), None);
   }
 
   #[test]
