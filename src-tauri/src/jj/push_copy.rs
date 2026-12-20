@@ -20,6 +20,9 @@ pub fn jj_push_copy_on_remote_base(
   branch_name: &str,
   target_branch: &str,
 ) -> Result<PushCopy, JjError> {
+  if !Path::new(workspace_path).exists() {
+    return Ok(PushCopy::NotNeeded);
+  }
   validate_branch_name(branch_name, "workspace")?;
   let repo_lock = repo_op_lock(workspace_path);
   let _guard = repo_lock
@@ -85,6 +88,16 @@ pub fn jj_push_copy_on_remote_base(
     return Err(no_base());
   };
 
+  // Commits origin already has are copied from origin's own version: a rebase
+  // that resolved one of them against the new target loses what it held.
+  let on_origin: HashMap<_, Commit> = eval_commits(
+    repo,
+    &trunk.range(&revset::RevsetExpression::commits(vec![remote_tip.clone()])),
+  )?
+  .into_iter()
+  .map(|commit| (commit.change_id().clone(), commit))
+  .collect();
+
   let mut tx = loaded.repo.start_transaction();
   let mut copies: HashMap<jj_lib::backend::CommitId, Commit> = HashMap::new();
   // Revsets list children first; parents are copied first.
@@ -97,23 +110,26 @@ pub fn jj_push_copy_on_remote_base(
         new_parents.push(new_parent.clone());
       }
     }
-    let tree = if new_parents
-      .iter()
-      .map(Commit::id)
-      .eq(old_parents.iter().map(Commit::id))
-    {
-      commit.tree()
-    } else {
-      let new_base = block_on(jj_lib::rewrite::merge_commit_trees(tx.repo(), &new_parents))
-        .map_err(copy_error)?;
-      let old_base = block_on(jj_lib::rewrite::merge_commit_trees(tx.repo(), &old_parents))
-        .map_err(copy_error)?;
-      block_on(MergedTree::merge(Merge::from_vec(vec![
-        (new_base, "origin base".to_string()),
-        (old_base, "rebased parents".to_string()),
-        (commit.tree(), "pushed revision".to_string()),
-      ])))
-      .map_err(copy_error)?
+    let (tree, reuse) = match on_origin.get(commit.change_id()) {
+      Some(pushed) => {
+        let pushed_parents = block_on(pushed.parents()).map_err(copy_error)?;
+        let on_copy = rebase_tree(tx.repo(), &new_parents, &pushed_parents, pushed.tree())?;
+        let as_rebased = rebase_tree(tx.repo(), &old_parents, &pushed_parents, pushed.tree())?;
+        if as_rebased.tree_ids() == commit.tree_ids() {
+          let same_parents = new_parents
+            .iter()
+            .map(Commit::id)
+            .eq(pushed_parents.iter().map(Commit::id));
+          (on_copy, same_parents.then(|| pushed.clone()))
+        } else {
+          // Edited since the rebase: replay the edit onto origin's version.
+          (merge_trees(on_copy, as_rebased, commit.tree())?, None)
+        }
+      }
+      None => (
+        rebase_tree(tx.repo(), &new_parents, &old_parents, commit.tree())?,
+        None,
+      ),
     };
     if tree.has_conflict() {
       let subject = commit.description().lines().next().unwrap_or_default();
@@ -121,6 +137,10 @@ pub fn jj_push_copy_on_remote_base(
         "Cannot push: commit {} \"{subject}\" still conflicts on the base origin/{branch_name} sits on. Resolve the conflicts first.",
         HexPrefix::from_id(commit.change_id()).reverse_hex().chars().take(12).collect::<String>()
       )));
+    }
+    if let Some(pushed) = reuse {
+      copies.insert(commit.id().clone(), pushed);
+      continue;
     }
     let parent_ids = new_parents.iter().map(|p| p.id().clone()).collect();
     let copy = block_on(
@@ -135,7 +155,7 @@ pub fn jj_push_copy_on_remote_base(
   }
   let copy_tip = copies.get(&tip).ok_or_else(no_base)?;
   let remote_commit = repo.store().get_commit(&remote_tip).map_err(copy_error)?;
-  if remote_commit.tree_ids() == copy_tip.tree_ids() {
+  if copy_tip.id() == &remote_tip || remote_commit.tree_ids() == copy_tip.tree_ids() {
     return Ok(PushCopy::UpToDate);
   }
 
@@ -163,6 +183,35 @@ pub fn jj_push_copy_on_remote_base(
   block_on(tx.commit("push copy on origin base"))
     .map_err(|e| JjError::IoError(format!("Failed to commit push metadata: {e}")))?;
   Ok(PushCopy::Pushed)
+}
+
+/// `tree` moved from parents `from` onto parents `onto`, as a rebase does.
+fn rebase_tree(
+  repo: &dyn jj_lib::repo::Repo,
+  onto: &[Commit],
+  from: &[Commit],
+  tree: MergedTree,
+) -> Result<MergedTree, JjError> {
+  if onto.iter().map(Commit::id).eq(from.iter().map(Commit::id)) {
+    return Ok(tree);
+  }
+  let onto = block_on(jj_lib::rewrite::merge_commit_trees(repo, onto)).map_err(copy_error)?;
+  let from = block_on(jj_lib::rewrite::merge_commit_trees(repo, from)).map_err(copy_error)?;
+  merge_trees(onto, from, tree)
+}
+
+/// `side` + (`tree` − `base`).
+fn merge_trees(
+  side: MergedTree,
+  base: MergedTree,
+  tree: MergedTree,
+) -> Result<MergedTree, JjError> {
+  block_on(MergedTree::merge(Merge::from_vec(vec![
+    (side, "origin base".to_string()),
+    (base, "rebased parents".to_string()),
+    (tree, "pushed revision".to_string()),
+  ])))
+  .map_err(copy_error)
 }
 
 fn copy_error(e: impl std::fmt::Display) -> JjError {
