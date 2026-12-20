@@ -201,6 +201,7 @@ table workspaces
   column pr_base_branch|TEXT|0|NULL|0
   column refreshed_at|TEXT|0|NULL|0
   column sparse_patterns|TEXT|0|NULL|0
+  column stack_parent|TEXT|0|NULL|0
   column target_branch|TEXT|0|NULL|0
   column title|TEXT|0|NULL|0
   column workspace_name|TEXT|1|NULL|0

@@ -1,6 +1,7 @@
 //! The workspace stack tree the sidebar draws, as `lib/workspace-tree.ts`
 //! builds it: workspaces under the workspace whose branch they target,
-//! siblings newest first, merged ones last.
+//! siblings newest first, merged ones last. A merged base keeps its place
+//! while workspaces still stack on it, archived or not.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,6 +23,9 @@ pub struct Node {
 pub struct Row {
   pub status: WorkspaceSidebarStatus,
   pub has_changes: bool,
+  /// The merged branch the workspace stacked on before the merge moved it;
+  /// it nests under that branch's row while the row is listed.
+  pub stacked_under: Option<String>,
 }
 
 /// `useWorkspaceSidebarRows`'s `statuses`: every workspace, with its status
@@ -50,6 +54,7 @@ pub fn rows(
       Row {
         has_changes: has_changes.get(&workspace.id).copied().unwrap_or(false),
         status,
+        stacked_under: None,
       }
     })
     .collect()
@@ -75,17 +80,26 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
     .enumerate()
     .map(|(i, n)| (n.row.status.current.branch_name.clone(), i))
     .collect();
+  // A workspace nests under its listed merged stack parent, else its target.
+  let parent_of = |row: &Row| {
+    row
+      .stacked_under
+      .as_deref()
+      .filter(|p| by_branch.contains_key(*p))
+      .or(row.status.current.target_branch.as_deref())
+      .map(str::to_string)
+  };
   let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
   for (i, node) in nodes.iter().enumerate() {
     let workspace = &node.row.status.current;
-    let Some(target) = workspace.target_branch.as_deref() else {
+    let Some(target) = parent_of(&node.row) else {
       continue;
     };
     if target == workspace.branch_name {
       continue;
     }
     if let (Some(&parent), Some(&child)) = (
-      by_branch.get(target),
+      by_branch.get(target.as_str()),
       by_branch.get(workspace.branch_name.as_str()),
     ) {
       if child == i {
@@ -105,9 +119,9 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
     .filter(|&i| by_branch.get(nodes[i].row.status.current.branch_name.as_str()) == Some(&i))
     .filter(|&i| {
       let workspace = &nodes[i].row.status.current;
-      match workspace.target_branch.as_deref() {
+      match parent_of(&nodes[i].row) {
         None => true,
-        Some(target) => target == workspace.branch_name || !by_branch.contains_key(target),
+        Some(target) => target == workspace.branch_name || !by_branch.contains_key(&target),
       }
     })
     .collect();
@@ -126,15 +140,14 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
       roots.push(i);
     }
   }
+  // Settled (merged or archived, nothing open on it) sorts last; hidden is archived with only archived on it.
+  let settled = whole_subtree(&nodes, |w| w.archived || is_merged(&w.branch_name));
+  let hidden = whole_subtree(&nodes, |w| w.archived);
   let order = |list: &mut Vec<usize>, nodes: &[TreeNode]| {
-    list.sort_by(|&a, &b| {
-      let (a, b) = (&nodes[a].row.status, &nodes[b].row.status);
-      let (merged_a, merged_b) = (
-        is_merged(&a.current.branch_name),
-        is_merged(&b.current.branch_name),
-      );
-      merged_a
-        .cmp(&merged_b)
+    list.sort_by(|&ia, &ib| {
+      let (a, b) = (&nodes[ia].row.status, &nodes[ib].row.status);
+      settled[ia]
+        .cmp(&settled[ib])
         .then_with(|| activity(b).cmp(activity(a)))
         .then_with(|| a.current.branch_name.cmp(&b.current.branch_name))
     });
@@ -151,9 +164,13 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
     i: usize,
     depth: u32,
     nodes: &[TreeNode],
+    hidden: &[bool],
     out: &mut Vec<Node>,
     seen: &mut HashSet<usize>,
   ) {
+    if hidden[i] {
+      return;
+    }
     if !seen.insert(i) {
       return;
     }
@@ -165,13 +182,41 @@ pub fn flatten(rows: &[Row], is_merged: impl Fn(&str) -> bool) -> Vec<Node> {
       has_changes: row.has_changes,
     });
     for &child in &nodes[i].children {
-      walk(child, depth + 1, nodes, out, seen);
+      walk(child, depth + 1, nodes, hidden, out, seen);
     }
   }
   for &root in &roots {
-    walk(root, 0, &nodes, &mut out, &mut seen);
+    walk(root, 0, &nodes, &hidden, &mut out, &mut seen);
   }
   out
+}
+
+/// Per node: `holds` for it and every node stacked on it.
+fn whole_subtree(nodes: &[TreeNode], holds: impl Fn(&Workspace) -> bool) -> Vec<bool> {
+  fn visit(
+    i: usize,
+    nodes: &[TreeNode],
+    holds: &dyn Fn(&Workspace) -> bool,
+    memo: &mut [Option<bool>],
+  ) -> bool {
+    if let Some(known) = memo[i] {
+      return known;
+    }
+    let own = holds(&nodes[i].row.status.current);
+    // Provisional, so a cycle ends.
+    memo[i] = Some(own);
+    let value = own
+      && nodes[i]
+        .children
+        .iter()
+        .all(|&c| visit(c, nodes, holds, memo));
+    memo[i] = Some(value);
+    value
+  }
+  let mut memo = vec![None; nodes.len()];
+  (0..nodes.len())
+    .map(|i| visit(i, nodes, &holds, &mut memo))
+    .collect()
 }
 
 /// `activityTimestamp`: the working-copy tip's time, else creation.
@@ -298,6 +343,54 @@ pub(super) mod tests {
     let nodes = flatten(&rows, |b| b == "merged");
     assert_eq!(nodes.last().unwrap().workspace.branch_name, "merged");
     assert_eq!(nodes.len(), 4, "a cycle is flattened, not dropped");
+  }
+
+  #[test]
+  fn a_merged_base_keeps_its_place_and_its_stack() {
+    // `a` merged; the merge moved `b` onto main but it still stacks under `a`.
+    let workspaces = [
+      workspace(1, "c", Some("main")),
+      workspace(2, "b", Some("main")),
+      workspace(3, "a", Some("main")),
+    ];
+    let mut rows = rows(&workspaces, &[], &HashMap::new());
+    rows[1].stacked_under = Some("a".into());
+    let nodes = flatten(&rows, |b| b == "a");
+    // Newest first still: merged does not sink a base that carries a stack.
+    assert_eq!(
+      order(&nodes),
+      [("a".into(), 0), ("b".into(), 1), ("c".into(), 0)]
+    );
+  }
+
+  #[test]
+  fn an_archived_base_shows_only_while_it_carries_a_stack() {
+    let mut archived = workspace(3, "a", Some("main"));
+    archived.archived = true;
+    let mut lone = workspace(4, "old", Some("main"));
+    lone.archived = true;
+    let workspaces = [
+      workspace(1, "c", Some("main")),
+      workspace(2, "b", Some("main")),
+      archived,
+      lone,
+    ];
+    let mut rows = rows(&workspaces, &[], &HashMap::new());
+    rows[1].stacked_under = Some("a".into());
+    let nodes = flatten(&rows, |b| b == "a");
+    assert_eq!(
+      order(&nodes),
+      [("a".into(), 0), ("b".into(), 1), ("c".into(), 0)]
+    );
+    assert!(nodes[0].workspace.archived);
+  }
+
+  #[test]
+  fn a_stack_parent_that_is_gone_falls_back_to_the_target() {
+    let workspaces = [workspace(2, "b", Some("main"))];
+    let mut rows = rows(&workspaces, &[], &HashMap::new());
+    rows[0].stacked_under = Some("a".into());
+    assert_eq!(order(&flatten(&rows, |_| false)), [("b".into(), 0)]);
   }
 
   #[test]
