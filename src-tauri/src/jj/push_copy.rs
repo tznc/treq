@@ -88,8 +88,7 @@ pub fn jj_push_copy_on_remote_base(
     return Err(no_base());
   };
 
-  // Commits origin already has are copied from origin's own version: a rebase
-  // that resolved one of them against the new target loses what it held.
+  // Copy commits origin has from origin's version: the rebase may have resolved them away.
   let on_origin: HashMap<_, Commit> = eval_commits(
     repo,
     &trunk.range(&revset::RevsetExpression::commits(vec![remote_tip.clone()])),
