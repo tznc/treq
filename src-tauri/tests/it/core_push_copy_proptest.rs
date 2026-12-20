@@ -1,7 +1,7 @@
 //! Chaos test of pushing a conflicted branch as a copy on its origin base:
 //! random stacks, main edits, later local commits and collaborator pushes.
 //! Local history never changes, the remote never gets jj conflicts or markers,
-//! and a pushed copy is the branch's own side on the old main.
+//! and GitHub merging a pushed copy never yields other code than local.
 
 use crate::common::{proptest_config, TestRepo};
 use proptest::prelude::*;
@@ -141,10 +141,9 @@ fn run(s: &Scenario) -> Result<(), TestCaseError> {
 
   let remote_after = tip(&repo, BRANCH)?;
   if !stack_conflicts && result.is_ok() {
-    // Plain push: it may abandon empty commits locally. A push that loses its
-    // lease still reports Ok there: a known gap of jj_push_bookmark.
+    // Plain push may abandon empty commits, and reports Ok on a lost lease (known gap).
     prop_assert!(
-      s.collaborator || remote_after.clone() + " " == jj(&ws_dir, BRANCH)?,
+      s.collaborator || remote_after + " " == jj(&ws_dir, BRANCH)?,
       "plain push sent another tip"
     );
     return Ok(());
@@ -218,8 +217,7 @@ fn run(s: &Scenario) -> Result<(), TestCaseError> {
             "{} conflicts locally but GitHub merges it",
             name
           ),
-          // GitHub merges endpoints, jj merges commit by commit: it may report a
-          // conflict that a later local commit resolved, never other code.
+          // GitHub may flag a conflict a later local commit resolved, never other code.
           _ => prop_assert!(
             on_github == *local || on_github.unwrap_or_default().contains("<<<<<<<"),
             "GitHub merges {} differently",
