@@ -267,6 +267,62 @@ fn moves_commits_parent_to_child() {
   assert_history_does_not_contain_commit(&repo, &parent, &commit_id);
 }
 
+fn change_id_of(repo: &TestRepo, workspace: &Workspace, commit_id: &str) -> String {
+  treq_lib::core::list_commits(&repo.repo_path, Some(workspace.id), false, None, None)
+    .expect("should list workspace commits")
+    .commits
+    .into_iter()
+    .find(|c| c.commit_id == commit_id)
+    .map(|c| c.change_id)
+    .expect("commit should be in workspace history")
+}
+
+#[test]
+fn moves_commit_selected_by_short_change_id_prefix() {
+  let repo = TestRepo::new().expect("should create repo");
+  let (parent, child) = setup_parent_child_graph(&repo);
+  let commit_id = make_commit_fixture(&repo, &parent, "by-change-id.txt", "by-change-id");
+  // jj log prints 8-character change IDs; treq stores 12.
+  let short_change_id: String = change_id_of(&repo, &parent, &commit_id)
+    .chars()
+    .take(8)
+    .collect();
+
+  let result = treq_lib::core::move_workspace_changes(
+    &repo.repo_path,
+    &parent.branch_name,
+    &child.branch_name,
+    WorkspaceMoveRequest {
+      commits: vec![short_change_id],
+      ..WorkspaceMoveRequest::default()
+    },
+  )
+  .expect("move by change ID prefix should succeed");
+
+  assert_eq!(result.commits_moved, 1);
+  assert_history_does_not_contain_commit(&repo, &parent, &commit_id);
+}
+
+#[test]
+fn moves_commit_selected_by_commit_hash_prefix() {
+  let repo = TestRepo::new().expect("should create repo");
+  let (parent, child) = setup_parent_child_graph(&repo);
+  let commit_id = make_commit_fixture(&repo, &parent, "by-hash-prefix.txt", "by-hash-prefix");
+
+  let result = treq_lib::core::move_workspace_changes(
+    &repo.repo_path,
+    &parent.branch_name,
+    &child.branch_name,
+    WorkspaceMoveRequest {
+      commits: vec![commit_id.chars().take(8).collect()],
+      ..WorkspaceMoveRequest::default()
+    },
+  )
+  .expect("move by commit hash prefix should succeed");
+
+  assert_eq!(result.commits_moved, 1);
+}
+
 #[test]
 fn moves_files_parent_to_child() {
   let repo = TestRepo::new().expect("should create repo");
@@ -962,6 +1018,10 @@ fn returns_error_when_commit_not_in_source_history() {
   .expect_err("should fail for commit not found in source history");
 
   assert!(err.contains("not found in source workspace history"));
+  assert!(
+    err.contains("change ID or commit hash"),
+    "error should say which IDs are accepted: {err}"
+  );
 }
 
 #[test]
