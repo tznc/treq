@@ -376,17 +376,62 @@ const ENTER_BASE: Duration = if cfg!(test) {
 const ENTER_SLIDE: f32 = 48.;
 const ENTER_FRAME: Duration = Duration::from_millis(16);
 
-/// The entrance's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
+/// How long focus takes to move between columns: the accent bar, header
+/// fill and dimming ease over it. None in headless tests, as [`ENTER_BASE`].
+const FOCUS_BASE: Duration = if cfg!(test) {
+  Duration::ZERO
+} else {
+  Duration::from_millis(150)
+};
+
+/// A transition's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
 /// recording from a software-rendered screen catches more than one frame.
-fn enter_duration() -> Duration {
+fn motion(base: Duration) -> Duration {
   #[cfg(feature = "e2e")]
   if let Some(scale) = std::env::var("TREQ_E2E_MOTION_SCALE")
     .ok()
     .and_then(|v| v.parse::<f32>().ok())
   {
-    return ENTER_BASE.mul_f32(scale);
+    return base.mul_f32(scale);
   }
-  ENTER_BASE
+  base
+}
+
+/// How far into a transition of `length` that started at `at` it is, eased
+/// out (0 to 1), while it runs.
+fn eased(at: Instant, length: Duration) -> Option<f32> {
+  let elapsed = at.elapsed();
+  (elapsed < length).then(|| 1. - (1. - elapsed.as_secs_f32() / length.as_secs_f32()).powi(3))
+}
+
+/// Redraws the pane each frame for `length`, while a transition runs.
+fn redraw_for(length: Duration, cx: &mut Context<TerminalPane>) {
+  if length.is_zero() {
+    return;
+  }
+  cx.spawn(async move |pane, cx| {
+    let start = Instant::now();
+    while start.elapsed() < length + ENTER_FRAME {
+      cx.background_executor().timer(ENTER_FRAME).await;
+      if pane.update(cx, |_, cx| cx.notify()).is_err() {
+        break;
+      }
+    }
+  })
+  .detach();
+}
+
+/// `a` towards `b` by `t`, channel by channel.
+fn mix(a: gpui::Hsla, b: gpui::Hsla, t: f32) -> gpui::Hsla {
+  let (a, b) = (gpui::Rgba::from(a), gpui::Rgba::from(b));
+  let at = |x: f32, y: f32| x + (y - x) * t;
+  gpui::Rgba {
+    r: at(a.r, b.r),
+    g: at(a.g, b.g),
+    b: at(a.b, b.b),
+    a: at(a.a, b.a),
+  }
+  .into()
 }
 
 /// The key context of a focused terminal, which the shell's shortcuts read.
@@ -2133,11 +2178,7 @@ struct Column {
 impl Column {
   /// How far into its entrance it is, eased (0 to 1), while it eases in.
   fn enter_progress(&self) -> Option<f32> {
-    let (elapsed, length) = (self.entered?.elapsed(), enter_duration());
-    (elapsed < length).then(|| {
-      let t = elapsed.as_secs_f32() / length.as_secs_f32();
-      1. - (1. - t).powi(3)
-    })
+    eased(self.entered?, motion(ENTER_BASE))
   }
 }
 
@@ -2276,6 +2317,8 @@ pub struct TerminalPane {
   height: f32,
   columns: Vec<Column>,
   active: Option<String>,
+  /// The column focus last left, and when, while focus eases over.
+  focus_from: Option<(String, Instant)>,
   /// The workspace view's bounds, for height drags.
   pub container: Rc<Cell<Option<Bounds<Pixels>>>>,
   row: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -2378,6 +2421,7 @@ impl TerminalPane {
       height: HEIGHT_DEFAULT,
       columns: Vec::new(),
       active: None,
+      focus_from: None,
       container: Rc::default(),
       row: Rc::default(),
       row_scroll: ScrollHandle::new(),
@@ -3102,11 +3146,28 @@ impl TerminalPane {
     }
   }
 
+  /// How focused column `id` looks (0 to 1): easing up as it takes focus,
+  /// down as it gives focus up.
+  fn focus_level(&self, id: &str) -> f32 {
+    let active = self.active.as_deref() == Some(id);
+    let progress = self
+      .focus_from
+      .as_ref()
+      .and_then(|(from, at)| Some((from, eased(*at, motion(FOCUS_BASE))?)));
+    match progress {
+      Some(_) | None if active => progress.map_or(1., |(_, t)| t),
+      Some((from, t)) if from == id => 1. - t,
+      _ => 0.,
+    }
+  }
+
   fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
     if self.active.as_deref() == Some(id) {
       return;
     }
-    self.active = Some(id.to_string());
+    let from = self.active.replace(id.to_string());
+    self.focus_from = Some((from.unwrap_or_default(), Instant::now()));
+    redraw_for(motion(FOCUS_BASE), cx);
     if let Some(Kind::Agent { pane_id, .. }) =
       self.columns.iter().find(|c| c.id == id).map(|c| &c.kind)
     {
@@ -3308,20 +3369,7 @@ impl TerminalPane {
       bounds: Rc::default(),
       entered: Some(Instant::now()),
     });
-    // Redraw each frame while it eases in.
-    let length = enter_duration();
-    if !length.is_zero() {
-      cx.spawn(async move |pane, cx| {
-        let start = Instant::now();
-        while start.elapsed() < length + ENTER_FRAME {
-          cx.background_executor().timer(ENTER_FRAME).await;
-          if pane.update(cx, |_, cx| cx.notify()).is_err() {
-            break;
-          }
-        }
-      })
-      .detach();
-    }
+    redraw_for(motion(ENTER_BASE), cx);
   }
 
   /// Shows the repository's terminals that a closed window left running,
@@ -3937,6 +3985,13 @@ impl TerminalPane {
   fn header(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
     let column = &self.columns[index];
     let active = self.active.as_deref() == Some(column.id.as_str());
+    // The fill eases between unfocused and focused as focus moves.
+    let level = self.focus_level(&column.id);
+    let fill = |off: gpui::Hsla, on: gpui::Hsla, on_resolved: gpui::Hsla| match level {
+      l if l >= 1. => on,
+      l if l <= 0. => off,
+      l => mix(off, on_resolved, l),
+    };
     let id = column.id.clone();
     // Agent headers, and a selected shell's in dark theme, sit on a dark fill, so text goes light.
     let on_dark = !matches!(column.kind, Kind::Shell { .. }) || (active && self.dark);
@@ -4137,10 +4192,9 @@ impl TerminalPane {
           cx,
         );
         base
-          .bg(if active {
-            theme::data_color(terminal_emu::DARK.background).blend(p.primary.opacity(0.4))
-          } else {
-            d.accent
+          .bg({
+            let on = theme::data_color(terminal_emu::DARK.background).blend(p.primary.opacity(0.4));
+            fill(d.accent, on, on)
           })
           .child(
             div()
@@ -4312,11 +4366,11 @@ impl TerminalPane {
           cx,
         );
         base
-          .bg(if active {
-            p.primary.opacity(0.2)
-          } else {
-            p.background
-          })
+          .bg(fill(
+            p.background,
+            p.primary.opacity(0.2),
+            p.background.blend(p.primary.opacity(0.2)),
+          ))
           .child(
             div()
               .flex()
@@ -4355,6 +4409,13 @@ impl TerminalPane {
     // Every workspace's terminals show, and other workspaces' dim until hovered or focused.
     let current = self.column_key(column) == self.place.working_directory;
     let dimmed = !current && !active && self.hovered_column.as_deref() != Some(id.as_str());
+    // Another workspace's terminal brightens as it takes focus and dims as it gives it up.
+    let level = self.focus_level(&id);
+    let dim = if !current && self.hovered_column.as_deref() != Some(id.as_str()) {
+      DIMMED_OPACITY + (1. - DIMMED_OPACITY) * level
+    } else {
+      1.
+    };
     let state = format!(
       "terminal-{}-{}",
       if current {
@@ -4443,7 +4504,7 @@ impl TerminalPane {
       }))
       .child(
         header
-          .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+          .when(dim < 1., |d| d.opacity(dim))
           .when_some(slide, |d, x| d.relative().left(zpx(x)))
           .when(active, |d| {
             d.debug_selector(|| "terminal-column-active".into())
@@ -4460,8 +4521,8 @@ impl TerminalPane {
           .flex_1()
           .min_h_0()
           .border_r_1()
-          .border_color(p.border.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
-          .bg(bg.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
+          .border_color(p.border.opacity(dim))
+          .bg(bg.opacity(dim))
           .on_drop(move |drag: &SendAssetDrag, _, cx| {
             on_asset.update(cx, |view, cx| view.insert(&shell_quote(&drag.path), cx));
           })
@@ -4486,7 +4547,7 @@ impl TerminalPane {
           .child(
             div()
               .size_full()
-              .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+              .when(dim < 1., |d| d.opacity(dim))
               .child(view.cached(gpui::StyleRefinement::default().size_full())),
           )
           .children(previews)
