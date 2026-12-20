@@ -23,6 +23,8 @@ mod agent_messages;
 mod baseline;
 #[path = "migrations/1797107991_child_and_file_search_indexes.rs"]
 mod child_and_file_search_indexes;
+#[path = "migrations/1796632516_comment_versions.rs"]
+mod comment_versions;
 #[path = "migrations/1796412926_home_file_browser_review.rs"]
 mod home_file_browser_review;
 #[path = "migrations/1794873600_session_link.rs"]
@@ -61,6 +63,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_796_412_926,
     transactional: true,
     apply: home_file_browser_review::apply,
+  },
+  Migration {
+    version: 1_796_632_516,
+    transactional: true,
+    apply: comment_versions::apply,
   },
   Migration {
     version: 1_797_107_991,
@@ -179,6 +186,28 @@ mod tests {
       .execute(&format!("CREATE TABLE {table} (id INTEGER)"), [])
       .map(|_| ())
       .map_err(|e| e.to_string())
+  }
+
+  #[test]
+  fn comment_versions_apply_where_an_earlier_build_added_the_columns() {
+    // A development build shipped this migration under an older version.
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE agent_review_comments (id TEXT);
+         ALTER TABLE agent_review_comments ADD COLUMN version TEXT;",
+      )
+      .unwrap();
+    comment_versions::apply(&conn).unwrap();
+    comment_versions::apply(&conn).unwrap();
+    let columns: Vec<String> = conn
+      .prepare("SELECT name FROM pragma_table_info('agent_review_comments')")
+      .unwrap()
+      .query_map([], |row| row.get(0))
+      .unwrap()
+      .collect::<Result<_, _>>()
+      .unwrap();
+    assert_eq!(columns, ["id", "version", "outdated"]);
   }
 
   // Versions past 2038, which no longer fit `PRAGMA user_version`.
