@@ -2712,7 +2712,11 @@ fn a_committed_file_takes_a_file_comment(cx: &mut TestAppContext) {
   .to_be_visible();
 }
 
-fn drag_mouse(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+pub(super) fn drag_mouse(
+  h: &mut Harness,
+  from: gpui::Point<gpui::Pixels>,
+  to: gpui::Point<gpui::Pixels>,
+) {
   h.cx.simulate_event(gpui::MouseDownEvent {
     position: from,
     button: MouseButton::Left,

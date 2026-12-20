@@ -79,6 +79,22 @@ const ENTRIES_ALL: usize = 200;
 const SETUP_POLL: Duration = Duration::from_millis(1500);
 /// Rows drawn past each edge of the viewport.
 const ENTRIES_OVERSCAN: usize = 20;
+/// The Commits column's default width, how far its edge drags, and the
+/// setting that keeps it.
+const HISTORY_WIDTH: f32 = 240.;
+const MIN_HISTORY_WIDTH: f32 = 220.;
+const MAX_HISTORY_WIDTH: f32 = 600.;
+const HISTORY_WIDTH_KEY: &str = "code_history_width";
+
+/// The Commits column's edge being dragged.
+#[derive(Clone, Copy)]
+struct HistoryResize;
+
+impl Render for HistoryResize {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    gpui::Empty
+  }
+}
 
 /// What the workspace header already read, which the tab draws from too.
 #[derive(Debug, Clone)]
@@ -382,6 +398,9 @@ pub struct CodeView {
   pub(super) history: Option<Rc<JjLogResult>>,
   pub(super) history_limit: usize,
   history_loading: bool,
+  /// The Commits column's width, and whether its edge is being dragged.
+  history_width: f32,
+  history_resizing: bool,
   /// Why the last commit read failed, while there is no history to show.
   history_error: Option<String>,
   /// The failed read's message, read-only so it can be copied into a report.
@@ -500,6 +519,8 @@ impl CodeView {
       history: None,
       history_limit: HISTORY_PAGE,
       history_loading: false,
+      history_width: HISTORY_WIDTH,
+      history_resizing: false,
       history_error: None,
       history_error_text: None,
       history_error_open: false,
@@ -531,7 +552,107 @@ impl CodeView {
       _subscriptions: Vec::new(),
     };
     this.load(cx);
+    this.hydrate_history_width(cx);
     this
+  }
+
+  /// The Commits column's width as last left.
+  fn hydrate_history_width(&mut self, cx: &mut Context<Self>) {
+    self.read(
+      |host, _| {
+        host
+          .settings(&[HISTORY_WIDTH_KEY.to_string()])
+          .ok()
+          .and_then(|mut v| v.remove(HISTORY_WIDTH_KEY).flatten())
+          .and_then(|w| w.parse::<f32>().ok())
+      },
+      |view, width, _| {
+        if let Some(width) = width.filter(|w| w.is_finite()) {
+          if !view.history_resizing {
+            view.history_width = width.round().clamp(MIN_HISTORY_WIDTH, MAX_HISTORY_WIDTH);
+          }
+        }
+      },
+      cx,
+    );
+  }
+
+  /// Keeps the Commits column's width for the next window and launch.
+  fn save_history_width(&mut self, cx: &mut Context<Self>) {
+    let width = (self.history_width as i64).to_string();
+    let host = self.host.clone();
+    cx.background_spawn(async move {
+      if let Err(err) = host.set_settings(&[(HISTORY_WIDTH_KEY.to_string(), width)]) {
+        log::warn!("Failed to save the commits width: {err}");
+      }
+    })
+    .detach();
+  }
+
+  /// Ends a drag of the Commits column's edge, keeping the width.
+  fn finish_history_resize(&mut self, cx: &mut Context<Self>) {
+    if std::mem::take(&mut self.history_resizing) {
+      self.save_history_width(cx);
+      cx.notify();
+    }
+  }
+
+  /// The Commits column, with a handle on its left edge that drags its width.
+  fn history_column(
+    &mut self,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let palette = *p;
+    let handle = div()
+      .selector("code-history-resize")
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .left_0()
+      .w(zpx(4.))
+      .cursor_ew_resize()
+      .when(self.history_resizing, |this| this.bg(palette.primary))
+      .hover(move |style| style.bg(palette.handle_hover()))
+      .on_drag(HistoryResize, |drag, _, _, cx| cx.new(|_| *drag))
+      .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+        cx.stop_propagation();
+        if event.click_count() >= 2 {
+          this.history_width = HISTORY_WIDTH;
+          this.save_history_width(cx);
+          cx.notify();
+        }
+      }));
+    div()
+      .selector("code-history")
+      .relative()
+      .w(zpx(self.history_width))
+      .flex_none()
+      .h_full()
+      .bg(p.muted.opacity(0.2))
+      .child(self.history(p, window, cx))
+      .child(handle)
+      .on_drag_move(
+        cx.listener(|this, event: &gpui::DragMoveEvent<HistoryResize>, _, cx| {
+          let width = f32::from(event.bounds.right() - event.event.position.x)
+            .round()
+            .clamp(MIN_HISTORY_WIDTH, MAX_HISTORY_WIDTH);
+          if this.history_width != width || !this.history_resizing {
+            this.history_width = width;
+            this.history_resizing = true;
+            cx.notify();
+          }
+        }),
+      )
+      .on_mouse_up_out(
+        gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| this.finish_history_resize(cx)),
+      )
+      .on_mouse_up(
+        gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| this.finish_history_resize(cx)),
+      )
   }
 
   pub fn set_parent(&mut self, parent: Parent, dark: bool, cx: &mut Context<Self>) {
@@ -1422,14 +1543,7 @@ impl Render for CodeView {
       .bg(p.background)
       .text_color(p.foreground)
       .child(left)
-      .child(
-        div()
-          .w(zpx(240.))
-          .flex_none()
-          .h_full()
-          .bg(p.muted.opacity(0.2))
-          .child(self.history(&p, window, cx)),
-      )
+      .child(self.history_column(&p, window, cx))
       .children(confirm::render(Self::confirm_slot, self, window, &p, cx))
       .test_support()
   }
