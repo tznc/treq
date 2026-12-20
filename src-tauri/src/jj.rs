@@ -5166,6 +5166,8 @@ mod git_head;
 pub use git_head::*;
 mod remote;
 pub use remote::*;
+mod push_copy;
+pub use push_copy::*;
 mod log;
 pub use log::*;
 mod commit_diff;
