@@ -1070,3 +1070,108 @@ fn move_files_counts_only_changed_files_and_warns_about_the_rest() {
   );
   assert!(read_workspace_file(&repo, &child, "changed.txt").contains("changed"));
 }
+
+fn assert_no_divergent_changes(workspace_path: &str) {
+  let change_ids =
+    TestRepo::jj_change_ids_in_revset(workspace_path, "all()").expect("jj log all() failed");
+  let mut seen = HashSet::new();
+  let duplicates: Vec<&String> = change_ids.iter().filter(|id| !seen.insert(*id)).collect();
+  assert!(
+    duplicates.is_empty(),
+    "divergent change ids: {duplicates:?}"
+  );
+}
+
+/// main → A (code, then a secrets-only commit) → B (uncommitted); S fresh from main.
+/// Moving A's secrets commit to S must keep it a commit with its description,
+/// leave S's working copy clean, and rewrite A and B without divergent copies.
+#[test]
+fn moving_a_commit_keeps_it_a_commit_in_the_destination() {
+  let repo = TestRepo::new().expect("should create repo");
+  let (a, b) = setup_parent_child_graph(&repo);
+  make_commit_fixture(&repo, &a, "code.txt", "code");
+  let secrets = make_commit_fixture(&repo, &a, "secrets.enc", "secrets");
+  make_file_fixture(&repo, &b, "prod.txt", "prod work\n");
+  let s = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "move-secrets",
+    Some("secrets".to_string()),
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("should create destination workspace");
+
+  let result = treq_lib::core::move_workspace_changes(
+    &repo.repo_path,
+    &a.branch_name,
+    &s.branch_name,
+    WorkspaceMoveRequest {
+      commits: vec![secrets],
+      ..WorkspaceMoveRequest::default()
+    },
+  )
+  .expect("move commit should succeed");
+  assert_eq!(result.commits_moved, 1);
+
+  let s_log = treq_lib::core::list_commits(&repo.repo_path, Some(s.id), false, None, None)
+    .expect("should list destination commits");
+  assert!(
+    s_log
+      .commits
+      .iter()
+      .any(|c| !c.is_working_copy && c.description.contains("commit-secrets")),
+    "the moved commit and its description should be in the destination: {:?}",
+    s_log.commits
+  );
+  assert!(
+    treq_lib::core::list_changed_files(&repo.repo_path, Some(s.id))
+      .expect("should list destination changes")
+      .is_empty(),
+    "the moved changes must not land uncommitted in the destination"
+  );
+  assert_eq!(read_workspace_file(&repo, &s, "secrets.enc"), "secrets\n");
+  let s_path = repo.workspace_full_path(&s);
+  assert!(
+    TestRepo::jj_bookmarks_on_revision(&s_path, "@-")
+      .expect("destination bookmarks")
+      .contains(&s.branch_name),
+    "the destination branch should end on the moved commit"
+  );
+  let a_path = repo.workspace_full_path(&a);
+  let a_log = treq_lib::core::list_commits(&repo.repo_path, Some(a.id), false, None, None)
+    .expect("should list source commits");
+  let code_commit = a_log
+    .commits
+    .iter()
+    .find(|c| c.description.contains("commit-code"))
+    .expect("the code commit stays in the source");
+  assert!(
+    TestRepo::jj_bookmarks_on_revision(&a_path, &code_commit.commit_id)
+      .expect("source bookmarks")
+      .contains(&a.branch_name),
+    "the source branch should end on the commit below the moved one"
+  );
+
+  assert!(!a_log
+    .commits
+    .iter()
+    .any(|c| c.description.contains("commit-secrets")));
+  assert!(!Path::new(&repo.workspace_full_path(&a))
+    .join("secrets.enc")
+    .exists());
+
+  assert_no_divergent_changes(&repo.workspace_full_path(&a));
+  assert_eq!(read_workspace_file(&repo, &b, "prod.txt"), "prod work\n");
+  let b_changes = treq_lib::core::list_changed_files(&repo.repo_path, Some(b.id))
+    .expect("should list child changes");
+  assert_eq!(
+    b_changes
+      .iter()
+      .map(|c| c.path.as_str())
+      .collect::<Vec<_>>(),
+    vec!["prod.txt"],
+    "the stacked child keeps exactly its own uncommitted work"
+  );
+}
