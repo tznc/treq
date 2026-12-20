@@ -1701,6 +1701,8 @@ fn a_remote_repository_asks_react_for_new_shells(cx: &mut TestAppContext) {
 fn terminal_pane_tooltips_show_shortcuts_as_kbd(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
   let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   let at = h
     .cx
@@ -1861,8 +1863,9 @@ fn lightbox_sends_line_comments_on_a_text_attachment(cx: &mut TestAppContext) {
   h.cx.simulate_keystrokes("enter");
   h.cx.run_until_parked();
   let prompt = "Review of notes.txt\n\nFile: /tmp/notes.txt\n\nThanks\n\nInline comments:\n\nnotes.txt:2\n```\nsecond\n```\n> rename this\n";
+  // The message is recorded on a thread of its own.
   assert!(
-    host.calls().contains(&format!("chat message 3 {prompt:?}")),
+    host.waits_for_call(&format!("chat message 3 {prompt:?}")),
     "{:?}",
     host.calls()
   );
@@ -1912,6 +1915,8 @@ fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) 
   use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
   use gpui_testing_library::prelude::*;
   let (mut h, _) = send_harness(cx);
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   let screen = a11y_screen(&mut h);
   let user = screen.user();
   user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));
