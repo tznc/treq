@@ -1863,8 +1863,9 @@ fn lightbox_sends_line_comments_on_a_text_attachment(cx: &mut TestAppContext) {
   h.cx.simulate_keystrokes("enter");
   h.cx.run_until_parked();
   let prompt = "Review of notes.txt\n\nFile: /tmp/notes.txt\n\nThanks\n\nInline comments:\n\nnotes.txt:2\n```\nsecond\n```\n> rename this\n";
+  // The message is recorded on a thread of its own.
   assert!(
-    host.calls().contains(&format!("chat message 3 {prompt:?}")),
+    host.waits_for_call(&format!("chat message 3 {prompt:?}")),
     "{:?}",
     host.calls()
   );
