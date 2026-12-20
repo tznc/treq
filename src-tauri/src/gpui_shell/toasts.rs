@@ -72,6 +72,21 @@ pub fn push(
   });
 }
 
+/// Shows progress toast `id` in window `label`, updated in place, until
+/// `done` reaches `total`. It has no timer: it stays while the task runs.
+pub fn progress(app: &AppHandle, label: &str, id: &str, title: &str, done: usize, total: usize) {
+  {
+    let mut windows = windows().lock_or_recover();
+    let window = windows.entry(label.to_string()).or_default();
+    if done >= total {
+      window.queue.remove(id);
+    } else {
+      window.queue.set_progress(id, title, done, total);
+    }
+  }
+  redraw(app, label);
+}
+
 /// How long a toast shows before it dismisses itself: errors, warnings and
 /// toasts with an action stay longer.
 fn expiry(toast: &QueuedToast) -> Duration {
@@ -135,6 +150,7 @@ mod tests {
       description: Some("d".into()),
       kind,
       action: action.map(str::to_string),
+      progress: None,
     }
   }
 

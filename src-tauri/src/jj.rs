@@ -80,11 +80,30 @@ fn working_copy_lock(workspace_path: &str) -> std::sync::Arc<std::sync::Mutex<()
 
 /// Serializes working-copy mutations for a single workspace, keyed by its
 /// normalised path, without blocking unrelated workspaces on each other.
+/// Re-entrant: a thread that holds the lock runs `f` without taking it again,
+/// so every snapshot can take it whatever its caller holds.
 fn with_working_copy_lock<T>(workspace_path: &str, f: impl FnOnce() -> T) -> T {
+  use std::cell::RefCell;
+  use std::collections::HashSet;
+  thread_local! {
+    static HELD: RefCell<HashSet<std::path::PathBuf>> = RefCell::new(HashSet::new());
+  }
+  let key = working_copy_lock_key(workspace_path);
+  if HELD.with(|held| held.borrow().contains(&key)) {
+    return f();
+  }
   let workspace_lock = working_copy_lock(workspace_path);
   let _guard = workspace_lock
     .lock()
     .unwrap_or_else(|poisoned| poisoned.into_inner());
+  HELD.with(|held| held.borrow_mut().insert(key.clone()));
+  struct Release(std::path::PathBuf);
+  impl Drop for Release {
+    fn drop(&mut self) {
+      HELD.with(|held| held.borrow_mut().remove(&self.0));
+    }
+  }
+  let _release = Release(key);
   f()
 }
 
@@ -816,6 +835,9 @@ fn snapshot_loaded_working_copy_inner(
   loaded: &mut LoadedWorkspaceRepo,
   workspace_path: &str,
 ) -> Result<(), JjError> {
+  // Under the lock, head has every earlier snapshot; a repo loaded before it may not.
+  loaded.repo = block_on(loaded.workspace.repo_loader().load_at_head())
+    .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();
   let Some(wc_id) = loaded
     .repo
@@ -932,7 +954,9 @@ fn snapshot_working_copy_tree(
 ) -> Result<Option<(jj_lib::backend::CommitId, MergedTree)>, JjError> {
   let ignore_root =
     derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  snapshot_loaded_working_copy_inner(loaded, &ignore_root)?;
+  with_working_copy_lock(workspace_path, || {
+    snapshot_loaded_working_copy_inner(loaded, &ignore_root)
+  })?;
 
   let Some(wc_commit_id) = loaded
     .repo
@@ -2742,13 +2766,8 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
     &repo,
   ))
   .map_err(|e| JjError::InitFailed(format!("Failed to check staleness: {}", e)))?;
-  // `Updated`: `repo` is stale, not the working copy (see `reconcile_loaded_workspace`).
-  let finish_op_id = match freshness {
-    WorkingCopyFreshness::Updated(_) => locked_ws.locked_wc().old_operation_id().clone(),
-    _ => repo.op_id().clone(),
-  };
-  block_on(locked_ws.finish(finish_op_id))
-    .map_err(|e| JjError::InitFailed(format!("Failed to finish wc: {}", e)))?;
+  // Read-only: finishing at head would mark a stale working copy current with old files.
+  drop(locked_ws);
   Ok(matches!(
     freshness,
     WorkingCopyFreshness::WorkingCopyStale | WorkingCopyFreshness::SiblingOperation
@@ -3273,6 +3292,10 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
+  // Files left behind by an outside rewrite (a raw `jj rebase`) fail the checkout as concurrent.
+  if is_workspace_stale(workspace_path)? {
+    update_stale_workspace(workspace_path)?;
+  }
 
   let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(workspace_path)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;

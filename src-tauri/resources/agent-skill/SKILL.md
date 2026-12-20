@@ -60,8 +60,10 @@ branch. When stacking more work on an existing workspace, pass its branch to
 `treq add` with `-s`. A new branch gets a random suffix (`feat/x-a1b2c3`), so use
 the name `treq add` prints, or pass `--exact-branch` to keep the name as given.
 After creation, run `treq st` from the home repository and
-confirm the new workspace appears below its target. If it does not, correct the
-metadata with `treq set <workspace_name> -t <target_branch>` before continuing.
+confirm the new workspace appears below its target. If it does not, run
+`treq set <workspace_name> -t <target_branch>` before continuing. It rebases the
+workspace's own commits onto the target and records the new target; use it,
+not a raw `jj rebase`, to move a workspace in a stack.
 
 ## Git and jj
 
