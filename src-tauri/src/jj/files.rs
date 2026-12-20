@@ -37,6 +37,7 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
     let Ok(repo) = block_on(workspace.repo_loader().load_at_head()) else {
       return Ok(Vec::new());
     };
+    let repo = super::update_stale_before_snapshot(&mut workspace, &repo)?;
     let ignore_root = repo_path_opt.as_deref().unwrap_or(workspace_path);
     let matcher = repo_root_matcher();
     let opts = snapshot_options_for_all_paths(ignore_root, &matcher);
