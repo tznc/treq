@@ -55,9 +55,11 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
     let Ok(mut locked_ws) = workspace.start_working_copy_mutation() else {
       return Ok(Vec::new());
     };
-    let Ok((new_tree, _)) = block_on(locked_ws.locked_wc().snapshot(&opts)) else {
+    let Ok((snapshot_tree, _)) = block_on(locked_ws.locked_wc().snapshot(&opts)) else {
       return Ok(Vec::new());
     };
+    let ignored = newly_ignored_paths(&repo, &wc_commit, &snapshot_tree, &opts.base_ignores, path);
+    let new_tree = without_paths(&snapshot_tree, &ignored).unwrap_or(snapshot_tree);
 
     // If tree changed, create a new WC commit and update op-store to expose the snapshotted state.
     if new_tree.tree_ids() != wc_commit.tree_ids() {
@@ -74,6 +76,11 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
           block_on(tx.repo_mut().rebase_descendants()).warn_on_err("rebase descendants");
           match block_on(tx.commit("snapshot working copy")) {
             Ok(final_repo) => {
+              if !ignored.is_empty() {
+                // Untracks them, so the next snapshot leaves them out (`jj file untrack`).
+                block_on(locked_ws.locked_wc().reset(&rewritten_wc))
+                  .warn_on_err("untrack ignored files");
+              }
               block_on(locked_ws.finish(final_repo.op_id().clone()))
                 .warn_on_err("finish working copy update");
             }
@@ -94,6 +101,78 @@ pub fn jj_get_changed_files(workspace_path: &str) -> Result<Vec<JjFileChange>, J
 
     Ok(tree_changes(&repo, &wc_commit, &new_tree))
   })
+}
+
+/// Files `tree` adds over `wc_commit`'s parents that a `.gitignore` now
+/// ignores. jj keeps tracking a file once snapshotted, so a rule added after
+/// it would otherwise leave it in the changes. Files the parents already
+/// have stay tracked, as in git.
+fn newly_ignored_paths(
+  repo: &ReadonlyRepo,
+  wc_commit: &Commit,
+  tree: &MergedTree,
+  base_ignores: &Arc<GitIgnoreFile>,
+  workspace_root: &Path,
+) -> Vec<RepoPathBuf> {
+  use futures::StreamExt as _;
+
+  let Ok(parent_tree) = block_on(wc_commit.parent_tree(repo)) else {
+    return Vec::new();
+  };
+  let matcher = repo_root_matcher();
+  let entries = block_on(parent_tree.diff_stream(tree, &matcher).collect::<Vec<_>>());
+  let mut dir_ignores: HashMap<String, Arc<GitIgnoreFile>> = HashMap::new();
+  let mut ignored = Vec::new();
+  for entry in entries {
+    let Ok(values) = entry.values else { continue };
+    if !values.before.is_absent() || !values.after.is_resolved() {
+      continue;
+    }
+    let file = entry.path.as_internal_file_string();
+    let ignores = ignores_for_dir(file, base_ignores, workspace_root, &mut dir_ignores);
+    if ignores.matches(file) {
+      ignored.push(entry.path);
+    }
+  }
+  ignored
+}
+
+/// The ignore rules in force in `file`'s directory: `base` then each
+/// `.gitignore` from the workspace root down, as a snapshot reads them.
+fn ignores_for_dir(
+  file: &str,
+  base: &Arc<GitIgnoreFile>,
+  workspace_root: &Path,
+  cache: &mut HashMap<String, Arc<GitIgnoreFile>>,
+) -> Arc<GitIgnoreFile> {
+  let dirs = std::iter::once("").chain(file.match_indices('/').map(|(i, _)| &file[..=i]));
+  let mut ignores = base.clone();
+  for dir in dirs {
+    ignores = cache
+      .entry(dir.to_string())
+      .or_insert_with(|| {
+        ignores
+          .chain_with_file(dir, workspace_root.join(dir).join(".gitignore"))
+          .unwrap_or_else(|error| {
+            tracing::warn!(%error, dir, "skipping a .gitignore that did not parse");
+            ignores.clone()
+          })
+      })
+      .clone();
+  }
+  ignores
+}
+
+/// `tree` with `paths` removed, or `None` when there are none.
+fn without_paths(tree: &MergedTree, paths: &[RepoPathBuf]) -> Option<MergedTree> {
+  if paths.is_empty() {
+    return None;
+  }
+  let mut builder = MergedTreeBuilder::new(tree.clone());
+  for path in paths {
+    builder.set_or_remove(path.clone(), Merge::absent());
+  }
+  block_on(builder.write_tree()).ok()
 }
 
 /// The files `tree` changes against `wc_commit`'s parents merged, as

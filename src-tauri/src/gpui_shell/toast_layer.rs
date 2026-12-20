@@ -7,10 +7,11 @@ use treq_ui::SelectorExt as _;
 use tauri_plugin_gpui::gpui::{self, div, prelude::*, svg, AnyElement, App, SharedString};
 
 use super::{
-  popup::{is_compact, Toast, ToastKind},
+  popup::is_compact,
   theme::{self, Palette},
   ui::{self, zpx, TextSize},
 };
+use crate::core::toast_queue::{QueuedToast as Toast, ToastKind};
 
 /// A click on toast `id`: its action (`true`) or close button.
 pub type ToastClick = Rc<dyn Fn(&str, bool, &mut App)>;
@@ -106,6 +107,32 @@ fn item(toast: &Toast, palette: Palette, on_click: ToastClick) -> AnyElement {
               .child(SharedString::from(description)),
           )
         })
+        .when_some(toast.progress, |this, (done, total)| {
+          let fraction = done.min(total) as f32 / total.max(1) as f32;
+          this.child(
+            div()
+              .id(SharedString::from(format!(
+                "toast-progress-bar-{}",
+                toast.id
+              )))
+              .selector(format!("toast-progress-{}", toast.id))
+              .role(gpui::Role::ProgressIndicator)
+              .aria_label(SharedString::from(toast.title.clone()))
+              .mt_1()
+              .h(zpx(4.))
+              .rounded_full()
+              .overflow_hidden()
+              .bg(palette.muted)
+              .child(
+                div()
+                  .selector(format!("toast-progress-fill-{}", toast.id))
+                  .h_full()
+                  .w(gpui::relative(fraction))
+                  .rounded_full()
+                  .bg(palette.primary),
+              ),
+          )
+        })
         .when_some(toast.action.clone(), |this, action| {
           // `mt-1 font-medium text-primary underline`
           this.child(
@@ -132,7 +159,8 @@ fn item(toast: &Toast, palette: Palette, on_click: ToastClick) -> AnyElement {
         &palette,
       ))
     })
-    .when(!compact, |this| {
+    // A task's progress has nothing to close: it goes when the task is done.
+    .when(!compact && toast.progress.is_none(), |this| {
       // `rounded-md p-1 text-muted-foreground/70 hover:bg-accent hover:text-foreground`
       this.child(
         div()
@@ -207,7 +235,32 @@ mod tests {
       description: Some("Failed to resolve revset".into()),
       kind: ToastKind::Error,
       action: None,
+      progress: None,
     }
+  }
+
+  #[gpui::test]
+  fn a_progress_toast_fills_its_bar_and_has_no_close_button(cx: &mut TestAppContext) {
+    cx.update(theme::init);
+    let progress = Toast {
+      kind: ToastKind::Info,
+      title: "Creating 4 workspaces…".into(),
+      description: None,
+      progress: Some((1, 4)),
+      ..toast()
+    };
+    let (_, cx) = cx.add_window_view(|_, _| Host {
+      toasts: vec![progress],
+      dialog: false,
+      clicks: Rc::default(),
+      scrim_clicks: Rc::default(),
+    });
+    cx.run_until_parked();
+    let track = cx.debug_bounds("toast-progress-1").expect("the bar");
+    let fill = cx.debug_bounds("toast-progress-fill-1").expect("its fill");
+    let quarter = f32::from(track.size.width) / 4.;
+    assert!((f32::from(fill.size.width) - quarter).abs() < 1.);
+    assert!(cx.debug_bounds("toast-close-1").is_none());
   }
 
   #[gpui::test]

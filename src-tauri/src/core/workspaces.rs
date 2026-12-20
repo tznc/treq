@@ -548,6 +548,53 @@ pub fn resolve_new_branch_name(repo_path: &str, requested: &str) -> Result<Strin
 
 /// Creates a workspace the way the app and the CLI both expect: jj workspace,
 /// DB row, title, and the flag that triggers a rebase on first view.
+/// Creates a workspace between `before` and its target: `target → new → before`.
+/// The new workspace takes `before`'s target, then `before` is retargeted onto it,
+/// which rebases `before`'s own commits onto the new branch.
+pub fn insert_workspace_before(
+  repo_path: &str,
+  branch_name: &str,
+  before: &str,
+  metadata: WorkspaceMetadata,
+  included_copy_files: Option<Vec<String>>,
+) -> Result<local_db::Workspace, String> {
+  let before_workspace = local_db::get_workspace_by_branch(repo_path, before)?
+    .ok_or_else(|| format!("Workspace '{}' not found", before))?;
+  let before_target = before_workspace
+    .target_branch
+    .clone()
+    .unwrap_or_else(|| default_branch_or_main(repo_path));
+  let stacks_on_workspace = local_db::get_workspace_by_branch(repo_path, &before_target)?.is_some();
+  let mut created = create_new_workspace(
+    repo_path,
+    branch_name,
+    stacks_on_workspace.then_some(before_target.as_str()),
+    metadata,
+    included_copy_files,
+  )?;
+  if created.target_branch.as_deref() != Some(before_target.as_str()) {
+    created = update_workspace(
+      repo_path,
+      created.id,
+      MaybeEmptyParam::Some(before_target),
+      MaybeEmptyParam::Omitted,
+    )?;
+  }
+  update_workspace(
+    repo_path,
+    before_workspace.id,
+    MaybeEmptyParam::Some(created.branch_name.clone()),
+    MaybeEmptyParam::Omitted,
+  )
+  .map_err(|e| {
+    format!(
+      "Created '{}', but moving '{}' onto it failed: {}",
+      created.branch_name, before, e
+    )
+  })?;
+  Ok(created)
+}
+
 pub fn create_new_workspace(
   repo_path: &str,
   branch_name: &str,
@@ -1080,6 +1127,11 @@ pub fn create_workspace_with_symlinked_dirs(
       }
     }
 
+    // mise trusts configs by path, so the workspace's copy needs trust of its own.
+    if let Some(mise) = crate::binary_paths::detect_binary_cached("mise") {
+      crate::core::mise::trust_workspace_configs(&mise, Path::new(repo_path), &ws_full);
+    }
+
     if let Err(error) =
       crate::core::submodules::populate_synced_submodules(repo_path, Some(workspace.id))
     {
@@ -1467,6 +1519,10 @@ pub fn sync_workspaces(repo_path: &str) -> Result<(), String> {
     .map(|names| names.into_iter().collect());
 
   for ws in workspaces {
+    // Resolve workspaces live under `.treq/resolve/`; `resolve` cleans them up.
+    if crate::core::resolve::is_resolve_workspace(&ws) {
+      continue;
+    }
     let full_path = Path::new(repo_path)
       .join(".treq")
       .join("workspaces")
@@ -4627,6 +4683,37 @@ fn resolve_move_endpoint(
   })
 }
 
+/// Resolves a `-c` selector to a commit ID from `history`. Accepts a change ID
+/// or commit hash, either as printed by jj (a prefix) or longer than treq stores.
+fn resolve_commit_selector(history: &[jj::JjLogCommit], selector: &str) -> Result<usize, String> {
+  let selector = selector.trim().to_ascii_lowercase();
+  let matches_id = |id: &str| {
+    !id.is_empty()
+      && !selector.is_empty()
+      && (id.starts_with(&selector) || selector.starts_with(id))
+  };
+  let mut matches: Vec<usize> = (0..history.len())
+    .filter(|&i| matches_id(&history[i].change_id) || matches_id(&history[i].commit_id))
+    .collect();
+  matches.dedup_by_key(|&mut i| history[i].commit_id.clone());
+  match matches.as_slice() {
+    [only] => Ok(*only),
+    [] => Err(format!(
+      "Commit '{}' not found in source workspace history (pass a change ID or commit hash from `treq log`)",
+      selector
+    )),
+    _ => Err(format!(
+      "Commit '{}' is ambiguous in source workspace history: matches {}",
+      selector,
+      matches
+        .iter()
+        .map(|&i| history[i].commit_id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+    )),
+  }
+}
+
 pub fn move_workspace_changes(
   repo_path: &str,
   source_branch: &str,
@@ -4655,59 +4742,44 @@ pub fn move_workspace_changes(
     hunks_skipped: 0,
     warnings: Vec::new(),
   };
-  let mut commits_to_abandon_from_source: Vec<String> = Vec::new();
 
   if !request.commits.is_empty() {
     let source_log =
       crate::core::commits::list_commits(repo_path, source.workspace_id, false, None, None)?;
-    let history_ids: HashSet<String> = source_log
+    let mut selected = request
       .commits
       .iter()
-      .flat_map(|commit| [commit.change_id.clone(), commit.commit_id.clone()])
-      .filter(|id| !id.is_empty())
+      .map(|id| resolve_commit_selector(&source_log.commits, id))
+      .collect::<Result<Vec<usize>, String>>()?;
+    // The log lists newest first. Moving oldest first keeps their order in the destination.
+    selected.sort_unstable_by(|a, b| b.cmp(a));
+    selected.dedup();
+    // Change IDs survive the rewrite each move makes to the commits above it.
+    let resolved_commits: Vec<String> = selected
+      .into_iter()
+      .map(|i| source_log.commits[i].change_id.clone())
       .collect();
     let source_workspace = match source.workspace_id {
       Some(id) => local_db::get_workspace_by_id(repo_path, id)?,
       None => None,
     };
-    for commit_id in &request.commits {
-      if !history_ids.contains(commit_id) {
-        return Err(format!(
-          "Commit '{}' not found in source workspace history",
-          commit_id
-        ));
-      }
+    for commit_id in &resolved_commits {
       if let Some(workspace) = &source_workspace {
         crate::core::commits::ensure_rewritable(repo_path, workspace, commit_id)?;
       }
     }
 
-    for commit_id in &request.commits {
-      let commit_paths = jj::jj_diff_summary(&source_full_path_str, commit_id)
-        .map_err(|e| format!("Failed to diff commit '{}': {}", commit_id, e))?;
-      jj::move_paths_between_workspace_paths(
+    let destination_bookmark =
+      (!is_home_move_endpoint(destination_branch)).then_some(destination_branch);
+    for commit_id in &resolved_commits {
+      jj::rebase_commit_into_workspace(
         &source_full_path_str,
+        commit_id,
         &destination_full_path_str,
-        Some(commit_paths),
+        destination_bookmark,
       )
-      .map_err(|e| format!("Failed to move commit to destination workspace: {}", e))?;
-      jj::update_stale_workspace(&destination_full_path_str)
-        .map_err(|e| format!("Failed to update destination workspace working copy: {}", e))?;
-      commits_to_abandon_from_source.push(commit_id.clone());
+      .map_err(|e| format!("Failed to move commit '{}': {}", commit_id, e))?;
       result.commits_moved += 1;
-    }
-  }
-
-  // Preserve commit-moved files across abandon-triggered destination checkout.
-  let mut commit_moved_file_saves: Vec<(String, Vec<u8>)> = Vec::new();
-  for commit_id in &commits_to_abandon_from_source {
-    if let Ok(file_paths) = jj::jj_diff_summary(&source_full_path_str, commit_id) {
-      for file_path in file_paths {
-        let dest_file = std::path::Path::new(&destination_full_path_str).join(&file_path);
-        if let Ok(content) = std::fs::read(&dest_file) {
-          commit_moved_file_saves.push((file_path, content));
-        }
-      }
     }
   }
 
@@ -4789,22 +4861,6 @@ pub fn move_workspace_changes(
     result.hunks_applied = hunk_outcome.applied;
     result.hunks_skipped = hunk_outcome.skipped;
     result.warnings.extend(hunk_outcome.warnings);
-  }
-
-  for commit_id in &commits_to_abandon_from_source {
-    jj::jj_abandon(&source_full_path_str, commit_id)
-      .map_err(|e| format!("Failed to abandon commit: {}", e))?;
-    jj::update_stale_workspace(&source_full_path_str)
-      .map_err(|e| format!("Failed to update source workspace working copy: {}", e))?;
-  }
-
-  // Restore files that destination checkout may have removed.
-  for (file_path, content) in &commit_moved_file_saves {
-    let dest_file = std::path::Path::new(&destination_full_path_str).join(file_path);
-    if let Some(parent) = dest_file.parent() {
-      std::fs::create_dir_all(parent).warn_on_err("create dir all");
-    }
-    std::fs::write(&dest_file, content).warn_on_err("write");
   }
 
   jj::update_stale_workspace(&source_full_path_str).warn_on_err("update stale workspace");
@@ -5396,8 +5452,7 @@ fn resolve_workspace_diff_base_revision(
     let current_tip = repo
       .commit_id(&workspace_revision)
       .map_err(|e| format!("Failed to resolve workspace tip: {}", e))?;
-    // A stored base rewritten outside treq is hidden or off the branch, and its
-    // fork point with the tip is an old base or several commits.
+    // A base rewritten outside treq is hidden or off the branch; its fork point is old or commits back.
     if current_tip != base_revision
       && repo
         .is_ancestor(&base_revision, &workspace_revision)

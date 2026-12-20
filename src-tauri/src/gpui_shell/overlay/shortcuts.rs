@@ -5,7 +5,7 @@ use tauri_plugin_gpui::gpui::{self, div, prelude::*, SharedString};
 use crate::gpui_shell::{
   actions::{
     Action, COMMAND_PALETTE, GO_TO_FILE, MAXIMIZE_TERMINAL, NEW_AGENT_SESSION,
-    NEW_AGENT_WITH_PROMPT, NEW_SHELL, NEW_WORKSPACE, STACK_ON_THIS, TOGGLE_TERMINAL,
+    NEW_AGENT_WITH_PROMPT, NEW_SHELL, NEW_WINDOW, NEW_WORKSPACE, TOGGLE_TERMINAL,
   },
   keys::SECONDARY,
   theme::Palette,
@@ -39,7 +39,7 @@ pub const SECTIONS: &[(&str, &[Shortcut])] = &[
     "Global",
     &[
       row(NEW_WORKSPACE),
-      row(STACK_ON_THIS),
+      row(NEW_WINDOW),
       row(COMMAND_PALETTE),
       row(GO_TO_FILE),
       row(NEW_AGENT_WITH_PROMPT),
@@ -171,7 +171,7 @@ mod tests {
   fn the_sheet_uses_the_action_names() {
     for action in [
       actions::GO_TO_FILE,
-      actions::STACK_ON_THIS,
+      actions::NEW_WINDOW,
       actions::NEW_WORKSPACE,
       actions::NEW_AGENT_SESSION,
       actions::NEW_AGENT_WITH_PROMPT,

@@ -597,6 +597,9 @@ impl settings_data::SettingsHost for FakeHost {
     if let Some(title) = json["title"].as_str() {
       line += &format!(" {title}");
     }
+    if let (Some(done), Some(total)) = (json["done"].as_u64(), json["total"].as_u64()) {
+      line += &format!(" {done}/{total}");
+    }
     self.record(line);
   }
 }
@@ -921,6 +924,10 @@ impl code_data::CodeHost for FakeHost {
   fn push_to_pr(&self, _: &str, workspace_id: i64) -> Result<(), String> {
     self.record(format!("push to PR {workspace_id}"));
     Ok(())
+  }
+
+  fn refresh_pr(&self, _: &str, workspace_id: i64) {
+    self.record(format!("refresh PR {workspace_id}"));
   }
 
   fn search_files(
@@ -3269,3 +3276,10 @@ mod virtual_chaos;
 mod virtual_lists;
 mod workspace_actions;
 mod workspace_dialogs;
+
+#[test]
+fn plural_picks_the_noun_by_count() {
+  assert_eq!(plural(0usize, "commit", "commits"), "0 commits");
+  assert_eq!(plural(1usize, "commit", "commits"), "1 commit");
+  assert_eq!(plural(2u64, "repository", "repositories"), "2 repositories");
+}

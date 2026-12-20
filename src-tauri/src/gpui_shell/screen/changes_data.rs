@@ -496,8 +496,8 @@ pub struct Snapshot {
   /// Each file's `content_id` in that diff, where known.
   pub content_ids: HashMap<String, String>,
   /// Dirty files also committed, shown as one diff from the fork point to
-  /// the working copy (their `committed_hunks`) wherever Committed is
-  /// offered: hidden, its committed hunks start shut.
+  /// the working copy (their `committed_hunks`) while Committed shows:
+  /// hidden, they show the working copy's diff, new changes alone.
   pub branch_diff: HashSet<String>,
 }
 
@@ -545,7 +545,7 @@ impl Snapshot {
         });
       }
     }
-    let branch_diff = if show_committed.is_some() {
+    let branch_diff = if show_committed == Some(true) {
       diff
         .hunks_by_file
         .iter()
@@ -2008,12 +2008,12 @@ mod tests {
     assert!(!snap.purely_committed("dirty.rs"));
   }
 
-  /// Where the Committed group is offered, shown or hidden, a file both
-  /// committed and dirty shows the branch diff (fork point to working
-  /// copy), not the working copy's own diff; elsewhere, or for dirty-only
-  /// and conflicted files, the working copy's.
+  /// Where the Committed group shows, a file both committed and dirty
+  /// shows the branch diff (fork point to working copy), not the working
+  /// copy's own diff; hidden, unoffered, or for dirty-only and conflicted
+  /// files, the working copy's.
   #[test]
-  fn dirty_committed_file_shows_the_branch_diff_where_committed_is_offered() {
+  fn dirty_committed_file_shows_the_branch_diff_where_committed_shows() {
     let change = |path: &str| JjFileChange {
       path: path.into(),
       status: "M".into(),
@@ -2043,7 +2043,7 @@ mod tests {
     assert!(!on.shows_branch_diff("dirty.rs"));
     assert!(!on.shows_branch_diff("clash.rs"));
     let hidden = Snapshot::from_workspace_diff(diff(), Some(false));
-    assert!(hidden.shows_branch_diff("both.rs"));
+    assert!(!hidden.shows_branch_diff("both.rs"));
     let unoffered = Snapshot::from_workspace_diff(diff(), None);
     assert!(!unoffered.shows_branch_diff("both.rs"));
   }

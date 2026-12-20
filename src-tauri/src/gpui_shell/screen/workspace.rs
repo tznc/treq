@@ -2548,6 +2548,12 @@ impl Render for WorkspaceView {
     .role(gpui::Role::Banner)
     .aria_label("Workspace header")
     .test_support();
+    // The header runs to the window's top edge, under the native title bar.
+    let header = if crate::gpui_shell::title_bar::SHOWN {
+      crate::gpui_shell::title_bar::zoom_on_double_click(header)
+    } else {
+      header
+    };
     let tab_row = snapshot
       .and_then(|snapshot| snapshot.tab_row)
       .map(|row| self.tab_bar(&row, &p));

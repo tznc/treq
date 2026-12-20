@@ -36,13 +36,14 @@ treq st -r api feat/new-endpoint
 Create a new workspace.
 
 ```bash
-treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
+treq add <branch_name> [-d <description>] [-l <title>] [-s <source_branch> | --before <workspace>] [-p <sparse_path>]... [-k <symlink_path>]... [--exact-branch]
 ```
 
 - `branch_name`: branch name for the workspace. A new branch gets a random suffix (`feat/deps-a1b2c3`) so it never collides with another branch. If a leading part of the name is already a branch (`studio` for `studio/x`), the `/` become `-` first. An existing branch keeps its name. The created name is printed.
 - `-d, --description`: optional workspace description.
 - `-l, --title`: optional workspace title.
 - `-s, --source-branch`: branch to stack the new workspace on.
+- `--before`: insert the new workspace before an existing one in its stack. It takes that workspace's target, and the workspace is rebased onto it: `main → A` becomes `main → new → A`.
 - `-p, --sparse`: sparse checkout path prefix, repeatable. Only matching paths are materialized.
 - `-k, --symlink`: path to symlink from the home repo into the new workspace, repeatable (e.g. `node_modules`).
 - `--exact-branch`: create the new branch under exactly `branch_name`, without the suffix.
@@ -64,7 +65,7 @@ treq set [workspace_name] [-d <description|->] [-l <title>] [-t <target_branch>]
 - `workspace_name`: workspace branch name. Omit it to use the current workspace.
 - `-d, --description`: set the workspace description. `-` reads it from stdin. Empty input clears it.
 - `-l, --title`: set the workspace title.
-- `-t, --target-branch`: set the target branch.
+- `-t, --target-branch`: set the target branch and rebase the workspace's own commits onto it. Use it, not a raw `jj rebase`, to move a workspace within a stack.
 - `-r, --repo`: supporting repository to act on.
 
 `treq st` prints the description with the rest of the workspace status.
@@ -117,7 +118,7 @@ treq mv <source> <destination> -c <commit> [-c <commit> ...]
 - `source`: source workspace branch name.
 - `destination`: destination workspace branch name.
 - `-f`: file path to move.
-- `-c`: commit ID to move.
+- `-c`: commit to move, as a change ID or commit hash (a prefix such as the 8 characters `jj log` prints works).
 
 ### `treq agent start`
 

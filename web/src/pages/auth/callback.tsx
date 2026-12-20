@@ -4,6 +4,7 @@ import Layout from "@theme/Layout";
 import Head from "@docusaurus/Head";
 import BrowserOnly from "@docusaurus/BrowserOnly";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import { authStyles } from "../../lib/pageStyles";
 import { supabase } from "../../lib/supabase";
 import { authCallbackDestination } from "../../lib/utils";
 import { isFirstSignIn, trackEvent } from "../../lib/analytics";
@@ -153,48 +154,22 @@ function CallbackContent() {
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    minHeight: "60vh",
-    padding: "2rem",
-  },
+const styles = {
+  ...authStyles,
   card: {
-    textAlign: "center" as const,
+    textAlign: "center",
     padding: "2rem",
     maxWidth: "400px",
-  },
-  spinner: {
-    width: "32px",
-    height: "32px",
-    border: "3px solid var(--ifm-color-emphasis-200)",
-    borderTopColor: "var(--ifm-color-primary)",
-    borderRadius: "50%",
-    animation: "spin 0.8s linear infinite",
-    margin: "0 auto 1rem",
   },
   title: {
     fontSize: "1.25rem",
     fontWeight: 500,
     marginBottom: "0.75rem",
   },
-  text: {
-    fontSize: "0.9rem",
-    color: "var(--ifm-color-emphasis-600)",
-    marginBottom: "0.5rem",
-  },
   subtext: {
     fontSize: "0.8rem",
     color: "var(--ifm-color-emphasis-500)",
     marginTop: "1rem",
-  },
-  link: {
-    display: "inline-block",
-    marginTop: "1rem",
-    color: "var(--treq-link)",
-    fontWeight: 500,
   },
   linkBox: {
     margin: "1rem 0",
@@ -202,18 +177,8 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "8px",
     backgroundColor: "var(--ifm-color-emphasis-100)",
   },
-  openAppButton: {
-    display: "inline-block",
-    marginTop: "0.5rem",
-    padding: "0.6rem 1.5rem",
-    borderRadius: "8px",
-    background: "var(--treq-brand)",
-    color: "var(--treq-on-brand)",
-    fontSize: "0.9rem",
-    fontWeight: 500,
-    textDecoration: "none",
-  },
-};
+  openAppButton: { ...authStyles.primaryLink, marginTop: "0.5rem", fontSize: "0.9rem" },
+} satisfies Record<string, React.CSSProperties>;
 
 export default function AuthCallback(): React.ReactNode {
   const { siteConfig } = useDocusaurusContext();
