@@ -32,6 +32,11 @@ use crate::{
   },
 };
 
+/// How long the watched checkout must go without changes before it reads again.
+pub(super) const WATCH_QUIET: std::time::Duration = std::time::Duration::from_millis(1000);
+/// The longest a run of changes delays a read.
+const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Everything the shell draws for a window the model drives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Presentation {
@@ -353,6 +358,22 @@ impl WindowController {
           return;
         };
         while changes.next().await.is_some() {
+          // Reads snapshot, and each snapshot is itself a change the watch sees: wait for quiet.
+          let started = std::time::Instant::now();
+          loop {
+            let quiet = cx.background_executor().timer(WATCH_QUIET);
+            futures::select_biased! {
+              change = changes.next() => {
+                if change.is_none() {
+                  return;
+                }
+                if started.elapsed() >= WATCH_MAX {
+                  break;
+                }
+              }
+              _ = futures::FutureExt::fuse(quiet) => break,
+            }
+          }
           if this.update(cx, |this, cx| this.files_changed(cx)).is_err() {
             break;
           }
