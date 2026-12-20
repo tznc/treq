@@ -203,11 +203,13 @@ impl Popover {
     let shown = matches!(&self.tooltip, Some((k, true)) if k.as_ref() == key);
     let content = crate::gpui_shell::popup::TooltipContent::Text(text.into());
     let dark = self.dark;
-    div()
+    let wrapper = div()
       .id(gpui::SharedString::from(format!("{key}-tooltip")))
       .relative()
       .flex_none()
-      .child(el)
+      .child(el);
+    // Not a control: a press only closes the tooltip, as `Tooltips::wrap`'s does.
+    wrapper
       .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
         this.hover_tooltip(key.into(), *hovered, cx);
       }))
