@@ -179,3 +179,39 @@ fn push_copy_never_overwrites_a_remote_that_moved() {
 
   assert_eq!(remote_tip(&c.repo, BRANCH), theirs);
 }
+
+#[test]
+fn push_copy_keeps_a_stack_the_rebase_partly_resolved() {
+  let repo = TestRepo::with_remote().expect("repo with remote");
+  let ws = repo
+    .create_workspace_with_commit(BRANCH, "conflict.txt", "a\n", None)
+    .expect("workspace commit");
+  let ws_dir = repo.workspace_full_path(&ws);
+  for content in ["c\n", "a\n"] {
+    TestRepo::write_workspace_file(&ws_dir, "conflict.txt", content).expect("write file");
+    treq_lib::core::commit_workspace(&repo.repo_path, ws.id, "edit").expect("commit");
+  }
+  treq_lib::jj::jj_push(&ws_dir).expect("push");
+  treq_lib::jj::jj_git_fetch(&repo.repo_path).expect("fetch");
+  let old_main = remote_tip(&repo, repo.default_branch());
+  // The middle commit matches main, so the rebase resolves it.
+  repo
+    .remote_commit_on_branch(repo.default_branch(), "conflict.txt", "c\n", "main edit")
+    .expect("advance main");
+  treq_lib::jj::jj_git_fetch(&repo.repo_path).expect("fetch");
+  treq_lib::jj::jj_rebase_workspace_bookmark_onto(&ws_dir, BRANCH, repo.default_branch())
+    .expect("rebase");
+  let c = Conflicted {
+    repo,
+    ws,
+    ws_dir,
+    old_main,
+  };
+  assert!(!local_conflicts(&c).is_empty(), "the rebase must conflict");
+  add_local_commit(&c, "other.txt", "local\n");
+
+  push_copy(&c).expect("push copy");
+
+  assert_eq!(remote_file(&c.repo, BRANCH, "conflict.txt"), "a\n");
+  assert_eq!(remote_file(&c.repo, BRANCH, "other.txt"), "local\n");
+}
