@@ -64,7 +64,7 @@ treq set [workspace_name] [-d <description|->] [-l <title>] [-t <target_branch>]
 - `workspace_name`: workspace branch name. Omit it to use the current workspace.
 - `-d, --description`: set the workspace description. `-` reads it from stdin. Empty input clears it.
 - `-l, --title`: set the workspace title.
-- `-t, --target-branch`: set the target branch.
+- `-t, --target-branch`: set the target branch and rebase the workspace's own commits onto it. Use it, not a raw `jj rebase`, to move a workspace within a stack.
 - `-r, --repo`: supporting repository to act on.
 
 `treq st` prints the description with the rest of the workspace status.
