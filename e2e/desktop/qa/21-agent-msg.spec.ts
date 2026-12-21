@@ -3,11 +3,12 @@
 // types nothing: the target's header shows a count and its terminal a
 // banner. "Deliver" types the wake line.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
+import { workspaceDir } from "../landing/seed.ts";
 import { capture } from "./capture.ts";
 import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
 
@@ -80,4 +81,44 @@ test("agent msg: a waiting message shows a badge and a banner", async ({ page })
       "The message text itself is not typed into the terminal",
     ],
   });
+});
+
+// Claude Code 2.1 draws its prompt as `❯` and a no-break space. treq must
+// read that as idle and type the wake line itself, without Deliver.
+const EMPTY = "feat/alerting-logs";
+const SUGGESTION = "feat/event-ingest";
+
+test("agent msg: Claude Code 2.1's idle prompt gets the wake line typed", async ({ page }) => {
+  const repo = repoDir();
+  writeFileSync(join(workspaceDir(repo, EMPTY), ".fake-claude-idle"), "empty");
+  writeFileSync(join(workspaceDir(repo, SUGGESTION), ".fake-claude-idle"), "suggestion");
+  for (const branch of [EMPTY, SUGGESTION]) {
+    await openWorkspace(page, branch);
+    await row(page, branch).hover();
+    await pickFromMenu(page, row(page, branch), "Start agent");
+    await settle(page, 3000);
+  }
+
+  const agents: Agent[] = JSON.parse(msg(repo, ["--list", "--json"])).agents;
+  const sender = agents.find((a) => a.workspace === SENDER);
+  for (const [branch, name, title] of [
+    [EMPTY, "21-agent-msg-claude21-empty", "An empty Claude Code 2.1 prompt is woken"],
+    [SUGGESTION, "21-agent-msg-claude21-suggestion", "A dim suggestion is not a draft: the prompt is woken"],
+  ] as const) {
+    const target = agents.find((a) => a.workspace === branch);
+    expect(target, JSON.stringify(agents)).toBeTruthy();
+    const sent = JSON.parse(msg(repo, [target!.handle, "rebase done?", "--json"], sender!.pty_id));
+    expect(sent.targets[0].outcome).toBe("queued");
+    await openWorkspace(page, branch);
+    await settle(page, 4000);
+    await expect(page.getByRole("button", { name: "Deliver" })).toHaveCount(0);
+    await capture(page, {
+      name,
+      title,
+      expectations: [
+        "The terminal's prompt line shows a [treq] line naming the sender and treq agent msg --inbox",
+        "No amber banner or Deliver button shows",
+      ],
+    });
+  }
 });

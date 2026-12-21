@@ -2,7 +2,7 @@
 // scripted Claude Code session (welcome box, prompt, spinner, tool calls, a
 // diff, the idle input box) at a human pace, then waits like the real CLI.
 // `session()` is the script, so tests can read it without a terminal.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 
 export const DEFAULT_PROMPT = "Handle empty event_message in postEvent";
 
@@ -38,10 +38,35 @@ function box(lines: string[], width: number): string {
   return `${dim(`╭${"─".repeat(width - 2)}╮`)}\n${lines.map(row).join("")}${dim(`╰${"─".repeat(width - 2)}╯`)}\n`;
 }
 
+/**
+ * How the session ends. `box` is the boxed `> ` prompt the landing capture
+ * shows. The others are Claude Code 2.1's prompt: `❯` and a no-break space
+ * between two rules, empty, holding a dim suggestion, or holding a draft.
+ */
+export type Idle = "box" | "empty" | "suggestion" | "draft";
+
+/** Claude Code 2.1's idle prompt, `width` columns wide. */
+function prompt21(idle: Exclude<Idle, "box">, width: number): string {
+  const rule = dim("─".repeat(width));
+  const text =
+    idle === "suggestion" ? dim("push both and open draft PRs") : idle === "draft" ? "now also squash the fixups" : "";
+  return `${rule}\n❯\u00a0${text}\n${rule}\n  ${dim("⏵⏵ accept edits on (shift+tab to cycle)")}\n`;
+}
+
 export type Step = { ms: number; out: string };
 
 /** The session, as steps: wait `ms`, then write `out`. */
-export function session({ prompt, cwd, cols }: { prompt: string; cwd: string; cols: number }): Step[] {
+export function session({
+  prompt,
+  cwd,
+  cols,
+  idle = "box",
+}: {
+  prompt: string;
+  cwd: string;
+  cols: number;
+  idle?: Idle;
+}): Step[] {
   const width = Math.min(cols, 72);
   const steps: Step[] = [];
   const say = (ms: number, out: string) => steps.push({ ms, out });
@@ -92,9 +117,23 @@ export function session({ prompt, cwd, cols }: { prompt: string; cwd: string; co
   say(0, tool("Bash", "npm test -- client", `${green("✓")} client.test.ts ${dim("(2 tests)")} 1 passed`));
   spin("Wrapping up", 500, 3600);
   say(0, text("Done. postEvent falls back to the JSON body when it is empty."));
+  if (idle !== "box") {
+    say(150, prompt21(idle, width));
+    return steps;
+  }
   say(150, box(["> "], width));
   say(0, `  ${dim("? for shortcuts")}${" ".repeat(Math.max(1, width - 35))}${dim("⏵⏵ accept edits on")}\n`);
   return steps;
+}
+
+/** The idle prompt a test asked for in `<cwd>/.fake-claude-idle`, else `box`. */
+function idleFrom(cwd: string): Idle {
+  try {
+    const want = readFileSync(`${cwd}/.fake-claude-idle`, "utf8").trim();
+    return (["empty", "suggestion", "draft"] as const).find((i) => i === want) ?? "box";
+  } catch {
+    return "box";
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -106,6 +145,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     prompt: promptFrom(argv) ?? DEFAULT_PROMPT,
     cwd: process.cwd().replace(process.env.HOME ?? "\0", "~"),
     cols: process.stdout.columns || 80,
+    idle: idleFrom(process.cwd()),
   });
   process.stdout.write(`${ESC}?25l`); // the real CLI hides the cursor
   for (const step of steps) {
