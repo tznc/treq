@@ -6,10 +6,11 @@ description: >-
   the workspace description current with treq set -d (it becomes the pull
   request body), send files or text to the user in the Treq UI, notify the
   user with treq notify, and create commits with treq commit only when the
-  user explicitly asks. Use this skill for every Treq agent session, whenever
+  user explicitly asks or a stack needs its parent committed. Use this skill for every Treq agent session, whenever
   you would run git status, git diff or git log, need another workspace,
   change what the workspace does, should show the user a file or preview,
-  finish a task or need the user's input, are asked to record a commit, are
+  finish a task or need the user's input, are asked to record a commit, must
+  commit a parent workspace to stack work on it, are
   asked to address or fix review comments, or are finishing inplace conflict
   resolution. Read review comments with treq agent-review list before going
   to GitHub.
@@ -252,8 +253,8 @@ treq notify "Need input: keep the v1 endpoint or remove it?"
 
 ## Commits
 
-Never commit on the user's behalf unless they explicitly ask you to. When
-they do, use Treq. Do not use `git commit` or `jj commit`
+Never commit on the user's behalf unless they explicitly ask you to, or a
+stack needs it (see Commit to stack). When you commit, use Treq. Do not use `git commit` or `jj commit`
 for this flow.
 
 ```bash
@@ -268,10 +269,25 @@ treq commit <workspace_name> -m <message> [--push]
 - This records the pending working-copy changes in that workspace. It does
   not merge the workspace into its target.
 
-Commit only when the user explicitly asked for one. A finished task, a
-reviewable slice, or a pending rebase or sync is not permission: leave the
-changes uncommitted and ask the user. Do not create empty or placeholder
-commits.
+Commit only when the user explicitly asked for one, or to stack as below. A
+finished task, a reviewable slice, or a pending rebase or sync is not
+permission: leave the changes uncommitted and ask the user. Do not create
+empty or placeholder commits.
+
+### Commit to stack
+
+A child workspace builds on its parent's commits, not its working copy. When
+the task needs stacked workspaces and the child must build on changes still
+uncommitted in the parent, commit the parent first, without asking:
+
+```bash
+treq commit <parent_workspace> -m "<message>"
+treq add <branch_name> -s <parent_branch>
+```
+
+- Commit only the parent changes the child builds on. Do not `--push`.
+- This covers stacking only. Any other commit still needs the user's ask.
+- Tell the user which workspace you committed and why.
 
 ## Conflict resolution
 

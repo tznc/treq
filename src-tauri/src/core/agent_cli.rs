@@ -320,6 +320,18 @@ mod tests {
     assert!(body.contains("treq agent-review resolve"));
   }
 
+  /// A child workspace builds on its parent's commits, so the agent may
+  /// commit the parent without asking when a stack needs it.
+  #[test]
+  fn skill_allows_committing_a_parent_to_stack_on_it() {
+    let (frontmatter, body) = TREQ_SKILL_MD
+      .split_once("\n---\n")
+      .expect("skill frontmatter");
+    assert!(frontmatter.contains("stack"), "description omits stacking commits");
+    assert!(body.contains("### Commit to stack"));
+    assert!(body.contains("treq commit <parent_workspace>"));
+  }
+
   #[test]
   fn writes_prompt_settings_and_skill_pack() {
     let files = write_agent_cli_files(
