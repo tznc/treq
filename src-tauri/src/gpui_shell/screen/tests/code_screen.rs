@@ -1008,3 +1008,42 @@ fn the_history_width_is_saved_and_restored(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, host, code_route());
   assert_eq!(history_width(&mut h), 410.);
 }
+
+#[gpui::test]
+fn wide_code_tab_puts_files_beside_the_description_within_a_max_width(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, code_host(), code_route());
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(2400.), gpui::px(900.)));
+  h.cx.run_until_parked();
+  let main = h.cx.debug_bounds("code-main").expect("main column");
+  let side = h.cx.debug_bounds("code-side").expect("side column");
+  let about = h.cx.debug_bounds("workspace-about").expect("description");
+  assert!(
+    main.contains(&about.center()),
+    "description sits in the main column"
+  );
+  assert!(
+    side.left() >= main.right(),
+    "files sit right of the main column"
+  );
+  assert!(
+    side.size.width < main.size.width,
+    "the side column is the thinner one"
+  );
+  let content = h.cx.debug_bounds("code-content").expect("content");
+  assert!(f32::from(content.size.width) <= 1280., "{content:?}");
+}
+
+#[gpui::test]
+fn narrow_code_tab_stacks_files_below_the_description(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, code_host(), code_route());
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(900.), gpui::px(900.)));
+  h.cx.run_until_parked();
+  let main = h.cx.debug_bounds("code-main").expect("main column");
+  let side = h.cx.debug_bounds("code-side").expect("side column");
+  assert!(
+    side.top() >= main.bottom(),
+    "files wrap below: {main:?} {side:?}"
+  );
+}
