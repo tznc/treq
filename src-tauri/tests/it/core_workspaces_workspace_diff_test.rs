@@ -986,3 +986,37 @@ fn test_diff_ignores_stored_base_with_multiple_fork_points() {
   paths.sort();
   assert_eq!(paths, vec!["a.txt", "b.txt", "mine.txt"]);
 }
+
+#[test]
+fn test_diff_falls_back_past_deleted_stack_targets() {
+  let repo = TestRepo::new().unwrap();
+  repo.commit_file("base.txt", "base", "base").unwrap();
+  let create = |branch: &str, source: Option<&str>| {
+    treq_lib::core::create_workspace(&repo.repo_path, branch, None, None, source, None, None)
+      .unwrap()
+  };
+  let a = create("feat/a", None);
+  workspace_write_file(&repo, &a, "a.txt", "a");
+  treq_lib::core::commit_workspace(&repo.repo_path, a.id, "add a").unwrap();
+  let b = create("feat/b", Some("feat/a"));
+  workspace_write_file(&repo, &b, "b.txt", "b");
+  treq_lib::core::commit_workspace(&repo.repo_path, b.id, "add b").unwrap();
+  let c = create("feat/c", Some("feat/b"));
+  workspace_write_file(&repo, &c, "c.txt", "c");
+  treq_lib::core::commit_workspace(&repo.repo_path, c.id, "add c").unwrap();
+
+  // A fetch after both PRs merged with "delete head branch" removes their bookmarks.
+  treq_lib::jj::jj_delete_bookmark(&repo.repo_path, "feat/a").unwrap();
+  treq_lib::jj::jj_delete_bookmark(&repo.repo_path, "feat/b").unwrap();
+
+  init_test_app_db(&repo, Some("git"));
+  let diff = treq_lib::core::workspace_diff(&repo.repo_path, c.id)
+    .expect("diff should not fail on a deleted target bookmark");
+  let paths: Vec<String> = diff
+    .committed_files
+    .iter()
+    .map(|f| f.path.clone())
+    .collect();
+  assert!(paths.contains(&"c.txt".to_string()), "{paths:?}");
+  assert!(!paths.contains(&"base.txt".to_string()), "{paths:?}");
+}
