@@ -16,10 +16,18 @@ jobs:
     steps:
       - name: Remove codex label
         if: github.event.action == 'opened'
-        uses: actions-ecosystem/action-remove-labels@2ce5d41b4b6aa8503e285553f75ed56e0a40bae0 # v1.3.0
+        uses: actions/github-script@v9
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          labels: codex
+          script: |
+            const pr = context.payload.pull_request;
+            if (pr.labels.some(l => l.name === 'codex')) {
+              await github.rest.issues.removeLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                name: 'codex',
+              });
+            }
 
       - name: Remove chatgpt.com link and divider
         uses: actions/github-script@v9
