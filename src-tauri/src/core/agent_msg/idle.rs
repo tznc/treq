@@ -196,7 +196,8 @@ fn prompt_text(row: &str) -> Option<String> {
     return None;
   }
   let rest = chars.as_str();
-  if !(rest.is_empty() || rest.starts_with(' ')) {
+  // Claude Code 2.1 puts a no-break space after its `❯`.
+  if !(rest.is_empty() || rest.starts_with([' ', '\u{a0}'])) {
     return None;
   }
   Some(strip_right_border(rest))
@@ -254,6 +255,30 @@ mod tests {
     assert_eq!(
       check(Harness::Claude, &claude(&prompt, "? for shortcuts")),
       Screen::IdleEmpty
+    );
+  }
+
+  /// Claude Code 2.1 draws its prompt as `❯`, a no-break space, then the
+  /// draft, between two rules, with the footer under the lower rule.
+  fn claude_nbsp(prompt: &str) -> String {
+    let rule = "─".repeat(60);
+    format!(
+      "● Rebased onto main. 3 conflicts resolved.\n\n{GREY}{rule}{RESET}\n\
+       ❯\u{a0}{prompt}\n{GREY}{rule}{RESET}\n  \
+       {GREY}⏸ manual mode on · ? for shortcuts · ← for agents{RESET}\n"
+    )
+  }
+
+  #[test]
+  fn claude_at_an_empty_prompt_after_a_no_break_space_is_idle() {
+    assert_eq!(check(Harness::Claude, &claude_nbsp("")), Screen::IdleEmpty);
+  }
+
+  #[test]
+  fn claude_with_a_draft_after_a_no_break_space_is_typed() {
+    assert_eq!(
+      check(Harness::Claude, &claude_nbsp("push both and open draft PRs")),
+      Screen::IdleTyped
     );
   }
 
