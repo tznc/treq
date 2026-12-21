@@ -44,6 +44,7 @@ test("terminal workspace group: a new agent joins its workspace's agents", async
   await capture(page, {
     name: "39-terminal-workspace-group-01-agents",
     title: "Two agents in one workspace, one in another",
+    screen: true,
     expectations: [
       `Claude 1 and Claude 3 (both ${A}) sit side by side`,
       `Claude 2 (${B}) is last in the row, not between them`,

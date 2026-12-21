@@ -328,7 +328,10 @@ fn column_key_of(kind: &Kind) -> String {
 /// Where a column for the workspace `key` joins the row whose columns
 /// belong to `keys`: after that workspace's last terminal, else at the end.
 pub fn join_index(keys: &[String], key: &str) -> usize {
-  keys.iter().rposition(|k| k == key).map_or(keys.len(), |i| i + 1)
+  keys
+    .iter()
+    .rposition(|k| k == key)
+    .map_or(keys.len(), |i| i + 1)
 }
 
 pub fn agent_column_id(pane_id: i64) -> String {
@@ -3370,15 +3373,18 @@ impl TerminalPane {
     // It joins its workspace's terminals, else the end of the row.
     let keys: Vec<String> = self.columns.iter().map(|c| self.column_key(c)).collect();
     let index = join_index(&keys, &column_key_of(&kind));
-    self.columns.insert(index, Column {
-      id,
-      view,
-      kind,
-      width: None,
-      streaming: false,
-      bounds: Rc::default(),
-      entered: Some(Instant::now()),
-    });
+    self.columns.insert(
+      index,
+      Column {
+        id,
+        view,
+        kind,
+        width: None,
+        streaming: false,
+        bounds: Rc::default(),
+        entered: Some(Instant::now()),
+      },
+    );
     redraw_for(motion(ENTER_BASE), cx);
   }
 
