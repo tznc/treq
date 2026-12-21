@@ -21,6 +21,7 @@ fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
     exiting: false,
     archived: false,
     path: format!("/wt/{title}"),
+    scheduled_at: None,
   }
 }
 
@@ -708,6 +709,37 @@ fn titled_row_shows_its_title_and_keeps_the_branch_in_the_tooltip(cx: &mut TestA
   let tooltip =
     by::role(gpui::Role::Tooltip).name("feat(spool): fail readiness, zn/blissful-shannon");
   expect(screen.get_by_role(tooltip)).to_be_visible();
+}
+
+/// A workspace whose newest commit is dated later shows a clock in place
+/// of its branch icon, and its tooltip says when the work is ready.
+#[gpui::test]
+fn scheduled_workspace_shows_a_clock_and_when_it_is_ready(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let ready = (chrono::Utc::now() + chrono::Duration::hours(50)).to_rfc3339();
+  let mut scheduled = row(7, "feat/later", 0);
+  scheduled.scheduled_at = Some(ready.clone());
+  let mut h = Harness::new(cx, snapshot(vec![scheduled, row(8, "feat/now", 0)]));
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let clocks = screen.query_all_by_role(by::role(Role::Image).name("Scheduled"));
+  assert_eq!(clocks.len(), 1, "only the scheduled row has a clock");
+  assert!(h.bounds("workspace-7-scheduled").is_some());
+  assert!(h.bounds("workspace-7-icon").is_none());
+  assert!(h.bounds("workspace-8-icon").is_some());
+
+  let row = screen.get_by_role(by::role(Role::Button).name("feat/later"));
+  screen.user().hover(&row);
+  h.cx.executor().advance_clock(TOOLTIP_DELAY);
+  h.cx.run_until_parked();
+  screen.redraw();
+  let when = format!(
+    "feat/later, Scheduled: ready in 2 days ({})",
+    crate::gpui_shell::time::run_time(&ready)
+  );
+  expect(screen.get_by_role(by::role(Role::Tooltip).name(when.as_str()))).to_be_visible();
 }
 
 #[gpui::test]

@@ -170,6 +170,15 @@ fn streaming_by_branch(
   branches
 }
 
+/// `latest` when it is after `now`: the commit time a scheduled
+/// workspace's work is ready at.
+pub fn scheduled_at(latest: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+  chrono::DateTime::parse_from_rfc3339(latest)
+    .ok()
+    .filter(|t| *t > now)
+    .map(|_| latest.to_string())
+}
+
 /// `buildGpuiSidebarSnapshot` for the window, or `None` with no
 /// repository open.
 pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
@@ -180,6 +189,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
       .map(|name| without_repos(model, data, name));
   }
   let on_screen = model.repo().to_string();
+  let now = chrono::Utc::now();
   let multi = !data.supporting().is_empty();
   let order = order(model, data);
   // Every window groups its repositories under WORKSPACES, a single one included.
@@ -235,6 +245,9 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
                 archived: workspace.archived,
                 exiting: false,
                 path: workspace.workspace_path.clone(),
+                scheduled_at: repo
+                  .and_then(|r| r.latest_commits.get(&workspace.id))
+                  .and_then(|latest| scheduled_at(latest, now)),
               }
             })
             .collect(),
@@ -346,6 +359,49 @@ mod tests {
       },
     );
     data
+  }
+
+  #[test]
+  fn a_workspace_whose_newest_commit_is_after_now_is_scheduled() {
+    let mut data = data_with(vec![
+      workspace(1, "later", Some("main")),
+      workspace(3, "earlier", Some("main")),
+      workspace(4, "unread", Some("main")),
+    ]);
+    data.apply(
+      "/repo",
+      RepoRead {
+        latest_commits: Some(HashMap::from([
+          (1, "2999-01-01T09:00:00+00:00".to_string()),
+          (3, "2001-01-01T09:00:00+00:00".to_string()),
+        ])),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let rows = &snapshot(&model, &data).unwrap().repos[0].workspaces;
+    let mut scheduled: Vec<_> = rows
+      .iter()
+      .map(|r| (r.id, r.scheduled_at.as_deref()))
+      .collect();
+    scheduled.sort();
+    assert_eq!(
+      scheduled,
+      [(1, Some("2999-01-01T09:00:00+00:00")), (3, None), (4, None)]
+    );
+  }
+
+  #[test]
+  fn scheduled_only_strictly_after_now() {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-21T12:00:00Z")
+      .unwrap()
+      .to_utc();
+    assert_eq!(
+      scheduled_at("2026-12-21T12:00:01Z", now).as_deref(),
+      Some("2026-12-21T12:00:01Z")
+    );
+    assert_eq!(scheduled_at("2026-12-21T12:00:00Z", now), None);
+    assert_eq!(scheduled_at("garbage", now), None);
   }
 
   #[test]

@@ -70,6 +70,8 @@ pub struct RepoRead {
   pub workspaces: Option<Vec<Workspace>>,
   pub statuses: Option<Vec<WorkspaceSidebarStatus>>,
   pub has_changes: Option<HashMap<i64, bool>>,
+  /// Each workspace's newest commit time ahead of its target.
+  pub latest_commits: Option<HashMap<i64, String>>,
   pub stack: Option<StackLinks>,
   pub sessions: Option<Vec<Session>>,
   pub branch: Option<Option<RepoBranch>>,
@@ -86,6 +88,9 @@ pub struct RepoData {
   pub workspaces: Option<Vec<Workspace>>,
   pub statuses: Vec<WorkspaceSidebarStatus>,
   pub has_changes: HashMap<i64, bool>,
+  /// Each workspace's newest commit time ahead of its target; a time after
+  /// now marks it scheduled.
+  pub latest_commits: HashMap<i64, String>,
   pub stack: StackLinks,
   pub sessions: Vec<Session>,
   pub branch: Option<RepoBranch>,
@@ -260,6 +265,10 @@ impl Data {
       applied.changed |= repo.has_changes != has_changes;
       repo.has_changes = has_changes;
     }
+    if let Some(latest_commits) = read.latest_commits {
+      applied.changed |= repo.latest_commits != latest_commits;
+      repo.latest_commits = latest_commits;
+    }
     if let Some(stack) = read.stack {
       applied.changed |= repo.stack != stack;
       repo.stack = stack;
@@ -302,6 +311,7 @@ impl Data {
     }
     repo.statuses.retain(|s| !ids.contains(&s.current.id));
     repo.has_changes.retain(|id, _| !ids.contains(id));
+    repo.latest_commits.retain(|id, _| !ids.contains(id));
   }
 
   /// Ends [`Data::hide`] for a removal that failed: reads list `ids` again.

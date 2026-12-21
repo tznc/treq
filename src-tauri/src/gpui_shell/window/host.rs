@@ -70,6 +70,10 @@ pub trait WindowHost: RemoteHost + Send + Sync {
       .filter_map(|w| self.has_changes(repo, w.id).map(|c| (w.id, c)))
       .collect()
   }
+  /// Each of `workspaces`' newest commit time ahead of its target.
+  fn latest_commits_of(&self, _repo: &str, _workspaces: &[Workspace]) -> HashMap<i64, String> {
+    HashMap::new()
+  }
   /// Every workspace's sidebar status and uncommitted changes in one read,
   /// for a repository where that is one round trip. `None` falls back to
   /// `workspaces`, `statuses` and `has_changes`.
@@ -196,17 +200,29 @@ pub fn read_repo(host: &dyn WindowHost, repo: &str, read: Read, known: &[i64]) -
     let mut was = known.to_vec();
     was.sort_unstable();
     if read.detail || sorted != was {
-      out.has_changes = Some(match &summaries {
-        Some(summaries) => summaries
-          .iter()
-          .filter(|s| sorted.binary_search(&s.workspace.id).is_ok())
-          .map(|s| (s.workspace.id, s.has_changes))
-          .collect(),
+      let (has_changes, latest_commits) = match &summaries {
+        Some(summaries) => (
+          summaries
+            .iter()
+            .filter(|s| sorted.binary_search(&s.workspace.id).is_ok())
+            .map(|s| (s.workspace.id, s.has_changes))
+            .collect(),
+          // Conflicted workspaces too: a conflict does not unschedule work.
+          summaries
+            .iter()
+            .filter_map(|s| Some((s.workspace.id, s.latest_commit_at.clone()?)))
+            .collect(),
+        ),
         None => {
           let open: Vec<Workspace> = open.into_iter().cloned().collect();
-          host.has_changes_of(repo, &open)
+          (
+            host.has_changes_of(repo, &open),
+            host.latest_commits_of(repo, workspaces.as_deref().unwrap_or_default()),
+          )
         }
-      });
+      };
+      out.has_changes = Some(has_changes);
+      out.latest_commits = Some(latest_commits);
     }
     out.workspaces = workspaces;
     out.statuses = statuses;
@@ -374,6 +390,14 @@ impl WindowHost for Backend {
         .collect();
     }
     core::workspaces_have_changes(repo, workspaces)
+  }
+
+  fn latest_commits_of(&self, repo: &str, workspaces: &[Workspace]) -> HashMap<i64, String> {
+    // A repository over SSH reports these in its summaries, where supported.
+    if self.remote(repo).is_some() {
+      return HashMap::new();
+    }
+    core::workspaces_latest_commits(repo, workspaces)
   }
 
   fn summaries(&self, repo: &str) -> Option<Vec<WorkspaceSummary>> {

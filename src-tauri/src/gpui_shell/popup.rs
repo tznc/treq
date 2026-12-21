@@ -99,6 +99,8 @@ pub enum TooltipContent {
     target: Option<SharedString>,
     conflicted: bool,
     pr: Option<PrState>,
+    /// When the workspace's scheduled work is ready, under a clock.
+    scheduled: Option<SharedString>,
   },
   /// A heading over a list of paths: `font-medium mb-1`, then `text-xs
   /// font-mono` rows `space-y-0.5`, as the header's conflict warning.
@@ -126,6 +128,7 @@ impl TooltipContent {
         target,
         conflicted,
         pr,
+        scheduled,
       } => {
         let branch = match target {
           Some(target) => format!("{title} → {target}"),
@@ -135,6 +138,7 @@ impl TooltipContent {
           name.as_ref().map(|n| n.to_string()),
           Some(branch),
           conflicted.then(|| "Conflicts detected".to_string()),
+          scheduled.as_ref().map(|s| s.to_string()),
           pr.map(|pr| pr.pill().0.to_string()),
         ];
         lines.into_iter().flatten().collect::<Vec<_>>().join(", ")
@@ -687,6 +691,7 @@ fn tooltip_size(cx: &App, content: &TooltipContent) -> (f32, f32) {
       target,
       conflicted,
       pr,
+      scheduled,
     } => {
       // `gap-1.5` after a `w-3` icon; a long branch wraps, its lines flush.
       let row = branch_row(title, target.as_deref());
@@ -703,6 +708,10 @@ fn tooltip_size(cx: &App, content: &TooltipContent) -> (f32, f32) {
       }
       if *conflicted {
         width = width.max(text_width(cx, "Conflicts detected", theme::SANS_FONT));
+        lines += 1;
+      }
+      if let Some(scheduled) = scheduled {
+        width = width.max(12. + 6. + text_width(cx, scheduled, theme::SANS_FONT));
         lines += 1;
       }
       if let Some(pr) = pr {
@@ -981,6 +990,7 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
       target,
       conflicted,
       pr,
+      scheduled,
     } => div()
       .flex()
       .flex_col()
@@ -1029,6 +1039,22 @@ fn tooltip_content(content: &TooltipContent, palette: &Palette, cx: &App) -> gpu
           div()
             .text_color(palette.destructive)
             .child("Conflicts detected"),
+        )
+      })
+      .when_some(scheduled.clone(), |this, scheduled| {
+        this.child(
+          div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(
+              svg()
+                .path(theme::ICON_CLOCK)
+                .size(zpx(12.))
+                .flex_none()
+                .text_color(palette.popover_foreground),
+            )
+            .child(scheduled),
         )
       })
       .when_some(*pr, |this, pr| {
@@ -2049,10 +2075,11 @@ mod tests {
       target: Some("main".into()),
       conflicted: true,
       pr: Some(PrState::Open),
+      scheduled: Some("Scheduled: ready in 2 days".into()),
     };
     assert_eq!(
       branch.label(),
-      "Fix login, fix/login → main, Conflicts detected, Open"
+      "Fix login, fix/login → main, Conflicts detected, Scheduled: ready in 2 days, Open"
     );
     let shortcut = TooltipContent::Shortcut {
       text: "Split".into(),
@@ -2108,6 +2135,7 @@ mod tests {
         target: None,
         conflicted: false,
         pr: None,
+        scheduled: None,
       };
       let (_, bare) = tooltip_size(cx, &branch(None));
       // The title sits above the branch, `gap-1` apart.
@@ -2121,6 +2149,27 @@ mod tests {
   }
 
   #[gpui::test]
+  fn sizes_a_scheduled_branch_tooltip(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+      theme::init(cx);
+      let branch = |scheduled: Option<&str>| TooltipContent::Branch {
+        name: None,
+        title: "a".into(),
+        target: None,
+        conflicted: false,
+        pr: None,
+        scheduled: scheduled.map(|s| s.to_string().into()),
+      };
+      let (_, bare) = tooltip_size(cx, &branch(None));
+      let line = "Scheduled: ready in 2 days (Dec 23, 10:00:00 AM)";
+      let (width, height) = tooltip_size(cx, &branch(Some(line)));
+      // Its own line, a clock icon before the text.
+      assert_eq!(height, bare + LINE_HEIGHT + 4.);
+      assert!(width >= 12. + 6. + text_width(cx, line, theme::SANS_FONT));
+    });
+  }
+
+  #[gpui::test]
   fn sizes_a_branch_tooltip_with_its_pr_pill(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
       theme::init(cx);
@@ -2130,6 +2179,7 @@ mod tests {
         target: None,
         conflicted: false,
         pr,
+        scheduled: None,
       };
       let (_, bare) = tooltip_size(cx, &branch(None));
       for pr in [

@@ -141,6 +141,10 @@ pub struct SidebarRow {
   /// The workspace's directory, which its terminals run in.
   #[serde(default)]
   pub path: String,
+  /// When its newest commit is dated after now: the time its scheduled
+  /// work is ready (RFC 3339).
+  #[serde(default)]
+  pub scheduled_at: Option<String>,
 }
 
 /// Moves stacks whose root has an open or draft PR above the rest, keeping
@@ -1294,6 +1298,7 @@ impl Sidebar {
       target: None,
       conflicted: false,
       pr: None,
+      scheduled: None,
     };
     ui::Row::new(key.clone(), palette)
       .debug_selector({
@@ -1631,6 +1636,14 @@ impl Sidebar {
       target: row.target.clone().map(Into::into),
       conflicted: row.conflicted,
       pr: row.pr,
+      scheduled: row.scheduled_at.as_deref().map(|at| {
+        format!(
+          "Scheduled: ready {} ({})",
+          crate::gpui_shell::time::relative(at),
+          crate::gpui_shell::time::run_time(at)
+        )
+        .into()
+      }),
     };
 
     let leading: gpui::AnyElement = if row.archiving {
@@ -1644,15 +1657,23 @@ impl Sidebar {
         .child(icon(theme::ICON_ARCHIVE, 12., palette.muted_foreground))
         .into_any_element()
     } else {
-      // The React sidebar flips the branch icon vertically.
+      let scheduled = row.scheduled_at.is_some();
+      let part = if scheduled { "scheduled" } else { "icon" };
       div()
-        .selector(format!("{prefix}workspace-{id}-icon"))
+        .selector(format!("{prefix}workspace-{id}-{part}"))
+        .when(scheduled, |this| {
+          this.role(Role::Image).aria_label("Scheduled")
+        })
         .relative()
         .flex_none()
-        .child(
+        // Scheduled work shows a clock; otherwise the branch icon, which
+        // the React sidebar flips vertically.
+        .child(if scheduled {
+          icon(theme::ICON_CLOCK, 12., branch_color)
+        } else {
           icon(theme::ICON_PR, 12., branch_color)
-            .with_transformation(Transformation::scale(gpui::size(1., -1.))),
-        )
+            .with_transformation(Transformation::scale(gpui::size(1., -1.)))
+        })
         // The PR's review decision: a pip hanging off the bottom-right corner.
         .when_some(row.review, |this, review| {
           let (name, label, color) = match review {

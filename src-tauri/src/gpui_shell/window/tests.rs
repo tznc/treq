@@ -2051,6 +2051,7 @@ fn a_summaries_read_replaces_the_per_workspace_reads() {
     commits_ahead: 0,
     terminals: 0,
     last_activity_at: None,
+    latest_commit_at: Some(format!("2027-01-0{id}T00:00:00Z")),
   };
   *host.summaries.lock().unwrap() = Some(vec![summary(1, false, true), summary(2, true, true)]);
 
@@ -2060,6 +2061,14 @@ fn a_summaries_read_replaces_the_per_workspace_reads() {
   assert_eq!(out.statuses.unwrap().len(), 2);
   // The conflicted workspace is not "open".
   assert_eq!(out.has_changes.unwrap(), HashMap::from([(1, true)]));
+  // A conflicted workspace still reports its newest commit.
+  assert_eq!(
+    out.latest_commits.unwrap(),
+    HashMap::from([
+      (1, "2027-01-01T00:00:00Z".to_string()),
+      (2, "2027-01-02T00:00:00Z".to_string()),
+    ])
+  );
 
   *host.summaries.lock().unwrap() = None;
   read_repo(&host, "/repo", Read::ALL, &[]);
