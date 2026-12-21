@@ -234,7 +234,7 @@ fn tab_bar_follows_the_shown_tab_while_a_workspace_loads(cx: &mut TestAppContext
   });
   // Before anything runs, so before workspace 3's header has read.
   let window = h.cx.update(|window, _| window.window_handle());
-  let screen = gpui_testing_library::Screen::new(&mut h.cx, window);
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
   screen.redraw();
   expect(screen.get_by_role(by::role(gpui::Role::Tab).name("Code"))).to_be_selected();
 }
