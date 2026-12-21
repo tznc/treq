@@ -155,6 +155,8 @@ pub trait GithubHost: WorkspaceHost + ChecksHost {
   fn remote(&self, repo_path: &str) -> Result<Option<GitRemoteInfo>, String>;
   /// The remote's repository was renamed on GitHub: the new name and the fix.
   fn renamed_repo(&self, repo_path: &str) -> Option<RemoteRename>;
+  /// Points the repository's `remote` at `url`.
+  fn set_remote_url(&self, repo_path: &str, remote: &str, url: &str) -> Result<(), String>;
   fn list_issues(
     &self,
     repo: &str,
@@ -237,6 +239,10 @@ impl GithubHost for Backend {
       return None;
     }
     core::github_cli::renamed_repo(repo_path)
+  }
+
+  fn set_remote_url(&self, repo_path: &str, remote: &str, url: &str) -> Result<(), String> {
+    crate::github::set_remote_url_impl(repo_path, remote, url)
   }
 
   fn list_issues(

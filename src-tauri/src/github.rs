@@ -115,8 +115,25 @@ pub struct RemoteRename {
   pub remote: String,
   /// The repository's `owner/name` now.
   pub to: String,
-  /// The `git remote set-url` that points the remote at it.
-  pub command: String,
+  /// The remote's URL with the new name, in the form it has now.
+  pub url: String,
+}
+
+/// Points `remote` at `url` in the repository's git config.
+pub fn set_remote_url_impl(repo_path: &str, remote: &str, url: &str) -> Result<(), String> {
+  let path = git_config_path(repo_path)?.ok_or("Not a git repository")?;
+  let mut config =
+    gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
+      .map_err(|e| format!("Failed to read the git config: {e}"))?;
+  let key = format!("remote.{remote}.url");
+  if config.string(key.as_str()).is_none() {
+    return Err(format!("The repository has no {remote} remote"));
+  }
+  config
+    .set_raw_value_by("remote", Some(remote.into()), "url", url)
+    .map_err(|e| format!("Failed to update the {remote} remote: {e}"))?;
+  std::fs::write(&path, config.to_bstring())
+    .map_err(|e| format!("Failed to write the git config: {e}"))
 }
 
 /// The rename of the repository PRs and issues are read from, if GitHub
@@ -146,7 +163,7 @@ pub fn remote_rename_impl(
   };
   Some(RemoteRename {
     remote: remote.to_string(),
-    command: format!("git remote set-url {remote} {new_url}"),
+    url: new_url,
     to,
   })
 }
@@ -159,6 +176,37 @@ fn remote_info_impl(repo_path: &str, remote_name: &str) -> Result<Option<GitRemo
 /// `remote_name`'s first GitHub URL in .git/config, as written there.
 fn github_remote_url(repo_path: &str, remote_name: &str) -> Result<Option<String>, String> {
   let section = format!(r#"[remote "{remote_name}"]"#);
+  let Some(git_config_path) = git_config_path(repo_path)? else {
+    return Ok(None);
+  };
+  let contents = std::fs::read_to_string(&git_config_path).map_err(|e| e.to_string())?;
+
+  // Parse INI-style .git/config: find the remote's section and its url
+  let mut in_origin_remote = false;
+  for line in contents.lines() {
+    let trimmed = line.trim();
+    if trimmed.starts_with('[') {
+      in_origin_remote = trimmed == section;
+      continue;
+    }
+    if in_origin_remote {
+      if let Some(rest) = trimmed.strip_prefix("url") {
+        let rest = rest.trim_start();
+        if let Some(url) = rest.strip_prefix('=') {
+          if parse_github_remote(url.trim()).is_some() {
+            return Ok(Some(url.trim().to_string()));
+          }
+        }
+      }
+    }
+  }
+
+  Ok(None)
+}
+
+/// The repository's shared git config file, also from a worktree; `None`
+/// outside a git repository.
+fn git_config_path(repo_path: &str) -> Result<Option<std::path::PathBuf>, String> {
   let dot_git = Path::new(repo_path).join(".git");
   let git_dir = if dot_git.is_dir() {
     dot_git
@@ -194,33 +242,7 @@ fn github_remote_url(repo_path: &str, remote_name: &str) -> Result<Option<String
     git_dir
   };
   let git_config_path = config_dir.join("config");
-  if !git_config_path.exists() {
-    return Ok(None);
-  }
-
-  let contents = std::fs::read_to_string(&git_config_path).map_err(|e| e.to_string())?;
-
-  // Parse INI-style .git/config: find the remote's section and its url
-  let mut in_origin_remote = false;
-  for line in contents.lines() {
-    let trimmed = line.trim();
-    if trimmed.starts_with('[') {
-      in_origin_remote = trimmed == section;
-      continue;
-    }
-    if in_origin_remote {
-      if let Some(rest) = trimmed.strip_prefix("url") {
-        let rest = rest.trim_start();
-        if let Some(url) = rest.strip_prefix('=') {
-          if parse_github_remote(url.trim()).is_some() {
-            return Ok(Some(url.trim().to_string()));
-          }
-        }
-      }
-    }
-  }
-
-  Ok(None)
+  Ok(git_config_path.exists().then_some(git_config_path))
 }
 
 // ── GitHub Issues / PRs ─────────────────────────────────────────────────────
@@ -3023,7 +3045,7 @@ mod tests {
       RemoteRename {
         remote: "origin".into(),
         to: "supabase/k8s".into(),
-        command: "git remote set-url origin git@github.com:supabase/k8s.git".into(),
+        url: "git@github.com:supabase/k8s.git".into(),
       }
     );
   }
@@ -3036,10 +3058,7 @@ mod tests {
       "[remote \"origin\"]\n url = https://github.com/o/old\n",
     );
     let found = rename(&dir, "o/old", "o/new").unwrap();
-    assert_eq!(
-      found.command,
-      "git remote set-url origin https://github.com/o/new"
-    );
+    assert_eq!(found.url, "https://github.com/o/new");
   }
 
   #[test]
@@ -3048,9 +3067,30 @@ mod tests {
     write_git_config(&dir, FORK_CONFIG);
     let found = rename(&dir, "owner/repo", "owner/renamed").unwrap();
     assert_eq!(found.remote, "upstream");
+    assert_eq!(found.url, "https://github.com/owner/renamed.git");
+  }
+
+  #[test]
+  fn set_remote_url_points_the_remote_at_the_new_name() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, FORK_CONFIG);
+    let repo = dir.path().to_str().unwrap();
+    set_remote_url_impl(repo, "upstream", "https://github.com/owner/renamed.git").unwrap();
+    let base = get_git_remote_url_impl(repo).unwrap().unwrap();
+    assert_eq!(base.full_name, "owner/renamed");
+    let push = get_push_remote_info_impl(repo).unwrap().unwrap();
+    assert_eq!(push.full_name, "me/repo", "other remotes stay as they were");
+  }
+
+  #[test]
+  fn set_remote_url_fails_for_a_remote_the_repository_lacks() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, "[remote \"origin\"]\n url = git@github.com:o/r.git\n");
+    let repo = dir.path().to_str().unwrap();
+    assert!(set_remote_url_impl(repo, "upstream", "https://github.com/o/x.git").is_err());
     assert_eq!(
-      found.command,
-      "git remote set-url upstream https://github.com/owner/renamed.git"
+      get_git_remote_url_impl(repo).unwrap().unwrap().full_name,
+      "o/r"
     );
   }
 
