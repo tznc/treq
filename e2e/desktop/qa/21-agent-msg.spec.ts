@@ -17,8 +17,8 @@ const TARGET = "feat/keyvalues-cache";
 
 test.describe.configure({ mode: "serial" });
 
-/** The running QA app's demo repository. */
-function repoDir(): string {
+/** The running QA app's fixture directory. */
+function fixtureRoot(): string {
   const roots = readdirSync(tmpdir())
     .filter((d) => d.startsWith("treq-qa-"))
     .map((d) => join(tmpdir(), d))
@@ -26,7 +26,18 @@ function repoDir(): string {
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
   const root = roots[0];
   if (!root) throw new Error("no QA fixture");
-  return JSON.parse(readFileSync(join(root, "qa-extra.json"), "utf8")).repo;
+  return root;
+}
+
+/** The running QA app's demo repository. */
+function repoDir(): string {
+  return JSON.parse(readFileSync(join(fixtureRoot(), "qa-extra.json"), "utf8")).repo;
+}
+
+/** How the app log says message `id` was delivered, if it was. */
+function deliveryMode(id: string): string | undefined {
+  const log = readFileSync(join(fixtureRoot(), "app.log"), "utf8");
+  return log.match(new RegExp(`event=delivered id=${id} .*mode=(\\w+)`))?.[1];
 }
 
 type Agent = { handle: string; pty_id: string; workspace: string | null };
@@ -84,7 +95,8 @@ test("agent msg: a waiting message shows a badge and a banner", async ({ page })
 });
 
 // Claude Code 2.1 draws its prompt as `❯` and a no-break space. treq must
-// read that as idle and type the wake line itself, without Deliver.
+// read that as idle and type the wake line itself, without Deliver. The
+// banner stays until the agent reads its inbox, which the fake never does.
 const EMPTY = "feat/alerting-logs";
 const SUGGESTION = "feat/event-ingest";
 
@@ -110,14 +122,14 @@ test("agent msg: Claude Code 2.1's idle prompt gets the wake line typed", async 
     const sent = JSON.parse(msg(repo, [target!.handle, "rebase done?", "--json"], sender!.pty_id));
     expect(sent.targets[0].outcome).toBe("queued");
     await openWorkspace(page, branch);
-    await settle(page, 4000);
-    await expect(page.getByRole("button", { name: "Deliver" })).toHaveCount(0);
+    await expect.poll(() => deliveryMode(sent.id), { timeout: 10_000 }).toBe("wake");
+    await settle(page, 1500);
     await capture(page, {
       name,
       title,
       expectations: [
-        "The terminal's prompt line shows a [treq] line naming the sender and treq agent msg --inbox",
-        "No amber banner or Deliver button shows",
+        "The focused terminal shows the Claude Code 2.1 prompt: ❯ between two rules",
+        "A [treq] line naming claude-1 and treq agent msg --inbox was typed with no Deliver click",
       ],
     });
   }

@@ -42,6 +42,20 @@ printf '%s\\n' "$*" >> '${fixture.agentLog}'
 printf '\\033[1m> Handle empty event_message in postEvent\\033[0m\\n\\n'
 printf '\\033[32m●\\033[0m Read packages/web/src/lib/client.ts\\n'
 printf '  \\033[2m└ Updated client.ts (+6 -1)\\033[0m\\n\\n'
+# A \`.fake-claude-idle\` file ends on Claude Code 2.1's prompt instead: \`❯\`
+# and a no-break space between two rules, empty or holding a dim suggestion.
+if [ -f .fake-claude-idle ]; then
+  # Claude starts slowly: treq reads an agent's screen only once it has
+  # registered it, and this prompt is drawn once.
+  sleep 2
+  line='\\033[2m────────────────────\\033[0m'
+  case "$(cat .fake-claude-idle)" in
+    suggestion) text='\\033[2mpush both and open draft PRs\\033[0m' ;;
+    *) text='' ;;
+  esac
+  printf "$line\\n❯\\302\\240$text\\n$line\\n  \\033[2m⏵⏵ accept edits on\\033[0m\\n"
+  while :; do sleep 0.2; done
+fi
 rule() {
   cols=$(stty size | cut -d' ' -f2)
   printf '\\r\\033[K\\033[2m%s\\033[0m' "$(printf '%*s' "$cols" '' | tr ' ' '=')"
