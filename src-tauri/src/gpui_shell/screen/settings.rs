@@ -8,6 +8,7 @@
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
+use crate::gpui_shell::ui::Tone;
 use crate::result_ext::ResultExt;
 use gpui_kit::base::ObservedElement;
 use std::{collections::HashSet, rc::Rc, sync::Arc, time::Duration};
@@ -3704,20 +3705,11 @@ impl SettingsView {
                 })
                 .children(row.labels.iter().map(|label| {
                   let tone = match label.as_str() {
-                    LABEL_APP_WIDE | LABEL_REPOSITORY => p.primary,
-                    LABEL_CUSTOM_REPO | LABEL_CUSTOM_GLOBAL => p.warning,
-                    _ => p.muted_foreground,
+                    LABEL_APP_WIDE | LABEL_REPOSITORY => Tone::Primary,
+                    LABEL_CUSTOM_REPO | LABEL_CUSTOM_GLOBAL => Tone::Warning,
+                    _ => Tone::Neutral,
                   };
-                  // Short label (tag). ast-grep-ignore: gpui-text-xs-short-label-only
-                  ui::text(div(), TextSize::Xs)
-                    .flex_none()
-                    .px_1p5()
-                    .rounded(radius::SM)
-                    .border_1()
-                    .border_color(tone.opacity(0.5))
-                    .bg(tone.opacity(0.1))
-                    .text_color(tone)
-                    .child(label.clone())
+                  ui::Badge::new(label.clone(), p).tone(tone)
                 })),
             )
             .when_some(row.description.clone(), |this, description| {

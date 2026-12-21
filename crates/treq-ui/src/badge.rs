@@ -104,18 +104,20 @@ impl Badge {
     self.icon = Some(path);
     self
   }
+
+  /// The pill's fill and label colours: the tone's text shade on its tint.
+  fn colors(&self) -> (Hsla, Hsla) {
+    let p = &self.palette;
+    match self.tone {
+      Tone::Neutral => (p.muted, p.foreground),
+      tone => (tone.tint(p), tone.text(p)),
+    }
+  }
 }
 
 impl RenderOnce for Badge {
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-    let p = &self.palette;
-    let (fg, bg) = match self.tone {
-      Tone::Neutral => (p.foreground, p.muted),
-      tone => {
-        let color = tone.color(p);
-        (color, color.opacity(if p.dark { 0.2 } else { 0.12 }))
-      }
-    };
+    let (bg, fg) = self.colors();
     pill(cx)
       .px(zpx(6.))
       .gap(zpx(BADGE_ICON_GAP))
@@ -328,6 +330,22 @@ mod tests {
     assert!(!dot.word);
     // A dot on a phone shows its label as a word beside it.
     assert!(Dot::new(Tone::Danger, "Conflicts", &p).with_word().word);
+  }
+
+  /// A toned badge's label is the tone's text shade, readable on its tint,
+  /// as a count's is.
+  #[test]
+  fn badge_label_uses_the_tone_text_shade() {
+    for dark in [false, true] {
+      let p = theme::palette(dark);
+      for tone in [Tone::Warning, Tone::Success, Tone::Danger, Tone::GitMerged] {
+        assert_eq!(
+          Badge::new("x", &p).tone(tone).colors(),
+          (tone.tint(&p), tone.text(&p))
+        );
+      }
+      assert_eq!(Badge::new("x", &p).colors(), (p.muted, p.foreground));
+    }
   }
 
   #[test]
