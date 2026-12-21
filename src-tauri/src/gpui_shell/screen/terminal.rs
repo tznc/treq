@@ -5080,7 +5080,10 @@ impl Render for TerminalPane {
                 .size_full(),
               ),
           )
-          .children(scrollbar)
+          // A track of its own under the row, so the thumb never covers a terminal's last line.
+          .children(
+            scrollbar.map(|thumb| div().relative().flex_none().h(zpx(SCROLLBAR)).child(thumb)),
+          )
           .child(
             div()
               .absolute()

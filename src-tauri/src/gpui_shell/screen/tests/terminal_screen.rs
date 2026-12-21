@@ -2623,3 +2623,27 @@ fn a_new_shell_sits_after_its_workspaces_terminals(cx: &mut TestAppContext) {
     ]
   );
 }
+
+#[gpui::test]
+fn the_row_scrollbar_sits_below_the_terminals_not_over_them(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  let mut commands = Vec::new();
+  for (nonce, label) in [(1, "shell-a"), (2, "shell-b"), (3, "shell-c")] {
+    let mut command = open_remote_command(nonce);
+    command["commands"][0]["remote"]["label"] = label.into();
+    commands.extend(command["commands"].as_array().cloned().unwrap());
+  }
+  set_terminal(&mut h, serde_json::json!({ "commands": commands }));
+  let container = h
+    .cx
+    .debug_bounds("terminal-scroll-container")
+    .expect("container");
+  let thumb = h
+    .cx
+    .debug_bounds("terminal-row-scrollbar")
+    .expect("scrollbar");
+  assert!(
+    container.bottom() <= thumb.top(),
+    "the scrollbar covers the terminals: {container:?} {thumb:?}"
+  );
+}
