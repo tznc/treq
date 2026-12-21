@@ -216,3 +216,25 @@ fn hidden_changes_tab_ignores_cmd_f(cx: &mut TestAppContext) {
     .query_by_role(gpui_testing_library::by::role(gpui::Role::TextInput).name("Find"))
     .is_none());
 }
+
+/// The tab bar selects the tab whose body shows, even in the frames before a
+/// newly shown workspace has read its header.
+#[gpui::test]
+fn tab_bar_follows_the_shown_tab_while_a_workspace_loads(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, expect};
+  let (mut h, _host) = workspace_harness(cx, changes_host(), changes_route());
+  let screen = h.rendered();
+  expect(screen.get_by_role(by::role(gpui::Role::Tab).name("Changes"))).to_be_selected();
+  h.update(|s| {
+    if let View::Workspace(route) = &mut s.view {
+      route.workspace_id = Some(3);
+      route.workspace = Some(workspace(3));
+      route.tab = serde_json::from_value("overview".into()).expect("tab");
+    }
+  });
+  // Before anything runs, so before workspace 3's header has read.
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&mut h.cx, window);
+  screen.redraw();
+  expect(screen.get_by_role(by::role(gpui::Role::Tab).name("Code"))).to_be_selected();
+}
