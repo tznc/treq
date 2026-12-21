@@ -3611,6 +3611,7 @@ pub fn jj_merge_target_if_history_kept(
 /// target are dropped, and the remaining commits are rebased onto the target.
 /// `None`, with nothing changed, when there is nothing to drop, the branch is
 /// not one chain, a merge has changes of its own, or the rebase would conflict.
+// home-head-test: workspace_bookmark_update_drops_target_merge
 fn linearize_onto_target(
   loaded: &mut LoadedWorkspaceRepo,
   branch: &str,
@@ -3689,8 +3690,7 @@ fn linearize_onto_target(
     return Ok(None);
   };
 
-  // The longest run of first commits whose net diff is already in some target
-  // commit that the branch does not have (the squash).
+  // Longest run of first commits whose net diff a target-only commit already has.
   let base = store
     .get_commit(&first.parent_ids()[0])
     .map_err(|e| io("Failed to load branch base", &e))?;

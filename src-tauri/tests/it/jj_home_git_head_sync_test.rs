@@ -433,6 +433,32 @@ fn workspace_bookmark_update_merges_target() {
   assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
 }
 
+/// A workspace whose earlier merge of the target is unchanged drops that merge
+/// and rebases onto the target, keeping history linear. Home's HEAD stays on
+/// its branch.
+#[test]
+fn workspace_bookmark_update_drops_target_merge() {
+  let (repo, _) = home_on_feature();
+  let ws = repo
+    .create_workspace_with_commit("ws-branch", "ws.txt", "ws\n", None)
+    .expect("workspace");
+  let ws_path = repo.workspace_full_path(&ws);
+  let f1 = jj::jj_get_commit_id(&ws_path, "feature-").expect("resolve f1");
+  TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch", &f1, "-m", "merge f1"]).expect("merge");
+  TestRepo::run_jj_cli(&ws_path, &["bookmark", "set", "ws-branch", "-r", "@"]).expect("bookmark");
+  TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch"]).expect("new");
+
+  let result =
+    jj::jj_update_workspace_bookmark(&ws_path, "ws-branch", "feature").expect("update workspace");
+
+  assert!(result.message.starts_with("Dropped"), "{}", result.message);
+  assert_eq!(
+    jj::jj_get_commit_id(&ws_path, "ws-branch-").expect("parent"),
+    jj::jj_get_commit_id(&ws_path, "feature").expect("feature"),
+  );
+  assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
+}
+
 /// Rebasing a workspace stacked on home's checked-out branch rewrites that
 /// branch's commits. Home's `@` must move with them: HEAD stays on the branch
 /// by name and uncommitted home edits survive.
