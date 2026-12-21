@@ -277,7 +277,10 @@ mod tests {
   #[test]
   fn claude_with_a_draft_after_a_no_break_space_is_typed() {
     assert_eq!(
-      check(Harness::Claude, &claude_nbsp("push both and open draft PRs")),
+      check(
+        Harness::Claude,
+        &claude_nbsp("push both and open draft PRs")
+      ),
       Screen::IdleTyped
     );
   }
