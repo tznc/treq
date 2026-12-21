@@ -64,7 +64,8 @@ pub fn list_issues(
 
 pub fn list_prs(repo: &str, state: &str, page: u32) -> Result<GhListPage<GhPullRequest>, String> {
   let (gh, path) = gh()?;
-  github::gh_list_prs_impl(&gh, repo, state, GH_LIST_PAGE_SIZE, page, &path)
+  let repo = github::gh_canonical_full_name(&gh, repo, &path);
+  github::gh_list_prs_impl(&gh, &repo, state, GH_LIST_PAGE_SIZE, page, &path)
 }
 
 /// The open pull requests matching `query`, up to `limit`; with `mine`, only
@@ -76,7 +77,8 @@ pub fn search_open_prs(
   limit: u32,
 ) -> Result<Vec<GhPullRequest>, String> {
   let (gh, path) = gh()?;
-  github::gh_search_open_prs_impl(&gh, repo, mine, query, limit, &path)
+  let repo = github::gh_canonical_full_name(&gh, repo, &path);
+  github::gh_search_open_prs_impl(&gh, &repo, mine, query, limit, &path)
 }
 
 /// An issue with its comments' reactions filled in.

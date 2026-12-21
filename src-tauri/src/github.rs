@@ -954,6 +954,49 @@ pub fn gh_list_prs_impl(
   Ok(list)
 }
 
+/// Each repository's current `owner/name` by the name its remote gives,
+/// once GitHub has said it.
+fn canonical_names() -> &'static std::sync::Mutex<HashMap<String, String>> {
+  static NAMES: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+  NAMES.get_or_init(Default::default)
+}
+
+pub(crate) fn cached_canonical_name(key: &str) -> Option<String> {
+  canonical_names().lock().ok()?.get(key).cloned()
+}
+
+/// Remembers `name` for `key` when it is an `owner/name`; returns whether it was.
+pub(crate) fn remember_canonical_name(key: &str, name: &str) -> bool {
+  let valid = valid_repo_path(name).is_some();
+  if let (true, Ok(mut names)) = (valid, canonical_names().lock()) {
+    names.insert(key.to_string(), name.to_string());
+  }
+  valid
+}
+
+/// `full_name` as it is on GitHub now. A renamed repository's REST URL
+/// redirects to the new name, but search does not follow renames: a
+/// `repo:` qualifier with the old name fails. The remote's name when GitHub
+/// cannot say.
+pub fn gh_canonical_full_name(gh_path: &str, full_name: &str, extended_path: &str) -> String {
+  if let Some(name) = cached_canonical_name(full_name) {
+    return name;
+  }
+  let path = format!("repos/{full_name}");
+  let answer = run_gh(
+    gh_path,
+    &["api", &path, "--jq", ".full_name"],
+    extended_path,
+  )
+  .and_then(check_gh_output)
+  .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
+  match answer {
+    Ok(name) if remember_canonical_name(full_name, &name) => name,
+    _ => full_name.to_string(),
+  }
+}
+
 /// Open pull requests, newest first, drafts included: the viewer's own
 /// (`--author @me`) or everyone's, narrowed by `query` (GitHub search syntax).
 pub fn gh_search_open_prs_impl(
@@ -3691,6 +3734,52 @@ echo '[]'"#,
     );
     let page = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin").unwrap();
     assert!(page.items.is_empty());
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_follows_a_rename() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"test "$*" = "api repos/renamed-old/name --jq .full_name" || exit 9
+echo renamed-new/name"#,
+    );
+    let name = gh_canonical_full_name(&gh_path, "renamed-old/name", "/usr/bin:/bin");
+    assert_eq!(name, "renamed-new/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_asks_github_once_per_name() {
+    let bin_dir = TempDir::new().unwrap();
+    let calls = bin_dir.path().join("calls");
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      &format!("echo x >> {}\necho cached-new/name", calls.display()),
+    );
+    gh_canonical_full_name(&gh_path, "cached-old/name", "/usr/bin:/bin");
+    let name = gh_canonical_full_name(&gh_path, "cached-old/name", "/usr/bin:/bin");
+    assert_eq!(name, "cached-new/name");
+    assert_eq!(fs::read_to_string(calls).unwrap().lines().count(), 1);
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_keeps_the_remote_name_when_github_cannot_say() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(&bin_dir, "echo 'HTTP 404: Not Found' >&2; exit 1");
+    let name = gh_canonical_full_name(&gh_path, "missing/name", "/usr/bin:/bin");
+    assert_eq!(name, "missing/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_ignores_an_answer_that_is_not_owner_name() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(&bin_dir, "echo '[]'");
+    let name = gh_canonical_full_name(&gh_path, "garbled/name", "/usr/bin:/bin");
+    assert_eq!(name, "garbled/name");
   }
 
   #[test]
