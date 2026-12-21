@@ -461,6 +461,7 @@ fn github_detail_markdown_links_open_in_the_browser(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn github_warns_that_the_remote_names_a_renamed_repository(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
   let command = "git remote set-url origin git@github.com:acme/treq-next.git";
   let fake = Fake {
     rename: Some(RemoteRename {
@@ -471,16 +472,23 @@ fn github_warns_that_the_remote_names_a_renamed_repository(cx: &mut TestAppConte
     ..issues()
   };
   let (mut h, _) = harness(cx, fake, route("issues", None, false));
-  assert!(h.shows(gpui::Role::Alert, "Repository renamed to acme/treq-next"));
-  h.click("github-rename-copy");
+  let screen = h.rendered();
+  let alert = by::role(gpui::Role::Alert).name("Repository renamed to acme/treq-next");
+  expect(screen.get_by_role(alert)).to_be_visible();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Copy command")));
+  screen.redraw();
   let copied = h.cx.read_from_clipboard().and_then(|c| c.text());
   assert_eq!(copied.as_deref(), Some(command));
 }
 
 #[gpui::test]
 fn github_shows_no_rename_warning_for_a_current_remote(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
   let (mut h, _) = harness(cx, issues(), route("issues", None, false));
-  assert!(!h.shows(gpui::Role::Alert, "Repository renamed to acme/treq-next"));
+  let screen = h.rendered();
+  assert!(screen.query_by_role(by::role(gpui::Role::Alert)).is_none());
 }
 
 #[gpui::test]
