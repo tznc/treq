@@ -9,7 +9,7 @@ use crate::{
   core::{JobInfo, RunJobSummary, RunSummary, SetupScriptStatus, WorkflowInfo},
   github::{
     GhAuthor, GhIssue, GhIssueComment, GhLabel, GhListPage, GhPullRequest, GhReactionGroup,
-    GitRemoteInfo, PrCheckEntry, PrCiStatus, PrInfo,
+    GitRemoteInfo, PrCheckEntry, PrCiStatus, PrInfo, RemoteRename,
   },
   gpui_shell::screen::{
     github::GithubView,
@@ -40,6 +40,8 @@ pub(super) struct Fake {
   mentionable: Vec<String>,
   /// Other repositories' remotes, by path.
   remotes: HashMap<String, GitRemoteInfo>,
+  /// The remote's repository was renamed on GitHub.
+  rename: Option<RemoteRename>,
 }
 
 fn author(login: &str) -> GhAuthor {
@@ -159,6 +161,10 @@ impl GithubHost for FakeHost {
       return Ok(Some(remote.clone()));
     }
     Ok(self.github.remote.clone())
+  }
+
+  fn renamed_repo(&self, _repo_path: &str) -> Option<RemoteRename> {
+    self.github.rename.clone()
   }
 
   fn list_issues(
@@ -451,6 +457,30 @@ fn github_detail_markdown_links_open_in_the_browser(cx: &mut TestAppContext) {
     y -= gpui::px(4.);
   }
   assert!(opened(), "{:?}", host.calls());
+}
+
+#[gpui::test]
+fn github_warns_that_the_remote_names_a_renamed_repository(cx: &mut TestAppContext) {
+  let command = "git remote set-url origin git@github.com:acme/treq-next.git";
+  let fake = Fake {
+    rename: Some(RemoteRename {
+      remote: "origin".into(),
+      to: "acme/treq-next".into(),
+      command: command.into(),
+    }),
+    ..issues()
+  };
+  let (mut h, _) = harness(cx, fake, route("issues", None, false));
+  assert!(h.shows(gpui::Role::Alert, "Repository renamed to acme/treq-next"));
+  h.click("github-rename-copy");
+  let copied = h.cx.read_from_clipboard().and_then(|c| c.text());
+  assert_eq!(copied.as_deref(), Some(command));
+}
+
+#[gpui::test]
+fn github_shows_no_rename_warning_for_a_current_remote(cx: &mut TestAppContext) {
+  let (mut h, _) = harness(cx, issues(), route("issues", None, false));
+  assert!(!h.shows(gpui::Role::Alert, "Repository renamed to acme/treq-next"));
 }
 
 #[gpui::test]

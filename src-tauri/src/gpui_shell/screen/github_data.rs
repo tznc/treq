@@ -18,7 +18,7 @@ use super::workspace_data::WorkspaceHost;
 pub use crate::github_filters::*;
 use crate::{
   core::{self, RunSummary, SetupScriptStatus, WorkflowInfo},
-  github::{GhIssue, GhListPage, GhPullRequest, GitRemoteInfo, PrCiStatus, PrInfo},
+  github::{GhIssue, GhListPage, GhPullRequest, GitRemoteInfo, PrCiStatus, PrInfo, RemoteRename},
   gpui_shell::native::{Backend, NativeEvent},
   local_db::Workspace,
 };
@@ -153,6 +153,8 @@ pub trait GithubHost: WorkspaceHost + ChecksHost {
   /// The image at `url`: a reviewer's avatar.
   fn avatar(&self, url: &str) -> Result<Vec<u8>, String>;
   fn remote(&self, repo_path: &str) -> Result<Option<GitRemoteInfo>, String>;
+  /// The remote's repository was renamed on GitHub: the new name and the fix.
+  fn renamed_repo(&self, repo_path: &str) -> Option<RemoteRename>;
   fn list_issues(
     &self,
     repo: &str,
@@ -227,6 +229,14 @@ impl GithubHost for Backend {
 
   fn remote(&self, repo_path: &str) -> Result<Option<GitRemoteInfo>, String> {
     core::github_cli::remote(repo_path)
+  }
+
+  fn renamed_repo(&self, repo_path: &str) -> Option<RemoteRename> {
+    // A remote repository's git config is on its host.
+    if !self.acts_locally(repo_path) {
+      return None;
+    }
+    core::github_cli::renamed_repo(repo_path)
   }
 
   fn list_issues(

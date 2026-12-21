@@ -53,6 +53,15 @@ pub fn remote(repo_path: &str) -> Result<Option<GitRemoteInfo>, String> {
   github::get_git_remote_url_impl(repo_path)
 }
 
+/// The rename of the repository's GitHub remote, when GitHub names it
+/// otherwise now; `None` without `gh`.
+pub fn renamed_repo(repo_path: &str) -> Option<github::RemoteRename> {
+  let (gh, path) = gh().ok()?;
+  github::remote_rename_impl(repo_path, |name| {
+    github::gh_canonical_full_name(&gh, name, &path)
+  })
+}
+
 pub fn list_issues(
   repo: &str,
   state: &str,

@@ -107,8 +107,57 @@ pub fn fork_owner_impl(repo_path: &str) -> Option<String> {
   (base.full_name != push.full_name).then_some(push.owner)
 }
 
+/// A GitHub remote whose repository was renamed: GitHub answers for the old
+/// name, but search does not, so the remote should name the new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRename {
+  /// The remote PRs and issues are read from: `upstream` or `origin`.
+  pub remote: String,
+  /// The repository's `owner/name` now.
+  pub to: String,
+  /// The `git remote set-url` that points the remote at it.
+  pub command: String,
+}
+
+/// The rename of the repository PRs and issues are read from, if GitHub
+/// (`canonical`, given the remote's `owner/name`) names it otherwise.
+pub fn remote_rename_impl(
+  repo_path: &str,
+  canonical: impl FnOnce(&str) -> String,
+) -> Option<RemoteRename> {
+  // The remote `get_git_remote_url_impl` reads from.
+  let (remote, url, info) = ["upstream", "origin"].into_iter().find_map(|name| {
+    let url = github_remote_url(repo_path, name).ok().flatten()?;
+    let info = parse_github_remote(&url)?;
+    Some((name, url, info))
+  })?;
+  let to = canonical(&info.full_name);
+  // GitHub names are case-insensitive: search finds either spelling.
+  if to.eq_ignore_ascii_case(&info.full_name) || valid_repo_path(&to).is_none() {
+    return None;
+  }
+  let suffix = if url.ends_with(".git") { ".git" } else { "" };
+  let new_url = if url.starts_with("git@github.com:") {
+    format!("git@github.com:{to}{suffix}")
+  } else if url.starts_with("http://") {
+    format!("http://github.com/{to}{suffix}")
+  } else {
+    format!("https://github.com/{to}{suffix}")
+  };
+  Some(RemoteRename {
+    remote: remote.to_string(),
+    command: format!("git remote set-url {remote} {new_url}"),
+    to,
+  })
+}
+
 /// Parse `remote_name`'s GitHub URL from .git/config.
 fn remote_info_impl(repo_path: &str, remote_name: &str) -> Result<Option<GitRemoteInfo>, String> {
+  Ok(github_remote_url(repo_path, remote_name)?.and_then(|url| parse_github_remote(&url)))
+}
+
+/// `remote_name`'s first GitHub URL in .git/config, as written there.
+fn github_remote_url(repo_path: &str, remote_name: &str) -> Result<Option<String>, String> {
   let section = format!(r#"[remote "{remote_name}"]"#);
   let dot_git = Path::new(repo_path).join(".git");
   let git_dir = if dot_git.is_dir() {
@@ -163,8 +212,8 @@ fn remote_info_impl(repo_path: &str, remote_name: &str) -> Result<Option<GitRemo
       if let Some(rest) = trimmed.strip_prefix("url") {
         let rest = rest.trim_start();
         if let Some(url) = rest.strip_prefix('=') {
-          if let Some(info) = parse_github_remote(url.trim()) {
-            return Ok(Some(info));
+          if parse_github_remote(url.trim()).is_some() {
+            return Ok(Some(url.trim().to_string()));
           }
         }
       }
@@ -2951,6 +3000,80 @@ mod tests {
 [remote "upstream"]
     url = https://github.com/owner/repo.git
 "#;
+
+  /// [`remote_rename_impl`] for the repository in `dir`, with GitHub
+  /// naming `old` as `new`.
+  fn rename(dir: &TempDir, old: &str, new: &str) -> Option<RemoteRename> {
+    remote_rename_impl(dir.path().to_str().unwrap(), |name| {
+      assert_eq!(name, old, "looked up the remote's name");
+      new.to_string()
+    })
+  }
+
+  #[test]
+  fn remote_rename_gives_the_set_url_fix_in_the_remotes_ssh_form() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = git@github.com:supabase/k8s-declarative.git\n",
+    );
+    let found = rename(&dir, "supabase/k8s-declarative", "supabase/k8s").unwrap();
+    assert_eq!(
+      found,
+      RemoteRename {
+        remote: "origin".into(),
+        to: "supabase/k8s".into(),
+        command: "git remote set-url origin git@github.com:supabase/k8s.git".into(),
+      }
+    );
+  }
+
+  #[test]
+  fn remote_rename_keeps_an_https_remote_without_dot_git() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = https://github.com/o/old\n",
+    );
+    let found = rename(&dir, "o/old", "o/new").unwrap();
+    assert_eq!(
+      found.command,
+      "git remote set-url origin https://github.com/o/new"
+    );
+  }
+
+  #[test]
+  fn remote_rename_names_the_upstream_a_fork_reads_from() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, FORK_CONFIG);
+    let found = rename(&dir, "owner/repo", "owner/renamed").unwrap();
+    assert_eq!(found.remote, "upstream");
+    assert_eq!(
+      found.command,
+      "git remote set-url upstream https://github.com/owner/renamed.git"
+    );
+  }
+
+  #[test]
+  fn remote_rename_is_none_when_only_the_case_differs() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = git@github.com:Acme/Repo.git\n",
+    );
+    assert_eq!(rename(&dir, "Acme/Repo", "acme/repo"), None);
+  }
+
+  #[test]
+  fn remote_rename_is_none_without_a_github_remote() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = https://gitlab.com/o/r.git\n",
+    );
+    let found = remote_rename_impl(dir.path().to_str().unwrap(), |_| unreachable!());
+    assert_eq!(found, None);
+  }
 
   #[test]
   fn base_repo_is_upstream_when_a_fork_has_one() {
