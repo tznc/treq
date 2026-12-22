@@ -232,3 +232,36 @@ fn logs_perf_chart_20k(cx: &mut TestAppContext) {
 fn logs_perf_very_long_lines(cx: &mut TestAppContext) {
   logs_perf_case(cx, "100 KB lines", 300, 0, 100_000);
 }
+
+/// Heap allocations per frame of 2,000 lines, with and without a find
+/// query: `cargo test --lib logs_perf_allocs -- --ignored --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark"]
+fn logs_perf_allocs(cx: &mut TestAppContext) {
+  use super::changes_large::{frame, report};
+  let (mut h, _) = workspace_harness(cx, perf_host(2000, 0, 0), logs_route(None));
+  let allocs = |h: &mut Harness, label: &str| {
+    let mut samples: Vec<(usize, usize)> = (0..15)
+      .map(|_| {
+        h.cx.run_until_parked();
+        let before = super::allocs::counts();
+        frame(h);
+        let after = super::allocs::counts();
+        (after.0 - before.0, after.1 - before.1)
+      })
+      .collect();
+    samples.sort();
+    let (n, bytes) = samples[7];
+    println!(
+      "{label:<28} allocs/frame={n:>7}  KiB/frame={:>8.1}",
+      bytes as f64 / 1024.
+    );
+    let mut times: Vec<_> = (0..15).map(|_| frame(h)).collect();
+    report(label, &mut times);
+  };
+  allocs(&mut h, "2000 lines");
+  h.cx.simulate_keystrokes("cmd-f");
+  h.cx.simulate_input("line 1");
+  h.cx.run_until_parked();
+  allocs(&mut h, "2000 lines, find \"line 1\"");
+}
