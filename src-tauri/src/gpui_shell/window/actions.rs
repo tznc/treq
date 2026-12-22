@@ -184,8 +184,8 @@ impl Model {
         let everywhere = sidebar::order(self, data)
           .into_iter()
           .flat_map(|path| {
-            let ids: Vec<i64> = sidebar::visible(data, &path).iter().map(|w| w.id).collect();
-            ids.into_iter().map(move |id| (path.clone(), id))
+            let rows = sidebar::visible(data, &path);
+            rows.into_iter().map(move |w| (path.clone(), w.id))
           })
           .collect();
         self.select_all(&rows, everywhere);
