@@ -71,6 +71,28 @@ fn runs_every_workflow_and_the_setup_script(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn fixes_failing_checks_in_a_new_terminal_agent(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
+  h.cx.run_until_parked();
+  act(
+    &mut h,
+    ScreenAction::Field {
+      field: "workspace.fixChecks".into(),
+      value: "Fix lint".into(),
+    },
+  );
+  assert!(h.sent().is_empty(), "React starts nothing");
+  let launches = host.launches.lock().unwrap().clone();
+  assert_eq!(launches.len(), 1, "{:?}", host.calls());
+  let (request, select) = &launches[0];
+  assert_eq!(request.session_name.as_deref(), Some("Fix checks"));
+  assert_eq!(request.prompt.as_deref(), Some("Fix lint"));
+  assert_eq!(request.mode.as_deref(), Some("acceptEdits"));
+  assert_eq!(request.workspace_id, Some(7));
+  assert!(!select);
+}
+
+#[gpui::test]
 fn draws_checks_running_anywhere_in_the_app(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, feature_host(), workspace_route());
   h.cx.update(|_, cx| {

@@ -22,6 +22,9 @@ ignores:
   # The demo recorder (not a test) paces a video: its holds set how long each
   # step stays on screen, and every app state it waits for uses expect().
   - "e2e/desktop/demo/record.ts"
+  # The fake `claude` CLI (not a test) streams a scripted session at a human
+  # pace for the demo clip and landing screenshots.
+  - "e2e/desktop/landing/fake-claude.ts"
 rule:
   any:
     # page.waitForTimeout(ms), page?.waitForTimeout(ms), page.waitForTimeout.bind(page)

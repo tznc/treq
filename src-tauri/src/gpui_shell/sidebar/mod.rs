@@ -12,8 +12,8 @@ use treq_ui::SelectorExt as _;
 use serde::{Deserialize, Serialize};
 use tauri_plugin_gpui::gpui::{
   self, div, prelude::*, px, svg, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-  Context, Entity, Hsla, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Role,
-  SharedString, StyleRefinement, Transformation, Window,
+  Context, Entity, FocusHandle, Hsla, KeyDownEvent, ListAlignment, ListState, MouseButton,
+  MouseDownEvent, Pixels, Role, SharedString, StyleRefinement, Transformation, Window,
 };
 
 use super::{
@@ -134,13 +134,18 @@ pub struct SidebarRow {
   /// Archived and collapsing out of the list.
   #[serde(default)]
   pub exiting: bool,
+  /// Archived, kept atop the stack it carried: dimmed, with the archive
+  /// icon, and not clickable.
+  #[serde(default)]
+  pub archived: bool,
   /// The workspace's directory, which its terminals run in.
   #[serde(default)]
   pub path: String,
 }
 
 /// Moves stacks whose root has an open or draft PR above the rest, keeping
-/// each stack whole and the order within both groups.
+/// each stack whole and the order within both groups. A merged root counts
+/// as open while an open PR still stacks on it, so it keeps its place.
 pub fn open_pr_first(rows: Vec<SidebarRow>) -> Vec<SidebarRow> {
   let mut stacks: Vec<Vec<SidebarRow>> = Vec::new();
   for row in rows {
@@ -149,7 +154,10 @@ pub fn open_pr_first(rows: Vec<SidebarRow>) -> Vec<SidebarRow> {
       _ => stacks.push(vec![row]),
     }
   }
-  let open = |s: &Vec<SidebarRow>| matches!(s[0].pr, Some(PrState::Open | PrState::Draft));
+  let is_open = |r: &SidebarRow| matches!(r.pr, Some(PrState::Open | PrState::Draft));
+  let open = |s: &Vec<SidebarRow>| {
+    is_open(&s[0]) || (s[0].pr == Some(PrState::Merged) && s.iter().any(is_open))
+  };
   stacks.sort_by_key(|s| !open(s));
   stacks.into_iter().flatten().collect()
 }
@@ -238,6 +246,9 @@ pub enum SidebarAction {
     id: i64,
     descendants: bool,
   },
+  /// Cmd+A (Ctrl+A) with the sidebar focused: selects the open workspace's
+  /// stack, then its whole repository.
+  SelectAll,
   /// A click on the empty list background.
   ClearSelection,
   OpenSettings,
@@ -388,6 +399,8 @@ pub struct Sidebar {
   /// The directory of the terminal the pointer rests on, whose workspace
   /// row shows a faint highlight.
   peek: Option<String>,
+  /// Taken by a press anywhere in the sidebar, so Cmd+A selects its rows.
+  focus: FocusHandle,
 }
 
 /// The directory of the terminal under the pointer, app-wide.
@@ -451,6 +464,12 @@ fn workspace_count(repo: &RepoSection) -> Option<usize> {
   (!(repo.loading && repo.workspaces.is_empty())).then_some(repo.workspaces.len())
 }
 
+/// Whether a key press is Cmd+A (Ctrl+A off macOS), with no other modifier.
+fn selects_all(keystroke: &gpui::Keystroke) -> bool {
+  let m = crate::gpui_shell::keys::held(keystroke.modifiers);
+  keystroke.key == "a" && m.secondary() && !m.shift && !m.alt
+}
+
 /// Whether a repository group holds the focus: its repository is on screen
 /// and one of its rows, home included, is selected.
 fn group_focused(repo: &RepoSection) -> bool {
@@ -458,7 +477,7 @@ fn group_focused(repo: &RepoSection) -> bool {
 }
 
 impl Sidebar {
-  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink) -> Self {
+  pub fn new(snapshot: SidebarSnapshot, sink: ActionSink, cx: &mut Context<Self>) -> Self {
     let items = items(&snapshot);
     Self {
       list: ListState::new(items.len(), ListAlignment::Top, px(200.)),
@@ -475,6 +494,7 @@ impl Sidebar {
       drag_width: None,
       prefetch: prefetch::Intent::default(),
       peek: None,
+      focus: cx.focus_handle(),
     }
   }
 
@@ -802,6 +822,19 @@ impl Render for Sidebar {
 
     let mut sidebar = ui::text(div(), TextSize::Sm)
       .selector("sidebar")
+      .track_focus(&self.focus)
+      // A press anywhere focuses the sidebar for Cmd+A; the sidebar itself is not a control.
+      .cursor_default()
+      .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)),
+      )
+      .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+        if selects_all(&event.keystroke) {
+          cx.stop_propagation();
+          (this.sink.clone())(SidebarAction::SelectAll, cx);
+        }
+      }))
       .relative()
       .flex()
       .flex_col()
@@ -1021,8 +1054,7 @@ impl Sidebar {
           .flex()
           .items_center()
           .gap_1()
-          // Keep presses on the arrows from reaching the drag area beneath,
-          // which would start moving the window instead of clicking.
+          // Keep presses on the arrows from reaching the drag area, which would move the window.
           .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
           .child(arrow(
             "nav-back",
@@ -1399,8 +1431,7 @@ impl Sidebar {
       .relative()
       .flex_1()
       .min_w_0()
-      // Whether the menu was open at the press, before the shell's press
-      // closes it. Not a control itself: the picker inside is.
+      // Whether the menu was open at the press, before the shell's press closes it.
       .cursor_default()
       .on_mouse_down(
         gpui::MouseButton::Left,
@@ -1629,6 +1660,14 @@ impl Sidebar {
 
     let leading: gpui::AnyElement = if row.archiving {
       ui::spinner(("archiving", id as u64), 12., palette.muted_foreground).into_any_element()
+    } else if row.archived {
+      div()
+        .selector(format!("{prefix}workspace-{id}-archived"))
+        .role(Role::Image)
+        .aria_label("Archived")
+        .flex_none()
+        .child(icon(theme::ICON_ARCHIVE, 12., palette.muted_foreground))
+        .into_any_element()
     } else {
       // The React sidebar flips the branch icon vertically.
       div()
@@ -1707,7 +1746,9 @@ impl Sidebar {
         }
       });
 
-    let interactive = repo_active && !row.archiving;
+    // Archiving or archived rows are dimmed and take no clicks.
+    let inert = row.archiving || row.archived;
+    let interactive = repo_active && !inert;
     let peek = !row.selected
       && self
         .peek
@@ -1718,14 +1759,14 @@ impl Sidebar {
       .label(label.clone())
       .density(ui::RowDensity::Compact)
       .selected(row.selected)
-      .interactive(!row.archiving)
+      .interactive(!inert)
       .relative()
       .gap_1p5()
       .pl(zpx(row_indent(row.depth) + group_indent))
       .pr_2()
       .rounded_md()
       .text_color(palette.sidebar_foreground)
-      .when(row.archiving, |this| this.opacity(0.5))
+      .when(inert, |this| this.opacity(0.5))
       .when(peek, |this| {
         // The row's own hover fill, as if the pointer rested on it.
         let fill = this.hover_fill();
@@ -1775,7 +1816,7 @@ impl Sidebar {
       .child(indicators)
       .on_hover(cx.listener({
         let key = key.clone();
-        let prefetch = !row.archiving && !row.selected && repo_active;
+        let prefetch = !inert && !row.selected && repo_active;
         move |this, hovered: &bool, _, cx| {
           this.hover_row_tooltip(key.clone(), *hovered, cx);
           if prefetch {
@@ -1786,10 +1827,10 @@ impl Sidebar {
       .when(self.tooltip_shown(&key), |this| {
         this.overlay(self.tooltip_anchor(Side::Right, tip, 0., cx))
       })
-      .when(!row.archiving && repo_active, |this| {
+      .when(!inert && repo_active, |this| {
         this.on_click(self.on_row_click(id))
       })
-      .when(!repo_active, |this| {
+      .when(!inert && !repo_active, |this| {
         this.on_click(self.on_action(SidebarAction::OpenRepoWorkspace {
           repo_path: repo.path.clone(),
           id,
@@ -1815,26 +1856,29 @@ impl Sidebar {
           })
           .on_drop(self.on_workspace_drop(Some(id)))
       })
-      // An archiving row swallows the click, so it does not clear the selection.
-      .when(row.archiving, |this| {
+      // An inert row swallows the click, so it does not clear the selection.
+      .when(inert, |this| {
         this.on_click(|_, _, cx| cx.stop_propagation())
       })
-      .on_mouse_down(
-        MouseButton::Right,
-        self.on_menu(
-          if repo_active && row.selected && self.snapshot.bulk_archive.is_some_and(|n| n > 1) {
-            SidebarAction::WorkspacesMenu
-          } else if repo_active {
-            SidebarAction::WorkspaceMenu { id }
-          } else {
-            SidebarAction::RepoWorkspaceMenu {
-              repo_path: repo.path.clone(),
-              id,
-            }
-          },
-          cx,
-        ),
-      );
+      // An archived row has no menu: its workspace is gone.
+      .when(!row.archived, |this| {
+        this.on_mouse_down(
+          MouseButton::Right,
+          self.on_menu(
+            if repo_active && row.selected && self.snapshot.bulk_archive.is_some_and(|n| n > 1) {
+              SidebarAction::WorkspacesMenu
+            } else if repo_active {
+              SidebarAction::WorkspaceMenu { id }
+            } else {
+              SidebarAction::RepoWorkspaceMenu {
+                repo_path: repo.path.clone(),
+                id,
+              }
+            },
+            cx,
+          ),
+        )
+      });
 
     if row.exiting {
       // Collapse out before the archived workspace leaves the data, as in the React sidebar.

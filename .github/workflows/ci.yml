@@ -9,9 +9,10 @@ env:
   CARGO_INCREMENTAL: 0
   # Skip debug info for test binaries: faster builds, smaller artifacts
   CARGO_PROFILE_TEST_DEBUG: 0
-  # Line tables keep backtraces readable for less compile and link time.
-  # warm-caches.yml sets the same env, so its cache keys match.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info for the workspace crates either (dependencies already have
+  # none): faster codegen and links. Backtraces show function names but no
+  # line numbers. warm-caches.yml sets the same env, so its cache keys match.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 on:
   pull_request:
@@ -37,6 +38,7 @@ jobs:
       rust_changed: ${{ steps.filter.outputs.rust }}
       js_changed: ${{ steps.filter.outputs.js }}
       e2e_changed: ${{ steps.filter.outputs.e2e }}
+      deps_changed: ${{ steps.filter.outputs.deps }}
       landing_changed: ${{ steps.filter.outputs.landing }}
     # No checkout: on pull_request, paths-filter lists the changed files
     # through the GitHub API.
@@ -86,6 +88,10 @@ jobs:
               - ".github/workflows/ci.yml"
             e2e:
               - "e2e/desktop/**"
+            deps:
+              - "**/Cargo.toml"
+              - "Cargo.lock"
+              - "deny.toml"
             # What the landing capture renders: the desktop UI and the
             # capture itself.
             landing:
@@ -265,9 +271,11 @@ jobs:
       # build rather than waiting for a runner of its own. The window renders
       # at GDK_SCALE=2, so the screen is larger than the suite's.
       # It takes 4-12 minutes, so it runs only when the UI or the capture
-      # changes; Deploy Web still catches anything else on main.
+      # changes; Deploy Web still catches anything else on main. The merge
+      # queue skips it: the PR already ran it, and it was the queue's
+      # slowest step.
       - name: Capture landing screenshots under Xvfb
-        if: ${{ !cancelled() && needs.detect-changes.outputs.landing_changed == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.detect-changes.outputs.landing_changed == 'true' }}
         working-directory: e2e/desktop
         env:
           TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq
@@ -284,8 +292,6 @@ jobs:
             e2e/desktop/test-results
           retention-days: 7
 
-  # clippy and the Rust tests share one job: each takes 1-2 min on a warm
-  # cache, so a second job only paid for another runner and setup.
   # Advisories, licenses, crate sources and duplicates (deny.toml).
   cargo-deny:
     needs: detect-changes
@@ -301,18 +307,29 @@ jobs:
         with:
           tool: cargo-deny
 
+      # A new advisory against a crate already on main would fail every PR
+      # and eject the merge queue, so advisories block only the change that
+      # touches dependencies. advisories.yml reports new ones daily, and
+      # release.yml refuses to build while one is open.
       - name: cargo deny
-        run: cargo deny --locked check
+        env:
+          DEPS: ${{ needs.detect-changes.outputs.deps_changed }}
+        run: |
+          if [ "$DEPS" = "true" ]; then
+            cargo deny --locked check
+          else
+            cargo deny --locked check bans licenses sources
+          fi
 
-  test-rust:
+  # clippy runs beside test-rust, not before it: clippy only type-checks, so
+  # the test build can't reuse its output, and in series it added 1-6 min to
+  # the critical path of every PR and merge queue run.
+  clippy:
     needs: detect-changes
     if: ${{ needs.detect-changes.outputs.rust_changed == 'true' }}
-    # Clippy then the tests: a cold build (a Cargo.lock change misses the
-    # cache) takes about 20 minutes on its own.
-    timeout-minutes: 30
-    # macOS runs after merge in warm-caches.yml: macOS runners are the
-    # scarcest and slowest, and the tests rarely differ by platform.
-    name: test-rust / clippy + test / ubuntu-22.04
+    # A cold run (a Cargo.lock change misses the cache) takes about 6 minutes.
+    timeout-minutes: 20
+    name: clippy / ubuntu-22.04
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -320,7 +337,51 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          components: rustfmt, clippy
+          components: clippy
+          toolchain: stable
+
+      # Same apt refresh, packages and cache version as test-rust.
+      - name: refresh apt index
+        run: sudo apt-get update
+      - name: install dependencies (ubuntu only)
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libgbm-dev libegl-dev libxdo-dev mesa-vulkan-drivers
+          version: webkit-4.1-gpui-5
+          execute_install_scripts: true
+
+      # Reads test-rust's cache (warm-caches.yml saves it on main).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: false
+          workspaces: |
+            . -> target
+
+      # No separate `cargo check`: clippy --all-targets runs the same checks.
+      # rustfmt runs in the verify job.
+      - name: clippy
+        working-directory: src-tauri
+        env:
+          RUST_BACKTRACE: 1
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+  test-rust:
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.rust_changed == 'true' }}
+    # A cold build (a Cargo.lock change misses the cache) takes about 15
+    # minutes on its own.
+    timeout-minutes: 30
+    # macOS runs after merge in warm-caches.yml: macOS runners are the
+    # scarcest and slowest, and the tests rarely differ by platform.
+    name: test-rust / test / ubuntu-22.04
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
           toolchain: stable
 
       - name: Install cargo-nextest
@@ -435,17 +496,7 @@ jobs:
           workspaces: |
             . -> target
 
-      # No separate `cargo check`: clippy --all-targets runs the same checks.
-      # rustfmt runs in the verify job.
-      - name: clippy
-        working-directory: src-tauri
-        env:
-          RUST_BACKTRACE: 1
-        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-
-      # Runs even when clippy fails, so one push reports both.
       - name: Run Rust tests
-        if: ${{ !cancelled() }}
         working-directory: src-tauri
         env:
           RUST_BACKTRACE: 1
@@ -455,7 +506,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [detect-changes, verify, test-desktop-e2e, cargo-deny, test-rust]
+    needs: [detect-changes, verify, test-desktop-e2e, cargo-deny, clippy, test-rust]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

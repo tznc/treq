@@ -17,6 +17,45 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, Rgb};
 use std::sync::{Arc, Mutex};
 
 pub const SCROLLBACK: usize = 5000;
+
+/// How many rows above and below a click a link may run across.
+const LINK_ROWS: i32 = 16;
+
+/// A web or mail link, up to a space or a character URLs leave out.
+#[expect(clippy::expect_used, reason = "constant pattern")]
+static URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+  regex::Regex::new(r#"(?:https?://|mailto:)[^\x00-\x1f\x7f-\x9f<>"\s{|}\^`⟨⟩]+"#)
+    .expect("URL pattern")
+});
+
+/// The byte ranges of the URLs in `text`, trimmed as [`trim_url`] does.
+fn urls(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+  URL
+    .find_iter(text)
+    .map(|found| found.start()..found.start() + trim_url(found.as_str()).len())
+}
+
+/// Drops the punctuation that ends a sentence, and a closing bracket the URL
+/// did not open, as in a Markdown link.
+fn trim_url(mut url: &str) -> &str {
+  loop {
+    let unbalanced =
+      |open: char, close: char| url.matches(close).count() > url.matches(open).count();
+    let trim = match url.chars().last() {
+      Some('.' | ',' | ':' | ';' | '!' | '?' | '\'' | '*') => true,
+      Some(')') => unbalanced('(', ')'),
+      Some(']') => unbalanced('[', ']'),
+      _ => false,
+    };
+    if !trim {
+      return url;
+    }
+    let mut chars = url.chars();
+    chars.next_back();
+    url = chars.as_str();
+  }
+}
+
 /// The colours a frame is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scheme {
@@ -452,6 +491,130 @@ impl Emulator {
     self.found = Some(found);
     self.redraw_all();
     true
+  }
+
+  /// The link under a viewport cell: its OSC 8 hyperlink, else a URL in its
+  /// text. A URL goes on across rows the terminal wrapped, and across rows a
+  /// program broke at the edge itself (as Claude Code does), after the next
+  /// row's indent. Only web and mail links count: a `file://` one could
+  /// launch a program.
+  pub fn link_at(&self, line: usize, col: usize) -> Option<String> {
+    let at = self.point(line, col);
+    let grid = self.term.grid();
+    if let Some(link) = grid[at].hyperlink() {
+      return Some(link.uri().to_string()).filter(|uri| URL.is_match(uri));
+    }
+    let mut first = at.line;
+    while first > grid.topmost_line()
+      && at.line.0 - first.0 < LINK_ROWS
+      && self.joins(Line(first.0 - 1))
+    {
+      first = Line(first.0 - 1);
+    }
+    let (text, cells, _) = self.joined(first, at.line.0 + LINK_ROWS);
+    let clicked = cells.iter().find(|(_, point)| *point == at)?.0;
+    let found = urls(&text).find(|range| range.contains(&clicked))?;
+    text.get(found).map(str::to_string)
+  }
+
+  /// The cells of every link on screen, as (row, first column, end column)
+  /// runs: what Cmd underlines.
+  pub fn link_spans(&self) -> Vec<(usize, usize, usize)> {
+    let grid = self.term.grid();
+    let offset = self.display_offset() as i32;
+    let (top, bottom) = (Line(-offset), Line(self.size.rows as i32 - 1 - offset));
+    let mut cells = Vec::new();
+    for line in top.0..=bottom.0 {
+      for col in 0..self.size.cols {
+        let point = Point::new(Line(line), Column(col));
+        if grid[point]
+          .hyperlink()
+          .is_some_and(|link| URL.is_match(link.uri()))
+        {
+          cells.push(point);
+        }
+      }
+    }
+    let mut first = top;
+    while first > grid.topmost_line()
+      && top.0 - first.0 < LINK_ROWS
+      && self.joins(Line(first.0 - 1))
+    {
+      first = Line(first.0 - 1);
+    }
+    while first <= bottom {
+      let (text, chars, last) = self.joined(first, first.0 + 2 * LINK_ROWS);
+      for range in urls(&text) {
+        cells.extend(
+          chars
+            .iter()
+            .filter(|(at, _)| range.contains(at))
+            .map(|(_, point)| *point),
+        );
+      }
+      first = Line(last.0 + 1);
+    }
+    cells.retain(|point| point.line >= top && point.line <= bottom);
+    cells.sort_by_key(|point| (point.line, point.column));
+    cells.dedup();
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    for point in cells {
+      let (row, col) = ((point.line.0 + offset) as usize, point.column.0);
+      match spans.last_mut() {
+        Some((r, _, end)) if *r == row && *end == col => *end = col + 1,
+        _ => spans.push((row, col, col + 1)),
+      }
+    }
+    spans
+  }
+
+  /// The text of the rows from `first` that run on into each other (see
+  /// [`Self::joins`]), up to row `limit`; each character's byte offset and
+  /// cell; and the last row taken.
+  fn joined(&self, first: Line, limit: i32) -> (String, Vec<(usize, Point)>, Line) {
+    let grid = self.term.grid();
+    let cols = grid.columns();
+    let mut last = first;
+    while last < grid.bottommost_line() && last.0 < limit && self.joins(last) {
+      last = Line(last.0 + 1);
+    }
+    let (mut text, mut cells, mut soft) = (String::new(), Vec::new(), true);
+    for row in (first.0..=last.0).map(Line) {
+      let indent = if soft {
+        0
+      } else {
+        (0..cols)
+          .take_while(|&c| grid[row][Column(c)].c == ' ')
+          .count()
+      };
+      for c in indent..cols {
+        let cell = &grid[row][Column(c)];
+        if cell
+          .flags
+          .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+        {
+          continue;
+        }
+        cells.push((text.len(), Point::new(row, Column(c))));
+        text.push(cell.c);
+      }
+      soft = grid[row][Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+    }
+    (text, cells, last)
+  }
+
+  /// Whether row `line` goes on into the next: the terminal wrapped it, or
+  /// it fills to the edge and the next row has text.
+  fn joins(&self, line: Line) -> bool {
+    let grid = self.term.grid();
+    let end = &grid[line][grid.last_column()];
+    if end.flags.contains(Flags::WRAPLINE) {
+      return true;
+    }
+    let next = Line(line.0 + 1);
+    end.c != ' '
+      && next <= grid.bottommost_line()
+      && (0..grid.columns()).any(|c| grid[next][Column(c)].c != ' ')
   }
 
   pub fn clear_find(&mut self) {
@@ -1060,6 +1223,80 @@ mod tests {
     assert!(!emu.find("zzz", true));
     emu.clear_find();
     assert_eq!(emu.selection_text(), None);
+  }
+
+  #[test]
+  fn finds_the_url_under_a_cell() {
+    let mut emu = Emulator::new(40, 3);
+    emu.feed(b"see https://example.com/a?b=1. ok");
+    let url = Some("https://example.com/a?b=1".to_string());
+    assert_eq!(emu.link_at(0, 4), url);
+    assert_eq!(emu.link_at(0, 20), url);
+    assert_eq!(emu.link_at(0, 1), None);
+    assert_eq!(emu.link_at(0, 31), None);
+  }
+
+  #[test]
+  fn leaves_out_a_markdown_links_closing_paren() {
+    let mut emu = Emulator::new(60, 2);
+    emu.feed(b"[a](https://x.dev/wiki/A_(b)) and (https://x.dev/c)");
+    assert_eq!(
+      emu.link_at(0, 10).as_deref(),
+      Some("https://x.dev/wiki/A_(b)")
+    );
+    assert_eq!(emu.link_at(0, 40).as_deref(), Some("https://x.dev/c"));
+  }
+
+  #[test]
+  fn follows_a_url_the_terminal_wrapped() {
+    let mut emu = Emulator::new(20, 3);
+    emu.feed(b"go https://example.com/long/path done");
+    let url = Some("https://example.com/long/path".to_string());
+    assert_eq!(emu.link_at(0, 5), url);
+    assert_eq!(emu.link_at(1, 3), url);
+    assert_eq!(emu.link_at(1, 12), None);
+  }
+
+  /// Claude Code wraps long lines itself, so a URL breaks at the edge and
+  /// goes on after the next row's indent.
+  #[test]
+  fn follows_a_url_the_program_wrapped() {
+    let mut emu = Emulator::new(20, 3);
+    emu.feed(b"  https://example.co\r\n  m/path) next\r\n  done");
+    let url = Some("https://example.com/path".to_string());
+    assert_eq!(emu.link_at(0, 5), url);
+    assert_eq!(emu.link_at(1, 3), url);
+    assert_eq!(emu.link_at(1, 0), None);
+    assert_eq!(emu.link_at(2, 3), None);
+  }
+
+  #[test]
+  fn opens_osc_8_hyperlinks() {
+    let mut emu = Emulator::new(40, 2);
+    emu.feed(b"read \x1b]8;;https://a.dev/x\x1b\\Rules.sync\x1b]8;;\x1b\\ now");
+    assert_eq!(emu.link_at(0, 7).as_deref(), Some("https://a.dev/x"));
+    assert_eq!(emu.link_at(0, 17), None);
+  }
+
+  #[test]
+  fn lists_the_cells_of_every_link_on_screen() {
+    let mut emu = Emulator::new(20, 4);
+    emu.feed(b"go https://example.com/long/path done\r\nread \x1b]8;;https://a.dev/x\x1b\\here\x1b]8;;\x1b\\ ok");
+    assert_eq!(emu.link_spans(), vec![(0, 3, 20), (1, 0, 12), (2, 5, 9)]);
+    emu.feed(b"\r\n\r\n\r\nplain");
+    assert_eq!(
+      emu.link_spans(),
+      vec![(0, 5, 9)],
+      "rows scrolled off the screen drop out"
+    );
+  }
+
+  #[test]
+  fn finds_links_in_scrollback() {
+    let mut emu = Emulator::new(30, 2);
+    emu.feed(b"https://a.dev/old\r\nb\r\nc\r\nd");
+    emu.scroll(3);
+    assert_eq!(emu.link_at(0, 2).as_deref(), Some("https://a.dev/old"));
   }
 
   #[test]

@@ -32,8 +32,9 @@ pub fn detect_repo_path() -> Result<String, String> {
 
 /// The nearest ancestor of `start` (inclusive) that is a repository root: it
 /// has `.git` (a directory, or the file a git worktree uses) or `.jj`. Treq's
-/// own workspace directories (`.treq/workspaces/<name>`, which hold a `.jj`)
-/// are skipped so they resolve to their home repository.
+/// own workspace directories (`.treq/workspaces/<name>` and
+/// `.treq/resolve/<slug>/<change>`, which hold a `.jj`) are skipped so they
+/// resolve to their home repository.
 pub(super) fn find_repo_root(start: &Path) -> Option<std::path::PathBuf> {
   start
     .ancestors()
@@ -44,11 +45,11 @@ pub(super) fn find_repo_root(start: &Path) -> Option<std::path::PathBuf> {
 }
 
 fn is_treq_workspace_dir(dir: &Path) -> bool {
-  let Some(parent) = dir.parent() else {
-    return false;
-  };
-  parent.file_name() == Some(std::ffi::OsStr::new("workspaces"))
-    && parent.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new(".treq"))
+  let named = |p: Option<&Path>, name: &str| p.and_then(Path::file_name) == Some(name.as_ref());
+  let parent = dir.parent();
+  let grandparent = parent.and_then(Path::parent);
+  (named(parent, "workspaces") && named(grandparent, ".treq"))
+    || (named(grandparent, "resolve") && named(grandparent.and_then(Path::parent), ".treq"))
 }
 
 /// Directory name under `.treq/workspaces/` when `cwd` is inside a workspace.
