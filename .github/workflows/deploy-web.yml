@@ -137,6 +137,13 @@ jobs:
       - name: Assert landing screenshots
         run: node web/scripts/assert-landing-screenshots.mjs
 
+      # A 256-color palette is about a fifth of the size and looks the same.
+      - name: Compress landing screenshots
+        run: |
+          sudo apt-get install -y --no-install-recommends pngquant
+          pngquant --quality 95 --speed 1 --strip --force --ext .png \
+            web/static/img/code.png web/static/img/landing/*.png
+
       - name: Upload landing screenshots
         uses: actions/upload-artifact@v7
         with:
