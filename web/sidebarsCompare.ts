@@ -53,6 +53,7 @@ const sidebars: SidebarsConfig = {
         'opencode-alternatives',
         'github-copilot-alternatives',
         'conductor-alternatives',
+        'orca-alternatives',
         'warp-alternatives',
         'herdr-alternatives',
         'parallel-agent-tools-for-windows',
