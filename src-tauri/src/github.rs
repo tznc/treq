@@ -402,31 +402,35 @@ fn wait_with_deadline(
   timeout: std::time::Duration,
 ) -> Result<std::process::Output, String> {
   use std::io::Read;
+  use std::sync::mpsc;
 
-  // One thread per pipe so neither fills up and stalls the child.
-  fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+  // One thread per pipe so neither fills up and stalls the child. Each
+  // says when its pipe closes, which wakes the wait below as `gh` exits.
+  fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    closed: mpsc::Sender<()>,
+  ) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
       let mut buf = Vec::new();
       if let Some(mut pipe) = pipe {
         pipe.read_to_end(&mut buf).best_effort();
       }
+      closed.send(()).ignore_closed();
       buf
     })
   }
-  let stdout = drain(child.stdout.take());
-  let stderr = drain(child.stderr.take());
+  let (closed_tx, closed_rx) = mpsc::channel();
+  let stdout = drain(child.stdout.take(), closed_tx.clone());
+  let stderr = drain(child.stderr.take(), closed_tx);
 
   let deadline = std::time::Instant::now() + timeout;
-  let status = loop {
-    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-      break status;
-    }
-    if std::time::Instant::now() >= deadline {
-      child.kill().best_effort();
-      child.wait().best_effort();
-      return Err(format!("gh timed out after {}s", timeout.as_secs()));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(50));
+  let mut open_pipes = 2;
+  let waited =
+    crate::core::child_wait::wait_until(&mut child, deadline, &closed_rx, &mut open_pipes);
+  let Some(status) = waited.map_err(|e| e.to_string())? else {
+    child.kill().best_effort();
+    child.wait().best_effort();
+    return Err(format!("gh timed out after {}s", timeout.as_secs()));
   };
   Ok(std::process::Output {
     status,
@@ -2678,6 +2682,32 @@ mod tests {
     assert_eq!(output.stdout, b"out\n");
     assert_eq!(output.stderr, b"err\n");
     assert_eq!(output.status.code(), Some(3));
+  }
+
+  /// `gh` calls run back to back (PR status polls, review-thread pages), so
+  /// each must return as soon as `gh` exits, not on a 50 ms poll tick.
+  #[cfg(unix)]
+  #[test]
+  fn wait_with_deadline_returns_soon_after_the_command_exits() {
+    let mut elapsed: Vec<std::time::Duration> = (0..5)
+      .map(|_| {
+        let child = std::process::Command::new("sh")
+          .args(["-c", "exit 0"])
+          .stdout(std::process::Stdio::piped())
+          .stderr(std::process::Stdio::piped())
+          .spawn()
+          .expect("spawn sh");
+        let started = std::time::Instant::now();
+        super::wait_with_deadline(child, std::time::Duration::from_secs(10)).unwrap();
+        started.elapsed()
+      })
+      .collect();
+    elapsed.sort();
+    assert!(
+      elapsed[2] < std::time::Duration::from_millis(25),
+      "median {:?}",
+      elapsed[2]
+    );
   }
 
   use super::*;

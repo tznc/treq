@@ -16,6 +16,7 @@ pub mod browser_url;
 pub mod changes;
 pub mod checks;
 pub mod checks_logs;
+pub mod child_wait;
 pub mod cloud;
 pub mod cloud_catalog;
 #[cfg(test)]
