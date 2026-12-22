@@ -359,9 +359,24 @@ pub fn plan(
     .into_iter()
     .map(|w| w.branch_name)
     .collect();
+  // `jj::check_branch_exists` opens the Git repo twice per call; a plan
+  // checks each line once or more, on every keystroke.
+  let git = gix::open(repo_path).ok();
   let exists = |branch: &str| -> Result<bool, String> {
-    let status = jj::check_branch_exists(repo_path, branch).map_err(|e| e.to_string())?;
-    Ok(status.local_exists || status.remote_exists)
+    let Some(git) = &git else {
+      return Ok(false);
+    };
+    Ok(
+      [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+      ]
+      .iter()
+      .any(|name| {
+        gix::refs::FullName::try_from(name.as_str())
+          .is_ok_and(|name| git.find_reference(&name).is_ok())
+      }),
+    )
   };
   let target = |branch: &str, title: Option<&str>| -> Result<Checked, String> {
     if branch == default {
@@ -711,6 +726,45 @@ mod tests {
   fn new_workspaces_stack_on_the_chosen_branch() {
     let rows = plan_rows("feat/x", "release", fake);
     assert_eq!(summary(&rows), vec![(0, Some("feat/x"), Some("release"))]);
+  }
+}
+
+#[cfg(test)]
+mod repo_tests {
+  use super::*;
+  use crate::test_repo::TestRepo;
+
+  #[test]
+  fn plan_reads_local_and_origin_branches_of_the_repo() {
+    let repo = TestRepo::new().expect("test repo");
+    TestRepo::run_git(&repo.repo_path, &["branch", "feat/local"]).expect("local branch");
+    TestRepo::run_git(
+      &repo.repo_path,
+      &["update-ref", "refs/remotes/origin/feat/remote", "HEAD"],
+    )
+    .expect("remote branch");
+
+    let rows = plan(
+      &repo.repo_path,
+      "feat/local\nfeat/remote\norigin/feat/remote\nfeat/new\norigin/feat/gone",
+      None,
+    )
+    .expect("plan");
+
+    let steps: Vec<(Option<&str>, Option<NewWorkspaceStep>)> = rows
+      .iter()
+      .map(|row| (row.branch.as_deref(), row.step))
+      .collect();
+    assert_eq!(
+      steps,
+      vec![
+        (Some("feat/local"), Some(NewWorkspaceStep::Open)),
+        (Some("feat/remote"), Some(NewWorkspaceStep::Open)),
+        (Some("feat/remote"), Some(NewWorkspaceStep::Open)),
+        (Some("feat/new"), Some(NewWorkspaceStep::Create)),
+        (Some("origin/feat/gone"), Some(NewWorkspaceStep::Create)),
+      ]
+    );
   }
 }
 
