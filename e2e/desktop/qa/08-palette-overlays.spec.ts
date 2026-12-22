@@ -56,6 +56,16 @@ test("palette-overlays: command palette", async ({ page }) => {
     rest: false,
     expectations: ["Only terminal commands remain; matched letters emphasised"],
   });
+  await palette.getByRole("textbox", { name: "Type a command or search…" }).fill("checkout");
+  await expect(palette.getByRole("option", { name: "Switch branch" })).toBeVisible();
+  await settle(page, 600);
+  await capture(page, {
+    name: "08-palette-checkout-keyword",
+    title: "Command palette filtered by 'checkout'",
+    screen: true,
+    rest: false,
+    expectations: ["'Switch branch' is listed and highlighted, matched by its 'checkout' keyword"],
+  });
   await palette.getByRole("textbox", { name: "Type a command or search…" }).fill("zzzz-nothing");
   await settle(page, 600);
   await capture(page, {
