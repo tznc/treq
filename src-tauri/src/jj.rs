@@ -459,7 +459,7 @@ fn snapshot_locked_working_copy(
     .map_err(|e| JjError::IoError(format!("Failed to snapshot working copy: {e}")))?;
   if new_tree.tree_ids() != wc_commit.tree_ids() {
     let op_lock = remote::repo_op_lock(ignore_root);
-    let _op_guard = op_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let _op_guard = op_lock.lock();
     *repo = reload_for_snapshot(repo, &workspace_name, wc_commit);
     let mut tx = repo.start_transaction();
     let rewritten = block_on(
@@ -864,7 +864,7 @@ fn snapshot_loaded_working_copy_inner(
 
   if new_tree.tree_ids_and_labels() != wc_commit.tree().tree_ids_and_labels() {
     let op_lock = remote::repo_op_lock(workspace_path);
-    let _op_guard = op_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let _op_guard = op_lock.lock();
     loaded.repo = reload_for_snapshot(&loaded.repo, &workspace_name, &wc_commit);
     let mut tx = loaded.repo.start_transaction();
     let rewritten = block_on(
@@ -5727,7 +5727,7 @@ mod tests {
     // A workspace path shares the home repo's lock: one operation log.
     let workspace_path = home.path().join(".treq").join("workspaces").join("ws");
     let lock = repo_op_lock(workspace_path.to_str().unwrap());
-    let held = lock.lock().unwrap();
+    let held = lock.lock();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let fetching = std::thread::spawn(move || {
       jj_git_fetch(&home_path).expect("fetch");
