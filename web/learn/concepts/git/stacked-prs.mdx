@@ -127,6 +127,23 @@ gh extension install github/gh-stack
 
 All branches must live in the same repository, so stacks across forks are not supported. GitHub Enterprise Server support has not shipped yet. [Treq vs GitHub Stacked PRs](/compare/treq-vs-github-stacked-prs) compares the native feature with stacking done locally.
 
+## Does GitLab support stacked merge requests?
+
+Yes, through the GitLab CLI, `glab`, from version 1.42.0. GitLab calls them [stacked diffs](https://docs.gitlab.com/user/project/merge_requests/stacked_diffs/) and offers them on every tier, including self-managed servers. It still marks the commands as an experiment that is not ready for production use. Each saved diff becomes its own branch and merge request:
+
+```bash
+glab stack create auth
+# edit the schema
+glab stack save auth/schema.sql -m "Add auth schema"
+# edit the service
+glab stack save auth/service.ts -m "Add auth service"
+glab stack sync
+```
+
+`glab stack sync` pushes the branches, opens one merge request per diff, and rebases the diffs above one that changed. To edit a lower layer, pick it with `glab stack move`, change the files, run `glab stack amend <file>`, then sync again. When you merge a merge request and delete its source branch, GitLab retargets the one above it.
+
+Plain Git works on GitLab, Gitea and Forgejo too. Create the branches as in step 1, then set each merge or pull request's target to the branch below.
+
 ## Which tools manage stacked PRs?
 
 Graphite, GitButler, `gh stack` and similar stack tools automate the bookkeeping that plain Git leaves to you. The plain Git steps work, but that bookkeeping grows with every layer. Stack tools record the parent of each branch, restack in one command, and set pull-request bases for you. [Best Graphite Alternatives](/compare/best-graphite-alternatives) lists the current options, and [Graphite vs GitButler](/compare/graphite-vs-gitbutler) compares two of the most common ones. If coding agents write the layers, [Treq vs Graphite](/compare/treq-vs-graphite-for-ai-teams) compares stacking local agent workspaces with stacking remote pull requests. No tool picks sound layer boundaries or resolves semantic conflicts for you.
