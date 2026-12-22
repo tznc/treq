@@ -29,10 +29,32 @@ struct View {
 
 impl gpui::Render for View {
   fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    let p = theme::palette(true);
     div()
       .size_full()
       .child(drag_area_with("title-bar", self.host.clone()))
+      .child(zoom_on_double_click_with(
+        div()
+          .id("header")
+          .role(Role::Banner)
+          .aria_label("Header")
+          .test_support()
+          .flex()
+          .items_center()
+          .h(px(40.))
+          .w(px(300.))
+          .child(
+            crate::gpui_shell::ui::Button::new("header-button", &p)
+              .label("Act")
+              .on_click(|_, _, _| {}),
+          ),
+        self.host.clone(),
+      ))
   }
+}
+
+fn header() -> ByRole {
+  by::role(Role::Banner).name("Header")
 }
 
 fn screen(cx: &mut TestAppContext) -> (gpui_testing_library::Screen, Rc<FakeWindow>) {
@@ -64,4 +86,21 @@ fn double_clicking_the_title_bar_zooms(cx: &mut TestAppContext) {
   screen.user().dbl_click(&screen.get_by_role(bar()));
   // The first press of a double-click starts a move, as on a native bar.
   assert_eq!(*host.calls.borrow(), ["move", "zoom"]);
+}
+
+#[gpui::test]
+fn double_clicking_a_header_background_zooms(cx: &mut TestAppContext) {
+  let (screen, host) = screen(cx);
+  screen.user().dbl_click(&screen.get_by_role(header()));
+  // Unlike the title bar, a header does not move the window.
+  assert_eq!(*host.calls.borrow(), ["zoom"]);
+}
+
+#[gpui::test]
+fn double_clicking_a_button_in_a_header_does_not_zoom(cx: &mut TestAppContext) {
+  let (screen, host) = screen(cx);
+  screen
+    .user()
+    .dbl_click(&screen.get_by_role(by::role(Role::Button).name("Act")));
+  assert!(host.calls.borrow().is_empty());
 }

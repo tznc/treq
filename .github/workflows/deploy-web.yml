@@ -9,6 +9,7 @@ on:
     paths:
       - "web/**"
       - "e2e/desktop/landing/**"
+      - "e2e/desktop/demo/**"
       - ".github/workflows/deploy-web.yml"
   # Rebuild so /version and the download links pick up the new release.
   release:
@@ -45,8 +46,9 @@ jobs:
   landing-screenshots:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
-    # A cold e2e build takes up to 15 minutes, and the capture up to 10.
-    timeout-minutes: 35
+    # A cold e2e build takes up to 15 minutes, the capture up to 10, and the
+    # demo's recording and 4K render about 15.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -92,7 +94,9 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: e2e/desktop/package-lock.json
+          cache-dependency-path: |
+            e2e/desktop/package-lock.json
+            web/demo/package-lock.json
 
       - name: Install the capture suite
         working-directory: e2e/desktop
@@ -109,6 +113,27 @@ jobs:
       - name: Stage landing screenshots
         run: node web/scripts/stage-landing-screenshots.mjs
 
+      # The demo video plays clips of the same app, recorded by driving the
+      # real X pointer (xdotool) while ffmpeg grabs the screen, then rendered
+      # (web/demo, Remotion); it ships in the same artifact. Ubuntu's ffmpeg
+      # has x11grab; Remotion's own does not.
+      - name: Install ffmpeg
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Record the demo clips
+        working-directory: e2e/desktop
+        env:
+          TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq
+        run: xvfb-run --auto-servernum --server-args="-screen 0 3840x2400x24" npm run demo
+
+      - name: Install the demo video
+        working-directory: web/demo
+        run: npm ci
+
+      - name: Render the demo video
+        working-directory: web/demo
+        run: npm run build
+
       - name: Assert landing screenshots
         run: node web/scripts/assert-landing-screenshots.mjs
 
@@ -119,6 +144,7 @@ jobs:
           path: |
             web/static/img/code.png
             web/static/img/landing
+            web/static/video
           if-no-files-found: error
           retention-days: 30
 
@@ -181,6 +207,11 @@ jobs:
       - name: Unit tests
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: npm test
+      # Its unit tests run in ci.yml (test/demo).
+      - name: Demo video typecheck
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        working-directory: web/demo
+        run: npm ci && npm run typecheck
       - name: Install uv
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -190,14 +221,14 @@ jobs:
         # Matches the root lockfile's @ast-grep/cli, without a root npm ci.
         run: |
           uvx --from ast-grep-cli==0.38.7 ast-grep test --skip-snapshot-tests
-          uvx --from ast-grep-cli==0.38.7 ast-grep scan web/e2e web/docs web/learn web/compare
+          uvx --from ast-grep-cli==0.38.7 ast-grep scan --error web/e2e web/docs web/learn web/compare
       - name: Lint prose hard bans (ast-grep, Markdown grammar)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         working-directory: ${{ github.workspace }}
         run: |
           sh scripts/build-ast-grep-markdown.sh
           uvx --from ast-grep-cli==0.38.7 ast-grep test -c test/ast-grep/prose/sgconfig.yml --skip-snapshot-tests
-          uvx --from ast-grep-cli==0.38.7 ast-grep scan -c test/ast-grep/prose/sgconfig.yml web/docs web/learn web/compare
+          uvx --from ast-grep-cli==0.38.7 ast-grep scan --error -c test/ast-grep/prose/sgconfig.yml web/docs web/learn web/compare
       - name: Lint (Biome)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         working-directory: ${{ github.workspace }}

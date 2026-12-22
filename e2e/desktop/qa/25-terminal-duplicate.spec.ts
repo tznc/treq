@@ -3,6 +3,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { focusMain, mod, openTab, pickFromMenu, settle } from "./helpers.ts";
+import { recordPane } from "./record.ts";
 
 // The sidebar names a workspace by its title.
 const BRANCH = "feat: keyvalues cache";
@@ -79,4 +80,27 @@ test("terminal duplicate: on the shortcuts sheet", async ({ page }) => {
     expectations: ["The Terminal group lists 'Duplicate selected terminal' with Ctrl + Enter"],
   });
   await page.keyboard.press("Escape");
+});
+
+// The new column widens from nothing, so the divider glides over, as its
+// header and terminal slide in from the right (`qa/record.ts`).
+test("terminal duplicate: the new column eases in", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Commits");
+  await row(page, BRANCH).hover();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
+  await settle(page, 2500);
+  await page.getByRole("group", { name: "Shell terminal" }).first().click();
+  await settle(page, 800);
+  await recordPane({
+    name: "25-terminal-duplicate-04-enter",
+    title: "Ctrl+Enter: the new shell column slides in",
+    ms: 220,
+    expectations: [
+      "The divider glides left as the new column widens from nothing",
+      "The new column's header and terminal slide in ~48px from the right while fading in",
+      "The motion is quick (about 220ms) and ends with the column flush with its neighbour",
+    ],
+  }, () => page.keyboard.press(`${mod}+Enter`));
+  await expect(page.getByRole("group", { name: "Shell terminal" })).toHaveCount(2);
 });

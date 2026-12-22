@@ -44,7 +44,7 @@ use super::{
     Overview, StackChange, TaskSettings, REMOTE_FILE_TREE_REASON,
   },
   merge::full_path,
-  prefetch, ActionSink, ScreenAction,
+  prefetch, ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   core::{
@@ -79,6 +79,22 @@ const ENTRIES_ALL: usize = 200;
 const SETUP_POLL: Duration = Duration::from_millis(1500);
 /// Rows drawn past each edge of the viewport.
 const ENTRIES_OVERSCAN: usize = 20;
+/// The Commits column's default width, how far its edge drags, and the
+/// setting that keeps it.
+const HISTORY_WIDTH: f32 = 240.;
+const MIN_HISTORY_WIDTH: f32 = 220.;
+const MAX_HISTORY_WIDTH: f32 = 600.;
+const HISTORY_WIDTH_KEY: &str = "code_history_width";
+
+/// The Commits column's edge being dragged.
+#[derive(Clone, Copy)]
+struct HistoryResize;
+
+impl Render for HistoryResize {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    gpui::Empty
+  }
+}
 
 /// What the workspace header already read, which the tab draws from too.
 #[derive(Debug, Clone)]
@@ -382,6 +398,9 @@ pub struct CodeView {
   pub(super) history: Option<Rc<JjLogResult>>,
   pub(super) history_limit: usize,
   history_loading: bool,
+  /// The Commits column's width, and whether its edge is being dragged.
+  history_width: f32,
+  history_resizing: bool,
   /// Why the last commit read failed, while there is no history to show.
   history_error: Option<String>,
   /// The failed read's message, read-only so it can be copied into a report.
@@ -472,6 +491,12 @@ impl HasTooltips for CodeView {
   }
 }
 
+impl SendsActions for CodeView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
+  }
+}
+
 impl CodeView {
   pub fn new(
     parent: Parent,
@@ -494,6 +519,8 @@ impl CodeView {
       history: None,
       history_limit: HISTORY_PAGE,
       history_loading: false,
+      history_width: HISTORY_WIDTH,
+      history_resizing: false,
       history_error: None,
       history_error_text: None,
       history_error_open: false,
@@ -525,7 +552,107 @@ impl CodeView {
       _subscriptions: Vec::new(),
     };
     this.load(cx);
+    this.hydrate_history_width(cx);
     this
+  }
+
+  /// The Commits column's width as last left.
+  fn hydrate_history_width(&mut self, cx: &mut Context<Self>) {
+    self.read(
+      |host, _| {
+        host
+          .settings(&[HISTORY_WIDTH_KEY.to_string()])
+          .ok()
+          .and_then(|mut v| v.remove(HISTORY_WIDTH_KEY).flatten())
+          .and_then(|w| w.parse::<f32>().ok())
+      },
+      |view, width, _| {
+        if let Some(width) = width.filter(|w| w.is_finite()) {
+          if !view.history_resizing {
+            view.history_width = width.round().clamp(MIN_HISTORY_WIDTH, MAX_HISTORY_WIDTH);
+          }
+        }
+      },
+      cx,
+    );
+  }
+
+  /// Keeps the Commits column's width for the next window and launch.
+  fn save_history_width(&mut self, cx: &mut Context<Self>) {
+    let width = (self.history_width as i64).to_string();
+    let host = self.host.clone();
+    cx.background_spawn(async move {
+      if let Err(err) = host.set_settings(&[(HISTORY_WIDTH_KEY.to_string(), width)]) {
+        log::warn!("Failed to save the commits width: {err}");
+      }
+    })
+    .detach();
+  }
+
+  /// Ends a drag of the Commits column's edge, keeping the width.
+  fn finish_history_resize(&mut self, cx: &mut Context<Self>) {
+    if std::mem::take(&mut self.history_resizing) {
+      self.save_history_width(cx);
+      cx.notify();
+    }
+  }
+
+  /// The Commits column, with a handle on its left edge that drags its width.
+  fn history_column(
+    &mut self,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let palette = *p;
+    let handle = div()
+      .selector("code-history-resize")
+      .absolute()
+      .top_0()
+      .bottom_0()
+      .left_0()
+      .w(zpx(4.))
+      .cursor_ew_resize()
+      .when(self.history_resizing, |this| this.bg(palette.primary))
+      .hover(move |style| style.bg(palette.handle_hover()))
+      .on_drag(HistoryResize, |drag, _, _, cx| cx.new(|_| *drag))
+      .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+        cx.stop_propagation();
+        if event.click_count() >= 2 {
+          this.history_width = HISTORY_WIDTH;
+          this.save_history_width(cx);
+          cx.notify();
+        }
+      }));
+    div()
+      .selector("code-history")
+      .relative()
+      .w(zpx(self.history_width))
+      .flex_none()
+      .h_full()
+      .bg(p.muted.opacity(0.2))
+      .child(self.history(p, window, cx))
+      .child(handle)
+      .on_drag_move(
+        cx.listener(|this, event: &gpui::DragMoveEvent<HistoryResize>, _, cx| {
+          let width = f32::from(event.bounds.right() - event.event.position.x)
+            .round()
+            .clamp(MIN_HISTORY_WIDTH, MAX_HISTORY_WIDTH);
+          if this.history_width != width || !this.history_resizing {
+            this.history_width = width;
+            this.history_resizing = true;
+            cx.notify();
+          }
+        }),
+      )
+      .on_mouse_up_out(
+        gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| this.finish_history_resize(cx)),
+      )
+      .on_mouse_up(
+        gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| this.finish_history_resize(cx)),
+      )
   }
 
   pub fn set_parent(&mut self, parent: Parent, dark: bool, cx: &mut Context<Self>) {
@@ -851,22 +978,6 @@ impl CodeView {
     }
   }
 
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    // Never inside this view's own update: React's sink may route back here.
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
-  }
-
   /// Reports a save: `Ok(Some(err))` saved it here but not to the PR, so it
   /// stays a local draft. Returns whether the edit landed.
   fn saved(&self, what: &str, result: Result<Option<String>, String>) -> bool {
@@ -945,11 +1056,12 @@ impl CodeView {
     Some(pr_sync::state(workspace, self.pr_sync.1.as_ref()?))
   }
 
-  /// The card's footer on a workspace opened from a pull request: a check
-  /// while title and description match the PR, else that a local draft
-  /// waits for the next push.
-  fn pr_footer(&self, p: &Palette) -> Option<AnyElement> {
+  /// The card's header on a workspace with a pull request: the Local draft
+  /// / GitHub tabs while the text differs, and at the right "Synced" while
+  /// it matches the PR, the edit button and the description's menu.
+  fn pr_header(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
     let sync = self.pr_sync()?;
+    let differs = !(sync.title && sync.description);
     let note = |id: &'static str, text: String| {
       ui::text(div(), TextSize::Sm)
         .selector(id)
@@ -959,91 +1071,148 @@ impl CodeView {
         .text_color(p.muted_foreground)
         .child(text)
     };
-    let footer = div()
-      .flex()
-      .flex_wrap()
-      .items_center()
-      .justify_between()
-      .gap_2()
-      .pt_3()
-      .border_t_1()
-      .border_color(p.border);
-    if sync.title && sync.description {
-      return Some(
-        footer
-          .child(
-            div()
-              .flex()
-              .items_center()
-              .gap_1p5()
-              .child(ui::icon(theme::ICON_CHECK, 14., p.success))
-              .child(note(
-                "workspace-description-synced",
-                format!("Synced with PR #{}", sync.pr_number),
-              )),
-          )
-          .into_any_element(),
-      );
-    }
-    Some(
-      footer
+    // While the text differs, the Local draft tab's pip says so.
+    let status = (!differs).then(|| {
+      div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .child(ui::icon(theme::ICON_CHECK, 14., p.success))
         .child(note(
-          "workspace-pr-draft",
-          format!(
-            "Local draft, sent to PR #{} on your next push",
-            sync.pr_number
-          ),
+          "workspace-description-synced",
+          format!("Synced with PR #{}", sync.pr_number),
         ))
+        .mr_1()
+    });
+    // Edit shows only on the draft, outside its editor.
+    let edit = (self.about_tab == AboutTab::Draft && self.description_draft.is_none())
+      .then(|| self.parent.workspace.as_ref().and_then(description))
+      .flatten()
+      .map(|text| self.edit_button(text, p, cx));
+    Some(
+      div()
+        .selector("workspace-pr-header")
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .pb_3()
+        .border_b_1()
+        .border_color(p.border)
+        .child(div().min_w_0().when(differs, |left| {
+          left.child(self.about_tabs(sync.pr_number, p, cx))
+        }))
+        .child(
+          div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .children(status)
+            .children(edit)
+            .child(self.more_menu(&sync, p, cx)),
+        )
         .into_any_element(),
     )
   }
 
-  /// Sync, while the text differs from the PR: a menu that saves the local
-  /// version to the PR or takes GitHub's.
-  fn sync_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let sync = self.pr_sync()?;
-    if sync.title && sync.description {
-      return None;
-    }
+  /// The pencil that opens the description's editor on `text`.
+  fn edit_button(&self, text: String, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    Button::new("workspace-description-edit", p)
+      .aria_label("Edit description")
+      .variant(Variant::Ghost)
+      .size(Size::Icon)
+      .w(zpx(20.))
+      .h(zpx(20.))
+      .child(ui::icon(theme::ICON_PENCIL, 16., p.muted_foreground))
+      .on_click(
+        cx.listener(move |view, _, window, cx| view.edit_description(text.clone(), window, cx)),
+      )
+      .into_any_element()
+  }
+
+  /// The description's ⋮ menu: read the PR again and, while the text differs
+  /// from it, save the local version to the PR or take GitHub's.
+  fn more_menu(&self, sync: &SyncState, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
     let open = self.menu == Some(Menu::SyncDescription);
+    let differs = !(sync.title && sync.description);
     let panel = menu_panel("workspace-description-sync-menu", p)
       .top(zpx(24.))
       .right_0()
       .w(zpx(240.))
       .child(
-        ui::MenuItem::new("workspace-description-sync-local", "Save local version", p)
-          .description("Update the pull request with the text here")
-          .on_click(cx.listener(|view, _, _, cx| view.push_to_pr(cx))),
+        ui::MenuItem::new("workspace-pr-refresh", "Sync with GitHub", p)
+          .description("Read the pull request again now")
+          .on_click(cx.listener(|view, _, _, cx| view.sync_with_pr(cx))),
       )
+      .when(differs, |panel| {
+        panel
+          .child(
+            ui::MenuItem::new("workspace-description-sync-local", "Save local version", p)
+              .description("Update the pull request with the text here")
+              .on_click(cx.listener(|view, _, _, cx| view.push_to_pr(cx))),
+          )
+          .child(
+            ui::MenuItem::new(
+              "workspace-description-sync-github",
+              "Save GitHub version",
+              p,
+            )
+            .description("Replace the text here with the pull request's")
+            .on_click(cx.listener(|view, _, _, cx| {
+              view.menu = None;
+              view.resync_from_pr(cx)
+            })),
+          )
+      });
+    div()
+      .relative()
       .child(
-        ui::MenuItem::new(
-          "workspace-description-sync-github",
-          "Save GitHub version",
-          p,
-        )
-        .description("Replace the text here with the pull request's")
-        .on_click(cx.listener(|view, _, _, cx| {
-          view.menu = None;
-          view.resync_from_pr(cx)
-        })),
-      );
-    Some(
-      div()
-        .relative()
-        .child(
-          Button::new("workspace-description-sync", p)
-            .variant(Variant::Warning)
-            .size(Size::Sm)
-            .h(zpx(20.))
-            .disabled(self.resyncing)
-            .label("Sync")
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::SyncDescription, cx))),
-        )
-        .when(open, |this| {
-          this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
-        })
-        .into_any_element(),
-    )
+        Button::new("workspace-description-more", p)
+          .aria_label("More description actions")
+          .variant(Variant::Ghost)
+          .size(Size::Icon)
+          .w(zpx(20.))
+          .h(zpx(20.))
+          .disabled(self.resyncing)
+          .child(ui::icon(theme::ICON_MORE, 16., p.muted_foreground))
+          .on_click(cx.listener(|view, _, _, cx| view.toggle_menu(Menu::SyncDescription, cx))),
+      )
+      .when(open, |this| {
+        this.child(deferred(self.close_menu_on_outside(panel, cx)).with_priority(1))
+      })
+      .into_any_element()
+  }
+
+  /// Reads the PR from GitHub again now instead of waiting for the poll.
+  fn sync_with_pr(&mut self, cx: &mut Context<Self>) {
+    let Some(ws) = &self.parent.workspace else {
+      return;
+    };
+    if self.resyncing {
+      return;
+    }
+    let id = ws.id;
+    self.resyncing = true;
+    self.menu = None;
+    cx.notify();
+    self.read(
+      move |host, parent| {
+        host.refresh_pr(&parent.repo_path, id);
+        read_pr_sync(host, parent)
+      },
+      |view, read, _| {
+        view.resyncing = false;
+        view.take_pr_sync(read);
+        tell(
+          view.host.as_ref(),
+          NativeEvent::WorkspaceChanged {
+            repo_path: view.parent.repo_path.clone(),
+          },
+        );
+      },
+      cx,
+    );
   }
 
   /// Sends the local title and description to the PR.
@@ -1374,14 +1543,7 @@ impl Render for CodeView {
       .bg(p.background)
       .text_color(p.foreground)
       .child(left)
-      .child(
-        div()
-          .w(zpx(240.))
-          .flex_none()
-          .h_full()
-          .bg(p.muted.opacity(0.2))
-          .child(self.history(&p, window, cx)),
-      )
+      .child(self.history_column(&p, window, cx))
       .children(confirm::render(Self::confirm_slot, self, window, &p, cx))
       .test_support()
   }
@@ -1712,7 +1874,7 @@ impl CodeView {
   /// The workspace's full title, wrapped rather than truncated, with an
   /// inline editor behind its pencil.
   /// The workspace's title and description in one card, with the pull
-  /// request's sync state in its footer. While a local draft differs from
+  /// request's sync state in its header. While a local draft differs from
   /// the PR, tabs switch between the draft and what GitHub has.
   fn about(
     &mut self,
@@ -1730,24 +1892,14 @@ impl CodeView {
     self.parent.workspace.as_ref()?;
     let github = draft && self.about_tab == AboutTab::GitHub;
     let body = if github {
-      Some(
-        div()
-          .relative()
-          .child(self.github_text(p))
-          .children(
-            self
-              .sync_button(p, cx)
-              .map(|sync| div().absolute().top_0().right_0().child(sync)),
-          )
-          .into_any_element(),
-      )
+      Some(self.github_text(p).into_any_element())
     } else {
       self
         .description(p, window, cx)
         .map(IntoElement::into_any_element)
     };
-    let footer = self.pr_footer(p).map(IntoElement::into_any_element);
-    if !draft && body.is_none() && footer.is_none() {
+    let header = self.pr_header(p, cx);
+    if !draft && body.is_none() && header.is_none() {
       return None;
     }
     let card = section(p)
@@ -1760,15 +1912,22 @@ impl CodeView {
       .flex()
       .flex_col()
       .gap_3()
-      .when(draft, |card| card.child(self.about_tabs(p, cx)));
-    Some(card.children(body).children(footer).test_support())
+      .children(header);
+    Some(card.children(body).test_support())
   }
 
-  fn about_tabs(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+  /// Local draft / GitHub, the draft's tab marked with a warning pip whose
+  /// tooltip says where the draft goes.
+  fn about_tabs(&self, pr_number: u64, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.weak_entity();
     ui::Tabs::new("workspace-about-tabs", p)
       .style(ui::TabsStyle::Underline)
-      .tab(ui::Tab::new("workspace-about-tab-draft", "Local draft"))
+      .tab(
+        ui::Tab::new("workspace-about-tab-draft", "Local draft").dot(
+          ui::Tone::Warning,
+          format!("Local draft, sent to PR #{pr_number} on your next push"),
+        ),
+      )
       .tab(ui::Tab::new("workspace-about-tab-github", "GitHub"))
       .selected(match self.about_tab {
         AboutTab::Draft => 0,
@@ -1854,42 +2013,30 @@ impl CodeView {
       .aria_label("Description")
       .relative();
     let Some(draft) = self.description_draft.clone() else {
+      // With a PR, the edit button sits in the card's header instead.
+      let overlay = self.pr_sync().is_none();
       let shown = if looks_like_markdown(&text) {
         div()
-          .pr_8()
+          .when(overlay, |d| d.pr_8())
           .child(markdown("workspace-description-md", &text, self.dark))
           .into_any_element()
       } else {
         ui::text(div(), TextSize::Sm)
-          .pr_8()
+          .when(overlay, |d| d.pr_8())
           .whitespace_normal()
           .child(text.clone())
           .into_any_element()
       };
+      let edit = overlay.then(|| {
+        div()
+          .absolute()
+          .top_0()
+          .right_0()
+          .child(self.edit_button(text, p, cx))
+      });
       return Some(
         card
-          .child(
-            div()
-              .absolute()
-              .top_0()
-              .right_0()
-              .flex()
-              .items_center()
-              .gap_2()
-              .children(self.sync_button(p, cx))
-              .child(
-                Button::new("workspace-description-edit", p)
-                  .aria_label("Edit description")
-                  .variant(Variant::Ghost)
-                  .size(Size::Icon)
-                  .w(zpx(20.))
-                  .h(zpx(20.))
-                  .child(ui::icon(theme::ICON_PENCIL, 16., p.muted_foreground))
-                  .on_click(cx.listener(move |view, _, window, cx| {
-                    view.edit_description(text.clone(), window, cx)
-                  })),
-              ),
-          )
+          .children(edit)
           .child(shown)
           .test_support()
           .into_any_element(),
@@ -2535,6 +2682,7 @@ impl CodeView {
   ) -> impl IntoElement {
     let id = SharedString::from(format!("workspace-stack-item-{}", row.workspace.id));
     let title = display_title(&row.workspace);
+    let branch = row.workspace.branch_name.clone();
     let created = row.workspace.created_at.clone();
     let time = self.tips.wrap(
       format!("stack-time-{}", row.workspace.id),
@@ -2565,7 +2713,11 @@ impl CodeView {
         div()
           .flex_1()
           .min_w_0()
-          .child(ui::text(div(), TextSize::Sm).truncate().child(title))
+          .child(
+            ui::text(div(), TextSize::Sm)
+              .truncate()
+              .child(title.clone()),
+          )
           .child(
             div()
               .flex()
@@ -2573,8 +2725,22 @@ impl CodeView {
               .gap_2()
               .mt_0p5()
               .flex_wrap()
-              .child(time)
-              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p))),
+              .children(row.pr.as_ref().map(|pr| pr_chip(pr, p)))
+              // Its branch, unless the title already names it.
+              .when(branch != title, |this| {
+                this.child(
+                  div()
+                    .map(ui::mono)
+                    .text_color(p.muted_foreground)
+                    .min_w_0()
+                    .truncate()
+                    .selector(format!("stack-branch-{}", row.workspace.id))
+                    .role(Role::Status)
+                    .aria_label(format!("Branch {branch}"))
+                    .child(branch),
+                )
+              })
+              .child(time),
           ),
       )
       .when(ins > 0 || del > 0, |this| {

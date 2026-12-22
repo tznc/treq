@@ -32,6 +32,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A known advisory blocks the release. It runs before the gate, so on a
+      # failure should_run is never set and every build job is skipped.
+      # (PR CI checks advisories only when dependencies change.)
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-deny
+
+      - name: cargo deny advisories
+        run: cargo deny --locked check advisories
+
       # Skips a released version, and a scheduled run when the draft is
       # already built from this commit. A manual run always rebuilds.
       - name: Check the version is unreleased
@@ -177,6 +188,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # tauri-bundler skips the Finder step that lays out the DMG window
+          # (background, icon positions) when CI=true; run it anyway.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         with:
           tagName: v__VERSION__
           releaseName: "v__VERSION__"
@@ -349,6 +363,9 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          # swift-rs needs llvm-objcopy to re-export the plugins'
+          # init_plugin_* symbols, which Xcode 27's SwiftPM makes local.
+          components: llvm-tools
 
       # Registry only: a ~1 GB target cache here pushed main's PR caches
       # out of the 10 GB quota. A cold build fits this job's timeout.

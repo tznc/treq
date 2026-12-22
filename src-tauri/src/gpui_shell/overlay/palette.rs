@@ -45,6 +45,8 @@ pub struct Command {
   pub icon: &'static str,
   /// Its shortcut's keys, empty for none, as the shortcuts sheet shows them.
   pub keys: &'static [&'static str],
+  /// More words the search matches (cmdk's `keywords`).
+  pub keywords: &'static [&'static str],
 }
 
 impl Command {
@@ -55,6 +57,7 @@ impl Command {
       description: description.map(Into::into),
       icon,
       keys: &[],
+      keywords: &[],
     }
   }
 
@@ -66,6 +69,7 @@ impl Command {
       description: action.description.map(Into::into),
       icon,
       keys: action.keys,
+      keywords: &[],
     }
   }
 }
@@ -100,12 +104,15 @@ pub fn commands(
   ];
   if !route.repo_path.is_empty() {
     list.extend([
-      Command::new(
-        "switch-branch",
-        "Switch branch",
-        Some("Switch the home repository's branch"),
-        theme::ICON_BRANCH,
-      ),
+      Command {
+        keywords: &["checkout"],
+        ..Command::new(
+          "switch-branch",
+          "Switch branch",
+          Some("Switch the home repository's branch"),
+          theme::ICON_BRANCH,
+        )
+      },
       Command::action("search-files", GO_TO_FILE, theme::ICON_FILE_SEARCH),
       Command::new(
         "go-to-workspace",
@@ -168,6 +175,7 @@ pub fn commands(
         description: Some(format!("Open PR #{} on GitHub", pr.number)),
         icon: theme::ICON_EXTERNAL_LINK,
         keys: &[],
+        keywords: &[],
       });
       list.push(Command {
         id: OPEN_PR_HERE.into(),
@@ -175,6 +183,7 @@ pub fn commands(
         description: Some(format!("Navigate to PR #{}", pr.number)),
         icon: theme::ICON_APP_WINDOW,
         keys: &[],
+        keywords: &[],
       });
     }
   }
@@ -204,6 +213,7 @@ fn checks_commands(checks: &PaletteChecks) -> Vec<Command> {
       )),
       icon: theme::ICON_LIST_CHECKS,
       keys: &[],
+      keywords: &[],
     });
     for (filename, name) in workflows {
       list.push(Command {
@@ -212,6 +222,7 @@ fn checks_commands(checks: &PaletteChecks) -> Vec<Command> {
         description: Some(filename.clone()),
         icon: theme::ICON_PLAY,
         keys: &[],
+        keywords: &[],
       });
     }
   }
@@ -277,6 +288,7 @@ mod tests {
       list[4].description.as_deref(),
       Some("Switch the home repository's branch")
     );
+    assert_eq!(list[4].keywords, ["checkout"]);
   }
 
   fn find<'a>(list: &'a [Command], id: &str) -> &'a Command {

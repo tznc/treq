@@ -11,7 +11,7 @@ import { fixture, git } from "../fixture.ts";
 import { gitIn } from "../harness.ts";
 import { ALERTING } from "../landing/seed.ts";
 import { capture } from "./capture.ts";
-import { openWorkspace, ready, row, settle } from "./helpers.ts";
+import { eventually, openWorkspace, ready, row, settle } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -37,9 +37,8 @@ function advanceOriginMain(): string {
 }
 
 /** Waits up to `ms` for `done`, without failing: the shot shows what happened. */
-async function waitFor(page: Page, done: () => boolean | Promise<boolean>, ms: number) {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline && !(await done())) await page.waitForTimeout(500);
+async function waitFor(done: () => boolean | Promise<boolean>, ms: number) {
+  await eventually(async () => await done(), ms, 500);
 }
 
 test("home-head: a fetch that moves main keeps home on main", async ({ page }) => {
@@ -51,7 +50,7 @@ test("home-head: a fetch that moves main keeps home on main", async ({ page }) =
   // Opening home loads its header, whose status read fetches origin.
   await openWorkspace(page, ALERTING);
   await homeRow(page).click();
-  await waitFor(page, () => headBranch() === "main" && headId() === tip, 30_000);
+  await waitFor(() => headBranch() === "main" && headId() === tip, 30_000);
   await settle(page, 3000);
   await capture(page, {
     name: "33-01-home-follows-fetched-main",
@@ -72,7 +71,7 @@ test("home-head: a detached home shows one commit in the sidebar and header", as
   await ready(page);
   git("checkout", "-q", "--detach", "main~1");
   const short = headId().slice(0, 12);
-  await waitFor(page, async () => (await row(page, short).count()) > 0, 30_000);
+  await waitFor(async () => (await row(page, short).count()) > 0, 30_000);
   await homeRow(page).click();
   await settle(page, 3000);
   await capture(page, {

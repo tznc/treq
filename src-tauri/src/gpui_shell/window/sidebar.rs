@@ -113,11 +113,18 @@ pub fn nodes(data: &Data, path: &str) -> Vec<tree::Node> {
   let Some(repo) = data.repo(path) else {
     return Vec::new();
   };
-  let rows = tree::rows(
-    repo.workspaces.as_deref().unwrap_or_default(),
-    &repo.statuses,
-    &repo.has_changes,
-  );
+  // Archived bases ride along so the stacks under them stay whole.
+  let workspaces: Vec<Workspace> = repo
+    .workspaces
+    .iter()
+    .flatten()
+    .chain(&repo.stack.archived)
+    .cloned()
+    .collect();
+  let mut rows = tree::rows(&workspaces, &repo.statuses, &repo.has_changes);
+  for row in &mut rows {
+    row.stacked_under = repo.stack.parents.get(&row.status.current.id).cloned();
+  }
   tree::flatten(&rows, |branch| {
     repo
       .prs
@@ -130,7 +137,11 @@ pub fn nodes(data: &Data, path: &str) -> Vec<tree::Node> {
 /// The workspaces of the repository on screen, in the sidebar's order
 /// (`visibleWorkspaces`, the rows Shift ranges run over).
 pub fn visible(data: &Data, path: &str) -> Vec<Workspace> {
-  nodes(data, path).into_iter().map(|n| n.workspace).collect()
+  nodes(data, path)
+    .into_iter()
+    .map(|n| n.workspace)
+    .filter(|w| !w.archived)
+    .collect()
 }
 
 /// Agents carry their repository; shells belong to the one on screen.
@@ -220,6 +231,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
                 review: info.and_then(review_pip),
                 target: workspace.target_branch.clone(),
                 archiving: false,
+                archived: workspace.archived,
                 exiting: false,
                 path: workspace.workspace_path.clone(),
               }
@@ -305,7 +317,10 @@ fn without_repos(model: &Model, data: &Data, name: &str) -> SidebarSnapshot {
 #[cfg(test)]
 mod tests {
   use super::{
-    super::{data::RepoRead, tree::tests::workspace},
+    super::{
+      data::{RepoRead, StackLinks},
+      tree::tests::workspace,
+    },
     *,
   };
   use crate::core::WorkspaceSidebarStatus;
@@ -409,6 +424,33 @@ mod tests {
     assert_eq!(snapshot.repos[0].label.as_deref(), Some("tznc/my-repo"));
     // Without a GitHub origin, the folder name.
     assert_eq!(snapshot.repos[1].label.as_deref(), Some("lib"));
+  }
+
+  #[test]
+  fn an_archived_merged_base_stays_atop_its_stack_in_archived_mode() {
+    let mut data = data_with(vec![
+      workspace(1, "login", Some("main")),
+      workspace(3, "fix", Some("main")),
+    ]);
+    let mut base = workspace(2, "auth", Some("main"));
+    base.archived = true;
+    data.apply(
+      "/repo",
+      RepoRead {
+        stack: Some(StackLinks {
+          parents: HashMap::from([(3, "auth".to_string())]),
+          archived: vec![base],
+        }),
+        ..RepoRead::default()
+      },
+    );
+    let model = Model::new(Some("/repo".into()));
+    let rows = &snapshot(&model, &data).unwrap().repos[0].workspaces;
+    let shape: Vec<_> = rows.iter().map(|r| (r.id, r.depth, r.archived)).collect();
+    assert_eq!(shape, [(2, 0, true), (3, 1, false), (1, 0, false)]);
+    // Archived rows are not part of selection ranges.
+    let visible: Vec<i64> = visible(&data, "/repo").iter().map(|w| w.id).collect();
+    assert_eq!(visible, [3, 1]);
   }
 
   #[test]

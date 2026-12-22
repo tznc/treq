@@ -288,16 +288,67 @@ fn shows_hunk_lines(h: &mut Harness, path: &str, hunk: usize) -> bool {
     .is_some()
 }
 
-/// With Committed hidden, a committed hunk shows only its header until
-/// its label opens it.
+/// Whether line `l` of hunk `h` of `path` is drawn.
+fn draws_line(h: &mut Harness, path: &str, hunk: usize, l: usize) -> bool {
+  h.rendered()
+    .query_by_element_id(gpui::SharedString::from(format!(
+      "diff-line-{path}-{hunk}-{l}"
+    )))
+    .is_some()
+}
+
+/// With Committed hidden, a committed and dirty file shows the working
+/// copy's diff: its committed hunk is gone, its new one alone remains.
 #[gpui::test]
-fn changes_tab_collapses_committed_hunks_while_committed_is_hidden(cx: &mut TestAppContext) {
+fn changes_tab_drops_committed_hunks_while_committed_is_hidden(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, changes_host_partly_committed(), committed_route(false));
-  assert!(labels_committed(&mut h, "a.rs", 0));
-  assert!(!shows_hunk_lines(&mut h, "a.rs", 0));
-  assert!(shows_hunk_lines(&mut h, "a.rs", 1));
-  h.click("committed-hunk-a.rs-0");
-  assert!(shows_hunk_lines(&mut h, "a.rs", 0));
+  assert!(draws_line(&mut h, "a.rs", 0, 1));
+  assert!(!draws_line(&mut h, "a.rs", 1, 1));
+}
+
+/// `a.rs` committed on the branch and dirty again, its new line `x` next to
+/// the committed `b`: the branch diff joins them in one hunk.
+fn changes_host_mixed_hunk() -> FakeHost {
+  let mut host = changes_host();
+  let change = serde_json::json!(
+    {"path": "a.rs", "status": "M", "previous_path": null, "changed_line_count": 1, "diff_deferred": false}
+  );
+  host.working = serde_json::from_value(serde_json::json!({
+    "committed_files": [change],
+    "uncommitted_files": [change],
+    "hunks_by_file": [{"path": "a.rs", "hunks": [
+      {"id": "h", "header": "@@ -8,3 +8,5 @@", "lines": [" a", "+b", "+x", " c", " d"], "patch": ""}
+    ]}],
+    "too_large_to_render": false
+  }))
+  .ok();
+  host.working_hunks = serde_json::from_value(serde_json::json!([{"path": "a.rs", "hunks": [
+    {"id": "h", "header": "@@ -9,2 +9,3 @@", "lines": [" b", "+x", " c"], "patch": ""}
+  ]}]))
+  .expect("working-copy hunks");
+  host
+}
+
+/// Hiding Committed from its checkbox leaves a dirty file's new changes
+/// alone: a hunk mixing committed and new lines shows only the new ones.
+#[gpui::test]
+fn changes_tab_shows_only_new_changes_when_committed_is_hidden(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = workspace_harness(cx, changes_host_mixed_hunk(), committed_route(true));
+  // The branch hunk draws five lines, the working copy's three.
+  assert!(draws_line(&mut h, "a.rs", 0, 4));
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::CheckBox).name("Hide")));
+  h.update(|s| {
+    if let View::Workspace(r) = &mut s.view {
+      r.show_committed = Some(false);
+    }
+  });
+  h.cx.run_until_parked();
+  assert!(!draws_line(&mut h, "a.rs", 0, 4));
+  assert!(draws_line(&mut h, "a.rs", 0, 2));
 }
 
 #[gpui::test]
@@ -1406,8 +1457,7 @@ fn a_suggested_change_is_drawn_and_applied_to_the_file(cx: &mut TestAppContext) 
   h.click("gutter-a.rs-0-1");
   h.cx.simulate_keystrokes("shift-down left");
   h.click("suggest-change");
-  // GitHub's way: the block goes into the comment itself, and the preview
-  // reads it from there. No second editor.
+  // GitHub's way: the block goes into the comment itself and the preview reads it there.
   assert!(!h.shows(gpui::Role::Group, "Suggested change"));
   assert!(h.shows(gpui::Role::Group, "Suggestion preview"));
   assert_eq!(draft_text(&mut h), "```suggestion\nb\nc\n```\n");
@@ -1874,23 +1924,27 @@ fn changes_tab_quotes_a_review_thread(cx: &mut TestAppContext) {
   assert_eq!(saved[0]["start_line"], 2);
 }
 
+/// Quoting a GitHub comment does not badge it: the saved quote under it says enough.
 #[gpui::test]
-fn a_quoted_review_comment_shows_its_local_comment(cx: &mut TestAppContext) {
-  use gpui_testing_library::prelude::*;
+fn a_quoted_review_comment_has_no_badge(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _host) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
   assert!(!h.shows(gpui::Role::Label, "Quoted in your review"));
-  h.click("github-comment-quote");
-  h.click("comment-input");
-  h.cx.simulate_input("Agreed");
-  h.click("comment-submit");
-  settle_save(&mut h);
-  let screen = a11y_screen(&mut h);
-  let comment = screen.get_by_role(by::role(gpui::Role::Group).name("Comment by octo"));
-  let badge =
-    within(&comment).get_by_role(by::role(gpui::Role::Label).name("Quoted in your review"));
-  expect(&badge).to_be_visible();
+}
+
+/// Quotes the first thread's comment and saves the reply "Agreed".
+fn save_quote(h: &mut Harness) {
+  use gpui_testing_library::prelude::*;
+  click_button(h, "Quote");
+  let screen = a11y_screen(h);
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Add a comment…"));
+  screen.user().click(&input);
+  screen.user().type_text(&input, "Agreed");
+  click_button(h, "Add comment");
+  settle_save(h);
 }
 
 /// Clicks the first comment's Quote, then says whether the comment box sits
@@ -1957,19 +2011,117 @@ fn a_saved_quote_shows_its_quote_and_pending_label(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
-  h.click("github-comment-quote");
-  h.click("comment-input");
-  h.cx.simulate_input("Agreed");
-  h.click("comment-submit");
-  settle_save(&mut h);
+  save_quote(&mut h);
   let screen = a11y_screen(&mut h);
   let saved = screen.get_by_role(by::role(gpui::Role::Button).name("Edit comment"));
   let label =
     within(&saved).get_by_role(by::role(gpui::Role::Label).name("Pending review comment"));
   expect(&label).to_be_visible();
-  let quote = within(&saved).get_by_role(by::role(gpui::Role::Group).name("Quoting @octo"));
+  let quote = within(&saved).get_by_role(by::role(gpui::Role::Button).name("Expand quote"));
   let text = within(&quote).get_by_role(by::role(gpui::Role::Paragraph).name("Why two lines?"));
   expect(&text).to_be_visible();
+}
+
+fn click_button(h: &mut Harness, name: &str) {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name(name)));
+}
+
+fn quote_height(h: &mut Harness, name: &str) -> gpui::Pixels {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .get_by_role(by::role(gpui::Role::Button).name(name))
+    .bounds()
+    .size
+    .height
+}
+
+/// A long quote shows two lines; a click opens it in full and a second
+/// click folds it again, without opening the comment's edit box.
+#[gpui::test]
+fn a_long_saved_quote_folds_to_two_lines(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  let mut thread = gh_thread("t1", 2, false);
+  thread.comments[0].body = "Why two lines? ".repeat(80);
+  host.threads = vec![thread];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let folded = quote_height(&mut h, "Expand quote");
+  click_button(&mut h, "Expand quote");
+  let open = quote_height(&mut h, "Collapse quote");
+  assert!(open > folded * 2., "{open:?} vs {folded:?}");
+  assert!(h.shows(gpui::Role::Button, "Edit comment"));
+  click_button(&mut h, "Collapse quote");
+  assert_eq!(quote_height(&mut h, "Expand quote"), folded);
+}
+
+/// Resting on a saved quote says what a click does, in place of the card's "Click to edit".
+#[gpui::test]
+fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
+  use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
+  use gpui_testing_library::prelude::*;
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
+  save_quote(&mut h);
+  let at = a11y_screen(&mut h)
+    .get_by_role(by::role(gpui::Role::Button).name("Expand quote"))
+    .bounds()
+    .center();
+  h.popups.borrow_mut().clear();
+  h.cx.simulate_mouse_move(at, None, Modifiers::none());
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_millis(1500));
+  h.cx.run_until_parked();
+  let shown: Vec<String> = h
+    .popups
+    .borrow()
+    .iter()
+    .filter_map(|p| match p {
+      PopupRequest::ShowTooltip {
+        content: TooltipContent::Text(text),
+        ..
+      } => Some(text.to_string()),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(shown, vec!["Click to expand quote"]);
+}
+
+fn saved_card_height(h: &mut Harness) -> gpui::Pixels {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .get_by_role(by::role(gpui::Role::Button).name("Edit comment"))
+    .bounds()
+    .size
+    .height
+}
+
+/// A pending review comment folds to its header and opens again, without
+/// opening its edit box.
+#[gpui::test]
+fn a_pending_review_comment_collapses_and_expands(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let open = saved_card_height(&mut h);
+  click_button(&mut h, "Collapse comment");
+  assert!(h.shows(gpui::Role::Button, "Expand comment"));
+  assert!(!h.shows(gpui::Role::Button, "Expand quote"));
+  assert!(h.shows(gpui::Role::Label, "Pending review comment"));
+  assert!(saved_card_height(&mut h) < open);
+  click_button(&mut h, "Expand comment");
+  assert!(h.shows(gpui::Role::Button, "Expand quote"));
+  assert_eq!(saved_card_height(&mut h), open);
 }
 
 /// A saved quote reads under the thread it quotes, like a reply.
@@ -2562,7 +2714,11 @@ fn a_committed_file_takes_a_file_comment(cx: &mut TestAppContext) {
   .to_be_visible();
 }
 
-fn drag_mouse(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+pub(super) fn drag_mouse(
+  h: &mut Harness,
+  from: gpui::Point<gpui::Pixels>,
+  to: gpui::Point<gpui::Pixels>,
+) {
   h.cx.simulate_event(gpui::MouseDownEvent {
     position: from,
     button: MouseButton::Left,
@@ -2682,6 +2838,8 @@ fn the_file_list_width_is_saved_and_restored(cx: &mut TestAppContext) {
 fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::PopupRequest;
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h
     .cx
@@ -2973,6 +3131,8 @@ fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
 /// The tooltips that showed after resting on the element `id`.
 fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
   use crate::gpui_shell::popup::PopupRequest;
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h.cx.debug_bounds(id).expect(id).center();
   h.cx.simulate_mouse_move(at, None, Modifiers::none());

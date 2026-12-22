@@ -23,6 +23,15 @@ pub const UNAUTHORIZED: &str = "github_unauthorized";
 /// Pages of comments read for one issue or pull request, 100 each.
 const MAX_COMMENT_PAGES: usize = 10;
 
+/// The HTTP client every [`GithubHttp`] sends with. A client is made for
+/// each read, so a fresh `reqwest::Client` would load the root certificates
+/// again and open a new connection, with its TLS handshake, every time; a
+/// shared one keeps its connections open between reads.
+fn shared_client() -> reqwest::Client {
+  static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+  CLIENT.get_or_init(reqwest::Client::new).clone()
+}
+
 /// A GitHub API client authenticated as one user.
 pub struct GithubHttp {
   client: reqwest::Client,
@@ -39,7 +48,7 @@ impl GithubHttp {
   /// A client for the API at `api_base`, such as a test server.
   pub fn with_base(token: String, api_base: String) -> Self {
     Self {
-      client: reqwest::Client::new(),
+      client: shared_client(),
       token,
       api_base: api_base.trim_end_matches('/').to_string(),
     }
@@ -567,6 +576,44 @@ mod tests {
       .await;
     let value = github_read(&gh, "o/r", GithubQuery::Context).await.unwrap();
     assert_eq!(value, json!({ "full_name": "o/r", "login": "octo" }));
+  }
+
+  /// The phone makes a `GithubHttp` for every read (`DirectDeps::client`).
+  /// They share one connection pool, so only the first read pays for a new
+  /// connection (and, against GitHub, a TLS handshake).
+  #[tokio::test]
+  async fn clients_for_each_read_share_one_connection() {
+    use crate::result_ext::ResultExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let server = MockServer::start().await;
+    Mock::given(path("/user"))
+      .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "login": "octo" })))
+      .mount(&server)
+      .await;
+    // Forwards to the server, counting the connections it accepts.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(AtomicUsize::new(0));
+    let (seen, target) = (connections.clone(), *server.address());
+    tokio::spawn(async move {
+      while let Ok((mut inbound, _)) = listener.accept().await {
+        seen.fetch_add(1, Ordering::SeqCst);
+        tokio::spawn(async move {
+          let mut outbound = tokio::net::TcpStream::connect(target).await.unwrap();
+          tokio::io::copy_bidirectional(&mut inbound, &mut outbound)
+            .await
+            .best_effort();
+        });
+      }
+    });
+
+    for _ in 0..3 {
+      let gh = GithubHttp::with_base("tok".into(), base.clone());
+      github_read(&gh, "o/r", GithubQuery::Context).await.unwrap();
+    }
+
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
   }
 
   #[tokio::test]
