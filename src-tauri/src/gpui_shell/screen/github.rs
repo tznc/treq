@@ -27,9 +27,7 @@ use tauri_plugin_gpui::gpui::{
 };
 
 use super::{
-  github_data::{
-    self as data, GithubHost, LogLine, PrFilters, Route, StateFilter, Tab, TreqChecks,
-  },
+  github_data::{self as data, GithubHost, PrFilters, Route, StateFilter, Tab, TreqChecks},
   integrations_cache::cache,
   prefetch::Intent,
   rows::Rows,
@@ -207,7 +205,7 @@ pub(super) struct Detail {
   pub(super) history: HashMap<String, Vec<RunSummary>>,
   /// Runs whose job logs are open, and the logs read, by run and job.
   pub(super) runs_open: HashSet<i64>,
-  pub(super) logs: HashMap<(i64, String), Result<Vec<LogLine>, String>>,
+  pub(super) logs: HashMap<(i64, String), Result<SharedString, String>>,
   /// The PR's checks and workspace are being read on a timer.
   polling: bool,
   generation: u64,
@@ -985,7 +983,9 @@ impl GithubView {
     self.run(
       cx,
       move |host| {
-        let logs = host.run_logs(&ws.repo_path, run_id, &job);
+        let logs = host
+          .run_logs(&ws.repo_path, run_id, &job)
+          .map(|lines| SharedString::from(data::log_text(&lines)));
         (job, logs)
       },
       move |view, (job, logs), _| {
