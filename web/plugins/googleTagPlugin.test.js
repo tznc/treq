@@ -15,6 +15,8 @@ function runHeadScript(
   const script = buildGoogleTagHeadTags('G-TEST').find((t) => t.innerHTML)?.innerHTML ?? '';
   /** @type {Record<string, Function[]>} */
   const listeners = {};
+  /** @type {{fn: Function, ms: number}[]} */
+  const timers = [];
   /** @type {any} */
   const page = {
     localStorage: {getItem: () => null},
@@ -23,6 +25,8 @@ function runHeadScript(
     location: {href: 'https://treq.dev/learn/'},
     document: {title: 'Learn | Treq'},
     listeners,
+    timers,
+    setTimeout: (/** @type {Function} */ fn, /** @type {number} */ ms) => timers.push({fn, ms}),
     addEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => {
       listeners[type] = [...(listeners[type] || []), fn];
     },
@@ -113,8 +117,33 @@ test('sends no page_view until the visitor interacts', () => {
   expect(pageViews(runHeadScript())).toHaveLength(0);
 });
 
-test.each(['pointerdown', 'keydown', 'scroll', 'touchstart'])('sends one page_view on the first %s', (type) => {
+/** @param {any} page @param {string} type */
+const interact = (page, type = 'scroll') => {
+  for (const fn of page.listeners[type] ?? []) fn();
+};
+/** @param {any} page */
+const wait2s = (page) => {
+  for (const {fn, ms} of page.timers.splice(0)) if (ms <= 2000) fn();
+};
+
+test('sends no page_view after 2 seconds without interaction', () => {
   const page = runHeadScript();
+  wait2s(page);
+  expect(pageViews(page)).toHaveLength(0);
+});
+
+test('sends no page_view for an interaction in the first 2 seconds until 2 seconds pass', () => {
+  const page = runHeadScript();
+  interact(page);
+  expect(pageViews(page)).toHaveLength(0);
+  expect(page.treqEngaged).toBeUndefined();
+  wait2s(page);
+  expect(pageViews(page)).toHaveLength(1);
+});
+
+test.each(['pointerdown', 'keydown', 'scroll', 'touchstart'])('sends one page_view on the first %s after 2 seconds', (type) => {
+  const page = runHeadScript();
+  wait2s(page);
   for (const fn of page.listeners[type]) fn();
   for (const fn of page.listeners.scroll ?? []) fn();
   expect(pageViews(page)).toEqual([

@@ -29,6 +29,8 @@ pub struct QueuedToast {
   pub kind: ToastKind,
   /// The action button's label.
   pub action: Option<String>,
+  /// How many of how many are done, for a toast that shows a task's progress.
+  pub progress: Option<(usize, usize)>,
 }
 
 impl QueuedToast {
@@ -77,6 +79,7 @@ impl ToastQueue {
       description: description.map(str::to_string),
       kind,
       action: action.map(str::to_string),
+      progress: None,
     };
     self.seq += 1;
     self.toasts.push((self.seq, toast.clone()));
@@ -84,6 +87,27 @@ impl ToastQueue {
   }
 
   /// Drops toast `id` (expired or closed); false when it was gone.
+  /// Shows the progress toast `id`, in its place when it shows already.
+  pub fn set_progress(&mut self, id: &str, title: &str, done: usize, total: usize) {
+    if let Some((_, showing)) = self.toasts.iter_mut().find(|(_, t)| t.id == id) {
+      showing.title = title.into();
+      showing.progress = Some((done, total));
+      return;
+    }
+    self.seq += 1;
+    self.toasts.push((
+      self.seq,
+      QueuedToast {
+        id: id.into(),
+        title: title.into(),
+        description: None,
+        kind: ToastKind::Info,
+        action: None,
+        progress: Some((done, total)),
+      },
+    ));
+  }
+
   pub fn remove(&mut self, id: &str) -> bool {
     let before = self.toasts.len();
     self.toasts.retain(|(_, t)| t.id != id);
@@ -127,6 +151,22 @@ mod tests {
     assert_eq!(again.id, first.id);
     let other = queue.push("Sync failed", Some("Other"), ToastKind::Error, None);
     assert_eq!(ids(&queue), [first.id, other.id]);
+  }
+
+  #[test]
+  fn a_progress_toast_updates_in_place() {
+    let mut queue = ToastQueue::default();
+    let before = queue.push("Saved", None, ToastKind::Success, None);
+    queue.set_progress("treq-progress-1", "Creating 3 workspaces…", 0, 3);
+    let after = queue.push("Pushed", None, ToastKind::Success, None);
+    queue.set_progress("treq-progress-1", "Creating 3 workspaces…", 2, 3);
+    assert_eq!(
+      ids(&queue),
+      [before.id, "treq-progress-1".to_string(), after.id]
+    );
+    let progress = &queue.list()[1];
+    assert_eq!(progress.progress, Some((2, 3)));
+    assert_eq!(progress.kind, ToastKind::Info);
   }
 
   #[test]

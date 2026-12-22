@@ -933,7 +933,7 @@ pub fn update_workspace_target_branch(
   let conn = get_connection(repo_path)?;
   conn
     .execute(
-      "UPDATE workspaces SET target_branch = ?1 WHERE id = ?2",
+      "UPDATE workspaces SET target_branch = ?1, stack_parent = NULL WHERE id = ?2",
       params![target_branch, id],
     )
     .map_err(|e| format!("Failed to update workspace target branch: {}", e))?;
@@ -963,6 +963,58 @@ pub fn set_workspace_pr_base(repo_path: &str, id: i64, base_branch: &str) -> Res
       params![base_branch, id],
     )
     .map_err(|e| format!("Failed to update workspace PR base: {}", e))?;
+  Ok(())
+}
+
+/// The merged branch each workspace still shows stacked under, by id: set
+/// when a merge moved it off that branch, cleared by the next retarget.
+pub fn get_workspace_stack_parents(repo_path: &str) -> Result<HashMap<i64, String>, String> {
+  let conn = get_connection(repo_path)?;
+  let mut stmt = conn
+    .prepare("SELECT id, stack_parent FROM workspaces WHERE stack_parent IS NOT NULL")
+    .map_err(|e| format!("Failed to prepare stack parent query: {}", e))?;
+  let rows = stmt
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+    .map_err(|e| format!("Failed to query stack parents: {}", e))?;
+  rows
+    .collect::<Result<HashMap<_, _>, _>>()
+    .map_err(|e| e.to_string())
+}
+
+/// Archived workspaces an open workspace still stacks under (its
+/// `stack_parent`), the newest row per branch, unless an open workspace has
+/// that branch.
+pub fn get_archived_stack_parents(repo_path: &str) -> Result<Vec<Workspace>, String> {
+  let conn = get_connection(repo_path)?;
+  let mut stmt = conn
+    .prepare(&format!(
+      "SELECT {WORKSPACE_SELECT_COLUMNS} FROM workspaces WHERE id IN (
+         SELECT MAX(id) FROM workspaces
+         WHERE COALESCE(archived, 0) = 1
+           AND branch_name IN (SELECT stack_parent FROM workspaces
+             WHERE COALESCE(archived, 0) = 0 AND stack_parent IS NOT NULL)
+           AND branch_name NOT IN (SELECT branch_name FROM workspaces
+             WHERE COALESCE(archived, 0) = 0)
+         GROUP BY branch_name)
+       ORDER BY branch_name COLLATE NOCASE ASC"
+    ))
+    .map_err(|e| format!("Failed to prepare archived stack parent query: {}", e))?;
+  let rows = stmt
+    .query_map([], |row| workspace_from_row(repo_path, row))
+    .map_err(|e| format!("Failed to query archived stack parents: {}", e))?;
+  rows
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|e| e.to_string())
+}
+
+pub fn set_workspace_stack_parent(repo_path: &str, id: i64, parent: &str) -> Result<(), String> {
+  let conn = get_connection(repo_path)?;
+  conn
+    .execute(
+      "UPDATE workspaces SET stack_parent = ?1 WHERE id = ?2",
+      params![parent, id],
+    )
+    .map_err(|e| format!("Failed to update workspace stack parent: {}", e))?;
   Ok(())
 }
 
@@ -2944,6 +2996,31 @@ mod tests {
     );
   }
 
+  #[test]
+  fn foreign_key_children_and_file_search_read_by_index() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let db_path = init_local_db(temp_dir.path().to_str().unwrap()).expect("init");
+    let conn = Connection::open(db_path).expect("open");
+    let plan = |sql: &str| -> String {
+      let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .expect("plan");
+      let steps = stmt
+        .query_map([], |row| row.get::<_, String>(3))
+        .expect("plan rows");
+      steps.map(|step| step.expect("step")).collect()
+    };
+    // Deleting a session or a workspace finds its children by these columns.
+    assert!(plan("SELECT id FROM prompt_history WHERE session_id = 1")
+      .contains("idx_prompt_history_session"));
+    assert!(plan("SELECT id FROM stashes WHERE workspace_id = 1").contains("idx_stashes_workspace"));
+    assert!(plan(
+      "SELECT id FROM workspace_files
+        WHERE workspace_id IS 1 AND is_directory = 0 AND relative_path LIKE '%a%' ESCAPE '^'"
+    )
+    .contains("idx_workspace_files_search"));
+  }
+
   fn open_legacy_db(temp_dir: &TempDir, schema: &str) -> (String, PathBuf) {
     let repo_path = temp_dir.path().to_str().unwrap().to_string();
     let db_path = get_local_db_path(&repo_path);
@@ -3550,6 +3627,43 @@ mod tests {
       .expect("lookup")
       .expect("stored");
     assert_eq!(stored.target_branch.as_deref(), Some("main"));
+  }
+
+  #[test]
+  fn stack_parent_is_kept_until_the_workspace_is_retargeted() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    init_local_db(repo_path).expect("initialize database");
+    add_stacked(repo_path, "a", "main");
+    let b = add_stacked(repo_path, "b", "main");
+
+    set_workspace_stack_parent(repo_path, b.id, "a").expect("set stack parent");
+    assert_eq!(
+      get_workspace_stack_parents(repo_path).expect("read"),
+      HashMap::from([(b.id, "a".to_string())])
+    );
+
+    update_workspace_target_branch(repo_path, b.id, "main").expect("retarget");
+    assert!(get_workspace_stack_parents(repo_path)
+      .expect("read")
+      .is_empty());
+  }
+
+  #[test]
+  fn archived_stack_parents_lists_archived_bases_an_open_workspace_stacks_under() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    init_local_db(repo_path).expect("initialize database");
+    let a = add_stacked(repo_path, "a", "main");
+    let old = add_stacked(repo_path, "old", "main");
+    let b = add_stacked(repo_path, "b", "main");
+    set_workspace_stack_parent(repo_path, b.id, "a").expect("set stack parent");
+    archive_workspace(repo_path, a.id).expect("archive a");
+    archive_workspace(repo_path, old.id).expect("archive old");
+
+    let listed = get_archived_stack_parents(repo_path).expect("read");
+    assert_eq!(listed.iter().map(|w| w.id).collect::<Vec<_>>(), [a.id]);
+    assert!(listed[0].archived);
   }
 
   #[test]

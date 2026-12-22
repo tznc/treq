@@ -146,10 +146,29 @@ pub struct LogLine {
   pub body: String,
 }
 
+/// A job log as its panel shows it, stderr lines marked. Made once when
+/// the log is read: a long log joined again on every frame copied it whole.
+pub fn log_text(lines: &[LogLine]) -> String {
+  if lines.is_empty() {
+    return "(empty)".into();
+  }
+  lines
+    .iter()
+    .map(|l| {
+      if l.stream == "stderr" {
+        format!("[stderr] {}", l.body)
+      } else {
+        l.body.clone()
+      }
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
 /// What the GitHub view asks of the backend; faked in tests. All but
 /// `notify`, `open_url` and `refresh_pr_status` block, so they are called
 /// off the main thread.
-pub trait GithubHost: WorkspaceHost {
+pub trait GithubHost: WorkspaceHost + ChecksHost {
   /// The image at `url`: a reviewer's avatar.
   fn avatar(&self, url: &str) -> Result<Vec<u8>, String>;
   fn remote(&self, repo_path: &str) -> Result<Option<GitRemoteInfo>, String>;
@@ -204,10 +223,14 @@ pub trait GithubHost: WorkspaceHost {
     filename: &str,
   ) -> Result<Vec<RunSummary>, String>;
   fn run_logs(&self, repo_path: &str, run_id: i64, job_id: &str) -> Result<Vec<LogLine>, String>;
-  fn trust_repo(&self, repo_path: &str) -> Result<(), String>;
   /// Whether GPUI runs the repository's actions itself: false for a remote
   /// repository, whose flows React still runs.
   fn acts_locally(&self, repo_path: &str) -> bool;
+}
+
+/// Running a workspace's checks, shared by the GitHub view and the palette.
+pub trait ChecksHost {
+  fn trust_repo(&self, repo_path: &str) -> Result<(), String>;
   /// Runs a workflow, one of its jobs, or the setup script, to the end.
   fn run_checks(
     &self,
@@ -397,6 +420,12 @@ impl GithubHost for Backend {
     )
   }
 
+  fn acts_locally(&self, repo_path: &str) -> bool {
+    self.remote_containing(repo_path).is_none()
+  }
+}
+
+impl ChecksHost for Backend {
   fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
     core::repo::trust_repo(repo_path)?;
     WorkspaceHost::notify(
@@ -406,10 +435,6 @@ impl GithubHost for Backend {
       },
     );
     Ok(())
-  }
-
-  fn acts_locally(&self, repo_path: &str) -> bool {
-    self.remote_containing(repo_path).is_none()
   }
 
   fn run_checks(
@@ -631,6 +656,21 @@ pub const CHECKS_MAX_HEIGHT: f32 = 240.;
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn log_text_marks_stderr_and_says_when_empty() {
+    let line = |stream: &str, body: &str| LogLine {
+      stream: stream.into(),
+      body: body.into(),
+    };
+    let lines = [
+      line("stdout", "ok"),
+      line("stderr", "warn"),
+      line("stdout", ""),
+    ];
+    assert_eq!(log_text(&lines), "ok\n[stderr] warn\n");
+    assert_eq!(log_text(&[]), "(empty)");
+  }
 
   #[test]
   fn keeps_the_first_copy_of_each_number() {

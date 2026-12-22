@@ -1,7 +1,8 @@
 use crate::common::TestRepo;
 use treq_lib::core::list_commits;
 use treq_lib::jj::{
-  jj_dry_run_home_repo_rebase, jj_get_home_repo_diverged_log, jj_rebase_home_repo_branch,
+  jj_dry_run_home_repo_rebase, jj_get_committed_files, jj_get_home_repo_diverged_log,
+  jj_rebase_home_repo_branch,
 };
 
 // Helper: create a branch with one commit on top of another
@@ -381,4 +382,121 @@ fn test_list_commits_on_feature_branch_includes_default_branch_history() {
     without_target.commits.iter().all(|c| !c.on_target_only),
     "default branch history should be omitted when include_target_branch_history is false"
   );
+}
+
+/// The default branch forks `feature` at a commit made on a machine whose
+/// clock read 2001, after a commit made now. Returns the fork point's id.
+fn fork_at_skewed_clock(repo: &TestRepo) -> String {
+  let default_branch = repo.default_branch().to_string();
+  repo
+    .commit_file("before.txt", "before", "before the fork")
+    .expect("commit before the fork");
+  let fork_point = repo
+    .commit_file_at("fork.txt", "fork", "fork point", 1_000_000_000)
+    .expect("commit the fork point");
+  create_branch_with_commit(
+    repo,
+    "feature",
+    &default_branch,
+    "feature.txt",
+    "feature",
+    "feature commit",
+  );
+  TestRepo::run_git(&repo.repo_path, &["checkout", &default_branch]).expect("checkout main");
+  repo
+    .commit_file("main.txt", "main", "main commit")
+    .expect("advance main");
+  TestRepo::run_git(&repo.repo_path, &["checkout", "feature"]).expect("checkout feature");
+  fork_point
+}
+
+#[test]
+fn diverged_log_merge_base_is_fork_point_when_clocks_skew() {
+  let repo = TestRepo::new().expect("create repo");
+  let fork_point = fork_at_skewed_clock(&repo);
+
+  let log =
+    jj_get_home_repo_diverged_log(&repo.repo_path, "feature", repo.default_branch(), Some(20))
+      .expect("diverged log");
+
+  assert_eq!(log.merge_base_id.as_deref(), fork_point.get(..12));
+}
+
+#[test]
+fn dry_run_ignores_changes_before_fork_point_when_clocks_skew() {
+  let repo = TestRepo::new().expect("create repo");
+  fork_at_skewed_clock(&repo);
+
+  let dry_run = jj_dry_run_home_repo_rebase(&repo.repo_path, "feature", repo.default_branch())
+    .expect("dry run");
+
+  assert_eq!(dry_run.conflicted_files, Vec::<String>::new());
+}
+
+#[test]
+fn committed_files_start_at_fork_point_when_clocks_skew() {
+  let repo = TestRepo::new().expect("create repo");
+  repo
+    .commit_file("before.txt", "before", "before the fork")
+    .expect("commit before the fork");
+  repo
+    .commit_file_at("fork.txt", "fork", "fork point", 1_000_000_000)
+    .expect("commit the fork point");
+  let workspace = repo
+    .create_workspace_with_commit("feature", "feature.txt", "feature", None)
+    .expect("workspace with a commit");
+  repo
+    .commit_file("main.txt", "main", "main commit")
+    .expect("advance main");
+
+  let committed = jj_get_committed_files(
+    &repo.workspace_full_path(&workspace),
+    Some(repo.default_branch()),
+  )
+  .expect("committed files");
+
+  assert_eq!(committed, vec!["feature.txt".to_string()]);
+}
+
+/// A merge commit on the default branch is the fork point.
+#[test]
+fn diverged_log_merge_base_is_merge_commit_fork_point() {
+  let repo = TestRepo::new().expect("create repo");
+  let default_branch = repo.default_branch().to_string();
+  create_branch_with_commit(
+    &repo,
+    "side",
+    &default_branch,
+    "side.txt",
+    "side",
+    "side commit",
+  );
+  TestRepo::run_git(&repo.repo_path, &["checkout", &default_branch]).expect("checkout main");
+  repo
+    .commit_file("main_a.txt", "main a", "main commit A")
+    .expect("main commit A");
+  TestRepo::run_git(
+    &repo.repo_path,
+    &["merge", "--no-ff", "side", "-m", "merge side"],
+  )
+  .expect("merge side");
+  let merge = TestRepo::run_git(&repo.repo_path, &["rev-parse", "HEAD"]).expect("merge id");
+  create_branch_with_commit(
+    &repo,
+    "feature",
+    &default_branch,
+    "feature.txt",
+    "feature",
+    "feature commit",
+  );
+  TestRepo::run_git(&repo.repo_path, &["checkout", &default_branch]).expect("checkout main");
+  repo
+    .commit_file("main_b.txt", "main b", "main commit B")
+    .expect("main commit B");
+  TestRepo::run_git(&repo.repo_path, &["checkout", "feature"]).expect("checkout feature");
+
+  let log = jj_get_home_repo_diverged_log(&repo.repo_path, "feature", &default_branch, Some(20))
+    .expect("diverged log");
+
+  assert_eq!(log.merge_base_id.as_deref(), merge.trim().get(..12));
 }

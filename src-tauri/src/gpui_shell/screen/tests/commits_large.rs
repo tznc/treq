@@ -103,8 +103,7 @@ fn a_large_commit_scrolls_and_comments_on_a_line_far_down(cx: &mut TestAppContex
   }
   assert!(!shows_line(&mut h, 0, 0), "scrolled away from the top");
   assert!(!h.shows(gpui::Role::Button, "work"), "the commit's row");
-  // The first line on screen under the pinned file row, wherever the
-  // scroll landed.
+  // The first line on screen under the pinned file row, wherever the scroll landed.
   let list = h.cx.debug_bounds("commits-list").expect("list");
   let top = h
     .cx

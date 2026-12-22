@@ -1,13 +1,11 @@
 //! What the overlays read and change through the backend; faked in tests.
 
 use crate::{
-  core::{
-    self,
-    checks::JobResult,
-    palette_commands::TerminalCommand,
-    running_checks::{CheckRun, ChecksTarget},
+  core::{self, palette_commands::TerminalCommand, running_checks::ChecksTarget},
+  gpui_shell::{
+    native::{Backend, NativeEvent},
+    screen::ChecksHost,
   },
-  gpui_shell::native::{Backend, NativeEvent},
   jj::JjBranch,
 };
 
@@ -42,7 +40,7 @@ pub struct WorkspaceRow {
 }
 
 /// All but `open_url` block, so they are called off the main thread.
-pub trait OverlayHost: Send + Sync {
+pub trait OverlayHost: ChecksHost + Send + Sync {
   fn checks(&self, repo_path: &str, workspace_id: i64) -> PaletteChecks;
   /// Also starts polling the repository's pull requests.
   fn pr(&self, repo_path: &str, branch: &str) -> Option<PrLink>;
@@ -54,9 +52,6 @@ pub trait OverlayHost: Send + Sync {
   fn open_url(&self, url: &str);
   /// Where workspace `workspace_id`'s checks run.
   fn checks_target(&self, repo_path: &str, workspace_id: i64) -> Option<ChecksTarget>;
-  /// Runs a workflow or the setup script to the end.
-  fn run_checks(&self, target: &ChecksTarget, run: &CheckRun) -> Result<Vec<JobResult>, String>;
-  fn trust_repo(&self, repo_path: &str) -> Result<(), String>;
   /// Tells the window what changed, or shows a toast. Never blocks.
   fn notify(&self, event: NativeEvent);
   /// Gives the window's terminal pane a command. Never blocks.
@@ -137,21 +132,6 @@ impl OverlayHost for Backend {
       workspace_id,
       workspace_path: core::context_menu::full_workspace_path(&workspace),
     })
-  }
-
-  fn run_checks(&self, target: &ChecksTarget, run: &CheckRun) -> Result<Vec<JobResult>, String> {
-    core::running_checks::run(target, run)
-  }
-
-  fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
-    core::repo::trust_repo(repo_path)?;
-    Backend::notify(
-      self,
-      NativeEvent::WorkspaceChanged {
-        repo_path: repo_path.into(),
-      },
-    );
-    Ok(())
   }
 
   fn notify(&self, event: NativeEvent) {

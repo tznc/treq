@@ -72,6 +72,7 @@ pub struct Row {
   interactive: bool,
   centered: bool,
   divider: bool,
+  focus: Option<gpui::FocusHandle>,
 }
 
 impl Row {
@@ -98,6 +99,7 @@ impl Row {
       interactive: true,
       centered: false,
       divider: false,
+      focus: None,
     }
   }
 
@@ -219,6 +221,14 @@ impl Row {
     self
   }
 
+  /// The tab stop of a row that takes a click, in place of its own: a
+  /// virtual list keeps its rows', so the keyboard can move to a row not
+  /// drawn yet.
+  pub fn focus_handle(mut self, handle: gpui::FocusHandle) -> Self {
+    self.focus = Some(handle);
+    self
+  }
+
   /// False for a row that takes no click, such as a line of results: no
   /// hover and no pointer cursor.
   pub fn interactive(mut self, interactive: bool) -> Self {
@@ -291,9 +301,12 @@ impl RenderOnce for Row {
     let selectable = !matches!(role, Role::CheckBox | Role::MenuItemCheckBox) && !self.centered;
     let centered = self.centered;
     let on_click = self.on_click.take().filter(|_| !self.disabled);
+    let own = self.focus.take();
     let focus = on_click.as_ref().map(|_| {
-      let key = SharedString::from(format!("{:?}-focus", self.base.interactivity().element_id));
-      crate::tab_stop(key, window, cx)
+      own.unwrap_or_else(|| {
+        let key = SharedString::from(format!("{:?}-focus", self.base.interactivity().element_id));
+        crate::tab_stop(key, window, cx)
+      })
     });
     let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
     // The key that activates it: Space toggles, Enter opens.

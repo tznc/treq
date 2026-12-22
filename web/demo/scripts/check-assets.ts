@@ -19,6 +19,8 @@ for (const file of site) {
   mkdirSync(dirname(publicDir + file), { recursive: true });
   copyFileSync(staticDir + file, publicDir + file);
 }
+// `npm run encode` and `npm run poster` write here; it is gitignored and ffmpeg won't make it.
+mkdirSync(staticDir + "video", { recursive: true });
 const clips = clipsUsed().flatMap((id) => [`clips/${id}.mp4`, `clips/${id}.json`]);
 const missing = clips.filter((file) => !existsSync(publicDir + file));
 if (missing.length > 0) {

@@ -474,3 +474,58 @@ test("code: Go to file shrinks in a narrow window", async ({ page }) => {
   });
   await page.setViewportSize({ width: 1400, height: 900 });
 });
+
+test("code: the Commits column's edge drags its width", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Code");
+  await overview(page);
+  await settle(page, 1500);
+  // The handle is not observable: the column starts 240px from the right
+  // edge of the fixed 1400x900 window.
+  const y = 500;
+  const drag = async (from: number, to: number) => {
+    await page.mouse.move(from, y);
+    await page.mouse.down();
+    await page.mouse.move(to, y, { steps: 6 });
+    await page.mouse.up();
+    await settle(page, 400);
+  };
+  await page.mouse.move(1161, y);
+  await settle(page, 300);
+  await capture(page, {
+    name: "03-code-history-default",
+    title: "Commits column at its default width, edge hovered",
+    expectations: [
+      "The Commits column on the right is about 240px wide",
+      "A thin highlight runs down the column's left edge under the pointer",
+    ],
+  });
+
+  await drag(1161, 1400 - 420);
+  await capture(page, {
+    name: "03-code-history-wide",
+    title: "Commits column dragged to 420px",
+    expectations: [
+      "The Commits column is about 420px wide; commit titles show more text",
+      "The overview on the left shrinks to fit; nothing overlaps or clips",
+    ],
+  });
+
+  await drag(1400 - 419, 1390);
+  await capture(page, {
+    name: "03-code-history-min",
+    title: "Commits column dragged past its minimum",
+    expectations: [
+      "The Commits column stops at about 220px wide, its timeline still drawn",
+    ],
+  });
+
+  await page.mouse.dblclick(1400 - 219, y);
+  await settle(page, 400);
+  await page.mouse.move(700, y);
+  await capture(page, {
+    name: "03-code-history-reset",
+    title: "Double-clicking the edge resets the width",
+    expectations: ["The Commits column is back to about 240px wide"],
+  });
+});

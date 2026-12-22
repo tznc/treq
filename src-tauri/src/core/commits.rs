@@ -111,23 +111,9 @@ pub fn list_commits(
       .map_err(|e| format!("Failed to list commits: {}", e))?;
 
       if let Ok(stacked) = collect_stacked_workspaces(repo_path, &workspace) {
-        for stacked_workspace in stacked {
-          let stacked_workspace_dir = Path::new(repo_path)
-            .join(".treq")
-            .join("workspaces")
-            .join(&stacked_workspace.workspace_path);
-          let stacked_workspace_dir_str = stacked_workspace_dir
-            .to_str()
-            .ok_or("Failed to convert stacked workspace path to string")?;
-          if let Some(tentative) = jj::jj_get_tentative_working_copy(
-            stacked_workspace_dir_str,
-            &stacked_workspace.branch_name,
-          )
-          .map_err(|e| format!("Failed to list stacked working copy: {}", e))?
-          {
-            result.commits.push(tentative.commit);
-          }
-        }
+        result
+          .commits
+          .extend(stacked_working_copies(repo_path, &stacked)?);
       }
 
       if include_target_branch_history && !is_default_branch_workspace {
@@ -165,6 +151,46 @@ pub fn list_commits(
       }
     }
   }
+}
+
+/// Each of `stacked`'s uncommitted working copy, in stack order. Each read
+/// snapshots its own workspace, so they run side by side.
+fn stacked_working_copies(
+  repo_path: &str,
+  stacked: &[local_db::Workspace],
+) -> Result<Vec<jj::JjLogCommit>, String> {
+  let read = |workspace: &local_db::Workspace| -> Result<Option<jj::JjLogCommit>, String> {
+    let dir = Path::new(repo_path)
+      .join(".treq")
+      .join("workspaces")
+      .join(&workspace.workspace_path);
+    let dir = dir
+      .to_str()
+      .ok_or("Failed to convert stacked workspace path to string")?;
+    let tentative = jj::jj_get_tentative_working_copy(dir, &workspace.branch_name)
+      .map_err(|e| format!("Failed to list stacked working copy: {}", e))?;
+    Ok(tentative.map(|tentative| tentative.commit))
+  };
+  let read = &read;
+  let reads: Vec<_> = std::thread::scope(|scope| {
+    #[expect(
+      clippy::needless_collect,
+      reason = "every read starts before the first is joined"
+    )]
+    let handles: Vec<_> = stacked
+      .iter()
+      .map(|workspace| scope.spawn(move || read(workspace)))
+      .collect();
+    handles
+      .into_iter()
+      .map(|handle| {
+        handle
+          .join()
+          .unwrap_or_else(|e| std::panic::resume_unwind(e))
+      })
+      .collect()
+  });
+  reads.into_iter().filter_map(Result::transpose).collect()
 }
 
 /// Moves a specific commit from a source workspace into an existing target workspace.

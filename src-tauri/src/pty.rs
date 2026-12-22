@@ -5,6 +5,7 @@ use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -293,7 +294,8 @@ fn terminate_process_tree(root: u32, child: &mut Box<dyn Child + Send>) {
 
 pub struct PtySession {
   generation: u64,
-  writer: Box<dyn Write + Send>,
+  /// Input for the session's writer thread (see [`spawn_writer`]).
+  input: mpsc::Sender<Vec<u8>>,
   master: Box<dyn MasterPty + Send>,
   child: Box<dyn Child + Send>,
   auto_command: Arc<Mutex<Option<String>>>,
@@ -322,15 +324,38 @@ fn translate_line_endings_for_windows(data: &[u8]) -> Vec<u8> {
   out
 }
 
-impl PtySession {
-  pub fn write(&mut self, data: &[u8]) -> std::io::Result<()> {
-    if cfg!(windows) {
-      let translated = translate_line_endings_for_windows(data);
-      self.writer.write_all(&translated)?;
-    } else {
-      self.writer.write_all(data)?;
+/// Writes a session's input on a thread of its own. A program that stops
+/// reading (a raw-mode TUI that is busy, a `sleep`) fills the PTY's input
+/// queue, and a write past that point waits until the program reads again,
+/// or forever if it exits first. Only this thread waits; whoever typed,
+/// usually the UI thread, and every other session carry on.
+fn spawn_writer(mut writer: Box<dyn Write + Send>, session_id: String) -> mpsc::Sender<Vec<u8>> {
+  let (input, queued) = mpsc::channel::<Vec<u8>>();
+  thread::spawn(move || {
+    for data in queued {
+      if let Err(error) = writer.write_all(&data).and_then(|()| writer.flush()) {
+        tracing::debug!(%error, session_id, "PTY input write failed; the session ended");
+        break;
+      }
     }
-    self.writer.flush()
+  });
+  input
+}
+
+impl PtySession {
+  /// Queues `data` for the session's writer thread; never waits on the PTY.
+  pub fn write(&self, data: &[u8]) -> std::io::Result<()> {
+    let data = if cfg!(windows) {
+      translate_line_endings_for_windows(data)
+    } else {
+      data.to_vec()
+    };
+    self.input.send(data).map_err(|e| {
+      std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        format!("PTY writer stopped: {e}"),
+      )
+    })
   }
 
   pub fn resize(&mut self, rows: u16, cols: u16) -> std::io::Result<()> {
@@ -522,6 +547,7 @@ impl PtyManager {
       }
     };
     let master = pair.master;
+    let input = spawn_writer(writer, session_id.clone());
     let generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
 
     let auto_command: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(suppress_echo_for));
@@ -534,7 +560,7 @@ impl PtyManager {
         session_id.clone(),
         PtySession {
           generation,
-          writer,
+          input,
           master,
           child,
           auto_command,
@@ -587,8 +613,8 @@ impl PtyManager {
             // ConPTY apps like PSReadLine block until a cursor-position query is answered.
             const CURSOR_POS_QUERY: &str = "\x1b[6n";
             if cfg!(windows) && data.contains(CURSOR_POS_QUERY) {
-              let mut sessions = reader_sessions.lock_or_recover();
-              if let Some(session) = sessions.get_mut(&reader_session_id) {
+              let sessions = reader_sessions.lock_or_recover();
+              if let Some(session) = sessions.get(&reader_session_id) {
                 session.write(b"\x1b[1;1R").best_effort();
               }
               drop(sessions);
@@ -688,8 +714,8 @@ impl PtyManager {
     generation: u64,
     data: &str,
   ) -> Result<(), String> {
-    let mut sessions = self.sessions.lock_or_recover();
-    match sessions.get_mut(session_id) {
+    let sessions = self.sessions.lock_or_recover();
+    match sessions.get(session_id) {
       Some(session) if session.generation == generation => {
         session.write(data.as_bytes()).map_err(|e| e.to_string())
       }
@@ -697,9 +723,11 @@ impl PtyManager {
     }
   }
 
+  /// Queues `data` as the session's input. It returns before the program
+  /// reads it, so a program that never reads cannot hold up the caller.
   pub fn write_to_session(&self, session_id: &str, data: &str) -> Result<(), String> {
-    let mut sessions = self.sessions.lock_or_recover();
-    if let Some(session) = sessions.get_mut(session_id) {
+    let sessions = self.sessions.lock_or_recover();
+    if let Some(session) = sessions.get(session_id) {
       session.write(data.as_bytes()).map_err(|e| e.to_string())
     } else {
       Err("Session not found".to_string())
@@ -1000,6 +1028,52 @@ mod tests {
     assert_eq!(manager.runs_command("fg"), Some(true));
     assert_eq!(manager.runs_command("missing"), None);
     manager.close_session("fg").unwrap();
+  }
+
+  /// A program in raw mode that stops reading fills the PTY's input queue,
+  /// and a write past that point waits until it reads again (or forever,
+  /// if it exits first). Typing must not wait with it.
+  #[cfg(unix)]
+  #[test]
+  fn write_returns_while_the_program_does_not_read() {
+    let manager = PtyManager::new();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let ready = Mutex::new(Some(ready_tx));
+    let seen = Mutex::new(String::new());
+    manager
+      .create_session(
+        "not-reading".into(),
+        None,
+        None,
+        shell(),
+        vec!["-c".into(), "stty raw -echo; echo ready; sleep 30".into()],
+        None,
+        None,
+        Box::new(move |chunk| {
+          let mut seen = seen.lock_or_recover();
+          seen.push_str(&String::from_utf8_lossy(chunk));
+          if seen.contains("ready") {
+            if let Some(tx) = ready.lock_or_recover().take() {
+              let _ = tx.send(());
+            }
+          }
+        }),
+      )
+      .unwrap();
+    ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let writer = manager.clone();
+    thread::spawn(move || {
+      let _ = done_tx.send(writer.write_to_session("not-reading", &"x".repeat(256 * 1024)));
+    });
+    let written = done_rx.recv_timeout(Duration::from_secs(2));
+    assert!(
+      matches!(written, Ok(Ok(()))),
+      "write waited for the program to read: {written:?}"
+    );
+    assert!(manager.session_exists("not-reading"));
+    manager.close_session("not-reading").unwrap();
   }
 
   #[test]

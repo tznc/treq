@@ -16,6 +16,7 @@ use std::{
 };
 use treq_ui::SelectorExt as _;
 
+use futures::StreamExt as _;
 use gpui_kit::{
   base::TestSupportExt as _,
   component::{
@@ -25,8 +26,8 @@ use gpui_kit::{
   },
 };
 use tauri_plugin_gpui::gpui::{
-  self, anchored, deferred, div, prelude::*, px, Context, Div, Entity, FocusHandle, FontWeight,
-  MouseButton, SharedString, Subscription, Task, Window,
+  self, anchored, deferred, div, prelude::*, px, App, Context, Div, Entity, FocusHandle,
+  FontWeight, KeyDownEvent, MouseButton, SharedString, Subscription, Task, Window,
 };
 
 use super::{
@@ -34,6 +35,8 @@ use super::{
   integrations_cache::cache,
   linear,
   open_workspaces_data::{self as data, Checked, Line, OpenWorkspacesHost, Route, Target},
+  plural,
+  rows::Rows,
   workspace_data::WorkspaceHost,
   workspace_dialog_data::{self as dialog_data, WorkspaceDialogHost},
   workspace_modal::{field_hint, field_label, press},
@@ -199,6 +202,12 @@ pub struct OpenWorkspacesDialog {
   pub(super) issue_query: String,
   /// The picked Linear issues, in the order picked.
   pub(super) chosen_issues: Vec<LinearIssue>,
+  /// The Linear tab's rows, indices into `issues.items`, built only while on
+  /// screen.
+  issue_rows: Rows<usize>,
+  /// Each listed issue's tab stop, by id, so Tab can move to a row not
+  /// drawn yet.
+  issue_focus: HashMap<String, FocusHandle>,
   /// The tab the user picked; GitHub's when there is one, until then.
   picked: Option<Integration>,
   /// The popover listing each line and what it opens.
@@ -211,6 +220,12 @@ pub struct OpenWorkspacesDialog {
   /// Those branches by the Linear issue key their workspace is linked to.
   linear_branches: HashMap<String, String>,
   pub(super) pending: bool,
+  /// Create was pressed before every line was checked: it runs once they are.
+  queued: bool,
+  /// The progress toast's last count, so an unchanged one isn't sent again.
+  progress: Option<(usize, usize)>,
+  /// Keeps the dialog alive, closed, until what Create started is done.
+  alive: Option<Entity<Self>>,
   /// What failed in the last open, a line per workspace.
   pub(super) errors: Vec<String>,
   pub(super) dismissed: bool,
@@ -256,12 +271,17 @@ impl OpenWorkspacesDialog {
       issues: IssueList::default(),
       issue_query: String::new(),
       chosen_issues: Vec::new(),
+      issue_rows: Rows::default(),
+      issue_focus: HashMap::new(),
       picked: None,
       lines_open: false,
       lines_closed: None,
       open_branches: HashSet::new(),
       linear_branches: HashMap::new(),
       pending: false,
+      queued: false,
+      progress: None,
+      alive: None,
       errors: Vec::new(),
       dismissed: false,
     };
@@ -473,6 +493,8 @@ impl OpenWorkspacesDialog {
           match result {
             Ok((items, viewer)) => {
               view.issues.items = items;
+              // The same rows may stand for other issues now.
+              view.issue_rows.list.remeasure();
               view.issues.viewer = viewer.map(|v| v.id);
             }
             Err(err) => view.issues.error = Some(err),
@@ -572,6 +594,7 @@ impl OpenWorkspacesDialog {
           view.checking = false;
           // Lines typed while checking.
           view.check_lines(cx);
+          view.run_queued(cx);
           cx.notify();
         })
         .ignore_closed();
@@ -641,8 +664,19 @@ impl OpenWorkspacesDialog {
     self.lines().iter().filter(|(_, c)| c.is_none()).count()
   }
 
+  /// Lines still checking don't hold Create back: pressed, it waits for them.
   pub(super) fn can_submit(&self) -> bool {
-    !self.pending && self.unchecked() == 0 && !self.targets().is_empty()
+    !self.pending && (self.unchecked() > 0 || !self.targets().is_empty())
+  }
+
+  /// Runs the Create pressed while lines were checking, once all are; a
+  /// line that can't be opened stops it, so the user sees which.
+  fn run_queued(&mut self, cx: &mut Context<Self>) {
+    if !self.queued || self.unchecked() > 0 {
+      return;
+    }
+    self.queued = false;
+    self.run(cx);
   }
 
   fn toggle_pr(&mut self, pr: &GhPullRequest, cx: &mut Context<Self>) {
@@ -656,12 +690,15 @@ impl OpenWorkspacesDialog {
     cx.notify();
   }
 
-  fn toggle_issue(&mut self, issue: &LinearIssue, cx: &mut Context<Self>) {
-    match self.chosen_issues.iter().position(|c| c.id == issue.id) {
+  fn toggle_issue(&mut self, id: &str, cx: &mut Context<Self>) {
+    match self.chosen_issues.iter().position(|c| c.id == id) {
       Some(at) => {
         self.chosen_issues.remove(at);
       }
-      None => self.chosen_issues.push(issue.clone()),
+      None => match self.issues.items.iter().find(|i| i.id == id) {
+        Some(issue) => self.chosen_issues.push(issue.clone()),
+        None => return,
+      },
     }
     self.errors.clear();
     cx.notify();
@@ -695,10 +732,26 @@ impl OpenWorkspacesDialog {
     if !self.can_submit() {
       return;
     }
+    // Closes at once: the work goes on, its progress in a toast.
+    self.alive = Some(cx.entity());
+    self.close(cx);
+    if self.unchecked() > 0 {
+      self.queued = true;
+      self.pending = true;
+      // A line still checking counts as the workspace it will likely open.
+      let total = self.targets().len() + self.unchecked();
+      self.show_progress(0, total, cx);
+      return;
+    }
+    self.run(cx);
+  }
+
+  /// Opens every target, a repository at a time, filling the toast's bar.
+  fn run(&mut self, cx: &mut Context<Self>) {
     let targets = self.targets();
+    let total = targets.len();
     self.pending = true;
-    self.errors.clear();
-    cx.notify();
+    self.show_progress(0, total, cx);
     let host = self.host.clone();
     let plan = Plan {
       repo_path: self.route.repo_path.clone(),
@@ -706,10 +759,24 @@ impl OpenWorkspacesDialog {
       sparse_paths: self.sparse_paths.clone(),
       symlinked_dirs: self.symlinked_dirs.clone(),
     };
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let run = cx.background_spawn(async move {
+      plan.run(&*host, targets, &|done| {
+        // The receiver goes only with the dialog: no one is left to show it.
+        if let Err(err) = tx.unbounded_send(done) {
+          log::debug!("open workspaces: progress not shown: {err}");
+        }
+      })
+    });
     cx.spawn(async move |this, cx| {
-      let results = cx
-        .background_spawn(async move { plan.run(&*host, targets) })
-        .await;
+      // Ends when the run does, which drops the sender.
+      while let Some(done) = rx.next().await {
+        let shown = this.update(cx, |view, cx| view.show_progress(done, total, cx));
+        if shown.is_err() {
+          break;
+        }
+      }
+      let results = run.await;
       this
         .update(cx, |view, cx| view.opened(results, cx))
         .ignore_closed();
@@ -717,8 +784,34 @@ impl OpenWorkspacesDialog {
     .detach();
   }
 
+  /// The progress toast, when its count changed.
+  fn show_progress(&mut self, done: usize, total: usize, cx: &mut Context<Self>) {
+    if self.progress == Some((done, total)) {
+      return;
+    }
+    self.progress = Some((done, total));
+    WorkspaceHost::notify(
+      &*self.host,
+      NativeEvent::ToastProgress {
+        id: format!("open-workspaces-{}", cx.entity_id()),
+        title: format!("Creating {}…", plural(total, "1 workspace", "workspaces")),
+        done,
+        total,
+      },
+    );
+  }
+
   fn opened(&mut self, results: Vec<(Target, Opened)>, cx: &mut Context<Self>) {
     self.pending = false;
+    // The lines that can't be opened were left out: the toast names them.
+    let skipped: Vec<String> = self
+      .lines()
+      .into_iter()
+      .filter_map(|(raw, checked)| match checked {
+        Some(Err(err)) => Some(format!("{raw}: {err}")),
+        _ => None,
+      })
+      .collect();
     let mut repos: Vec<String> = Vec::new();
     let (mut created, mut reused, mut first) = (0, 0, None);
     for (target, result) in &results {
@@ -742,10 +835,13 @@ impl OpenWorkspacesDialog {
     }
     let opened = summary(created, reused);
     if self.errors.is_empty() {
-      WorkspaceHost::notify(
-        &*self.host,
-        Toast::success(opened.trim_end_matches('.')).into(),
-      );
+      let title = opened.trim_end_matches('.');
+      let toast = if skipped.is_empty() {
+        Toast::success(title)
+      } else {
+        Toast::warning(title).description(format!("Skipped {}", skipped.join("; ")))
+      };
+      WorkspaceHost::notify(&*self.host, toast.into());
       if let Some((repo_path, id)) = first {
         (self.sink)(
           ScreenAction::Field {
@@ -755,25 +851,15 @@ impl OpenWorkspacesDialog {
           cx,
         );
       }
-      self.close(cx);
     } else {
       WorkspaceHost::notify(
         &*self.host,
         Toast::error("Some workspaces could not be opened")
-          .description(format!("{} failed. {opened}", self.errors.len()))
+          .description(format!("{}. {opened}", self.errors.join("; ")))
           .into(),
       );
-      // What opened is open now, and a retry should say so.
-      self.checks.clear();
-      self.open_branches.extend(
-        results
-          .iter()
-          .filter(|(t, r)| r.is_ok() && t.repo_path == self.route.repo_path)
-          .map(|(t, _)| t.branch.clone()),
-      );
-      self.check_lines(cx);
     }
-    cx.notify();
+    self.alive = None;
   }
 
   #[expect(
@@ -1001,7 +1087,7 @@ impl OpenWorkspacesDialog {
       .filter(|(_, c)| matches!(c, Some(Err(_))))
       .count();
     let status = if unchecked > 0 {
-      format!("Checking {}…", plural(unchecked, "1 line", "lines"))
+      format!("Checking {}…", plural(unchecked, "line", "lines"))
     } else {
       data::preview(&targets)
     };
@@ -1063,7 +1149,8 @@ impl OpenWorkspacesDialog {
         .label(if self.pending {
           "Creating…".to_string()
         } else {
-          match targets.len() {
+          // A line still checking counts as the workspace it will likely open.
+          match targets.len() + unchecked {
             0 | 1 => "Create workspace".to_string(),
             n => format!("Create {n} workspaces"),
           }
@@ -1138,7 +1225,7 @@ impl OpenWorkspacesDialog {
           .test_support(),
       )
       .when(invalid > 0, |this| {
-        let invalid = plural(invalid, "1 line can't be opened", "lines can't be opened");
+        let invalid = plural(invalid, "line can't be opened", "lines can't be opened");
         this.child(
           ui::text(div(), TextSize::Sm)
             .id("open-workspaces-invalid")
@@ -1230,9 +1317,10 @@ impl OpenWorkspacesDialog {
   /// The integrations' column: a tab for each, with a search and a list to
   /// pick from.
   fn integrations_column(
-    &self,
+    &mut self,
     fields: (&Entity<InputState>, &Entity<InputState>),
     p: &Palette,
+    window: &Window,
     cx: &mut Context<Self>,
   ) -> Div {
     let current = self.integration();
@@ -1275,7 +1363,7 @@ impl OpenWorkspacesDialog {
       .child(tabs)
       .child(divider)
       .map(|this| match current {
-        Some(Integration::Linear) => this.child(self.issues_pane(fields.1, p, cx)),
+        Some(Integration::Linear) => this.child(self.issues_pane(fields.1, p, window, cx)),
         _ => this.child(self.prs_pane(fields.0, p, cx)),
       })
   }
@@ -1317,12 +1405,20 @@ impl OpenWorkspacesDialog {
   }
 
   /// The Linear tab: a search and the issues to pick from.
-  fn issues_pane(&self, search: &Entity<InputState>, p: &Palette, cx: &mut Context<Self>) -> Div {
-    let (items, mine) = data::issue_list(
+  fn issues_pane(
+    &mut self,
+    search: &Entity<InputState>,
+    p: &Palette,
+    window: &Window,
+    cx: &mut Context<Self>,
+  ) -> Div {
+    let (rows, mine) = data::issue_list(
       &self.issues.items,
       self.issues.viewer.as_deref(),
       &self.issue_query,
     );
+    let empty = rows.is_empty();
+    self.issue_rows.sync(window, rows, |a, b| a == b);
     let heading = if !self.issue_query.trim().is_empty() {
       "Matching issues"
     } else if mine {
@@ -1366,14 +1462,28 @@ impl OpenWorkspacesDialog {
           }),
         )
         .into_any_element()
-    } else if items.is_empty() {
+    } else if empty {
       crate::gpui_shell::ui::EmptyState::new("open-workspaces-no-open-issues", "No open issues", p)
         .message("No open Linear issues match. Type a line on the left to start a new branch.")
         .icon(theme::ICON_LINEAR)
         .into_any_element()
     } else {
       div()
-        .children(items.into_iter().map(|issue| self.issue_row(issue, p, cx)))
+        .size_full()
+        .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+          if let Some(back) = ui::tab_key(&event.keystroke) {
+            if view.step_issue_focus(back, window, cx) {
+              cx.stop_propagation();
+            }
+          }
+        }))
+        .child(
+          gpui::list(
+            self.issue_rows.list.clone(),
+            cx.processor(|view, ix, _, cx| view.issue_list_row(ix, cx)),
+          )
+          .size_full(),
+        )
         .into_any_element()
     };
     pane(
@@ -1515,29 +1625,79 @@ impl OpenWorkspacesDialog {
     }))
   }
 
-  /// A Linear issue with its checkbox.
-  fn issue_row(
-    &self,
-    issue: &LinearIssue,
-    p: &Palette,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  /// The issue on the Linear tab's row `ix`.
+  fn listed_issue(&self, ix: usize) -> Option<&LinearIssue> {
+    self
+      .issue_rows
+      .get(ix)
+      .and_then(|&i| self.issues.items.get(i))
+  }
+
+  /// The Linear tab's row `ix`: an issue with its checkbox.
+  fn issue_list_row(&mut self, ix: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    let p = theme::palette(self.dark);
+    let Some(issue) = self
+      .issue_rows
+      .get(ix)
+      .and_then(|&i| self.issues.items.get(i))
+    else {
+      return div().into_any_element();
+    };
+    let focus = tab_stop(&mut self.issue_focus, &issue.id, cx);
     let checked = self.chosen_issues.iter().any(|c| c.id == issue.id);
-    let issue_for_click = issue.clone();
+    let id = issue.id.clone();
     pick_row(
-      SharedString::from(format!("open-workspaces-issue-{}", issue.id)),
+      SharedString::from(format!("open-workspaces-issue-{id}")),
       format!("{} {}", issue.identifier, issue.title),
       checked,
       self.pending,
-      linear::issue_list_item(issue, p),
-      p,
+      linear::issue_list_item(issue, &p),
+      &p,
     )
+    .focus_handle(focus)
     .on_click(cx.listener(move |view, _, _, cx| {
       if !view.pending {
-        view.toggle_issue(&issue_for_click, cx);
+        view.toggle_issue(&id, cx);
       }
     }))
+    .into_any_element()
   }
+
+  /// Moves the keyboard from the issue it is on to the next one, or the one
+  /// before, drawn or not, and scrolls that into view. False when the
+  /// keyboard is on no issue, or on the last one that way.
+  fn step_issue_focus(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let Some(at) = (0..self.issue_rows.len()).find(|&ix| {
+      self
+        .listed_issue(ix)
+        .and_then(|issue| self.issue_focus.get(&issue.id))
+        .is_some_and(|focus| focus.is_focused(window))
+    }) else {
+      return false;
+    };
+    let next = if back {
+      at.checked_sub(1)
+    } else {
+      Some(at + 1)
+    };
+    let Some((next, id)) = next.and_then(|ix| Some((ix, self.listed_issue(ix)?.id.clone()))) else {
+      return false;
+    };
+    window.focus(&tab_stop(&mut self.issue_focus, &id, cx), cx);
+    self.issue_rows.list.scroll_to_reveal_item(next);
+    cx.notify();
+    true
+  }
+}
+
+/// Issue `id`'s tab stop in `stops`, made the first time it is asked for.
+fn tab_stop(stops: &mut HashMap<String, FocusHandle>, id: &str, cx: &mut App) -> FocusHandle {
+  if let Some(focus) = stops.get(id) {
+    return focus.clone();
+  }
+  let focus = cx.focus_handle().tab_stop(true);
+  stops.insert(id.to_string(), focus.clone());
+  focus
 }
 
 /// A tab's heading, search with an optional filter beside it, and list.
@@ -1648,20 +1808,27 @@ fn pick_row(
 }
 
 /// How the dialog's targets are opened or made.
-struct Plan {
-  repo_path: String,
-  stack_on: Option<String>,
-  sparse_paths: String,
-  symlinked_dirs: String,
+pub(super) struct Plan {
+  pub(super) repo_path: String,
+  pub(super) stack_on: Option<String>,
+  pub(super) sparse_paths: String,
+  pub(super) symlinked_dirs: String,
 }
 
 impl Plan {
   /// Opens or makes the targets in order, so a stacked line's parent comes
   /// first: runs of existing branches of one repository at a time, new
   /// branches on their base or the Stack on branch, and Linear issues as the
-  /// Linear view opens them; each result in the targets' order.
-  fn run(&self, host: &dyn OpenWorkspacesHost, targets: Vec<Target>) -> Vec<(Target, Opened)> {
+  /// Linear view opens them; each result in the targets' order. `progress`
+  /// hears how many are done after each one lands.
+  pub(super) fn run(
+    &self,
+    host: &dyn OpenWorkspacesHost,
+    targets: Vec<Target>,
+    progress: &dyn Fn(usize),
+  ) -> Vec<(Target, Opened)> {
     let mut results: Vec<Option<Opened>> = vec![None; targets.len()];
+    let mut done = 0;
     let mut batch: Vec<usize> = Vec::new();
     for i in 0..=targets.len() {
       let next = targets.get(i);
@@ -1685,7 +1852,9 @@ impl Plan {
           .collect();
         for (b, opened) in batch.drain(..).zip(host.open_workspaces(repo, &requests)) {
           results[b] = Some(opened);
+          done += 1;
         }
+        progress(done);
       }
       let Some(target) = next else { break };
       results[i] = Some(if let Some(issue) = &target.issue {
@@ -1696,6 +1865,8 @@ impl Plan {
         batch.push(i);
         continue;
       });
+      done += 1;
+      progress(done);
     }
     targets
       .into_iter()
@@ -1748,26 +1919,17 @@ impl Plan {
   }
 }
 
-/// `n` as "1 thing" or "n things".
-fn plural(n: usize, one: &str, many: &str) -> String {
-  if n == 1 {
-    one.to_string()
-  } else {
-    format!("{n} {many}")
-  }
-}
-
 /// What the dialog opened.
 fn summary(created: usize, reused: usize) -> String {
   match (created, reused) {
-    (c, 0) => format!("Created {}.", plural(c, "1 workspace", "workspaces")),
+    (c, 0) => format!("Created {}.", plural(c, "workspace", "workspaces")),
     (0, r) => format!(
       "Opened {}.",
-      plural(r, "1 existing workspace", "existing workspaces")
+      plural(r, "existing workspace", "existing workspaces")
     ),
     (c, r) => format!(
       "Created {}, opened {r} existing.",
-      plural(c, "1 workspace", "workspaces")
+      plural(c, "workspace", "workspaces")
     ),
   }
 }
@@ -1891,7 +2053,7 @@ impl Render for OpenWorkspacesDialog {
       .max_h(viewport.height - px(200.))
       .child(column)
       .when(split, |this| {
-        this.child(self.integrations_column((&search, &issue_search), &p, cx))
+        this.child(self.integrations_column((&search, &issue_search), &p, window, cx))
       });
     let can_submit = self.can_submit();
     ui::Dialog::new("open-workspaces-dialog", &p)

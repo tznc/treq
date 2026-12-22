@@ -205,6 +205,105 @@ fn pasted_lines_show_what_will_be_opened(cx: &mut TestAppContext) {
     .is_none());
 }
 
+/// The toasts the dialog sent, in order.
+fn toasts(host: &FakeHost) -> Vec<String> {
+  host
+    .calls()
+    .into_iter()
+    .filter(|c| c.starts_with("notify toast"))
+    .collect()
+}
+
+#[gpui::test]
+fn create_closes_at_once_and_shows_progress_in_a_toast(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nfeat/b");
+  // Pressed before the lines are checked: no wait for the check.
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(Role::Heading).name("New workspace"))
+    .is_none());
+  assert_eq!(
+    toasts(&host),
+    ["notify toastProgress Creating 2 workspaces… 0/2"]
+  );
+
+  settled(&mut h);
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main,feat/b@main".to_string()));
+  assert_eq!(
+    toasts(&host),
+    [
+      "notify toastProgress Creating 2 workspaces… 0/2",
+      "notify toastProgress Creating 2 workspaces… 2/2",
+      "notify toast Created 2 workspaces",
+    ]
+  );
+}
+
+#[test]
+fn opening_reports_each_workspace_done() {
+  use crate::gpui_shell::screen::{open_workspaces::Plan, open_workspaces_data::Target};
+  let host = with_branches(FakeHost::default());
+  let plan = Plan {
+    repo_path: "/repo".into(),
+    stack_on: None,
+    sparse_paths: String::new(),
+    symlinked_dirs: String::new(),
+  };
+  let target = |branch: &str, create: bool| Target {
+    repo_path: "/repo".into(),
+    branch: branch.into(),
+    base: None,
+    title: None,
+    pr: None,
+    issue: None,
+    existing: false,
+    create,
+  };
+  let done = std::cell::RefCell::new(Vec::new());
+  let targets = vec![
+    target("feat/a", false),
+    target("new-one", true),
+    target("new-two", true),
+  ];
+  let results = plan.run(&host, targets, &|n| done.borrow_mut().push(n));
+  assert!(results.iter().all(|(_, r)| r.is_ok()));
+  // The bar fills as each one lands.
+  assert_eq!(*done.borrow(), vec![1, 2, 3]);
+}
+
+#[gpui::test]
+fn a_line_that_cannot_open_is_reported_in_a_toast(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nmain");
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+
+  settled(&mut h);
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main".to_string()));
+  // It is created; the skipped line is named in the toast's description.
+  assert_eq!(
+    toasts(&host).last().map(String::as_str),
+    Some("notify toast Created 1 workspace")
+  );
+}
+
 #[gpui::test]
 fn pull_request_links_open_their_head_branch(cx: &mut TestAppContext) {
   let mut host = with_branches(FakeHost::default());
@@ -423,12 +522,12 @@ fn picked_pull_requests_are_opened(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_failed_open_keeps_the_dialog_with_the_error(cx: &mut TestAppContext) {
+fn a_failed_open_says_so_in_a_toast(cx: &mut TestAppContext) {
   let host = FakeHost {
     failing: vec!["open_workspaces"],
     ..with_branches(FakeHost::default())
   };
-  let (mut h, _) = dialog(host, cx);
+  let (mut h, host) = dialog(host, cx);
   let screen = settled(&mut h);
   screen
     .user()
@@ -438,8 +537,13 @@ fn a_failed_open_keeps_the_dialog_with_the_error(cx: &mut TestAppContext) {
     .user()
     .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
   let screen = settled(&mut h);
-  expect(screen.get_by_role(by::role(Role::Alert).name("feat/b: create failed"))).to_be_visible();
-  expect(screen.get_by_role(by::role(Role::Heading).name("New workspace"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Heading).name("New workspace"))
+    .is_none());
+  assert_eq!(
+    toasts(&host).last().map(String::as_str),
+    Some("notify toast Some workspaces could not be opened")
+  );
 }
 
 #[gpui::test]
@@ -558,6 +662,69 @@ fn linear_shows_without_github(cx: &mut TestAppContext) {
     .query_by_role(by::role(Role::Tab).name("GitHub"))
     .is_none());
   expect(screen.get_by_role(by::role(Role::CheckBox).name("ENG-1 Issue 1"))).to_be_visible();
+}
+
+/// `n` open issues, none of them the user's, so the Linear tab lists all.
+fn many_issues(n: usize) -> FakeHost {
+  let mut host = FakeHost::default();
+  host.linear.viewer = Some(user("u1", "Me"));
+  host.linear.issues = (0..n)
+    .map(|i| {
+      issue(
+        &i.to_string(),
+        ("Todo", "unstarted"),
+        Some(user("u2", "You")),
+      )
+    })
+    .collect();
+  host
+}
+
+/// The Linear tab draws only the issues on screen, however many are open,
+/// and a scroll brings the rest in.
+#[gpui::test]
+fn the_linear_tab_draws_only_the_issues_on_screen(cx: &mut TestAppContext) {
+  let (mut h, _) = dialog_with(many_issues(1000), true, cx);
+  let screen = settled(&mut h);
+  expect(screen.get_by_role(by::role(Role::CheckBox).name("ENG-0 Issue 0"))).to_be_visible();
+  let drawn = screen.get_all_by_role(by::role(Role::CheckBox)).len();
+  assert!(drawn < 50, "{drawn} checkboxes drawn");
+  let last = || by::role(Role::CheckBox).name("ENG-999 Issue 999");
+  assert!(screen.query_by_role(last()).is_none());
+  super::virtual_lists::scroll_until(
+    &mut h,
+    "open-workspaces-issue-0-row",
+    "open-workspaces-issue-999-row",
+  );
+  expect(settled(&mut h).get_by_role(last())).to_be_visible();
+}
+
+/// Tab steps through the issues past the bottom of the list, scrolling each
+/// into view, and Space picks the one it lands on.
+#[gpui::test]
+fn tab_scrolls_each_issue_into_view(cx: &mut TestAppContext) {
+  let (mut h, _) = dialog_with(many_issues(100), true, cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .click(&screen.get_by_label_text("Search issues"));
+  for _ in 0..30 {
+    screen.user().tab();
+  }
+  screen.user().keyboard(" ");
+  let screen = settled(&mut h);
+  let row = screen.get_by_role(by::role(Role::CheckBox).name("ENG-29 Issue 29"));
+  expect(row.clone()).to_be_visible();
+  expect(row).to_be_checked();
+  // And back up past the top.
+  for _ in 0..25 {
+    screen.user().tab_backward();
+  }
+  screen.user().keyboard(" ");
+  let screen = settled(&mut h);
+  let row = screen.get_by_role(by::role(Role::CheckBox).name("ENG-4 Issue 4"));
+  expect(row.clone()).to_be_visible();
+  expect(row).to_be_checked();
 }
 
 /// The Linear host with ENG-4 a sub-issue of ENG-1.
@@ -895,6 +1062,45 @@ mod dlg_scale {
       .collect();
     report("dialog type in lines box", &mut keys);
     drop(screen);
+  }
+
+  /// Heap allocations and time per frame of the Linear tab's 1,000
+  /// issues, and with a search that matches many of them.
+  #[gpui::test]
+  #[ignore = "benchmark; run with --ignored --nocapture --test-threads=1"]
+  fn dlg_scale_linear_issues_allocs(cx: &mut TestAppContext) {
+    let mut host = many_issues(1000);
+    host.github.remote = acme();
+    let (mut h, _) = dialog_with(host, true, cx);
+    let s = settled(&mut h);
+    s.user()
+      .click(&s.get_by_role(by::role(Role::Tab).name("Linear")));
+    settled(&mut h);
+    let measure = |h: &mut Harness, label: &str| {
+      let mut samples: Vec<(usize, usize)> = (0..9)
+        .map(|_| {
+          h.cx.run_until_parked();
+          let before = super::super::allocs::counts();
+          frame(h);
+          let after = super::super::allocs::counts();
+          (after.0 - before.0, after.1 - before.1)
+        })
+        .collect();
+      samples.sort();
+      let (n, bytes) = samples[4];
+      println!(
+        "{label:<28} allocs/frame={n:>7}  KiB/frame={:>8.1}",
+        bytes as f64 / 1024.
+      );
+      let mut times: Vec<_> = (0..9).map(|_| frame(h)).collect();
+      report(label, &mut times);
+    };
+    measure(&mut h, "linear tab, 1000 issues");
+    let s = settled(&mut h);
+    s.user()
+      .type_text(&s.get_by_label_text("Search issues"), "issue 1");
+    settled(&mut h);
+    measure(&mut h, "linear tab, search \"issue 1\"");
   }
 }
 
