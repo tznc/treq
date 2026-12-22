@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use regex::bytes::{Regex, RegexBuilder};
+use serde::Deserialize;
 
 use super::checks_logs::{
   format_timestamp, severity_number_for_text, severity_text_for_level, LogQuery, LogRecordView,
@@ -42,7 +43,8 @@ pub fn query_system_logs(log_dir: &Path, query: &LogQuery) -> Result<Vec<LogReco
   };
   let raw_search = search
     .as_deref()
-    .filter(|s| s.is_ascii() && !s.chars().any(|c| c == '"' || c == '\\' || c.is_control()));
+    .filter(|s| s.is_ascii() && !s.chars().any(|c| c == '"' || c == '\\' || c.is_control()))
+    .and_then(ascii_case_insensitive);
 
   let mut records = Vec::new();
   // Newest file first, newest line first, so we can stop at `limit`.
@@ -55,8 +57,14 @@ pub fn query_system_logs(log_dir: &Path, query: &LogQuery) -> Result<Vec<LogReco
       if !level_tokens.is_empty() && !level_tokens.iter().any(|t| line.contains(t.as_str())) {
         continue;
       }
-      if let Some(search) = raw_search {
-        if line.is_ascii() && !contains_ignore_ascii_case(line, search) {
+      if let Some(search) = &raw_search {
+        // The message's text follows its key, so text before the key
+        // cannot match.
+        if line.is_ascii()
+          && !line
+            .find(MESSAGE_KEY)
+            .is_some_and(|at| search.is_match(&line.as_bytes()[at..]))
+        {
           continue;
         }
       }
@@ -81,13 +89,17 @@ pub fn query_system_logs(log_dir: &Path, query: &LogQuery) -> Result<Vec<LogReco
   Ok(records)
 }
 
-/// Whether `haystack` holds `needle`, a lowercase ASCII string, in any case.
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-  let needle = needle.as_bytes();
-  haystack
-    .as_bytes()
-    .windows(needle.len())
-    .any(|w| w.eq_ignore_ascii_case(needle))
+/// How `telemetry::JsonLogLayer` writes the message's key. A string value
+/// cannot hold it unescaped, so it only matches the key itself.
+const MESSAGE_KEY: &str = r#""message":""#;
+
+/// Matches `needle`, an ASCII string, in any case.
+fn ascii_case_insensitive(needle: &str) -> Option<Regex> {
+  RegexBuilder::new(&regex::escape(needle))
+    .case_insensitive(true)
+    .unicode(false)
+    .build()
+    .ok()
 }
 
 /// Log files in `log_dir`, oldest first (the date suffix sorts by name).
@@ -110,36 +122,48 @@ fn log_files(log_dir: &Path) -> Vec<PathBuf> {
   files
 }
 
+/// The parts of a JSON log line the Logs tab shows; other keys are skipped.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonLine {
+  time_unix_nano: String,
+  severity_text: Option<String>,
+  target: Option<String>,
+  message: Option<String>,
+  fields: Option<JsonFields>,
+}
+
+#[derive(Deserialize)]
+struct JsonFields {
+  source: Option<String>,
+}
+
 /// One JSON log line as a Logs tab record. The level column only knows
 /// INFO/WARN/ERROR, so DEBUG and TRACE show as INFO. `job_id` carries where
 /// the record came from: the `log` target forwarded from `tauri-plugin-log`
 /// (`fields.source`), else the tracing target.
 fn parse_line(line: &str) -> Option<LogRecordView> {
-  let value: Value = serde_json::from_str(line).ok()?;
-  let nanos = value.get("timeUnixNano")?.as_str()?.parse::<u64>().ok()?;
-  let severity_text = match value.get("severityText").and_then(Value::as_str) {
+  let line: JsonLine = serde_json::from_str(line).ok()?;
+  let nanos = line.time_unix_nano.parse::<u64>().ok()?;
+  let severity_text = match line.severity_text.as_deref() {
     Some("ERROR") => "ERROR",
     Some("WARN") => "WARN",
     _ => "INFO",
   };
-  let source = value
-    .pointer("/fields/source")
-    .and_then(Value::as_str)
-    .or_else(|| value.get("target").and_then(Value::as_str))
+  let source = line
+    .fields
+    .and_then(|fields| fields.source)
+    .or(line.target)
     .unwrap_or_default();
   Some(LogRecordView {
     timestamp: format_timestamp(nanos),
     severity_number: severity_number_for_text(severity_text),
     severity_text: severity_text.to_string(),
-    body: value
-      .get("message")
-      .and_then(Value::as_str)
-      .unwrap_or_default()
-      .to_string(),
+    body: line.message.unwrap_or_default(),
     trace_id: String::new(),
     span_id: String::new(),
     run_id: 0,
-    job_id: source.to_string(),
+    job_id: source,
     step_index: 0,
     step_name: String::new(),
     stream: String::new(),
@@ -247,6 +271,49 @@ mod tests {
     assert_eq!(search("warn", errors()), 0);
     // DEBUG shows as INFO, so the INFO filter keeps it.
     assert_eq!(search("straße", Some(vec!["info".into()])), 1);
+  }
+
+  #[test]
+  fn search_matches_the_message_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let with_source = |nanos: u64, message: &str| {
+      format!(
+        r#"{{"timeUnixNano":"{nanos}","severityText":"INFO","target":"treq_lib::thing","message":"{message}","fields":{{"source":"webview"}}}}"#
+      )
+    };
+    std::fs::write(
+      dir.path().join("treq.2026-10-14"),
+      format!(
+        "{}\n{}\n{}\n{}\n",
+        with_source(1, "info about the webview"),
+        with_source(2, "plain"),
+        r#"{"timeUnixNano":"3","severityText":"WARN","target":"t","fields":{}}"#,
+        r#"{"timeUnixNano":"4","severityText":"WARN","target":"t","message":null,"fields":{}}"#,
+      ),
+    )
+    .unwrap();
+    let search = |text: &str| {
+      let query = LogQuery {
+        search: Some(text.into()),
+        ..Default::default()
+      };
+      bodies(&query_system_logs(dir.path(), &query).unwrap())
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(search("WEBVIEW"), ["info about the webview"]);
+    assert_eq!(search("info"), ["info about the webview"]);
+    // The target, field values, level and keys are not searched.
+    assert!(search("treq_lib").is_empty());
+    assert!(search("warn").is_empty());
+    assert!(search("message").is_empty());
+    assert!(search("timeunixnano").is_empty());
+    // A line without a message still shows when nothing is searched.
+    let all = query_system_logs(dir.path(), &LogQuery::default()).unwrap();
+    assert_eq!(bodies(&all), ["info about the webview", "plain", "", ""]);
+    assert_eq!(all[0].job_id, "webview");
+    assert_eq!(all[2].job_id, "t");
   }
 
   #[test]
