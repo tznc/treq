@@ -5,8 +5,10 @@
 //! Projects live in the app database (`treq.db`), so every window and the CLI
 //! see the same list. See `docs/design/projects.md`.
 
+use crate::lock_ext::LockExt;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -663,9 +665,69 @@ pub fn dir_size(dir: &Path) -> u64 {
 /// Commits read for the activity chart.
 const ACTIVITY_COMMITS: usize = 300;
 
+/// Open issues and pull requests: the count read and whether there are more.
+type OpenCounts = (Option<(usize, bool)>, Option<(usize, bool)>);
+
 /// Blocks: everything a Home card shows for `repo`.
 pub fn repo_stats(repo: &str, github: Option<&str>) -> RepoStats {
+  repo_stats_with(repo, github, |name| {
+    (
+      crate::core::github_cli::list_issues(name, "open", None)
+        .ok()
+        .map(|page| (page.items.len(), page.has_more)),
+      crate::core::github_cli::list_prs(name, "open", 1)
+        .ok()
+        .map(|page| (page.items.len(), page.has_more)),
+    )
+  })
+}
+
+/// How long Home reuses a repository's GitHub counts and workspace size. Its
+/// revision moves on most changes, and each read asks GitHub twice and stats
+/// every file of every checkout.
+const SLOW_STATS_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The slow parts of [`RepoStats`], as read at an instant.
+#[derive(Clone)]
+struct SlowStats {
+  read_at: std::time::Instant,
+  open_counts: OpenCounts,
+  workspace_bytes: u64,
+}
+
+/// Keyed by repository, GitHub name and workspace count, so a workspace made
+/// or removed is sized at once.
+type SlowStatsKey = (String, Option<String>, usize);
+
+static SLOW_STATS: std::sync::LazyLock<std::sync::Mutex<HashMap<SlowStatsKey, SlowStats>>> =
+  std::sync::LazyLock::new(Default::default);
+
+/// [`repo_stats`] with GitHub's counts read by `open_counts`.
+fn repo_stats_with(
+  repo: &str,
+  github: Option<&str>,
+  open_counts: impl FnOnce(&str) -> OpenCounts,
+) -> RepoStats {
   let workspaces = crate::local_db::get_workspaces(repo).unwrap_or_default();
+  let key = (
+    repo.to_string(),
+    github.map(str::to_string),
+    workspaces.len(),
+  );
+  let cached = SLOW_STATS
+    .lock_or_recover()
+    .get(&key)
+    .filter(|stats| stats.read_at.elapsed() < SLOW_STATS_TTL)
+    .cloned();
+  let slow = cached.unwrap_or_else(|| {
+    let stats = SlowStats {
+      read_at: std::time::Instant::now(),
+      open_counts: github.map(open_counts).unwrap_or((None, None)),
+      workspace_bytes: dir_size(&Path::new(repo).join(".treq").join("workspaces")),
+    };
+    SLOW_STATS.lock_or_recover().insert(key, stats.clone());
+    stats
+  });
   let archived = workspaces.iter().filter(|w| w.archived).count();
   let commit_times =
     crate::core::commits::list_commits(repo, None, false, None, Some(ACTIVITY_COMMITS))
@@ -678,24 +740,14 @@ pub fn repo_stats(repo: &str, github: Option<&str>) -> RepoStats {
           .collect()
       })
       .unwrap_or_default();
-  let (open_issues, open_prs) = match github {
-    Some(name) => (
-      crate::core::github_cli::list_issues(name, "open", None)
-        .ok()
-        .map(|page| (page.items.len(), page.has_more)),
-      crate::core::github_cli::list_prs(name, "open", 1)
-        .ok()
-        .map(|page| (page.items.len(), page.has_more)),
-    ),
-    None => (None, None),
-  };
+  let (open_issues, open_prs) = slow.open_counts;
   RepoStats {
     commit_times,
     open_issues,
     open_prs,
     workspaces: workspaces.len() - archived,
     archived,
-    workspace_bytes: dir_size(&Path::new(repo).join(".treq").join("workspaces")),
+    workspace_bytes: slow.workspace_bytes,
   }
 }
 
@@ -1420,6 +1472,49 @@ mod tests {
     let stats = repo_stats(&repo.repo_path, None);
     assert!(!stats.commit_times.is_empty(), "{stats:?}");
     assert_eq!(stats.workspaces, 0);
+  }
+
+  #[test]
+  fn repo_stats_reuses_github_counts_and_size_read_just_before() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    let ws = dir.path().join(".treq/workspaces/a");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("f"), vec![0u8; 42]).unwrap();
+    let reads = std::cell::Cell::new(0);
+    let counts = |_: &str| {
+      reads.set(reads.get() + 1);
+      (Some((3, false)), Some((1, false)))
+    };
+
+    let first = repo_stats_with(repo, Some("o/r"), counts);
+    std::fs::write(ws.join("g"), vec![0u8; 8]).unwrap();
+    let second = repo_stats_with(repo, Some("o/r"), counts);
+    crate::local_db::release_connections_under(dir.path());
+
+    assert_eq!(reads.get(), 1);
+    assert_eq!(second.open_issues, Some((3, false)));
+    assert_eq!(second.open_prs, Some((1, false)));
+    assert_eq!(second.workspace_bytes, first.workspace_bytes);
+  }
+
+  #[test]
+  fn repo_stats_sizes_again_when_a_workspace_is_added() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    let ws = dir.path().join(".treq/workspaces/a");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("f"), vec![0u8; 42]).unwrap();
+    let first = repo_stats_with(repo, None, |_| (None, None));
+
+    std::fs::write(ws.join("g"), vec![0u8; 8]).unwrap();
+    crate::local_db::add_workspace(repo, "a".into(), "a".into(), "a".into(), None, None, None)
+      .unwrap();
+    let second = repo_stats_with(repo, None, |_| (None, None));
+    crate::local_db::release_connections_under(dir.path());
+
+    assert_eq!(first.workspace_bytes, 42);
+    assert_eq!(second.workspace_bytes, 50);
   }
 
   #[cfg(unix)]
