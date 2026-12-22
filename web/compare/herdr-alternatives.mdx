@@ -14,14 +14,14 @@ Herdr calls itself "the runtime your coding agents live on." It keeps agent term
 
 Herdr runs as a native app on macOS, Linux and Windows, and as a terminal interface. Its docs called native Windows support generally available on December 5, 2026. Any terminal agent runs in it. Agents that support its OSC 7501 status protocol also report their state. Closing or crashing the app leaves the terminals running, but a reboot stops them. You can add any machine reachable over SSH, and iPhone, iPad and Android apps let you answer an agent from your phone.
 
-Herdr does not create git worktrees. Two agents in two panes still share one checkout unless you separate them yourself.
+Herdr can create a git worktree from its sidebar or with `herdr worktree create`, but it does not give each agent one. Two agents in two panes share one checkout unless you ask for a worktree.
 
 ## Decision Table
 
 | Tool | Form | Isolates code | Review | License | Pick it if |
 | --- | --- | --- | --- | --- | --- |
 | Treq | Desktop app | Yes, one workspace per agent | PR-style diffs, comments sent to the agent | Apache 2.0 | Agents write dependent code you review |
-| Claude Squad | Terminal app over tmux | Yes, one git worktree per agent | Review changes before you push | AGPL-3.0 | You want Herdr's terminal feel plus worktrees |
+| Claude Squad | Terminal app over tmux | Yes, one git worktree per agent | Review changes before you push | AGPL-3.0 | You want Herdr's terminal feel with a worktree for every agent |
 | Orca | Desktop and mobile apps | Yes, one git worktree per agent | Inline diff comments sent to the agent | MIT | You want worktrees, SSH hosts and phone alerts in one free app |
 | Paradev, formerly Superset | Desktop app, CLI, mobile | Yes, one git worktree per task | Changes pane and PR pane | MIT | You want paid cloud workspaces and team plans |
 | Conductor | Mac desktop app | Yes, one workspace per task | Diff and review per task | Proprietary | You work only on a Mac |

@@ -7,17 +7,17 @@ description: Compare Treq's stacked agent workspaces with T3 Code, the open-sour
 
 _Both are free, open source and run the agents you already pay for. T3 Code puts every agent behind one interface. Treq manages what the agents produce._
 
-T3 Code describes itself as "the open-source control plane for coding agents." It gives Claude Code, Codex, Cursor (now Grok Build) and other agent harnesses one interface across desktop, web and mobile. Treq is a Stacking ADE: each agent gets an isolated workspace, dependent workspaces form a stack, and Treq rebases the stack when a lower layer changes. Facts about T3 Code were checked on t3.codes and its GitHub repository in November 2026.
+T3 Code describes itself as "the open-source control plane for coding agents." It gives Claude Code, Codex, Cursor (now Grok Build) and other agent harnesses one interface across desktop, web and mobile. Treq is a Stacking ADE: each agent gets an isolated workspace, dependent workspaces form a stack, and Treq rebases the stack when a lower layer changes. Facts about T3 Code were checked on t3.codes and its GitHub repository on December 22, 2026.
 
 ## At a Glance
 
 | | Treq | T3 Code |
 | --- | --- | --- |
 | Positioning | Stacking ADE, open-source Graphite alternative | Open-source control plane for coding agents |
-| Isolation model | One Jujutsu workspace per agent, each with its own files | Each agent thread writes to its own branch |
-| Review surface | Local PR-style diffs, comments sent back to the agent | Commit, push and one-click GitHub PRs |
-| Stacked changes | Core workflow | Not offered |
-| Auto-rebase | Core workflow | Not offered |
+| Isolation model | One Jujutsu workspace per agent, each with its own files | Optional git worktree and branch per thread |
+| Review surface | Local PR-style diffs, comments sent back to the agent | Diffs with line comments sent to the agent, one-click PRs |
+| Stacked changes | Core workflow | Shows and merges GitHub stacks |
+| Auto-rebase | Automatic, on your machine | A **Rebase stack** button for open pull requests |
 | Agents | Claude, Codex, Cursor, Copilot, Devin and Gemini | Claude Code, Codex, Cursor, OpenCode, Antigravity, Grok and more |
 | Clients | Desktop app | Desktop, web, iOS and Android, CLI |
 | License | Apache 2.0 | MIT |
@@ -25,7 +25,7 @@ T3 Code describes itself as "the open-source control plane for coding agents." I
 
 ## What Each Product Does
 
-**T3 Code** is one place to run whichever agent you prefer. You can switch models mid-thread, and it uses your existing subscriptions without reselling tokens. When a thread is done, it commits, pushes and opens a GitHub PR with a generated title, body and changelog. Its README calls it "very very early" and says to expect bugs.
+**T3 Code** is one place to run whichever agent you prefer. You can switch models mid-thread, and it uses your existing subscriptions without reselling tokens. When a thread is done, it commits, pushes and opens a GitHub PR with a generated title, body and changelog.
 
 **Treq** starts where the agent finishes. You review each workspace as a PR-style diff, leave line comments, and send them back to the agent. When one task builds on another, the workspaces form a [stack](/learn/concepts/git/stacked-prs). Treq rebases the upper layers whenever a lower one changes and gives any conflict back to the agent.
 

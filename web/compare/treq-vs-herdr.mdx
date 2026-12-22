@@ -26,7 +26,7 @@ Herdr calls itself "the runtime your coding agents live on." It is a terminal mu
 
 ## What Each Product Does
 
-**Herdr** manages attention. With a dozen agents running, the hard part is knowing which one is waiting on you. Herdr marks each pane's state, keeps sessions alive in a background server, and lets agents start, prompt and wait on other agents through its CLI. It does not create worktrees, and it has no diff or review features.
+**Herdr** manages attention. With a dozen agents running, the hard part is knowing which one is waiting on you. Herdr marks each pane's state, keeps sessions alive in a background server, and lets agents start, prompt and wait on other agents through its CLI. It can create a git worktree when you ask for one, but its docs describe no diff or review features.
 
 **Treq** manages the code. Two agents in panes still share one checkout unless something separates them. Treq gives each agent its own [workspace](/docs/concepts/workspaces) with its own files. When one task builds on another, Treq stacks the workspaces and rebases the upper ones whenever a lower one changes. You review each workspace as a pull-request-style diff and send comments back to the agent.
 
