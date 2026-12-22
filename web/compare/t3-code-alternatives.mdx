@@ -1,0 +1,96 @@
+---
+sidebar_position: 60
+title: Best T3 Code Alternatives (2026)
+description: T3 Code alternatives compared on isolation, stacked changes, platforms and license, from Treq and Orca to Paseo, Paradev, Conductor and Herdr.
+---
+
+# Best T3 Code Alternatives
+
+_T3 Code is free and open source, so price is rarely the reason to leave. The alternatives differ in how they isolate agents, stack their work and reach other machines._
+
+The best T3 Code alternative depends on what you miss. Pick Treq if your agents' tasks build on each other, Orca if you want a full IDE around each agent, and Paseo if you want the nearest match on desktop and phone. Every product fact below was checked on the vendor's own site or repository as of December 22, 2026. Sources are listed at the end.
+
+## What T3 Code Does
+
+T3 Code calls itself "the open-source control plane for coding agents." It drives the agents already installed on your machine, such as Claude Code, Codex, OpenCode, Grok Build and Antigravity, from one interface. It has desktop apps for macOS, Windows and Linux, a web app, and iOS and Android apps. You can comment on diff lines and send the comments to the agent, then open a pull request with one button.
+
+Its docs state four limits that send people looking:
+
+- **Worktrees are a choice you make per thread.** You pick **New worktree** when a task needs its own branch. Threads that share a checkout also share its branch.
+- **No local models.** Its FAQ says T3 Code "focuses on frontier coding agents."
+- **Three linked machines on a free T3 Connect account.** A paid T3 Chat plan raises the limit. Your own network or Tailscale also works.
+- **Stacks are handled on GitHub.** **Rebase stack** updates the remote branches of open pull requests and leaves your local checkout alone.
+
+## Decision Table
+
+| Tool | Platforms | Isolates each agent | Dependent changes | License | Pick it if |
+| --- | --- | --- | --- | --- | --- |
+| T3 Code | macOS, Windows, Linux, web, iOS, Android | Optional worktree per thread | Merges and rebases GitHub stacks | MIT | You switch between many agents and devices |
+| Treq | macOS, Windows, Linux | Always, one workspace per agent | Rebases local workspaces before you push | Apache 2.0 | Agent tasks build on each other |
+| Orca | macOS, Windows, Linux, iOS, Android | Always, one worktree per task | Creates and merges GitHub stacks | MIT | You want an editor, browser and terminals per task |
+| Paseo | macOS, Windows, Linux, web, iOS, Android | Worktree per workspace | Not documented | Apache 2.0 | You want T3 Code's reach from another project |
+| Paradev, formerly Superset | macOS, experimental Linux, iOS, Android | Always, one worktree per task | Creates and merges GitHub stacks | MIT | You want vendor-hosted cloud workspaces |
+| Conductor | macOS, iOS remote control | Always, one workspace per task | Shows a pull request stack | Proprietary | You work only on a Mac |
+| emdash Classic | macOS, Windows, Linux | Always, one worktree per agent | Not documented | Apache 2.0 | You start agents from Linear, Jira or GitLab issues |
+| Herdr | macOS, Linux, Windows, iOS, Android | Optional worktree | Not offered | Apache 2.0 | You want real terminals that outlive the app |
+
+## 1. Treq
+
+[Treq](/) is the site you are reading. Each agent gets its own [workspace](/docs/concepts/workspaces), and a workspace can target another workspace instead of `main`. When the lower one changes, Treq rebases the ones above it on your machine, before anything reaches GitHub. T3 Code's **Rebase stack** starts later, once the pull requests exist. You review each workspace as a pull-request-style diff and send line comments back to the agent.
+
+Treq is a free, Apache 2.0 desktop app for macOS, Windows and Linux. It starts six agents, listed on the [agent sessions](/docs/concepts/agent-sessions) page, and has no web or phone client. T3 Code covers more agents and more devices. See [Treq vs T3 Code](./treq-vs-t3-code.mdx).
+
+## 2. Orca
+
+Orca is a free, MIT-licensed app that calls itself an agent development environment. Every task gets its own git worktree, along with its own terminals, editor tabs and browser tabs. It runs any CLI agent, so an agent that T3 Code does not list can still run there. Orca can also run worktrees on SSH hosts and on cloud machines you pay for.
+
+When a pull request targets the branch of another open one, Orca offers to stack it on GitHub. Pick it over T3 Code if you want to edit and test inside the same window. See [Treq vs Orca](./treq-vs-orca.mdx) and [Orca pricing](/learn/guides/orca-pricing).
+
+## 3. Paseo
+
+Paseo is the closest match in shape. It is an Apache 2.0 app for desktop, web, iOS and Android, plus a command line. Its README names Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, Mistral Vibe and Muse Code. Agents run on your own machines, and an optional encrypted relay connects your phone. Its README promises no telemetry and no forced login. T3 Code does send usage events by default, which you can turn off.
+
+## 4. Paradev, Formerly Superset
+
+Paradev runs any CLI agent in its own worktree, branch and terminal. The source is MIT-licensed. The free plan covers one user and local workspaces. Pro costs $20 per user per month and adds the mobile app, remote access and 40 hours of cloud workspaces per seat each month. There is no Windows build. Its pull request view can create, merge and restack GitHub stacks. Pick it if you want the vendor to run the machines. See [Paradev Alternatives](./paradev-alternatives.mdx).
+
+## 5. Conductor
+
+Conductor is a free Mac app, now part of Meta, that gives each task an isolated workspace with its own diff and pull request. It supports Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity. The source is not public, and there is no Windows or Linux app. T3 Code's README names Conductor as one of its inspirations. See [Conductor Alternatives](./conductor-alternatives.mdx).
+
+## 6. emdash Classic
+
+emdash Classic is an Apache 2.0 desktop app that runs each agent in its own worktree, locally or over SSH. It sends issues from Linear, GitHub, Jira, GitLab and other trackers to an agent. The company says Classic still gets fixes but new development has moved to Emdash 2.0, which is in early access. Weigh that before you adopt it. See [Treq vs emdash](./treq-vs-emdash.mdx).
+
+## 7. Herdr
+
+Herdr keeps agent terminals running in a small background server and shows which agent needs you. It runs the agent's own terminal interface, where T3 Code draws its own chat. It can create a worktree when you ask for one, but it has no review step in its docs. Pick it if you prefer the terminal. See [Herdr Alternatives](./herdr-alternatives.mdx).
+
+## How to Choose
+
+- **Your tasks depend on each other.** Treq, which rebases them locally as you work.
+- **You want an editor and browser next to each agent.** Orca.
+- **You want a phone app and no account.** Paseo, or Herdr for plain terminals.
+- **You want hosted machines.** Paradev Pro or Team.
+- **You want the widest agent list with one chat interface.** Stay on T3 Code.
+
+## Sources
+
+Checked December 22, 2026:
+
+- T3 Code: [repository](https://github.com/pingdotgg/t3code), [FAQ](https://github.com/pingdotgg/t3code/blob/main/docs/user/faq.md), [threads](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md), [source control](https://github.com/pingdotgg/t3code/blob/main/docs/user/source-control.md)
+- Orca: [home page](https://www.orca.dev), [worktrees](https://orca.dev/docs/model/worktrees), [GitHub reviews](https://orca.dev/docs/review/github)
+- Paseo: [repository](https://github.com/getpaseo/paseo), [downloads](https://paseo.sh/download), [worktrees](https://paseo.sh/docs/worktrees)
+- Paradev: [repository](https://github.com/paradevai/paradev), [pricing](https://paradev.com/pricing), [pull requests](https://docs.paradev.com/pull-requests)
+- Conductor: [home page](https://conductor.build), [harnesses](https://www.conductor.build/docs/reference/harnesses), [changelog](https://conductor.build/changelog)
+- emdash: [home page](https://www.emdash.sh), [repository](https://github.com/generalaction/emdash)
+- Herdr: [home page](https://herdr.dev), [CLI reference](https://herdr.dev/docs/cli-reference/)
+- Treq: [agent sessions](/docs/concepts/agent-sessions), [pricing](/pricing)
+
+## Next Steps
+
+- [Best Orca Alternatives](./orca-alternatives.mdx): the same field, judged against Orca
+- [T3 Code pricing](/learn/guides/t3-code-pricing): what T3 Code costs and the agent plans you pay for instead
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field
+- [Parallel Coding Agents](/learn/parallel-coding-agents): why each agent needs its own working copy
+- [What are Stacked PRs?](/learn/concepts/git/stacked-prs): how dependent tasks become reviewable layers
