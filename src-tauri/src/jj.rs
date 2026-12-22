@@ -684,7 +684,15 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Repository loads on this thread, for tests that pin how many a call makes.
+  pub(crate) static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
@@ -5742,6 +5750,22 @@ mod tests {
       !finished_while_held,
       "fetch ran while another op held the lock"
     );
+  }
+
+  #[test]
+  fn sync_status_loads_the_repo_once() {
+    let (_origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    crate::test_cli::jj(home.path(), &["new", "main"]);
+    fs::write(home.path().join("local.txt"), "local\n").expect("write");
+    crate::test_cli::jj(home.path(), &["commit", "-m", "local"]);
+    crate::test_cli::jj(home.path(), &["bookmark", "set", "main", "-r", "@-"]);
+    REPO_LOADS.with(|loads| loads.set(0));
+
+    let counts = jj_get_sync_status(home_path, "main", false).expect("sync status");
+
+    assert_eq!(counts, (1, 0));
+    assert_eq!(REPO_LOADS.with(std::cell::Cell::get), 1);
   }
 
   #[test]
