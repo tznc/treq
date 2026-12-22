@@ -1,26 +1,21 @@
 name: Coverage
 
 # Line and region coverage of the Rust tests (cargo-llvm-cov over the same
-# nextest run test-rust does). Runs after merge, not on PRs: the
-# instrumented build is a second full build and would double test-rust's
-# time. The lcov and HTML reports are uploaded as an artifact, and the
+# nextest run test-rust does). Runs nightly on main, not per merge or on
+# PRs: the instrumented build is a second full build (~20 runner-minutes),
+# and the report only needs to be a day fresh. The lcov and HTML reports are uploaded as an artifact, and the
 # per-file table goes to the run summary. Run it locally with
 # scripts/coverage.sh.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src-tauri/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/coverage.yml"
+  schedule:
+    - cron: "23 1 * * *" # 01:23 UTC daily, off the hour to avoid schedule delays
   # Only PRs that change this workflow run it, to check the change.
   pull_request:
     paths:
       - ".github/workflows/coverage.yml"
   workflow_dispatch:
 
-# A newer merge supersedes the previous report.
+# A newer run supersedes the previous report.
 concurrency:
   group: coverage-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

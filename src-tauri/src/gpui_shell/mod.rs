@@ -6,6 +6,7 @@
 //! (`sidebar`), a screen (`screen`) and the dialogs over them. Tooltips,
 //! menus and toasts open in popup windows of their own (see `popup`).
 
+use crate::core::toast_queue::QueuedToast;
 use crate::result_ext::ResultExt;
 use std::{
   collections::{HashMap, VecDeque},
@@ -53,7 +54,7 @@ use treq_ui as ui;
 mod window;
 
 pub use overlay::OverlaySnapshot;
-pub use popup::{MenuEntry, Toast};
+pub use popup::MenuEntry;
 use screen::Screen;
 pub use screen::{Modal, ScreenSnapshot};
 pub use sidebar::SidebarSnapshot;
@@ -118,7 +119,7 @@ struct Shell {
   /// Escape.
   confirm_focus: Option<gpui::FocusHandle>,
   /// The window's toasts, over everything in it.
-  toasts: Vec<Toast>,
+  toasts: Vec<QueuedToast>,
 }
 
 impl Shell {
@@ -513,7 +514,7 @@ impl Shell {
       Some(sidebar) => sidebar.update(cx, |sidebar, cx| sidebar.set_snapshot(snapshot, cx)),
       None => {
         let sink = action_sink(self.app.clone(), self.label.to_string());
-        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink).watch_terminals(cx)));
+        self.sidebar = Some(cx.new(|cx| Sidebar::new(snapshot, sink, cx).watch_terminals(cx)));
       }
     }
   }
@@ -787,7 +788,7 @@ pub fn hide_popups(app: &AppHandle) {
 }
 
 /// Draws window `label`'s toasts in that window.
-fn draw_toasts(app: &AppHandle, label: &str, toasts: Vec<Toast>) {
+fn draw_toasts(app: &AppHandle, label: &str, toasts: Vec<QueuedToast>) {
   let label = label.to_string();
   defer_main(app, move |_| {
     update_shell(&label, move |shell, _| shell.toasts = toasts).ignore_closed();

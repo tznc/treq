@@ -1,4 +1,4 @@
-use crate::gpui_shell::test_helpers::WindowHarness;
+use crate::gpui_shell::{screen::ChecksHost, test_helpers::WindowHarness};
 use gpui_testing_library::Queries as _;
 use std::{cell::RefCell, rc::Rc, sync::Mutex};
 
@@ -30,6 +30,33 @@ impl FakeHost {
 
   fn calls(&self) -> Vec<String> {
     self.calls.lock().unwrap().clone()
+  }
+}
+
+impl ChecksHost for FakeHost {
+  fn run_checks(
+    &self,
+    target: &crate::core::running_checks::ChecksTarget,
+    run: &crate::core::running_checks::CheckRun,
+  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
+    self.record(format!(
+      "run {} in {}",
+      run.key(target.workspace_id),
+      target.workspace_path
+    ));
+    if let Some(err) = &self.run_error {
+      return Err(err.clone());
+    }
+    Ok(vec![crate::core::checks::JobResult {
+      job_id: "test".into(),
+      steps: vec![],
+      success: true,
+    }])
+  }
+
+  fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
+    self.record(format!("trust {repo_path}"));
+    Ok(())
   }
 }
 
@@ -77,31 +104,6 @@ impl OverlayHost for FakeHost {
       workspace_id,
       workspace_path: format!("{repo_path}/.treq/workspaces/ws{workspace_id}"),
     })
-  }
-
-  fn run_checks(
-    &self,
-    target: &crate::core::running_checks::ChecksTarget,
-    run: &crate::core::running_checks::CheckRun,
-  ) -> Result<Vec<crate::core::checks::JobResult>, String> {
-    self.record(format!(
-      "run {} in {}",
-      run.key(target.workspace_id),
-      target.workspace_path
-    ));
-    if let Some(err) = &self.run_error {
-      return Err(err.clone());
-    }
-    Ok(vec![crate::core::checks::JobResult {
-      job_id: "test".into(),
-      steps: vec![],
-      success: true,
-    }])
-  }
-
-  fn trust_repo(&self, repo_path: &str) -> Result<(), String> {
-    self.record(format!("trust {repo_path}"));
-    Ok(())
   }
 
   fn notify(&self, event: crate::gpui_shell::native::NativeEvent) {
@@ -367,6 +369,13 @@ fn palette_filters_as_cmdk_does(cx: &mut TestAppContext) {
     h.sent(),
     vec![field("palette.goToFile", "branchzzz".into())]
   );
+}
+
+#[gpui::test]
+fn palette_finds_switch_branch_by_checkout(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, palette_json(false), FakeHost::default());
+  h.type_text("checkout");
+  assert_eq!(h.shown(), vec!["Switch branch"]);
 }
 
 #[gpui::test]

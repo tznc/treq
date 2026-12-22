@@ -281,11 +281,35 @@ fn code_tab_says_the_description_follows_the_pr(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
   assert!(h.shows(gpui::Role::Label, "Synced with PR #42"));
+  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
+}
+
+#[gpui::test]
+fn code_tab_more_menu_rereads_the_pr_while_synced(cx: &mut TestAppContext) {
+  let host = FakeHost {
+    pr_sync: synced(true),
+    ..code_host()
+  };
+  let (mut h, host) = workspace_harness(cx, host, code_route());
+  h.cx.run_until_parked();
+  // No Sync buttons: the actions live in the description's menu.
   assert!(!h.shows(gpui::Role::Button, "Sync"));
+  h.click("workspace-description-more");
+  h.cx.run_until_parked();
+  // In sync: only the re-read, nothing to resolve.
+  assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
+  h.click("workspace-pr-refresh");
+  h.cx.run_until_parked();
+  assert!(
+    host.writes().contains(&"refresh PR 7".to_string()),
+    "{:?}",
+    host.writes()
+  );
+  assert!(h.shows(gpui::Role::Label, "Synced with PR #42"));
 }
 
 /// PR #42 with a locally edited description: `code_tab`'s harness, the
-/// Sync menu open.
+/// description's menu open.
 fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>) {
   let host = FakeHost {
     pr_sync: synced(false),
@@ -294,18 +318,46 @@ fn open_sync_menu(cx: &mut TestAppContext) -> (Harness, std::sync::Arc<FakeHost>
   let (mut h, host) = workspace_harness(cx, host, code_route());
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Label, "Synced with PR #42"));
+  // No status text: the Local draft tab's pip and tooltip say it.
+  assert!(!h.shows(gpui::Role::Label, "Not synced with PR #42"));
   assert!(h.shows(
-    gpui::Role::Label,
+    gpui::Role::Image,
     "Local draft, sent to PR #42 on your next push"
   ));
-  // Beside the edit button, at the top of the description.
-  let sync = h.cx.debug_bounds("workspace-description-sync").unwrap();
+  let pip = h.cx.debug_bounds("workspace-about-tab-draft-dot").unwrap();
+  let draft_tab = h.cx.debug_bounds("workspace-about-tab-draft").unwrap();
+  assert!(
+    pip.left() >= draft_tab.left() && pip.right() <= draft_tab.right(),
+    "{pip:?} {draft_tab:?}"
+  );
+  assert!(!h.shows(gpui::Role::Button, "Sync"));
+  // Header above the description, edit and menu at its right.
+  let header = h.cx.debug_bounds("workspace-pr-header").unwrap();
+  let more = h.cx.debug_bounds("workspace-description-more").unwrap();
   let edit = h.cx.debug_bounds("workspace-description-edit").unwrap();
-  assert!(sync.right() <= edit.left(), "{sync:?} {edit:?}");
-  assert!(sync.top() <= edit.bottom(), "{sync:?} {edit:?}");
+  let text = h.cx.debug_bounds("workspace-description").unwrap();
+  // Edit, then the menu at the far right.
+  assert!(edit.right() <= more.left(), "{edit:?} {more:?}");
+  for b in [more, edit] {
+    assert!(
+      b.top() >= header.top() && b.bottom() <= header.bottom(),
+      "{b:?} {header:?}"
+    );
+  }
+  assert!(header.bottom() <= text.top(), "{header:?} {text:?}");
+  // The Local draft / GitHub tabs share the header row.
+  let tabs = h.cx.debug_bounds("workspace-about-tabs").unwrap();
+  assert!(
+    tabs.top() >= header.top() && tabs.bottom() <= header.bottom(),
+    "{tabs:?} {header:?}"
+  );
+  assert!(tabs.right() <= edit.left(), "{tabs:?} {edit:?}");
   assert!(!h.shows(gpui::Role::MenuItem, "Save local version"));
-  h.click("workspace-description-sync");
+  h.click("workspace-description-more");
   h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::MenuItem, "Sync with GitHub"));
+  assert!(h.shows(gpui::Role::MenuItem, "Save local version"));
+  assert!(h.shows(gpui::Role::MenuItem, "Save GitHub version"));
   (h, host)
 }
 
@@ -373,8 +425,8 @@ fn code_tab_shows_github_beside_a_local_draft(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Group, "Pull request on GitHub"));
   assert!(!h.shows(gpui::Role::Button, "Edit description"));
   assert!(host.calls().contains(&"read pr text".to_string()));
-  // Sync shows under either tab.
-  assert!(h.shows(gpui::Role::Button, "Sync"));
+  // The menu shows under either tab.
+  assert!(h.shows(gpui::Role::Button, "More description actions"));
   h.click("workspace-about-tab-draft");
   assert!(h.shows(gpui::Role::Button, "Edit description"));
 }
@@ -481,10 +533,7 @@ fn code_tab_shows_no_sync_note_without_a_pr(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert!(!h.shows(gpui::Role::Label, "Synced with PR #42"));
   assert!(!h.shows(gpui::Role::Button, "Sync"));
-  assert!(!h.shows(
-    gpui::Role::Label,
-    "Local draft, sent to PR #42 on your next push"
-  ));
+  assert!(!h.shows(gpui::Role::Label, "Not synced with PR #42"));
 }
 
 #[gpui::test]
@@ -880,4 +929,82 @@ fn the_home_code_view_still_draws_the_readme(cx: &mut TestAppContext) {
   host.loaded.workspace = None;
   let (mut h, _) = workspace_harness(cx, host, home_code_route());
   assert!(h.shows(gpui::Role::Group, "README"));
+}
+
+fn history_width(h: &mut Harness) -> f32 {
+  h.cx.run_until_parked();
+  f32::from(
+    h.cx
+      .debug_bounds("code-history")
+      .expect("history drawn")
+      .size
+      .width,
+  )
+}
+
+fn history_handle(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
+  h.cx
+    .debug_bounds("code-history-resize")
+    .expect("handle drawn")
+    .center()
+}
+
+#[gpui::test]
+fn dragging_the_history_edge_resizes_it_within_bounds(cx: &mut TestAppContext) {
+  use super::changes_screen::drag_mouse;
+  let (mut h, _) = workspace_harness(cx, code_host(), code_route());
+  assert_eq!(history_width(&mut h), 240.);
+  let right = h.cx.debug_bounds("code-history").expect("drawn").right();
+
+  let handle = history_handle(&mut h);
+  drag_mouse(
+    &mut h,
+    handle,
+    gpui::point(right - gpui::px(360.), handle.y),
+  );
+  assert_eq!(history_width(&mut h), 360.);
+
+  let handle = history_handle(&mut h);
+  drag_mouse(&mut h, handle, gpui::point(right - gpui::px(20.), handle.y));
+  assert_eq!(history_width(&mut h), 220.);
+
+  let handle = history_handle(&mut h);
+  h.cx.simulate_event(gpui::MouseDownEvent {
+    position: handle,
+    button: gpui::MouseButton::Left,
+    modifiers: gpui::Modifiers::none(),
+    click_count: 2,
+    first_mouse: false,
+  });
+  h.cx.simulate_event(gpui::MouseUpEvent {
+    position: handle,
+    button: gpui::MouseButton::Left,
+    modifiers: gpui::Modifiers::none(),
+    click_count: 2,
+  });
+  assert_eq!(history_width(&mut h), 240.);
+}
+
+#[gpui::test]
+fn the_history_width_is_saved_and_restored(cx: &mut TestAppContext) {
+  use super::changes_screen::drag_mouse;
+  let (mut h, host) = workspace_harness(cx, code_host(), code_route());
+  let right = h.cx.debug_bounds("code-history").expect("drawn").right();
+  let handle = history_handle(&mut h);
+  drag_mouse(
+    &mut h,
+    handle,
+    gpui::point(right - gpui::px(300.), handle.y),
+  );
+  h.cx.run_until_parked();
+  assert_eq!(host.setting("code_history_width").as_deref(), Some("300"));
+
+  let host = code_host();
+  host
+    .settings
+    .lock()
+    .unwrap()
+    .insert("code_history_width".into(), Some("410".into()));
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  assert_eq!(history_width(&mut h), 410.);
 }

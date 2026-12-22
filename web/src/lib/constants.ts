@@ -15,7 +15,7 @@ export const APP_DEEP_LINK = "treq://";
 
 // GitHub App — update with your actual App slug after creating it at
 // https://github.com/settings/apps/new
-export const GITHUB_APP_NAME =
+const GITHUB_APP_NAME =
   process.env.NODE_ENV === "production" ? "treq" : "treq-dev";
 
 export const GITHUB_APP_INSTALL_URL = `https://github.com/apps/${GITHUB_APP_NAME}/installations/new`;

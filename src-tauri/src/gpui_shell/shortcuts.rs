@@ -7,7 +7,7 @@ pub enum AppShortcut {
   /// Cmd+K: the command palette.
   Palette,
   /// Another of Dashboard's shortcuts, as the key React's `KeyboardEvent`
-  /// carries: "i", "n", "p", "N" (Cmd+Shift+N) or "?".
+  /// carries: "i", "n", "p", "N" (Ctrl+Shift+N, not on macOS) or "?".
   Key(&'static str),
 }
 
@@ -35,7 +35,8 @@ pub fn app_shortcut(
     ("k", false) => AppShortcut::Palette,
     ("i", false) if !in_terminal => AppShortcut::Key("i"),
     ("n", false) => AppShortcut::Key("n"),
-    ("n", true) => AppShortcut::Key("N"),
+    // On macOS File > New Window's accelerator takes it.
+    ("n", true) if !cfg!(target_os = "macos") => AppShortcut::Key("N"),
     ("p", false) => AppShortcut::Key("p"),
     _ => return None,
   })
@@ -60,7 +61,9 @@ mod tests {
     assert_eq!(cmd("k", false), Some(AppShortcut::Palette));
     assert_eq!(cmd("i", false), Some(AppShortcut::Key("i")));
     assert_eq!(cmd("n", false), Some(AppShortcut::Key("n")));
-    assert_eq!(cmd("n", true), Some(AppShortcut::Key("N")));
+    // Off macOS the native menu never reaches a GPUI window, so the app takes it.
+    let new_window = (!cfg!(target_os = "macos")).then_some(AppShortcut::Key("N"));
+    assert_eq!(cmd("n", true), new_window);
     assert_eq!(cmd("p", false), Some(AppShortcut::Key("p")));
     assert_eq!(cmd("c", false), None);
     assert_eq!(cmd("k", true), None);
@@ -74,7 +77,7 @@ mod tests {
   fn cmd_shortcuts_work_in_a_text_field() {
     let in_input = |key, shift| app_shortcut(key, None, true, shift, false, true, false);
     assert_eq!(in_input("i", false), Some(AppShortcut::Key("i")));
-    assert_eq!(in_input("n", true), Some(AppShortcut::Key("N")));
+    assert_eq!(in_input("n", false), Some(AppShortcut::Key("n")));
   }
 
   #[test]
@@ -82,7 +85,7 @@ mod tests {
     let term = |key, shift| app_shortcut(key, None, true, shift, false, false, true);
     assert_eq!(term("i", false), None);
     assert_eq!(term("k", false), Some(AppShortcut::Palette));
-    assert_eq!(term("n", true), Some(AppShortcut::Key("N")));
+    assert_eq!(term("n", false), Some(AppShortcut::Key("n")));
     assert_eq!(term("p", false), Some(AppShortcut::Key("p")));
   }
 

@@ -227,6 +227,64 @@ fn terminal_draws_output_and_types_into_the_pty(cx: &mut TestAppContext) {
   );
 }
 
+/// Cmd+click (Ctrl+click off macOS) opens a URL in the output; a plain
+/// click selects as before.
+#[gpui::test]
+fn cmd_click_opens_a_url_in_the_output(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  host.output(&agent_pty(), "https://example.com/docs see");
+  h.cx.run_until_parked();
+  let terminal = h
+    .rendered()
+    .get_all_by_role(gpui_testing_library::by::role(gpui::Role::Terminal))
+    .pop()
+    .expect("a terminal");
+  let at = terminal.bounds().origin + gpui::point(gpui::px(4.), gpui::px(14.));
+  let opens = |host: &FakeHost| -> Vec<String> {
+    host
+      .calls()
+      .into_iter()
+      .filter(|c| c.starts_with("open "))
+      .collect()
+  };
+  h.cx.simulate_click(at, Modifiers::none());
+  h.cx.run_until_parked();
+  assert!(opens(&host).is_empty(), "a plain click opens nothing");
+  h.cx.simulate_click(at, Modifiers::secondary_key());
+  h.cx.run_until_parked();
+  assert_eq!(opens(&host), ["open https://example.com/docs"]);
+}
+
+/// Holding Cmd (Ctrl off macOS) underlines the links Cmd+click opens.
+#[gpui::test]
+fn holding_cmd_underlines_links(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  host.output(&agent_pty(), "see https://example.com/docs ok");
+  h.cx.run_until_parked();
+  let underline = |h: &mut Harness| h.cx.debug_bounds("terminal-link-underline");
+  assert_eq!(underline(&mut h), None, "no underline until Cmd is down");
+  h.cx.simulate_modifiers_change(Modifiers::secondary_key());
+  h.cx.run_until_parked();
+  let line = underline(&mut h).expect("the URL is underlined");
+  let terminal = h
+    .rendered()
+    .get_all_by_role(gpui_testing_library::by::role(gpui::Role::Terminal))
+    .pop()
+    .expect("a terminal");
+  let cell = line.size.width / 24.;
+  assert!(line.size.height <= gpui::px(2.), "{line:?}");
+  assert_eq!(
+    line.origin.x,
+    terminal.bounds().origin.x + cell * 4.,
+    "starts at the URL"
+  );
+  h.cx.simulate_modifiers_change(Modifiers::none());
+  h.cx.run_until_parked();
+  assert_eq!(underline(&mut h), None, "letting go of Cmd hides it");
+}
+
 /// Claude Code and the shell both read `\` then Enter as a new line.
 #[gpui::test]
 fn shift_enter_sends_a_backslash_and_enter(cx: &mut TestAppContext) {
@@ -643,6 +701,73 @@ fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn secondary_enter_keeps_the_focused_agents_profile_and_mode(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.settings.lock().unwrap().extend([
+    (
+      "agent_profiles".to_string(),
+      Some(r#"[{"agent":"claude","name":"work"}]"#.into()),
+    ),
+    (
+      "agent_modes".to_string(),
+      Some(
+        r#"[{"agent":"claude","profile":"work","default":"fast","modes":[{"name":"fast"},{"name":"deep","permissionMode":"plan"}]}]"#
+          .into(),
+      ),
+    ),
+  ]);
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("claude".into()),
+      profile: Some("work/deep".into()),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let expected = serde_json::json!({
+    "dir": "/repo/.treq/workspaces/login",
+    "agent": "claude",
+    "profile": "work/deep",
+  });
+  assert!(
+    h.sent().contains(&field("terminal.newAgent", expected)),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
+fn secondary_enter_keeps_the_focused_agents_permission_mode(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  host.pending.lock().unwrap().insert(
+    3,
+    launch_data::PendingSession {
+      agent: Some("claude".into()),
+      permission_mode: Some("acceptEdits".into()),
+      ..Default::default()
+    },
+  );
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-enter");
+  h.cx.run_until_parked();
+  let expected = serde_json::json!({
+    "dir": "/repo/.treq/workspaces/login",
+    "agent": "claude",
+    "mode": "acceptEdits",
+  });
+  assert!(
+    h.sent().contains(&field("terminal.newAgent", expected)),
+    "{:?}",
+    h.sent()
+  );
+}
+
+#[gpui::test]
 fn secondary_enter_opens_a_fresh_shell_beside_the_focused_one(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -779,8 +904,7 @@ fn switching_to_the_active_terminals_workspace_keeps_it_active(cx: &mut TestAppC
     .map(str::to_string)
     .collect();
   assert_eq!(shells.len(), 2, "{:?}", host.calls());
-  // The newest shell is active, as a click on it would leave it. Shells
-  // spawn in any order; their ids end in the millisecond they opened.
+  // The newest shell is active; ids end in the millisecond the shell opened.
   let opened = |id: &String| id.rsplit('-').next().and_then(|ms| ms.parse::<u128>().ok());
   let newest = shells.iter().max_by_key(|id| opened(id)).expect("a shell");
   h.update(|s| {
@@ -1577,6 +1701,8 @@ fn a_remote_repository_asks_react_for_new_shells(cx: &mut TestAppContext) {
 fn terminal_pane_tooltips_show_shortcuts_as_kbd(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
   let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   let at = h
     .cx
@@ -1737,8 +1863,9 @@ fn lightbox_sends_line_comments_on_a_text_attachment(cx: &mut TestAppContext) {
   h.cx.simulate_keystrokes("enter");
   h.cx.run_until_parked();
   let prompt = "Review of notes.txt\n\nFile: /tmp/notes.txt\n\nThanks\n\nInline comments:\n\nnotes.txt:2\n```\nsecond\n```\n> rename this\n";
+  // The message is recorded on a thread of its own.
   assert!(
-    host.calls().contains(&format!("chat message 3 {prompt:?}")),
+    host.waits_for_call(&format!("chat message 3 {prompt:?}")),
     "{:?}",
     host.calls()
   );
@@ -1788,6 +1915,8 @@ fn lightbox_title_copies_the_path_and_says_so_on_hover(cx: &mut TestAppContext) 
   use crate::gpui_shell::popup::{PopupRequest, TooltipContent};
   use gpui_testing_library::prelude::*;
   let (mut h, _) = send_harness(cx);
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   let screen = a11y_screen(&mut h);
   let user = screen.user();
   user.click(&screen.get_by_role(by::role(gpui::Role::Button).name("Open notes.txt")));

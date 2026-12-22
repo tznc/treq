@@ -28,6 +28,9 @@ pub struct StackMove {
 pub struct SyncPlan {
   pub moves: Vec<StackMove>,
   pub seen_bases: Vec<(i64, String)>,
+  /// Workspaces moved off a merged base, with that base: the sidebar keeps
+  /// them stacked under it.
+  pub stack_parents: Vec<(i64, String)>,
 }
 
 /// Plans a sync from the polled PRs (by head branch) and the PR base each
@@ -84,7 +87,8 @@ pub fn plan_pr_base_sync(
       .filter(|base| !base.is_empty() && *base != workspace.branch_name);
     let seen = seen_bases.get(&workspace.id).map(String::as_str);
 
-    let new_target = if merged_workspace(&target).is_some() {
+    let base_merged = merged_workspace(&target).is_some();
+    let new_target = if base_merged {
       Some(past_merged(&target))
     } else {
       // Follow GitHub only while treq still agrees with the base it last saw.
@@ -97,6 +101,9 @@ pub fn plan_pr_base_sync(
         workspace_id: workspace.id,
         new_target,
       });
+      if base_merged {
+        plan.stack_parents.push((workspace.id, target));
+      }
     }
     if let Some(base) = open_base.filter(|base| seen != Some(*base)) {
       plan.seen_bases.push((workspace.id, base.to_string()));
@@ -141,6 +148,13 @@ fn try_sync_pr_bases(
     match moved {
       Ok(_) => {
         moved_any = true;
+        if let Some((_, parent)) = plan
+          .stack_parents
+          .iter()
+          .find(|(id, _)| *id == step.workspace_id)
+        {
+          local_db::set_workspace_stack_parent(repo_path, step.workspace_id, parent)?;
+        }
         log::info!(
           "pr-stacks: workspace {} now targets {}",
           step.workspace_id,
@@ -342,6 +356,25 @@ mod tests {
     );
     assert_eq!(plan.moves, [mv(2, "main")]);
     assert_eq!(plan.seen_bases, [(2, "main".to_string())]);
+  }
+
+  #[test]
+  fn a_child_moved_off_a_merged_base_stays_stacked_under_it_for_display() {
+    let plan = plan_pr_base_sync(
+      &[
+        ws(1, "feat/a", Some("main")),
+        ws(2, "feat/b", Some("feat/a")),
+        ws(3, "feat/c", Some("main")),
+      ],
+      &prs([
+        pr("feat/a", "main", "MERGED"),
+        pr("feat/c", "feat/a", "OPEN"),
+      ]),
+      &seen([(3, "main")]),
+      "main",
+    );
+    // Only the merge records a display parent, not a GitHub retarget.
+    assert_eq!(plan.stack_parents, [(2, "feat/a".to_string())]);
   }
 
   #[test]

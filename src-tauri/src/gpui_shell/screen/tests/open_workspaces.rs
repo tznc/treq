@@ -205,6 +205,105 @@ fn pasted_lines_show_what_will_be_opened(cx: &mut TestAppContext) {
     .is_none());
 }
 
+/// The toasts the dialog sent, in order.
+fn toasts(host: &FakeHost) -> Vec<String> {
+  host
+    .calls()
+    .into_iter()
+    .filter(|c| c.starts_with("notify toast"))
+    .collect()
+}
+
+#[gpui::test]
+fn create_closes_at_once_and_shows_progress_in_a_toast(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nfeat/b");
+  // Pressed before the lines are checked: no wait for the check.
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(Role::Heading).name("New workspace"))
+    .is_none());
+  assert_eq!(
+    toasts(&host),
+    ["notify toastProgress Creating 2 workspaces… 0/2"]
+  );
+
+  settled(&mut h);
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main,feat/b@main".to_string()));
+  assert_eq!(
+    toasts(&host),
+    [
+      "notify toastProgress Creating 2 workspaces… 0/2",
+      "notify toastProgress Creating 2 workspaces… 2/2",
+      "notify toast Created 2 workspaces",
+    ]
+  );
+}
+
+#[test]
+fn opening_reports_each_workspace_done() {
+  use crate::gpui_shell::screen::{open_workspaces::Plan, open_workspaces_data::Target};
+  let host = with_branches(FakeHost::default());
+  let plan = Plan {
+    repo_path: "/repo".into(),
+    stack_on: None,
+    sparse_paths: String::new(),
+    symlinked_dirs: String::new(),
+  };
+  let target = |branch: &str, create: bool| Target {
+    repo_path: "/repo".into(),
+    branch: branch.into(),
+    base: None,
+    title: None,
+    pr: None,
+    issue: None,
+    existing: false,
+    create,
+  };
+  let done = std::cell::RefCell::new(Vec::new());
+  let targets = vec![
+    target("feat/a", false),
+    target("new-one", true),
+    target("new-two", true),
+  ];
+  let results = plan.run(&host, targets, &|n| done.borrow_mut().push(n));
+  assert!(results.iter().all(|(_, r)| r.is_ok()));
+  // The bar fills as each one lands.
+  assert_eq!(*done.borrow(), vec![1, 2, 3]);
+}
+
+#[gpui::test]
+fn a_line_that_cannot_open_is_reported_in_a_toast(cx: &mut TestAppContext) {
+  let (mut h, host) = dialog(with_branches(FakeHost::default()), cx);
+  let screen = settled(&mut h);
+  screen
+    .user()
+    .type_text(&screen.get_by_label_text("Workspaces"), "feat/a\nmain");
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
+
+  settled(&mut h);
+  assert!(host
+    .calls()
+    .contains(&"open workspaces /repo feat/a@main".to_string()));
+  // It is created; the skipped line is named in the toast's description.
+  assert_eq!(
+    toasts(&host).last().map(String::as_str),
+    Some("notify toast Created 1 workspace")
+  );
+}
+
 #[gpui::test]
 fn pull_request_links_open_their_head_branch(cx: &mut TestAppContext) {
   let mut host = with_branches(FakeHost::default());
@@ -423,12 +522,12 @@ fn picked_pull_requests_are_opened(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_failed_open_keeps_the_dialog_with_the_error(cx: &mut TestAppContext) {
+fn a_failed_open_says_so_in_a_toast(cx: &mut TestAppContext) {
   let host = FakeHost {
     failing: vec!["open_workspaces"],
     ..with_branches(FakeHost::default())
   };
-  let (mut h, _) = dialog(host, cx);
+  let (mut h, host) = dialog(host, cx);
   let screen = settled(&mut h);
   screen
     .user()
@@ -438,8 +537,13 @@ fn a_failed_open_keeps_the_dialog_with_the_error(cx: &mut TestAppContext) {
     .user()
     .click(&screen.get_by_role(by::role(Role::Button).name("Create 2 workspaces")));
   let screen = settled(&mut h);
-  expect(screen.get_by_role(by::role(Role::Alert).name("feat/b: create failed"))).to_be_visible();
-  expect(screen.get_by_role(by::role(Role::Heading).name("New workspace"))).to_be_visible();
+  assert!(screen
+    .query_by_role(by::role(Role::Heading).name("New workspace"))
+    .is_none());
+  assert_eq!(
+    toasts(&host).last().map(String::as_str),
+    Some("notify toast Some workspaces could not be opened")
+  );
 }
 
 #[gpui::test]

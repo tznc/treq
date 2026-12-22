@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const matter = require('gray-matter');
+const {formatBytes} = require('../src/components/SkillDetailPage/utils');
 const {canRedistribute, truncateDescription, relatedSkills, installCommands, skillsAddCommand, triggerClause} = require('./skillPageContent');
 
 // Registers one static route per catalogued skill (e.g. /skills/anthropic/pdf),
@@ -96,13 +97,6 @@ function skillPageProps(skill, catalog, pages, indexed = new Set()) {
 }
 
 const SITE_URL = 'https://treq.dev';
-
-/** @param {number} bytes Same format as formatBytes in SkillDetailPage/utils.ts. */
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** @param {string} commands */
 const bash = (commands) => `\`\`\`bash\n${commands}\n\`\`\``;
@@ -225,7 +219,6 @@ function skillsPlugin(context) {
 module.exports = skillsPlugin;
 module.exports.buildAuthorPages = buildAuthorPages;
 module.exports.loadAuthorWriteups = loadAuthorWriteups;
-module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageTitle = skillPageTitle;
 module.exports.skillPageProps = skillPageProps;
 module.exports.skillMarkdown = skillMarkdown;
