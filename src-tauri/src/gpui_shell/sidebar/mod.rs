@@ -247,7 +247,7 @@ pub enum SidebarAction {
     descendants: bool,
   },
   /// Cmd+A (Ctrl+A) with the sidebar focused: selects the open workspace's
-  /// stack, then its whole repository.
+  /// stack, then its whole repository, then every repository's workspaces.
   SelectAll,
   /// A click on the empty list background.
   ClearSelection,

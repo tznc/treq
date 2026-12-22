@@ -181,7 +181,14 @@ impl Model {
       }
       SidebarAction::SelectAll => {
         let rows = sidebar::visible(data, &repo);
-        self.select_all(&rows);
+        let everywhere = sidebar::order(self, data)
+          .into_iter()
+          .flat_map(|path| {
+            let rows = sidebar::visible(data, &path);
+            rows.into_iter().map(move |w| (path.clone(), w.id))
+          })
+          .collect();
+        self.select_all(&rows, everywhere);
         done()
       }
       SidebarAction::ClearSelection => {
@@ -1372,6 +1379,49 @@ mod tests {
     assert_eq!(multi(&model), [1, 2, 3], "the open workspace's stack first");
     model.sidebar_action(&SidebarAction::SelectAll, &data);
     assert_eq!(multi(&model), [1, 2, 3, 4], "then the whole repository");
+  }
+
+  #[test]
+  fn select_all_a_third_time_takes_every_repository() {
+    let (mut model, mut data) = (model(), data());
+    data.set_supporting(vec![
+      crate::core::supporting_repos::SupportingRepo {
+        path: "/lib".into(),
+        exists: true,
+      },
+      crate::core::supporting_repos::SupportingRepo {
+        path: "/gone".into(),
+        exists: false,
+      },
+    ]);
+    data.apply(
+      "/lib",
+      RepoRead {
+        workspaces: Some(vec![workspace(1, "l", Some("main"))]),
+        ..RepoRead::default()
+      },
+    );
+    let open = SidebarAction::SelectWorkspace {
+      id: 2,
+      shift: false,
+      toggle: false,
+    };
+    model.sidebar_action(&open, &data);
+    for _ in 0..3 {
+      model.sidebar_action(&SidebarAction::SelectAll, &data);
+    }
+    let pick = |repo: &str, id| (repo.to_string(), id);
+    assert_eq!(
+      model.multi,
+      [
+        pick("/repo", 1),
+        pick("/repo", 2),
+        pick("/repo", 3),
+        pick("/repo", 4),
+        pick("/lib", 1),
+      ]
+      .into()
+    );
   }
 
   #[test]
