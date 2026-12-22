@@ -213,7 +213,7 @@ impl WorkspaceDialogHost for Backend {
         .status(Some(workspace_id))
         .map(|s| s.commits_ahead_of_target);
     }
-    core::workspace_status(repo_path, Some(workspace_id)).map(|s| s.commits_ahead_of_target)
+    core::workspace_commits_ahead(repo_path, workspace_id)
   }
 
   fn repo_branches(&self, repo_path: &str) -> Result<Vec<JjBranch>, String> {
