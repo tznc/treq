@@ -470,21 +470,37 @@ pub fn jj_get_commit_file_diff(
     .map_err(|e| JjError::IoError(format!("Failed to read parent tree: {}", e)))?;
   let commit_tree = commit.tree();
   let matcher = repo_root_matcher();
-  // As the commit's file list tracked them.
-  let copy_records = if too_many_paths_to_track_copies(
-    &parent_tree,
-    &commit_tree,
-    &matcher,
-    COPY_TRACKING_MAX_ENTRIES,
-  ) {
+  let empty = || JjFileDiff {
+    path: file_path.to_string(),
+    hunks: Vec::new(),
+    conflict_style: ConflictStyle::Unknown,
+    conflict_regions: Vec::new(),
+  };
+  let Ok(repo_path) = RepoPath::from_internal_string(file_path) else {
+    return Ok(empty());
+  };
+  // Git copies and renames only onto added paths: a file on both sides has none.
+  let is_file = |tree: &MergedTree| {
+    block_on(tree.path_value(repo_path)).is_ok_and(|value| value.is_present() && !value.is_tree())
+  };
+  // Otherwise as the commit's file list tracked them.
+  let copy_records = if (is_file(&parent_tree) && is_file(&commit_tree))
+    || too_many_paths_to_track_copies(
+      &parent_tree,
+      &commit_tree,
+      &matcher,
+      COPY_TRACKING_MAX_ENTRIES,
+    ) {
     CopyRecords::default()
   } else {
     get_commit_copy_records(loaded.repo.store(), &commit)?
   };
+  // Read only this file; a rename's source comes from its copy record.
+  let file_matcher = jj_lib::matchers::FilesMatcher::new([repo_path]);
   let conflict_labels = Diff::new(parent_tree.labels(), commit_tree.labels());
   let diff_stream = materialized_diff_stream(
     loaded.repo.store(),
-    parent_tree.diff_stream_with_copies(&commit_tree, &matcher, &copy_records),
+    parent_tree.diff_stream_with_copies(&commit_tree, &file_matcher, &copy_records),
     conflict_labels,
   );
   block_on(async {
@@ -528,12 +544,7 @@ pub fn jj_get_commit_file_diff(
       });
     }
 
-    Ok(JjFileDiff {
-      path: file_path.to_string(),
-      hunks: Vec::new(),
-      conflict_style: ConflictStyle::Unknown,
-      conflict_regions: Vec::new(),
-    })
+    Ok(empty())
   })
 }
 
