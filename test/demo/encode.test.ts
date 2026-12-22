@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clipArgs } from "../../e2e/desktop/demo/encode.ts";
+import demo from "../../web/demo/package.json" with { type: "json" };
 
 describe("demo clip encode", () => {
   const args = clipArgs("in.mkv", "out.mp4", 30);
@@ -13,5 +14,14 @@ describe("demo clip encode", () => {
   it("reads the recording and writes the clip", () => {
     expect(args[args.indexOf("-i") + 1]).toBe("in.mkv");
     expect(args.at(-1)).toBe("out.mp4");
+  });
+});
+
+// CRF 20 made it 9 MB, most of the landing-screenshots artifact.
+describe("demo site encode", () => {
+  it("compresses to at least CRF 28", () => {
+    expect(
+      Number(demo.scripts.encode.match(/-crf (\d+)/)?.[1]),
+    ).toBeGreaterThanOrEqual(28);
   });
 });
