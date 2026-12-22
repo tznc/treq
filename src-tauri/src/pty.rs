@@ -220,21 +220,20 @@ fn all_pid_ppid_pairs() -> Vec<(u32, u32)> {
     .collect()
 }
 
-/// Walks the live process table for every descendant of `root` (children,
+/// Walks the process table for every descendant of `roots` (children,
 /// grandchildren, ...), breadth-first. A shell under job control puts each
 /// job it launches into its own new process group — the group a `setsid()`
 /// session leader starts in does not propagate to what it forks — so
-/// signaling `root`'s process group misses forked children entirely.
+/// signaling a root's process group misses forked children entirely.
 /// Walking parent/child links instead catches everything regardless of how
 /// process groups were rearranged.
 #[cfg(unix)]
-fn descendant_pids(root: u32) -> Vec<u32> {
-  let pairs = all_pid_ppid_pairs();
-  let mut frontier = vec![root];
+fn descendant_pids(pairs: &[(u32, u32)], roots: &[u32]) -> Vec<u32> {
+  let mut frontier = roots.to_vec();
   let mut descendants = Vec::new();
   while let Some(parent) = frontier.pop() {
-    for &(pid, ppid) in &pairs {
-      if ppid == parent && pid != root {
+    for &(pid, ppid) in pairs {
+      if ppid == parent && !roots.contains(&pid) {
         descendants.push(pid);
         frontier.push(pid);
       }
@@ -243,26 +242,24 @@ fn descendant_pids(root: u32) -> Vec<u32> {
   descendants
 }
 
-/// Terminates a pty child's whole process tree: SIGTERM to every descendant
-/// plus the child itself, a short grace period, then SIGKILL for whatever
-/// is still alive. Descendants are re-discovered after the grace period
-/// (not just re-checked) since a still-alive process may itself have
-/// forked more children in the meantime.
+/// Terminates pty children's whole process trees, all at once: SIGTERM to
+/// every descendant and child, plus SIGHUP to each child (the hangup a
+/// closing terminal sends, which an interactive shell exits on while it
+/// ignores SIGTERM), one short grace period shared by all, then SIGKILL for
+/// whatever is still alive. Descendants are re-discovered after the grace
+/// period (not just re-checked) since a still-alive process may itself
+/// have forked more children in the meantime.
 #[cfg(unix)]
-fn terminate_process_tree(root: u32, child: &mut Box<dyn Child + Send>) {
+fn terminate_process_trees(children: &mut [&mut Box<dyn Child + Send>]) {
   const GRACE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
   const GRACE_PERIOD: std::time::Duration = std::time::Duration::from_millis(200);
 
-  fn signal_all(pids: &[u32], root: u32, signal: libc::c_int) {
+  fn signal_all(pids: &[u32], signal: libc::c_int) {
     for &pid in pids {
       // SAFETY: `kill` takes plain ints and touches no Rust memory. An exited pid only errors.
       unsafe {
         libc::kill(pid as libc::pid_t, signal);
       }
-    }
-    // SAFETY: as above.
-    unsafe {
-      libc::kill(root as libc::pid_t, signal);
     }
   }
 
@@ -273,13 +270,21 @@ fn terminate_process_tree(root: u32, child: &mut Box<dyn Child + Send>) {
     })
   }
 
-  let descendants = descendant_pids(root);
-  signal_all(&descendants, root, libc::SIGTERM);
+  let roots: Vec<u32> = children.iter().filter_map(|c| c.process_id()).collect();
+  if roots.is_empty() {
+    return;
+  }
+  let descendants = descendant_pids(&all_pid_ppid_pairs(), &roots);
+  signal_all(&descendants, libc::SIGTERM);
+  signal_all(&roots, libc::SIGHUP);
+  signal_all(&roots, libc::SIGTERM);
 
   let deadline = std::time::Instant::now() + GRACE_PERIOD;
   loop {
-    let root_done = matches!(child.try_wait(), Ok(Some(_)) | Err(_));
-    if root_done && !any_alive(&descendants) {
+    let roots_done = children
+      .iter_mut()
+      .all(|child| matches!(child.try_wait(), Ok(Some(_)) | Err(_)));
+    if roots_done && !any_alive(&descendants) {
       return;
     }
     if std::time::Instant::now() >= deadline {
@@ -288,7 +293,11 @@ fn terminate_process_tree(root: u32, child: &mut Box<dyn Child + Send>) {
     thread::sleep(GRACE_POLL_INTERVAL);
   }
 
-  signal_all(&descendant_pids(root), root, libc::SIGKILL);
+  signal_all(
+    &descendant_pids(&all_pid_ppid_pairs(), &roots),
+    libc::SIGKILL,
+  );
+  signal_all(&roots, libc::SIGKILL);
 }
 
 pub struct PtySession {
@@ -348,10 +357,12 @@ impl PtySession {
   fn shutdown(&mut self) -> Result<(), String> {
     // `child.kill()` alone orphans the shell's forks, so signal its whole process tree first.
     #[cfg(unix)]
-    if let Some(pid) = self.process_id() {
-      terminate_process_tree(pid, &mut self.child);
-    }
+    terminate_process_trees(&mut [&mut self.child]);
+    self.reap()
+  }
 
+  /// Kills and waits for the child once its process tree was signaled.
+  fn reap(&mut self) -> Result<(), String> {
     if let Err(err) = self.child.kill() {
       let err_text = err.to_string().to_lowercase();
       if !err_text.contains("no such process") && !err_text.contains("not found") {
@@ -374,6 +385,21 @@ impl PtySession {
 
   fn process_id(&self) -> Option<u32> {
     self.child.process_id()
+  }
+}
+
+/// Shuts several sessions down together: one process-table read and one
+/// grace period for all of them, not one each.
+fn shutdown_all(mut sessions: Vec<PtySession>) {
+  #[cfg(unix)]
+  terminate_process_trees(
+    &mut sessions
+      .iter_mut()
+      .map(|session| &mut session.child)
+      .collect::<Vec<_>>(),
+  );
+  for session in &mut sessions {
+    session.reap().best_effort();
   }
 }
 
@@ -737,9 +763,7 @@ impl PtyManager {
       let mut sessions = self.sessions.lock_or_recover();
       sessions.drain().map(|(_, session)| session).collect()
     };
-    for mut session in drained {
-      session.shutdown().best_effort();
-    }
+    shutdown_all(drained);
   }
 
   /// Terminates every session opened by the given window, leaving other
@@ -763,9 +787,7 @@ impl PtyManager {
         .filter_map(|id| sessions.remove(&id))
         .collect()
     };
-    for mut session in drained {
-      session.shutdown().best_effort();
-    }
+    shutdown_all(drained);
   }
 
   pub fn set_auto_command(&self, session_id: &str, command: &str) -> Result<(), String> {
@@ -1052,6 +1074,50 @@ mod tests {
 
     assert!(!manager.session_exists("close-all-a"));
     assert!(!manager.session_exists("close-all-b"));
+  }
+
+  /// Interactive shells ignore SIGTERM, so closing them must not wait out
+  /// a grace period for each one in turn.
+  #[cfg(unix)]
+  #[test]
+  fn close_all_ends_many_interactive_shells_quickly() {
+    let manager = PtyManager::new();
+    let prompted = Arc::new(Mutex::new(HashSet::new()));
+    let ids: Vec<String> = (0..6).map(|i| format!("close-many-{i}")).collect();
+    for id in &ids {
+      let (prompted, printed) = (prompted.clone(), id.clone());
+      manager
+        .create_session(
+          id.clone(),
+          None,
+          None,
+          shell(),
+          vec!["-i".into()],
+          None,
+          None,
+          Box::new(move |_| {
+            prompted.lock_or_recover().insert(printed.clone());
+          }),
+        )
+        .unwrap();
+    }
+    // A shell ignores SIGTERM from the moment it prints its prompt.
+    assert!(crate::test_repo::wait_until(Duration::from_secs(5), || {
+      prompted.lock_or_recover().len() == ids.len()
+    }));
+
+    let started = Instant::now();
+    manager.close_all();
+    let elapsed = started.elapsed();
+
+    assert!(
+      elapsed < Duration::from_millis(400),
+      "closing {} shells took {elapsed:?}",
+      ids.len()
+    );
+    for id in &ids {
+      assert!(!manager.session_exists(id));
+    }
   }
 
   #[test]
