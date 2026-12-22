@@ -63,6 +63,12 @@ test('merged deleted-branch guide redirects to the restore answer', () => {
   }
 });
 
+test('merged stacked PR workflow redirects to the stacked PRs page', () => {
+  for (const from of ['/learn/workflows/git/stacked-pr/', '/learn/workflows/git/stacked-pr']) {
+    expect(rules).toContainEqual([from, '/learn/concepts/git/stacked-prs/', '301']);
+  }
+});
+
 test('merged AI code review pages redirect to the concept page', () => {
   for (const from of ['/learn/ai-code-review/', '/learn/ai-code-review', '/learn/workflows/ai/ai-code-review/', '/learn/workflows/ai/ai-code-review']) {
     expect(rules).toContainEqual([from, '/learn/concepts/ai-engineering/ai-code-review/', '301']);

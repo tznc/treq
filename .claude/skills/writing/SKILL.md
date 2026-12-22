@@ -148,7 +148,7 @@ each a link plus a one-clause description of what the reader gets:
 ## Next Steps
 
 - [What are Stacked PRs?](./stacked-prs.mdx): manage branches that depend on one another
-- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): apply rebasing to a pull-request stack
+- [Stacked Diffs vs Stacked PRs](/learn/answers/rebasing-and-stacks/stacked-diffs): compare the two review units
 ```
 
 This section is a map, not a repeat of the body. Do not just relist links

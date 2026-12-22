@@ -47,7 +47,7 @@ The pull requests are independently reviewable, but the branches are not indepen
 
 ## How do you create a stacked PR on GitHub?
 
-Create each branch from the one below it, push them all, then open one pull request per branch with its base set to the branch below. GitHub then shows each reviewer only that layer's diff. The steps below build a three-layer stack, keep it current, and merge it. The [Stacked PR workflow](/learn/workflows/git/stacked-pr) turns them into a routine.
+Create each branch from the one below it, push them all, then open one pull request per branch with its base set to the branch below. GitHub then shows each reviewer only that layer's diff. The steps below build a three-layer stack, keep it current, and merge it.
 
 **1. Create the branches in order.** Branch each layer from the one below it:
 
@@ -160,9 +160,9 @@ Use a stack when a feature has ordered layers that each build, pass tests and ma
 | Merge order | One merge | Bottom to top | Any order |
 | Upkeep | None | Restack after every lower change | None |
 
-Do not create a stack for a small change or split code at arbitrary file boundaries. Reviewers should be able to explain what one layer does without reading all later layers.
+Do not create a stack for a small change or split code at arbitrary file boundaries. Split by contract, not by line count: a small change with a difficult contract deserves its own review, while a large mechanical change can stay one layer. Reviewers should be able to explain what one layer does without reading all later layers.
 
-Keep stacks shallow. Two or three stable layers are manageable by hand. Deep stacks with frequent changes near the root create repeated conflict resolution and force pushes. Stack tools reduce the bookkeeping, as the section above describes.
+Keep stacks shallow. Two or three stable layers are manageable by hand. Change frequency near the root matters more than depth. A stable four-layer stack can cost less than a two-layer stack whose base keeps changing.
 
 Merge order matters. Land layers from the root upward. A [GitHub merge queue](/learn/how-to/github-merge-queue) keeps that order and removes every layer above one that fails. If a project uses squash merge, expect the lower layer's commit identity to change on `main` and restack the remaining branches.
 
@@ -178,6 +178,8 @@ Automate these checks:
 - force pushes use leases
 - merged layers are retargeted or removed
 
+Pause review of the upper layers while a lower contract is being redesigned. Restacking onto an unstable base repeats work and leaves review comments on code that will change.
+
 Review the combined result as well as each layer. Individually correct diffs can still produce a broken integration when assumptions differ across layers.
 
 Avoid dependencies on branches owned by another team unless both teams agree on rewrite policy. A force push to a lower layer changes every dependent branch's base.
@@ -186,6 +188,5 @@ Avoid dependencies on branches owned by another team unless both teams agree on 
 
 - [Merge vs Rebase](./merge-vs-rebase.mdx): understand the rewrite and integration choices behind restacking
 - [Cherry-pick vs Rebase](./cherry-pick-vs-rebase.mdx): choose the correct operation for dependent commits
-- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): create and maintain a stack step by step
 - [Rebasing and Stacks answers](/learn/answers/rebasing-and-stacks): short fixes for common stack rebase problems
 - [Parallel Development Workflow](/learn/workflows/git/parallel-development): separate independent work from dependent layers
