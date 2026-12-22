@@ -1017,12 +1017,25 @@ pub fn gh_list_prs_impl(
       "--jq",
       ".total_count",
     ];
-    list.total_count = run_gh(gh_path, &args, extended_path)
-      .and_then(check_gh_output)
-      .ok()
-      .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
+    let count = run_gh(gh_path, &args, extended_path).and_then(check_gh_output);
+    list.total_count = match count {
+      Ok(bytes) => String::from_utf8_lossy(&bytes).trim().parse().ok(),
+      // The list may be empty only because the search was refused.
+      Err(error) if search_refused(&error) => return Err(error),
+      Err(_) => None,
+    };
   }
   Ok(list)
+}
+
+/// Whether GitHub refused a search outright (HTTP 422 or 403): a `repo:`
+/// it cannot search, such as a renamed repository's old name, or a rate
+/// limit. Its results, then, say nothing about the repository.
+pub(crate) fn search_refused(error: &str) -> bool {
+  let error = error.to_ascii_lowercase();
+  ["http 422", "http 403", "returned 422", "returned 403"]
+    .iter()
+    .any(|status| error.contains(status))
 }
 
 /// Each repository's current `owner/name` by the name its remote gives,
@@ -3943,6 +3956,31 @@ echo renamed-new/name"#,
     let gh_path = write_fake_gh(&bin_dir, "echo '[]'");
     let name = gh_canonical_full_name(&gh_path, "garbled/name", "/usr/bin:/bin");
     assert_eq!(name, "garbled/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_list_prs_reports_a_search_github_refuses() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"case "$1" in pr) echo '[]' ;; *) echo 'gh: Validation Failed (HTTP 422)' >&2; exit 1 ;; esac"#,
+    );
+    let result = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin");
+    let error = result.err().expect("the refused search fails the list");
+    assert!(error.contains("HTTP 422"), "{error}");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_list_prs_lists_without_a_total_when_the_count_fails_otherwise() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"case "$1" in pr) echo '[]' ;; *) echo 'connection reset' >&2; exit 1 ;; esac"#,
+    );
+    let page = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin").unwrap();
+    assert_eq!(page.total_count, None);
   }
 
   #[test]

@@ -299,17 +299,21 @@ async fn list_prs(
       "closed" => "is:closed is:unmerged",
       _ => filter,
     };
-    list.total_count = count_prs(gh, &search_terms(&[&repo, "is:pr", count_filter])).await;
+    list.total_count = count_prs(gh, &search_terms(&[&repo, "is:pr", count_filter])).await?;
   }
   Ok(list)
 }
 
 /// How many pull requests the search `q` matches; `None` when GitHub
-/// cannot say, which the host also reads as no total.
-async fn count_prs(gh: &GithubHttp, q: &str) -> Option<u64> {
+/// cannot say, which the host also reads as no total. An error when GitHub
+/// refused the search, as on the host.
+async fn count_prs(gh: &GithubHttp, q: &str) -> Result<Option<u64>, String> {
   let query = "query($q: String!) { search(query: $q, type: ISSUE, first: 0) { issueCount } }";
-  let response = gh.graphql(query, json!({ "q": q })).await.ok()?;
-  response["data"]["search"]["issueCount"].as_u64()
+  match gh.graphql(query, json!({ "q": q })).await {
+    Ok(response) => Ok(response["data"]["search"]["issueCount"].as_u64()),
+    Err(error) if github::search_refused(&error) => Err(error),
+    Err(_) => Ok(None),
+  }
 }
 
 /// `gh_search_open_prs_impl`.
@@ -963,6 +967,31 @@ mod tests {
     };
     let value = github_read(&gh, "o/old", query).await.unwrap();
     assert_eq!(value.as_array().unwrap().len(), 1);
+  }
+
+  #[tokio::test]
+  async fn list_prs_reports_a_count_github_refuses() {
+    let (server, gh) = start().await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_string_contains("pageInfo"))
+      .respond_with(search_page(vec![], None))
+      .mount(&server)
+      .await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_string_contains("issueCount"))
+      .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+        "message": "API rate limit exceeded"
+      })))
+      .mount(&server)
+      .await;
+    let query = GithubQuery::ListPrs {
+      state: "open".into(),
+      page: 1,
+    };
+    let error = github_read(&gh, "o/r", query).await.unwrap_err();
+    assert!(error.contains("403"), "{error}");
   }
 
   #[tokio::test]
