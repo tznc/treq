@@ -311,10 +311,10 @@ pub fn comment_target(
 }
 
 /// Pending comments per file, for the tree's counts.
-pub fn comment_counts(comments: &[LineComment]) -> HashMap<String, usize> {
+pub fn comment_counts(comments: &[LineComment]) -> HashMap<&str, usize> {
   let mut counts = HashMap::new();
   for c in comments {
-    *counts.entry(c.file_path.clone()).or_default() += 1;
+    *counts.entry(c.file_path.as_str()).or_default() += 1;
   }
   counts
 }
