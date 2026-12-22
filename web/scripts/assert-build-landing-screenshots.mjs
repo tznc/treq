@@ -21,6 +21,14 @@ for (const name of names) {
     missing.push(`img/landing/${name}`);
   }
 }
+// A PR preview may build before main's artifact has the video.
+if (process.env.GITHUB_EVENT_NAME !== "pull_request") {
+  for (const name of ["demo.mp4", "demo-poster.jpg"]) {
+    if (!fs.existsSync(path.join(webRoot, "build", "video", name))) {
+      missing.push(`video/${name}`);
+    }
+  }
+}
 if (missing.length > 0) {
   console.error(`Missing from Docusaurus build:\n  ${missing.join("\n  ")}`);
   process.exit(1);

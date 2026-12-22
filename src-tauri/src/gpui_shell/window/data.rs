@@ -55,12 +55,22 @@ impl Read {
   };
 }
 
+/// What keeps a stack together after its base merged: the merged branch
+/// each moved workspace still nests under, and the archived workspaces of
+/// those branches, drawn in archived mode.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StackLinks {
+  pub parents: HashMap<i64, String>,
+  pub archived: Vec<Workspace>,
+}
+
 /// One read of a repository; `None` where it was not read.
 #[derive(Debug, Clone, Default)]
 pub struct RepoRead {
   pub workspaces: Option<Vec<Workspace>>,
   pub statuses: Option<Vec<WorkspaceSidebarStatus>>,
   pub has_changes: Option<HashMap<i64, bool>>,
+  pub stack: Option<StackLinks>,
   pub sessions: Option<Vec<Session>>,
   pub branch: Option<Option<RepoBranch>>,
   pub default_branch: Option<Option<String>>,
@@ -76,6 +86,7 @@ pub struct RepoData {
   pub workspaces: Option<Vec<Workspace>>,
   pub statuses: Vec<WorkspaceSidebarStatus>,
   pub has_changes: HashMap<i64, bool>,
+  pub stack: StackLinks,
   pub sessions: Vec<Session>,
   pub branch: Option<RepoBranch>,
   pub default_branch: Option<String>,
@@ -248,6 +259,10 @@ impl Data {
     if let Some(has_changes) = read.has_changes {
       applied.changed |= repo.has_changes != has_changes;
       repo.has_changes = has_changes;
+    }
+    if let Some(stack) = read.stack {
+      applied.changed |= repo.stack != stack;
+      repo.stack = stack;
     }
     if let Some(sessions) = read.sessions {
       if json(&repo.sessions) != json(&sessions) {

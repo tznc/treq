@@ -612,3 +612,57 @@ fn rebase_leaves_an_untouched_sibling_working_copy_state_alone() {
   assert!(!jj::is_workspace_stale(&sibling_path).expect("staleness"));
   assert_working_copy_clean(&sibling_path);
 }
+
+/// A raw `jj rebase` run from the home repo moves a workspace's commits and
+/// leaves its working copy stale. Retargeting it must still work.
+#[test]
+fn set_target_succeeds_on_a_workspace_left_stale_by_a_raw_jj_rebase() {
+  let repo = TestRepo::new().expect("create repo");
+  let a = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "stale-a",
+    Some("a".to_string()),
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("create A");
+  let s = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "stale-s",
+    Some("s".to_string()),
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("create S");
+  let a_path = repo.workspace_full_path(&a);
+  let s_path = repo.workspace_full_path(&s);
+  TestRepo::write_workspace_file(&a_path, "a.txt", "a\n").expect("write a");
+  treq_lib::core::commit_workspace(&repo.repo_path, a.id, "a code").expect("commit A");
+  TestRepo::write_workspace_file(&s_path, "s.enc", "s\n").expect("write s");
+  treq_lib::core::commit_workspace(&repo.repo_path, s.id, "s secrets").expect("commit S");
+
+  // `jj rebase -s <A's commit> -d <S's commit>` from home, as the user did by hand.
+  TestRepo::run_jj_cli(
+    &repo.repo_path,
+    &["rebase", "-s", "stale-a", "-d", "stale-s"],
+  )
+  .expect("raw jj rebase");
+  assert!(treq_lib::jj::is_workspace_stale(&a_path).expect("staleness"));
+
+  treq_lib::core::update_workspace_with_title(
+    &repo.repo_path,
+    a.id,
+    treq_lib::core::MaybeEmptyParam::Some("stale-s".to_string()),
+    treq_lib::core::MaybeEmptyParam::Omitted,
+    treq_lib::core::MaybeEmptyParam::Omitted,
+  )
+  .expect("set -t on a stale workspace should succeed");
+
+  assert!(!treq_lib::jj::is_workspace_stale(&a_path).expect("staleness"));
+  assert!(std::path::Path::new(&a_path).join("s.enc").exists());
+  assert!(TestRepo::jj_working_copy_is_clean(&a_path));
+}

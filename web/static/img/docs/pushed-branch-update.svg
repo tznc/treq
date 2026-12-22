@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 760" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="14">
+<defs>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b7280"/></marker>
+<marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d93f2b"/></marker>
+<marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0f8a7e"/></marker>
+</defs>
+
+<!-- Panel 1 -->
+<text x="20" y="28" font-size="16" font-weight="700" fill="#111827">1. The branch is pushed, its first commit is squash-merged, and it merges the target</text>
+<g stroke="#6b7280" stroke-width="2" fill="none" marker-end="url(#g)">
+<line x1="76" y1="190" x2="234" y2="190"/><line x1="266" y1="190" x2="474" y2="190"/>
+<line x1="72" y1="178" x2="148" y2="102"/><line x1="176" y1="90" x2="294" y2="90"/><line x1="326" y1="90" x2="444" y2="90"/>
+<line x1="262" y1="178" x2="448" y2="102"/>
+</g>
+<g fill="#4353d6"><circle cx="60" cy="190" r="15"/><circle cx="250" cy="190" r="15"/><circle cx="490" cy="190" r="15"/></g>
+<g fill="#fff" font-weight="700" text-anchor="middle"><text x="60" y="195">M0</text><text x="250" y="195">S</text><text x="490" y="195">E</text></g>
+<g fill="#4b5563" text-anchor="middle"><text x="250" y="225">S: squash of A</text><text x="490" y="225">E: edits A's file</text><text x="160" y="60">A: adds a file</text><text x="460" y="60">X: merge of the target</text></g>
+<text x="60" y="162" fill="#4353d6" font-weight="700" text-anchor="middle">target</text>
+<g fill="#0f8a7e"><circle cx="160" cy="90" r="15"/><circle cx="310" cy="90" r="15"/><circle cx="460" cy="90" r="15"/></g>
+<g fill="#fff" font-weight="700" text-anchor="middle"><text x="160" y="95">A</text><text x="310" y="95">B</text><text x="460" y="95">X</text></g>
+<rect x="496" y="76" width="160" height="28" rx="14" fill="none" stroke="#b45309" stroke-width="2"/>
+<text x="576" y="95" text-anchor="middle" fill="#b45309" font-weight="700">on origin</text>
+
+<line x1="20" y1="255" x2="740" y2="255" stroke="#e5e7eb" stroke-width="2"/>
+
+<!-- Panel 2 -->
+<text x="20" y="290" font-size="16" font-weight="700" fill="#111827">2. A rebase would copy A, B and X onto E (Treq does not do this)</text>
+<g stroke="#9ca3af" stroke-width="2" fill="none" stroke-dasharray="5 5">
+<line x1="72" y1="478" x2="148" y2="352"/><line x1="176" y1="340" x2="214" y2="340"/><line x1="246" y1="340" x2="284" y2="340"/><line x1="262" y1="478" x2="296" y2="354"/>
+</g>
+<g stroke="#6b7280" stroke-width="2" fill="none" marker-end="url(#g)">
+<line x1="76" y1="490" x2="234" y2="490"/><line x1="266" y1="490" x2="394" y2="490"/>
+</g>
+<g stroke="#d93f2b" stroke-width="2.5" fill="none" marker-end="url(#r)">
+<line x1="422" y1="480" x2="478" y2="422"/><line x1="506" y1="410" x2="564" y2="410"/><line x1="596" y1="410" x2="654" y2="410"/>
+</g>
+<g fill="#4353d6"><circle cx="60" cy="490" r="15"/><circle cx="250" cy="490" r="15"/><circle cx="410" cy="490" r="15"/></g>
+<g fill="#fff" font-weight="700" text-anchor="middle"><text x="60" y="495">M0</text><text x="250" y="495">S</text><text x="410" y="495">E</text></g>
+<g fill="none" stroke="#9ca3af" stroke-width="2"><circle cx="160" cy="340" r="15"/><circle cx="230" cy="340" r="15"/><circle cx="300" cy="340" r="15"/></g>
+<g fill="#9ca3af" font-weight="700" text-anchor="middle"><text x="160" y="345">A</text><text x="230" y="345">B</text><text x="300" y="345">X</text></g>
+<text x="330" y="345" fill="#9ca3af">left behind on origin</text>
+<g fill="#fdecea" stroke="#d93f2b" stroke-width="2.5"><circle cx="490" cy="410" r="15"/><circle cx="580" cy="410" r="15"/><circle cx="670" cy="410" r="15"/></g>
+<g fill="#d93f2b" font-weight="700" text-anchor="middle"><text x="490" y="415">A′</text><text x="580" y="415">B′</text><text x="670" y="415">X′</text></g>
+<text x="500" y="452" fill="#d93f2b">A′ adds the file again,</text>
+<text x="500" y="472" fill="#d93f2b">so A′, B′ and X′ conflict.</text>
+<text x="500" y="492" fill="#d93f2b">The push is blocked.</text>
+
+<line x1="20" y1="530" x2="740" y2="530" stroke="#e5e7eb" stroke-width="2"/>
+
+<!-- Panel 3 -->
+<text x="20" y="565" font-size="16" font-weight="700" fill="#111827">3. Treq merges E into the branch instead</text>
+<g stroke="#6b7280" stroke-width="2" fill="none" marker-end="url(#g)">
+<line x1="76" y1="720" x2="234" y2="720"/><line x1="266" y1="720" x2="394" y2="720"/>
+<line x1="72" y1="708" x2="148" y2="632"/><line x1="176" y1="620" x2="214" y2="620"/><line x1="246" y1="620" x2="284" y2="620"/>
+<line x1="262" y1="708" x2="296" y2="634"/>
+</g>
+<g stroke="#0f8a7e" stroke-width="2.5" fill="none" marker-end="url(#t)">
+<line x1="316" y1="624" x2="484" y2="656"/><line x1="424" y1="712" x2="484" y2="676"/>
+</g>
+<g fill="#4353d6"><circle cx="60" cy="720" r="15"/><circle cx="250" cy="720" r="15"/><circle cx="410" cy="720" r="15"/></g>
+<g fill="#fff" font-weight="700" text-anchor="middle"><text x="60" y="725">M0</text><text x="250" y="725">S</text><text x="410" y="725">E</text></g>
+<g fill="#0f8a7e"><circle cx="160" cy="620" r="15"/><circle cx="230" cy="620" r="15"/><circle cx="300" cy="620" r="15"/></g>
+<g fill="#fff" font-weight="700" text-anchor="middle"><text x="160" y="625">A</text><text x="230" y="625">B</text><text x="300" y="625">X</text></g>
+<circle cx="502" cy="666" r="17" fill="#0f8a7e"/><text x="502" y="671" text-anchor="middle" fill="#fff" font-weight="700">M</text>
+<text x="530" y="660" fill="#0f8a7e" font-weight="700">M: merge of E</text>
+<text x="530" y="682" fill="#4b5563">No conflicts, nothing rewritten.</text>
+<text x="530" y="702" fill="#4b5563">The push is a fast-forward.</text>
+</svg>

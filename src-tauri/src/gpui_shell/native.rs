@@ -43,6 +43,14 @@ pub enum NativeEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     action: Option<ToastAction>,
   },
+  /// A toast with a bar that fills, updated in place by `id`, until `done`
+  /// reaches `total`.
+  ToastProgress {
+    id: String,
+    title: String,
+    done: usize,
+    total: usize,
+  },
   /// How a change GPUI sent to the remote repository ended, for the
   /// window's feedback.
   RemoteMutation {
@@ -302,6 +310,16 @@ impl Backend {
         (action.label, run)
       });
       super::toasts::push(&self.app, &self.label, tone, &title, &description, action);
+      return;
+    }
+    if let NativeEvent::ToastProgress {
+      id,
+      title,
+      done,
+      total,
+    } = event
+    {
+      super::toasts::progress(&self.app, &self.label, &id, &title, done, total);
       return;
     }
     super::window::native_event(&self.app, &self.label, event);

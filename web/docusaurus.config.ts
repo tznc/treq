@@ -2,6 +2,7 @@ import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import pkg from '../package.json';
+import {DISCORD_INVITE_URL} from './src/discord';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
@@ -297,6 +298,10 @@ const config: Config = {
             {
               label: 'Discussions',
               href: 'https://github.com/tznc/treq/discussions',
+            },
+            {
+              label: 'Discord',
+              href: DISCORD_INVITE_URL,
             },
             {
               label: 'Terms of Service',

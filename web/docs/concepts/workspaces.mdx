@@ -77,10 +77,19 @@ When a lower workspace changes, Treq rebases the ones above it onto the new targ
 |---|---|
 | Already current | Treq skips a rebase when the workspace already descends from the target |
 | Pending changes affect synchronization | Treq can skip working-copy synchronization after a rebase when the working copy contains changes |
-| Pushed or merged history is kept | Updating a workspace onto its own target merges the target in, instead of rebasing, when origin already has some of its commits or it merged the target before |
+| Pushed or merged history is kept | Treq merges the target in instead of rebasing when origin already has some of the workspace's commits, or the workspace merged the target before. The paragraph below the table explains why. |
 | Stack order matters | Updating a lower branch affects every workspace above it. Resolve lower conflicts before reviewing higher workspaces. |
 
 Treq remembers the target commit behind each rebase. That is how it spots a target that has moved and a workspace that needs updating again.
+
+**Pushed branches** are the one case where an update does not keep history linear. After a pull request is squash-merged, the target holds a copy of the branch's first commits under a new hash. A rebase applies those commits a second time, and every commit above them conflicts. The rebase also rewrites commits that origin already has, so the next push is not a fast-forward. Treq avoids both: it adds one merge commit that brings the target into the branch, and leaves the branch's existing commits as they are. Automatic rebases and updates you start from the workspace use the same rule.
+
+<ThemeAwareImage
+  src="/img/docs/pushed-branch-update.svg"
+  alt="Three commit graphs. First, a pushed branch with commits A and B and merge X, where the target holds S, a squash of A, then E. Second, a rebase copies A, B and X onto E and every copy conflicts. Third, Treq adds one merge of E on top of X instead."
+  caption="A rebase applies A a second time and conflicts every commit above it. A merge of the target keeps the pushed commits and stays clean."
+  invertInDarkMode
+/>
 
 A workspace opened from a pull request targets the pull request's base branch. When another workspace holds that base, the new workspace stacks on it. When none does, the workspace still targets the base branch, and its commit count and diff are measured against that branch, not the default branch.
 

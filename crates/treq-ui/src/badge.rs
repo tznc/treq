@@ -129,7 +129,7 @@ impl RenderOnce for Badge {
 }
 
 /// A number of things, such as changed files on a tab: a neutral pill
-/// with tabular digits, or its tone's tint where the things share a state,
+/// in the UI font, or its tone's tint where the things share a state,
 /// such as uncommitted changes.
 #[derive(IntoElement)]
 pub struct Count {
@@ -191,7 +191,6 @@ impl RenderOnce for Count {
       .justify_center()
       .bg(bg)
       .text_color(fg)
-      .font_family(crate::theme::MONO_FONT)
       .child(self.label())
   }
 }

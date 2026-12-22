@@ -5,6 +5,7 @@ import Head from "@docusaurus/Head";
 import BrowserOnly from "@docusaurus/BrowserOnly";
 import Link from "@docusaurus/Link";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import { spinnerStyle } from "../lib/pageStyles";
 import { supabase } from "../lib/supabase";
 import { checkoutReturnPlan } from "../lib/checkoutReturn";
 import { proRequiredMessage } from "../lib/pro-required";
@@ -1870,15 +1871,7 @@ const styles = {
     alignItems: "center",
     minHeight: "60vh",
   },
-  spinner: {
-    width: "32px",
-    height: "32px",
-    border: "3px solid var(--ifm-color-emphasis-200)",
-    borderTopColor: "var(--ifm-color-primary)",
-    borderRadius: "50%",
-    animation: "spin 0.8s linear infinite",
-    marginBottom: "1rem",
-  },
+  spinner: { ...spinnerStyle, marginBottom: "1rem" },
   container: {
     display: "flex",
     width: "100%",

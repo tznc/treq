@@ -17,9 +17,9 @@ async function restAndClick(
   // Rest 0 clicks on arrival, before the 200ms tooltip delay.
   if (rest === 0) return xPointer(x, y, 1);
   xPointer(x, y);
-  await page.waitForTimeout(rest);
+  // Rest until the tooltip shows, then click through it.
+  await expect(page.getByRole("tooltip")).toBeVisible({ timeout: rest + 5_000 });
   execFileSync("xdotool", ["click", "1"]);
-  await page.waitForTimeout(600);
 }
 
 for (const rest of [0, 1500]) {
@@ -66,7 +66,6 @@ test("sidebar-icon-clicks: a row button's tooltip draws in the window", async ({
   if (!box) throw new Error("no Open shell button");
   // The button's lower edge, where the old tooltip window covered it.
   xPointer(box.x + box.width / 2, box.y + box.height - 2);
-  await page.waitForTimeout(800);
   const tooltip = page.getByRole("tooltip", { name: "Open shell" });
   await expect(tooltip).toBeVisible();
   await expect(shell).toBeVisible();
@@ -80,7 +79,7 @@ test("sidebar-icon-clicks: a row button's tooltip draws in the window", async ({
     ],
   });
   execFileSync("xdotool", ["click", "1"]);
-  await page.waitForTimeout(600);
+  await expect(tooltip).toHaveCount(0);
   await capture(page, {
     name: "34-sidebar-icon-clicks-after-shell-click",
     rest: false,
@@ -96,7 +95,6 @@ test("sidebar-icon-clicks: a workspace row's tooltip reaches past the sidebar", 
   const rowBox = await row(page, "feat/empty-event-message").boundingBox();
   if (!rowBox) throw new Error("no workspace row");
   xPointer(rowBox.x + 40, rowBox.y + rowBox.height / 2);
-  await page.waitForTimeout(800);
   const tooltip = page.getByRole("tooltip");
   await expect(tooltip).toBeVisible();
   await capture(page, {

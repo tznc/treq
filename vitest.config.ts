@@ -20,6 +20,7 @@ export default defineConfig({
       "test/edge-http/**/*.test.ts",
       "test/web/**/*.test.ts",
       "test/ci/**/*.test.ts",
+      "test/demo/**/*.test.ts",
     ],
     testTimeout: 15000,
   },

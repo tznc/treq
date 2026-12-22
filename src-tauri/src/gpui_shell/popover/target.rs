@@ -67,6 +67,7 @@ impl State {
         value: name.clone(),
         group: None,
         disabled: false,
+        keywords: Vec::new(),
       })
       .collect()
   }
