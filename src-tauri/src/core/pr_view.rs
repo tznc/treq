@@ -34,13 +34,25 @@ pub fn mention_candidates<'a>(
 ) -> Vec<String> {
   let query = query.to_lowercase();
   let mut seen = std::collections::HashSet::new();
-  let mut logins: Vec<&str> = logins
+  // Each login is lowercased once; `false` (a prefix match) sorts first.
+  let mut ranked: Vec<(bool, &str)> = logins
     .into_iter()
-    .filter(|login| !login.is_empty() && seen.insert(login.to_lowercase()))
-    .filter(|login| login.to_lowercase().contains(&query))
+    .filter(|login| !login.is_empty())
+    .filter_map(|login| {
+      let lower = login.to_lowercase();
+      if !lower.contains(&query) {
+        return None;
+      }
+      let rank = !lower.starts_with(&query);
+      seen.insert(lower).then_some((rank, login))
+    })
     .collect();
-  logins.sort_by_key(|login| !login.to_lowercase().starts_with(&query));
-  logins.into_iter().take(limit).map(str::to_string).collect()
+  ranked.sort_by_key(|(rank, _)| *rank);
+  ranked
+    .into_iter()
+    .take(limit)
+    .map(|(_, login)| login.to_string())
+    .collect()
 }
 
 /// `author`'s avatar: the one GitHub reported, else their profile image.
@@ -150,6 +162,16 @@ mod tests {
     );
     assert_eq!(mention_candidates(people, "", 1), vec!["bob"]);
     assert!(mention_candidates(people, "x", 5).is_empty());
+  }
+
+  #[test]
+  fn mention_candidates_keep_the_given_order_within_each_rank() {
+    let people = ["xab", "", "abz", "yAB", "AB", "ab", "Émile"];
+    assert_eq!(
+      mention_candidates(people, "ab", 10),
+      vec!["abz", "AB", "xab", "yAB"]
+    );
+    assert_eq!(mention_candidates(people, "É", 10), vec!["Émile"]);
   }
 
   fn reviewed(draft: bool, decision: Option<&str>, reviews: &[&str]) -> GhPullRequest {
