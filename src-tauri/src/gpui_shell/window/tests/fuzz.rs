@@ -307,15 +307,15 @@ fn run(window: &Window, host: &FakeHost, op: &Op, decline: bool, cx: &mut TestAp
 
 /// What must hold whatever the user did.
 fn check(window: &Window, host: &FakeHost, decline: bool, cx: &mut TestAppContext) {
-  let (model, listed) = window.controller.read_with(cx, |c, _| {
+  let (model, unlisted) = window.controller.read_with(cx, |c, _| {
     let model = c.model().clone();
-    let listed: Vec<i64> = c
-      .data()
-      .workspaces(model.repo())
+    let unlisted: Vec<(String, i64)> = model
+      .multi
       .iter()
-      .map(|w| w.id)
+      .filter(|(repo, id)| !c.data().workspaces(repo).iter().any(|w| w.id == *id))
+      .cloned()
       .collect();
-    (model, listed)
+    (model, unlisted)
   });
   let shown = window.last();
 
@@ -333,13 +333,11 @@ fn check(window: &Window, host: &FakeHost, decline: bool, cx: &mut TestAppContex
     );
   }
 
-  // The multi-selection only holds workspaces the window lists.
-  for id in &model.multi {
-    assert!(
-      listed.contains(id),
-      "multi-selection {id} is not listed {listed:?}"
-    );
-  }
+  // The multi-selection only holds workspaces the window lists, each in its own repository.
+  assert!(
+    unlisted.is_empty(),
+    "multi-selection holds unlisted {unlisted:?}"
+  );
 
   // The workspace route shows the selection.
   if let (Page::Workspace, Some(screen)) = (&model.page, &shown.screen) {

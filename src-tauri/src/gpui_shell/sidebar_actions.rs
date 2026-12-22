@@ -110,39 +110,45 @@ pub fn handle(
       workspace_menu(app, label, backend, repo_path, *id, Vec::new(), cx)
     }
     SidebarAction::WorkspacesMenu => {
-      let ids = selected_ids(active);
-      if ids.is_empty() {
+      let groups = selected_by_repo(&snapshot.repos);
+      if groups.is_empty() {
         return false;
       }
-      let (app, label, repo_path) = (app.clone(), label.to_string(), active.path.clone());
+      let (app, label) = (app.clone(), label.to_string());
       std::thread::spawn(move || {
-        let Some(workspaces) =
-          workspaces_or_toast(&backend, &repo_path, "Failed to load the workspace menu")
-        else {
-          return;
-        };
-        let selected: Vec<Workspace> = workspaces
-          .into_iter()
-          .filter(|w| ids.contains(&w.id))
-          .collect();
+        let mut selected: Vec<(String, Workspace)> = Vec::new();
+        for (repo_path, ids) in groups {
+          let Some(workspaces) =
+            workspaces_or_toast(&backend, &repo_path, "Failed to load the workspace menu")
+          else {
+            return;
+          };
+          selected.extend(
+            workspaces
+              .into_iter()
+              .filter(|w| ids.contains(&w.id))
+              .map(|w| (repo_path.clone(), w)),
+          );
+        }
         let pr_urls: Vec<String> = selected
           .iter()
-          .filter_map(|w| pr_url(&repo_path, w))
+          .filter_map(|(repo_path, w)| pr_url(repo_path, w))
           .collect();
         super::defer_main(&app.clone(), move |app| {
-          let items =
-            context_menu::workspaces_items(&selected, &repo_path, &pr_urls, editors(&*backend));
+          let items = context_menu::workspaces_items(&selected, &pr_urls, editors(&*backend));
           show(app, &label, backend, items);
         });
       });
       true
     }
     SidebarAction::ArchiveSelected => {
-      let ids = selected_ids(active);
-      if ids.len() < 2 {
+      let groups = selected_by_repo(&snapshot.repos);
+      if groups.iter().map(|(_, ids)| ids.len()).sum::<usize>() < 2 {
         return false;
       }
-      archive_all(app, backend, active.path.clone(), ids);
+      for (repo_path, ids) in groups {
+        archive_all(app, backend.clone(), repo_path, ids);
+      }
       true
     }
     SidebarAction::MoveWorkspace { id, onto } => {
@@ -186,13 +192,16 @@ pub fn handle(
   }
 }
 
-/// The ids of `repo`'s selected workspace rows.
-fn selected_ids(repo: &super::sidebar::RepoSection) -> Vec<i64> {
-  repo
-    .workspaces
+/// Each repository's selected workspace rows, by id, in sidebar order;
+/// repositories with none are left out.
+fn selected_by_repo(repos: &[super::sidebar::RepoSection]) -> Vec<(String, Vec<i64>)> {
+  repos
     .iter()
-    .filter(|row| row.selected)
-    .map(|row| row.id)
+    .map(|repo| {
+      let ids = repo.workspaces.iter().filter(|row| row.selected);
+      (repo.path.clone(), ids.map(|row| row.id).collect::<Vec<_>>())
+    })
+    .filter(|(_, ids)| !ids.is_empty())
     .collect()
 }
 
@@ -430,6 +439,65 @@ fn run(app: &AppHandle, backend: Arc<Backend>, action: MenuAction) {
       repo_path,
       workspace_ids,
     } => archive_all(app, backend, repo_path, workspace_ids),
+    // The selection menu's Archive, over several repositories.
+    MenuAction::Each(actions) => {
+      for action in actions {
+        run(app, backend.clone(), action);
+      }
+    }
     _ => {}
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::super::sidebar::{RepoSection, SidebarRow};
+  use super::*;
+
+  fn repo(path: &str, rows: &[(i64, bool)]) -> RepoSection {
+    RepoSection {
+      path: path.into(),
+      home_ref: None,
+      home_selected: false,
+      active: false,
+      loading: false,
+      workspaces: rows
+        .iter()
+        .map(|&(id, selected)| SidebarRow {
+          id,
+          title: format!("b{id}"),
+          name: None,
+          depth: 0,
+          selected,
+          conflicted: false,
+          status: None,
+          pr: None,
+          review: None,
+          target: None,
+          archiving: false,
+          exiting: false,
+          path: String::new(),
+        })
+        .collect(),
+      label: None,
+      missing: false,
+      collapsed: false,
+    }
+  }
+
+  #[test]
+  fn groups_the_selected_rows_by_repository() {
+    let repos = [
+      repo("/repo", &[(1, true), (2, false)]),
+      repo("/none", &[(1, false)]),
+      repo("/lib", &[(1, true), (3, true)]),
+    ];
+    assert_eq!(
+      selected_by_repo(&repos),
+      [
+        ("/repo".to_string(), vec![1]),
+        ("/lib".to_string(), vec![1, 3])
+      ]
+    );
   }
 }

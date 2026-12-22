@@ -471,8 +471,9 @@ pub struct Model {
   pub back: Page,
   /// `selectedWorkspace`, by id in the repository on screen.
   pub selected: Option<i64>,
-  /// The sidebar's multi-selection.
-  pub multi: BTreeSet<i64>,
+  /// The sidebar's multi-selection, by repository path and workspace id:
+  /// each repository numbers its workspaces on its own.
+  pub multi: BTreeSet<(String, i64)>,
   /// Where a Shift range starts: an index into the sidebar's rows.
   pub last_index: Option<usize>,
   /// The active agent session's pane id.
@@ -747,10 +748,14 @@ impl Model {
     let Some(index) = rows.iter().position(|w| w.id == id) else {
       return;
     };
+    let repo = self.repo().to_string();
     if shift {
       if let Some(from) = self.last_index.filter(|&i| i < rows.len()) {
         let (start, end) = (from.min(index), from.max(index));
-        self.multi = rows[start..=end].iter().map(|w| w.id).collect();
+        self.multi = rows[start..=end]
+          .iter()
+          .map(|w| (repo.clone(), w.id))
+          .collect();
         return;
       }
     }
@@ -766,11 +771,11 @@ impl Model {
           .selected
           .filter(|s| *s != id && rows.iter().any(|w| w.id == *s))
         {
-          self.multi.insert(open);
+          self.multi.insert((repo.clone(), open));
         }
       }
-      if !self.multi.remove(&id) {
-        self.multi.insert(id);
+      if !self.multi.remove(&(repo.clone(), id)) {
+        self.multi.insert((repo, id));
       }
       return;
     }
@@ -782,17 +787,18 @@ impl Model {
   /// Cmd+A in the sidebar: the open workspace's stack, or the whole list
   /// once that is selected or the workspace stands alone.
   pub fn select_all(&mut self, rows: &[Workspace]) {
+    let repo = self.repo().to_string();
     let open = self
       .selected
       .and_then(|id| rows.iter().find(|w| w.id == id));
-    let stack: BTreeSet<i64> = open
+    let stack: BTreeSet<(String, i64)> = open
       .map(|w| tree::entire_stack(rows, &w.branch_name))
       .unwrap_or_default()
       .iter()
-      .map(|w| w.id)
+      .map(|w| (repo.clone(), w.id))
       .collect();
-    let all: BTreeSet<i64> = rows.iter().map(|w| w.id).collect();
-    let grows = |set: &BTreeSet<i64>| set.len() > 1 && !set.is_subset(&self.multi);
+    let all: BTreeSet<(String, i64)> = rows.iter().map(|w| (repo.clone(), w.id)).collect();
+    let grows = |set: &BTreeSet<(String, i64)>| set.len() > 1 && !set.is_subset(&self.multi);
     if let Some(next) = [stack, all].into_iter().find(grows) {
       self.multi = next;
     }
@@ -807,7 +813,7 @@ impl Model {
   /// `leaveRemovedWorkspaces`: off a removed workspace, onto its stack
   /// parent when it has one.
   pub fn leave_removed(&mut self, repo: &str, ids: &[i64], data: &Data) {
-    self.multi.retain(|id| !ids.contains(id));
+    self.multi.retain(|(r, id)| r != repo || !ids.contains(id));
     if repo != self.repo() {
       return;
     }
@@ -835,9 +841,9 @@ impl Model {
   /// A workspace removed outside this view (the CLI, another window): the
   /// view leaves it once a fresh list no longer has it.
   pub fn workspaces_listed(&mut self, repo: &str, before: &[i64], now: &[Workspace]) {
-    if repo == self.repo() {
-      self.multi.retain(|id| now.iter().any(|w| w.id == *id));
-    }
+    self
+      .multi
+      .retain(|(r, id)| r != repo || now.iter().any(|w| w.id == *id));
     let Some(selected) = self.selected else {
       return;
     };

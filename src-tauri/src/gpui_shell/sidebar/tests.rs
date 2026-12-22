@@ -998,6 +998,19 @@ fn rows_of_another_repository_have_their_own_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn right_click_on_a_selected_row_of_another_repository_opens_the_selection_menu(
+  cx: &mut TestAppContext,
+) {
+  let mut snapshot = two_repos();
+  snapshot.repos[0].workspaces[0].selected = true;
+  snapshot.repos[1].workspaces[0].selected = true;
+  snapshot.bulk_archive = Some(2);
+  let mut h = Harness::new(cx, snapshot);
+  right_click(&mut h, "repo1-workspace-7");
+  assert_eq!(h.sent(), vec![SidebarAction::WorkspacesMenu]);
+}
+
+#[gpui::test]
 fn rows_of_another_repository_have_no_actions(cx: &mut TestAppContext) {
   let mut h = Harness::new(cx, two_repos());
   h.hover("repo1-workspace-7");
