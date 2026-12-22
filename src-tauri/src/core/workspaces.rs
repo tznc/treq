@@ -3458,14 +3458,22 @@ mod tests {
 
   #[test]
   fn resolve_workspace_diff_tip_revision_prefers_workspace_branch_over_parent_pointer() {
-    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("feature", "main", 3);
-    assert_eq!(tip, "feature");
+    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("feature", "main", || Ok(3));
+    assert_eq!(tip, Ok("feature".to_string()));
   }
 
   #[test]
   fn resolve_workspace_diff_tip_revision_uses_parent_pointer_only_for_empty_target_workspace() {
-    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("main", "main", 0);
-    assert_eq!(tip, "@-");
+    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("main", "main", || Ok(0));
+    assert_eq!(tip, Ok("@-".to_string()));
+  }
+
+  #[test]
+  fn resolve_workspace_diff_tip_revision_counts_commits_only_on_own_target() {
+    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("feature", "main", || {
+      panic!("a workspace off its target does not need its commit count")
+    });
+    assert_eq!(tip, Ok("feature".to_string()));
   }
 
   #[test]
@@ -5535,14 +5543,16 @@ fn resolve_workspace_diff_tip_revision(
   if !branch_exists(repo, &workspace.branch_name) {
     return Ok("@".to_string());
   }
-  let committed_ahead = repo
-    .commits_ahead(&workspace.branch_name)
-    .map_err(|e| format!("Failed to get workspace commits ahead: {}", e))?;
   let tip_revision = resolve_workspace_diff_tip_revision_from_workspace_state(
     &workspace.branch_name,
     target_branch,
-    committed_ahead.total_count,
-  );
+    || {
+      repo
+        .commits_ahead(&workspace.branch_name)
+        .map(|ahead| ahead.total_count)
+        .map_err(|e| format!("Failed to get workspace commits ahead: {}", e))
+    },
+  )?;
   if tip_revision == workspace.branch_name {
     Ok(resolve_workspace_diff_workspace_revision(
       &workspace.branch_name,
@@ -5563,15 +5573,17 @@ fn resolve_workspace_diff_workspace_revision(branch_name: &str, is_conflicted: b
   }
 }
 
+/// Counts the commits ahead only for a workspace on its own target: the
+/// count builds every commit's log row, and each Changes reload asks.
 fn resolve_workspace_diff_tip_revision_from_workspace_state(
   branch_name: &str,
   target_branch: &str,
-  committed_ahead_count: usize,
-) -> String {
-  if branch_name == target_branch && committed_ahead_count == 0 {
-    "@-".to_string()
+  committed_ahead_count: impl FnOnce() -> Result<usize, String>,
+) -> Result<String, String> {
+  if branch_name == target_branch && committed_ahead_count()? == 0 {
+    Ok("@-".to_string())
   } else {
-    branch_name.to_string()
+    Ok(branch_name.to_string())
   }
 }
 
