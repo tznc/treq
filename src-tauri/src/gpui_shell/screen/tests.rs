@@ -1586,8 +1586,11 @@ impl logs_data::LogsHost for FakeHost {
     &self,
     _: &str,
     _: &crate::core::checks_logs::LogQuery,
-  ) -> Result<Vec<crate::core::checks_logs::LogBucket>, String> {
-    Ok(self.buckets.clone())
+  ) -> Result<crate::core::checks_logs::LogTimeseries, String> {
+    Ok(crate::core::checks_logs::LogTimeseries {
+      bucket_seconds: 1,
+      buckets: self.buckets.clone(),
+    })
   }
 
   fn app_setup_logs(
