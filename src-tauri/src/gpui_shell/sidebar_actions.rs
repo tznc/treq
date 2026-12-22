@@ -475,6 +475,7 @@ mod tests {
           review: None,
           target: None,
           archiving: false,
+          archived: false,
           exiting: false,
           path: String::new(),
         })
