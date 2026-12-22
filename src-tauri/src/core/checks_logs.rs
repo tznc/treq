@@ -12,7 +12,7 @@
 //! <https://stackoverflow.com/questions/6824717/sqlite-how-do-you-join-tables-from-different-databases>).
 
 use crate::result_ext::ResultExt;
-use rusqlite::{params, Connection};
+use rusqlite::{params, params_from_iter, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -619,10 +619,17 @@ fn build_where_clause(query: &LogQuery, extra: &[String]) -> String {
     conditions.push(format!("severity_text IN ({})", list));
   }
   if let Some(search) = query.search.as_ref().filter(|s| !s.is_empty()) {
-    conditions.push(format!(
-      "lower(json_extract(body, '$.message')) LIKE '%{}%'",
-      sql_quote(&search.to_lowercase())
-    ));
+    // `?1` is `search_pattern`; LIKE ignores ASCII case. The stored JSON
+    // holds the message's text as written unless the search has a character
+    // JSON escapes, so testing the raw column first skips `json_extract` on
+    // rows that cannot match.
+    if !search
+      .chars()
+      .any(|c| c == '"' || c == '\\' || c.is_control())
+    {
+      conditions.push("body LIKE ?1 ESCAPE '\\'".to_string());
+    }
+    conditions.push("json_extract(body, '$.message') LIKE ?1 ESCAPE '\\'".to_string());
   }
   if let Some(step_index) = query.step_index {
     conditions.push(format!("step_index = {}", step_index));
@@ -633,6 +640,17 @@ fn build_where_clause(query: &LogQuery, extra: &[String]) -> String {
   } else {
     format!("WHERE {}", conditions.join(" AND "))
   }
+}
+
+/// The `LIKE` pattern `build_where_clause` binds to `?1`: the search as
+/// literal text anywhere in the message.
+fn search_pattern(query: &LogQuery) -> Option<String> {
+  let search = query.search.as_ref().filter(|s| !s.is_empty())?;
+  let escaped = search
+    .replace('\\', "\\\\")
+    .replace('%', "\\%")
+    .replace('_', "\\_");
+  Some(format!("%{escaped}%"))
 }
 
 /// Condition limiting records to the runs of any workflow in
@@ -730,7 +748,7 @@ pub fn query_logs(
     .prepare(&sql)
     .map_err(|e| format!("Failed to prepare log query: {}", e))?;
   let rows = stmt
-    .query_map([], row_to_record)
+    .query_map(params_from_iter(search_pattern(query)), row_to_record)
     .map_err(|e| format!("Failed to query logs: {}", e))?;
 
   rows
@@ -762,7 +780,7 @@ pub fn query_repo_logs(repo_path: &str, query: &LogQuery) -> Result<Vec<LogRecor
     .prepare(&sql)
     .map_err(|e| format!("Failed to prepare repo log query: {}", e))?;
   let rows = stmt
-    .query_map([], row_to_record)
+    .query_map(params_from_iter(search_pattern(query)), row_to_record)
     .map_err(|e| format!("Failed to query repo logs: {}", e))?;
 
   rows
@@ -813,7 +831,7 @@ pub fn query_log_timeseries(
     .prepare(&sql)
     .map_err(|e| format!("Failed to prepare timeseries query: {}", e))?;
   let rows = stmt
-    .query_map([], |row| {
+    .query_map(params_from_iter(search_pattern(query)), |row| {
       Ok(LogBucket {
         bucket: row.get(0)?,
         severity_text: row.get(1)?,
@@ -1097,6 +1115,73 @@ mod tests {
     )
     .unwrap();
     assert_eq!(by_step.len(), 1);
+  }
+
+  /// Bodies of the repo's records whose message holds `search`.
+  fn search_bodies(repo: &str, search: &str) -> Vec<String> {
+    let query = LogQuery {
+      search: Some(search.to_string()),
+      ..Default::default()
+    };
+    let mut bodies: Vec<String> = query_repo_logs(repo, &query)
+      .unwrap()
+      .into_iter()
+      .map(|r| r.body)
+      .collect();
+    bodies.sort();
+    bodies
+  }
+
+  #[test]
+  fn search_takes_like_wildcards_literally() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    write_log(
+      &dir,
+      1,
+      "job",
+      &[
+        sample_line(0, "info", "100% done"),
+        sample_line(1, "info", "100 done"),
+        sample_line(2, "info", "snake_case"),
+        sample_line(3, "info", "snakeXcase"),
+        sample_line(4, "info", r"C:\temp"),
+      ],
+    );
+    assert_eq!(search_bodies(&repo, "100%"), ["100% done"]);
+    assert_eq!(search_bodies(&repo, "e_c"), ["snake_case"]);
+    assert_eq!(search_bodies(&repo, r":\t"), [r"C:\temp"]);
+  }
+
+  #[test]
+  fn search_matches_the_message_only() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    write_log(
+      &dir,
+      1,
+      "job",
+      &[
+        sample_line(0, "info", "Straße ÉCOLE"),
+        sample_line(1, "info", r#"said "Hello" twice"#),
+        sample_line(2, "info", "tab\there"),
+        sample_line(3, "info", "plain"),
+      ],
+    );
+    // ASCII letters match in any case; other characters as written.
+    assert_eq!(search_bodies(&repo, "STRASSE"), Vec::<String>::new());
+    assert_eq!(search_bodies(&repo, "straße"), ["Straße ÉCOLE"]);
+    assert_eq!(search_bodies(&repo, "ÉCOLE"), ["Straße ÉCOLE"]);
+    // Quotes, backslashes and control characters are escaped in the stored
+    // JSON, so they must still match the message itself.
+    assert_eq!(
+      search_bodies(&repo, r#""hello""#),
+      [r#"said "Hello" twice"#]
+    );
+    assert_eq!(search_bodies(&repo, "tab\th"), ["tab\there"]);
+    // Text that only the stored JSON holds, such as its key, matches nothing.
+    assert_eq!(search_bodies(&repo, "message"), Vec::<String>::new());
+    assert_eq!(search_bodies(&repo, "{"), Vec::<String>::new());
   }
 
   #[test]
