@@ -94,6 +94,7 @@ Treq tracks its own [workspaces](/docs/concepts/workspaces) under `.treq/workspa
 
 ## Related
 
+- [Git worktree vs branch](./worktree-vs-branch.md): what each one holds
 - [How to use git worktree add](./git-worktree-add.md)
 - [Fix "branch is already used by worktree"](./branch-already-used-by-worktree.md)
 - [What are Git Worktrees?](/learn/concepts/git/git-worktrees)

@@ -106,7 +106,7 @@ Treat an autoresolved file like any other conflict resolution. Read the combined
 
 For agent-produced conflicts, keep the same review bar described in [How to Fix Merge Conflicts Created by Coding Agents](/learn/how-to/merge-conflicts-with-coding-agents).
 
-Rerere depends on conflict markers in the file. If the file already contains lines that look like markers, recording can fail. Raise `conflict-marker-size` in `.gitattributes` for those paths when that happens.
+Rerere depends on [conflict markers](./zdiff3.mdx) in the file. If the file already contains lines that look like markers, recording can fail. Raise `conflict-marker-size` in `.gitattributes` for those paths when that happens.
 
 ## Does git rerere work across worktrees and teams?
 
