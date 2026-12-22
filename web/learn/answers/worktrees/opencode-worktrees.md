@@ -56,4 +56,5 @@ Treq does not list OpenCode among the agents it starts. Open a [terminal session
 
 - [Cursor worktrees](./cursor-worktrees.md)
 - [Codex worktrees](./codex-worktrees.md)
+- [Zed worktrees](./zed-worktrees.md)
 - [What are Git Worktrees?](/learn/concepts/git/git-worktrees)

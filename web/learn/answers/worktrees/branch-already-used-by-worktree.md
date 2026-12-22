@@ -39,6 +39,7 @@ Each [Treq workspace](/docs/concepts/workspaces) gets its own branch when you cr
 
 ## Related
 
+- [Git worktree vs branch](./worktree-vs-branch.md): why Git ties each branch to one worktree
 - [Remove a locked git worktree](./remove-locked-worktree.md)
 - [Worktree or clone to review a pull request?](./worktree-or-clone-to-review-a-pr.md): a detached worktree holds no branch, so it never hits this error
 - [Git Worktrees vs Clones](/learn/concepts/git/git-worktrees-vs-clones)
