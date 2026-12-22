@@ -59,6 +59,7 @@ const sidebars: SidebarsConfig = {
         'parallel-agent-tools-for-windows',
         'paradev-alternatives',
         'devin-alternatives',
+        't3-code-alternatives',
       ],
     },
     {
