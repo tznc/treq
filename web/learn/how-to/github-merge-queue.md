@@ -91,5 +91,4 @@ Treq does not queue or merge a pull request on GitHub for you. It shows each pul
 ## Related
 
 - [What are Stacked PRs?](/learn/concepts/git/stacked-prs): split a large change into dependent pull requests
-- [Stacked PR Workflow](/learn/workflows/git/stacked-pr): build, review and land a stack
 - [Merge vs Rebase](/learn/concepts/git/merge-vs-rebase): choose the merge method the queue uses
