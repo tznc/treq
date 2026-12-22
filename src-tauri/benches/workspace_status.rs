@@ -171,9 +171,34 @@ fn bench_workspace_status_behind_remote(c: &mut Criterion) {
   group.finish();
 }
 
+/// One sync-status read of a workspace one commit ahead of its remote
+/// branch, on the same repo each time: the status reads it on every load.
+fn bench_sync_status_ahead_remote(c: &mut Criterion) {
+  let (repo, workspace_id) = setup_workspace_status_ahead();
+  let workspace = treq_lib::local_db::get_workspace_by_id(&repo.repo_path, workspace_id)
+    .expect("failed to read workspace")
+    .expect("workspace should exist");
+  let path = repo.workspaces_dir().join(&workspace.workspace_path);
+  let path = path.to_str().expect("workspace path should be valid utf-8");
+
+  let mut group = c.benchmark_group("sync_status_ahead_remote");
+  group.bench_function("jj_get_sync_status", |b| {
+    b.iter(|| {
+      treq_lib::jj::jj_get_sync_status(
+        std::hint::black_box(path),
+        std::hint::black_box(&workspace.branch_name),
+        false,
+      )
+      .expect("jj_get_sync_status failed")
+    });
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_workspace_status_ahead_remote,
-  bench_workspace_status_behind_remote
+  bench_workspace_status_behind_remote,
+  bench_sync_status_ahead_remote
 );
 criterion_main!(benches);

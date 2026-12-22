@@ -80,11 +80,30 @@ fn working_copy_lock(workspace_path: &str) -> std::sync::Arc<std::sync::Mutex<()
 
 /// Serializes working-copy mutations for a single workspace, keyed by its
 /// normalised path, without blocking unrelated workspaces on each other.
+/// Re-entrant: a thread that holds the lock runs `f` without taking it again,
+/// so every snapshot can take it whatever its caller holds.
 fn with_working_copy_lock<T>(workspace_path: &str, f: impl FnOnce() -> T) -> T {
+  use std::cell::RefCell;
+  use std::collections::HashSet;
+  thread_local! {
+    static HELD: RefCell<HashSet<std::path::PathBuf>> = RefCell::new(HashSet::new());
+  }
+  let key = working_copy_lock_key(workspace_path);
+  if HELD.with(|held| held.borrow().contains(&key)) {
+    return f();
+  }
   let workspace_lock = working_copy_lock(workspace_path);
   let _guard = workspace_lock
     .lock()
     .unwrap_or_else(|poisoned| poisoned.into_inner());
+  HELD.with(|held| held.borrow_mut().insert(key.clone()));
+  struct Release(std::path::PathBuf);
+  impl Drop for Release {
+    fn drop(&mut self) {
+      HELD.with(|held| held.borrow_mut().remove(&self.0));
+    }
+  }
+  let _release = Release(key);
   f()
 }
 
@@ -665,7 +684,15 @@ pub struct WorkingCopyChanges {
   pub token: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Repository loads on this thread, for tests that pin how many a call makes.
+  pub(crate) static REPO_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_workspace_repo(workspace_path: &str) -> Result<LoadedWorkspaceRepo, JjError> {
+  #[cfg(test)]
+  REPO_LOADS.with(|loads| loads.set(loads.get() + 1));
   let repo_path_opt = derive_repo_path_from_workspace(workspace_path);
   let settings_path = repo_path_opt.as_deref().unwrap_or(workspace_path);
   let settings = create_user_settings(settings_path)?;
@@ -816,6 +843,10 @@ fn snapshot_loaded_working_copy_inner(
   loaded: &mut LoadedWorkspaceRepo,
   workspace_path: &str,
 ) -> Result<(), JjError> {
+  // Under the lock, head has every earlier snapshot; a repo loaded before it may not.
+  loaded.repo = block_on(loaded.workspace.repo_loader().load_at_head())
+    .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
+  loaded.repo = update_stale_before_snapshot(&mut loaded.workspace, &loaded.repo)?;
   let workspace_name = loaded.workspace.workspace_name().to_owned();
   let Some(wc_id) = loaded
     .repo
@@ -932,7 +963,9 @@ fn snapshot_working_copy_tree(
 ) -> Result<Option<(jj_lib::backend::CommitId, MergedTree)>, JjError> {
   let ignore_root =
     derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  snapshot_loaded_working_copy_inner(loaded, &ignore_root)?;
+  with_working_copy_lock(workspace_path, || {
+    snapshot_loaded_working_copy_inner(loaded, &ignore_root)
+  })?;
 
   let Some(wc_commit_id) = loaded
     .repo
@@ -2557,6 +2590,41 @@ fn reconcile_single_workspace(workspace_path: &str) -> Result<(), JjError> {
   reconcile_loaded_workspace(&mut workspace, &repo)
 }
 
+/// Brings a stale working copy up to its commit before a snapshot, as the jj
+/// CLI's `workspace update-stale` does, and returns the repo at head. A
+/// snapshot of a stale disk would record the old files (a parent's conflict
+/// markers, say) as edits on top of the rewritten commit.
+pub(crate) fn update_stale_before_snapshot(
+  workspace: &mut Workspace,
+  repo: &Arc<ReadonlyRepo>,
+) -> Result<Arc<ReadonlyRepo>, JjError> {
+  let workspace_name = workspace.workspace_name().to_owned();
+  if let Some(wc_commit_id) = repo.view().get_wc_commit_id(&workspace_name).cloned() {
+    let wc_commit = repo
+      .store()
+      .get_commit(&wc_commit_id)
+      .map_err(|e| JjError::IoError(format!("Failed to get wc commit: {e}")))?;
+    let mut locked_ws = workspace
+      .start_working_copy_mutation()
+      .map_err(|e| JjError::IoError(format!("Failed to lock working copy: {e}")))?;
+    let freshness = block_on(WorkingCopyFreshness::check_stale(
+      locked_ws.locked_wc(),
+      &wc_commit,
+      repo,
+    ))
+    .map_err(|e| JjError::IoError(format!("Failed to check staleness: {e}")))?;
+    // Only a rewrite elsewhere; a sibling operation's checkout would overwrite newer files.
+    if matches!(freshness, WorkingCopyFreshness::WorkingCopyStale) {
+      block_on(locked_ws.locked_wc().check_out(&wc_commit))
+        .map_err(|e| JjError::IoError(format!("Failed to check out: {e}")))?;
+      block_on(locked_ws.finish(repo.op_id().clone()))
+        .map_err(|e| JjError::IoError(format!("Failed to finish wc: {e}")))?;
+    }
+  }
+  block_on(workspace.repo_loader().load_at_head())
+    .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))
+}
+
 /// Checks out `repo`'s WC commit if the working copy is behind it.
 ///
 /// `repo` is loaded before the working-copy lock is taken, so a concurrent
@@ -2742,13 +2810,8 @@ pub fn is_workspace_stale(workspace_path: &str) -> Result<bool, JjError> {
     &repo,
   ))
   .map_err(|e| JjError::InitFailed(format!("Failed to check staleness: {}", e)))?;
-  // `Updated`: `repo` is stale, not the working copy (see `reconcile_loaded_workspace`).
-  let finish_op_id = match freshness {
-    WorkingCopyFreshness::Updated(_) => locked_ws.locked_wc().old_operation_id().clone(),
-    _ => repo.op_id().clone(),
-  };
-  block_on(locked_ws.finish(finish_op_id))
-    .map_err(|e| JjError::InitFailed(format!("Failed to finish wc: {}", e)))?;
+  // Read-only: finishing at head would mark a stale working copy current with old files.
+  drop(locked_ws);
   Ok(matches!(
     freshness,
     WorkingCopyFreshness::WorkingCopyStale | WorkingCopyFreshness::SiblingOperation
@@ -3273,8 +3336,12 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
 ) -> Result<JjRebaseResult, JjError> {
   validate_branch_name(workspace_branch, "workspace")?;
   validate_branch_name(target_branch, "target")?;
+  // Files left behind by an outside rewrite (a raw `jj rebase`) fail the checkout as concurrent.
+  if is_workspace_stale(workspace_path)? {
+    update_stale_workspace(workspace_path)?;
+  }
 
-  let mut loaded = load_workspace_repo_for_history_edit(workspace_path)?;
+  let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(workspace_path)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
   let workspace_revision =
     resolve_local_target_branch_revision(&loaded, workspace_path, workspace_branch)?;
@@ -3290,8 +3357,7 @@ fn jj_rebase_workspace_bookmark_onto_with_checkout_mode(
     lineage_base = format!("({lineage_base} | {})", old_commit.id().hex());
   }
 
-  // The bookmark's own ancestry, stopping at the target's and at the default branch's: a child
-  // cut from newer trunk than its target would otherwise copy trunk commits and fork trunk.
+  // Stop at the target's and default branch's ancestry, or a child on newer trunk copies trunk.
   let branch_only_commits = evaluate_revset(
     &loaded,
     // Other working copies stay: a child stacked on one moves onto the parent's bookmark instead.
@@ -3522,6 +3588,42 @@ fn keeps_history(
     }
   }
   Ok(false)
+}
+
+/// Merges the target into `branch` when its history must be kept (see
+/// `keeps_history`). Returns `None` when a rebase is safe.
+pub fn jj_merge_target_if_history_kept(
+  working_dir: &str,
+  branch: &str,
+  target_branch: &str,
+) -> Result<Option<JjRebaseResult>, JjError> {
+  let loaded = load_workspace_repo_for_history_edit(working_dir)?;
+  let branch_revision = resolve_local_target_branch_revision(&loaded, working_dir, branch)?;
+  let target_revision = resolve_local_target_branch_revision(&loaded, working_dir, target_branch)?;
+  let tip = resolve_commit_by_revision(&loaded, &branch_revision)?;
+  let target = resolve_commit_by_revision(&loaded, &target_revision)?;
+  let branch_only_commits = evaluate_revset(
+    &loaded,
+    &format!("{}..{}", target.id().hex(), tip.id().hex()),
+  )?
+  .iter()
+  .commits(loaded.repo.store())
+  .collect::<Result<Vec<_>, _>>()
+  .map_err(|e| JjError::IoError(format!("Failed to collect branch commits: {}", e)))?;
+  if !keeps_history(&loaded, branch, &branch_only_commits, &target)? {
+    return Ok(None);
+  }
+  let old_wc_commit = get_workspace_wc_commit(&loaded)?;
+  merge_target_into_bookmark(
+    loaded,
+    branch,
+    target_branch,
+    &tip,
+    &target,
+    old_wc_commit,
+    CheckoutMode::Immediate,
+  )
+  .map(Some)
 }
 
 /// Brings the target into the branch with a merge commit on its tip, so no
@@ -4083,7 +4185,7 @@ pub fn jj_rebase_with_revset(
   _branch_name: &str,
   _conflict_marker_style: &str,
 ) -> Result<JjRebaseResult, JjError> {
-  let mut loaded = load_workspace_repo_for_history_edit(working_dir)?;
+  let (_rebase_lock, mut loaded) = load_workspace_repo_for_rebase(working_dir)?;
   let old_wc_commit = get_workspace_wc_commit(&loaded)?;
   let commits = {
     let normalized_revset = strip_mutable_revset_filter(revset);
@@ -4757,6 +4859,23 @@ fn load_workspace_repo_for_history_edit(
   let mut loaded = load_workspace_repo(workspace_path)?;
   import_colocated_git_state(&mut loaded, workspace_path)?;
   Ok(loaded)
+}
+
+/// [`load_workspace_repo_for_history_edit`] under a lock shared by every
+/// process on the repo. Two rebases that load the same operation and both
+/// rewrite a commit leave jj with both rewrites: the change goes divergent.
+/// Hold the lock until the transaction is committed.
+fn load_workspace_repo_for_rebase(
+  workspace_path: &str,
+) -> Result<(FileLock, LoadedWorkspaceRepo), JjError> {
+  let repo_dir = load_workspace_repo(workspace_path)?
+    .workspace
+    .repo_path()
+    .to_path_buf();
+  let lock = FileLock::lock(repo_dir.join("treq_rebase.lock"))
+    .map_err(|e| JjError::IoError(format!("Failed to lock rebase: {e}")))?;
+  // Load after the lock, so the edit starts from the other process's result.
+  Ok((lock, load_workspace_repo_for_history_edit(workspace_path)?))
 }
 
 pub fn workspace_has_unresolved_conflicts(workspace_path: &str) -> Result<bool, JjError> {
@@ -5631,6 +5750,22 @@ mod tests {
       !finished_while_held,
       "fetch ran while another op held the lock"
     );
+  }
+
+  #[test]
+  fn sync_status_loads_the_repo_once() {
+    let (_origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    crate::test_cli::jj(home.path(), &["new", "main"]);
+    fs::write(home.path().join("local.txt"), "local\n").expect("write");
+    crate::test_cli::jj(home.path(), &["commit", "-m", "local"]);
+    crate::test_cli::jj(home.path(), &["bookmark", "set", "main", "-r", "@-"]);
+    REPO_LOADS.with(|loads| loads.set(0));
+
+    let counts = jj_get_sync_status(home_path, "main", false).expect("sync status");
+
+    assert_eq!(counts, (1, 0));
+    assert_eq!(REPO_LOADS.with(std::cell::Cell::get), 1);
   }
 
   #[test]

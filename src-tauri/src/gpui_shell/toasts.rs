@@ -10,10 +10,7 @@ use std::{
 
 use tauri::AppHandle;
 
-use super::{
-  native::ToastTone,
-  popup::{Toast, ToastKind},
-};
+use super::native::ToastTone;
 use crate::{
   core::toast_queue::{self, QueuedToast, ToastQueue},
   lock_ext::LockExt,
@@ -38,21 +35,6 @@ fn kind_of(tone: ToastTone) -> toast_queue::ToastKind {
     ToastTone::Success => toast_queue::ToastKind::Success,
     ToastTone::Warning => toast_queue::ToastKind::Warning,
     ToastTone::Error => toast_queue::ToastKind::Error,
-  }
-}
-
-fn to_popup(toast: QueuedToast) -> Toast {
-  Toast {
-    id: toast.id,
-    title: toast.title,
-    description: toast.description,
-    kind: match toast.kind {
-      toast_queue::ToastKind::Success => ToastKind::Success,
-      toast_queue::ToastKind::Error => ToastKind::Error,
-      toast_queue::ToastKind::Info => ToastKind::Info,
-      toast_queue::ToastKind::Warning => ToastKind::Warning,
-    },
-    action: toast.action,
   }
 }
 
@@ -88,6 +70,21 @@ pub fn push(
       redraw(&app, &label);
     }
   });
+}
+
+/// Shows progress toast `id` in window `label`, updated in place, until
+/// `done` reaches `total`. It has no timer: it stays while the task runs.
+pub fn progress(app: &AppHandle, label: &str, id: &str, title: &str, done: usize, total: usize) {
+  {
+    let mut windows = windows().lock_or_recover();
+    let window = windows.entry(label.to_string()).or_default();
+    if done >= total {
+      window.queue.remove(id);
+    } else {
+      window.queue.set_progress(id, title, done, total);
+    }
+  }
+  redraw(app, label);
 }
 
 /// How long a toast shows before it dismisses itself: errors, warnings and
@@ -134,7 +131,7 @@ fn redraw(app: &AppHandle, label: &str) {
     .get(label)
     .map(|w| w.queue.list())
     .unwrap_or_default();
-  super::draw_toasts(app, label, toasts.into_iter().map(to_popup).collect());
+  super::draw_toasts(app, label, toasts);
 }
 
 /// Forgets a destroyed window's toasts.
@@ -153,6 +150,7 @@ mod tests {
       description: Some("d".into()),
       kind,
       action: action.map(str::to_string),
+      progress: None,
     }
   }
 

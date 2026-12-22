@@ -41,7 +41,7 @@ use super::{
     IssueView, LinearHost, ProjectFilters, ProjectView, Route,
   },
   rows::Rows,
-  ActionSink, ScreenAction,
+  ActionSink, ScreenAction, SendsActions,
 };
 use crate::{
   core::linear_review::BODY_FILE,
@@ -260,6 +260,12 @@ fn issue_index(all: &[LinearIssue]) -> HashMap<&str, usize> {
     .enumerate()
     .map(|(i, issue)| (issue.id.as_str(), i))
     .collect()
+}
+
+impl SendsActions for LinearView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
+  }
 }
 
 impl LinearView {
@@ -538,21 +544,6 @@ impl LinearView {
     for of in self.shown_texts() {
       self.load_reviews(of, cx);
     }
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Settings' Integrations tab, where Linear is connected.

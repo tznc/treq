@@ -66,11 +66,25 @@ fn get_arg_values(matches: &Matches, name: &str) -> Vec<String> {
   }
 }
 
+/// A workspace stacked on a conflicted one starts with its conflicts. Says so,
+/// naming the files, or `None` when the source has none.
+pub(super) fn conflicted_source_warning(repo_path: &str, source_branch: &str) -> Option<String> {
+  let source = local_db::get_workspace_by_branch(repo_path, source_branch).ok()??;
+  let path = crate::auto_rebase::get_full_workspace_path(&source);
+  let files = crate::jj::get_conflicted_files(&path, source.target_branch.as_deref()).ok()?;
+  (!files.is_empty()).then(|| {
+    format!(
+      "Warning: '{source_branch}' has conflicts in {}; the new workspace starts with them. Resolve them in '{source_branch}' first to avoid that.",
+      files.join(", ")
+    )
+  })
+}
+
 pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let Some(branch_name) = get_arg_value(matches, "branch_name") else {
     super::log_cli_error("Error: branch name is required");
     eprintln!(
-                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch] [-p sparse_path]... [-k symlink_path]... [--exact-branch]"
+                "Usage: treq add <branch_name> [-d description] [-l title] [-s source_branch | --before workspace] [-p sparse_path]... [-k symlink_path]... [--exact-branch]"
             );
     return false;
   };
@@ -78,6 +92,11 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
   let description = get_arg_value(matches, "description");
   let title = get_arg_value(matches, "title");
   let source_branch = get_arg_value(matches, "source-branch");
+  let before = get_arg_value(matches, "before");
+  if source_branch.is_some() && before.is_some() {
+    super::log_cli_error("Error: pass either -s or --before, not both");
+    return false;
+  }
   let sparse_patterns = get_arg_values(matches, "sparse");
   let sparse_patterns = (!sparse_patterns.is_empty()).then_some(sparse_patterns);
   let symlinked_dirs = get_arg_values(matches, "symlink");
@@ -115,13 +134,31 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
     ..Default::default()
   };
 
-  match core::create_new_workspace(
-    &repo_path,
-    &branch_name,
-    source_branch.as_deref(),
-    metadata,
-    core::parse_included_copy_files(included_copy_files.as_deref()),
-  ) {
+  if let Some(warning) = source_branch
+    .as_deref()
+    .and_then(|source| conflicted_source_warning(&repo_path, source))
+  {
+    eprintln!("{warning}");
+  }
+
+  let included_copy_files = core::parse_included_copy_files(included_copy_files.as_deref());
+  let created = match before.as_deref() {
+    Some(before) => core::insert_workspace_before(
+      &repo_path,
+      &branch_name,
+      before,
+      metadata,
+      included_copy_files,
+    ),
+    None => core::create_new_workspace(
+      &repo_path,
+      &branch_name,
+      source_branch.as_deref(),
+      metadata,
+      included_copy_files,
+    ),
+  };
+  match created {
     Ok(workspace) => {
       println!("Created workspace: {}", workspace.branch_name);
       if workspace.title != workspace.branch_name {
@@ -717,6 +754,24 @@ pub(super) fn commit_workspace_for_cli(
       )
     })?;
     lines.push(pushed);
+  }
+  // A commit rebases the workspaces stacked on it, and Treq may rebase this one onto its target.
+  let stacked = local_db::get_workspaces_by_target_branch(repo_path, &workspace.branch_name)
+    .unwrap_or_default();
+  for affected in std::iter::once(workspace).chain(stacked.iter()) {
+    let path = crate::auto_rebase::get_full_workspace_path(affected);
+    let Ok(files) = crate::jj::get_conflicted_files(&path, affected.target_branch.as_deref())
+    else {
+      continue;
+    };
+    if !files.is_empty() {
+      lines.push(format!(
+        "warning: '{}' has conflicts in {} after the commit; see `treq diff {} --conflicts`",
+        affected.branch_name,
+        files.join(", "),
+        affected.branch_name
+      ));
+    }
   }
   Ok(lines)
 }

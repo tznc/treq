@@ -16,6 +16,7 @@ use std::{
 };
 use treq_ui::SelectorExt as _;
 
+use futures::StreamExt as _;
 use gpui_kit::{
   base::TestSupportExt as _,
   component::{
@@ -34,6 +35,7 @@ use super::{
   integrations_cache::cache,
   linear,
   open_workspaces_data::{self as data, Checked, Line, OpenWorkspacesHost, Route, Target},
+  plural,
   rows::Rows,
   workspace_data::WorkspaceHost,
   workspace_dialog_data::{self as dialog_data, WorkspaceDialogHost},
@@ -218,6 +220,12 @@ pub struct OpenWorkspacesDialog {
   /// Those branches by the Linear issue key their workspace is linked to.
   linear_branches: HashMap<String, String>,
   pub(super) pending: bool,
+  /// Create was pressed before every line was checked: it runs once they are.
+  queued: bool,
+  /// The progress toast's last count, so an unchanged one isn't sent again.
+  progress: Option<(usize, usize)>,
+  /// Keeps the dialog alive, closed, until what Create started is done.
+  alive: Option<Entity<Self>>,
   /// What failed in the last open, a line per workspace.
   pub(super) errors: Vec<String>,
   pub(super) dismissed: bool,
@@ -271,6 +279,9 @@ impl OpenWorkspacesDialog {
       open_branches: HashSet::new(),
       linear_branches: HashMap::new(),
       pending: false,
+      queued: false,
+      progress: None,
+      alive: None,
       errors: Vec::new(),
       dismissed: false,
     };
@@ -583,6 +594,7 @@ impl OpenWorkspacesDialog {
           view.checking = false;
           // Lines typed while checking.
           view.check_lines(cx);
+          view.run_queued(cx);
           cx.notify();
         })
         .ignore_closed();
@@ -652,8 +664,19 @@ impl OpenWorkspacesDialog {
     self.lines().iter().filter(|(_, c)| c.is_none()).count()
   }
 
+  /// Lines still checking don't hold Create back: pressed, it waits for them.
   pub(super) fn can_submit(&self) -> bool {
-    !self.pending && self.unchecked() == 0 && !self.targets().is_empty()
+    !self.pending && (self.unchecked() > 0 || !self.targets().is_empty())
+  }
+
+  /// Runs the Create pressed while lines were checking, once all are; a
+  /// line that can't be opened stops it, so the user sees which.
+  fn run_queued(&mut self, cx: &mut Context<Self>) {
+    if !self.queued || self.unchecked() > 0 {
+      return;
+    }
+    self.queued = false;
+    self.run(cx);
   }
 
   fn toggle_pr(&mut self, pr: &GhPullRequest, cx: &mut Context<Self>) {
@@ -709,10 +732,26 @@ impl OpenWorkspacesDialog {
     if !self.can_submit() {
       return;
     }
+    // Closes at once: the work goes on, its progress in a toast.
+    self.alive = Some(cx.entity());
+    self.close(cx);
+    if self.unchecked() > 0 {
+      self.queued = true;
+      self.pending = true;
+      // A line still checking counts as the workspace it will likely open.
+      let total = self.targets().len() + self.unchecked();
+      self.show_progress(0, total, cx);
+      return;
+    }
+    self.run(cx);
+  }
+
+  /// Opens every target, a repository at a time, filling the toast's bar.
+  fn run(&mut self, cx: &mut Context<Self>) {
     let targets = self.targets();
+    let total = targets.len();
     self.pending = true;
-    self.errors.clear();
-    cx.notify();
+    self.show_progress(0, total, cx);
     let host = self.host.clone();
     let plan = Plan {
       repo_path: self.route.repo_path.clone(),
@@ -720,10 +759,24 @@ impl OpenWorkspacesDialog {
       sparse_paths: self.sparse_paths.clone(),
       symlinked_dirs: self.symlinked_dirs.clone(),
     };
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let run = cx.background_spawn(async move {
+      plan.run(&*host, targets, &|done| {
+        // The receiver goes only with the dialog: no one is left to show it.
+        if let Err(err) = tx.unbounded_send(done) {
+          log::debug!("open workspaces: progress not shown: {err}");
+        }
+      })
+    });
     cx.spawn(async move |this, cx| {
-      let results = cx
-        .background_spawn(async move { plan.run(&*host, targets) })
-        .await;
+      // Ends when the run does, which drops the sender.
+      while let Some(done) = rx.next().await {
+        let shown = this.update(cx, |view, cx| view.show_progress(done, total, cx));
+        if shown.is_err() {
+          break;
+        }
+      }
+      let results = run.await;
       this
         .update(cx, |view, cx| view.opened(results, cx))
         .ignore_closed();
@@ -731,8 +784,34 @@ impl OpenWorkspacesDialog {
     .detach();
   }
 
+  /// The progress toast, when its count changed.
+  fn show_progress(&mut self, done: usize, total: usize, cx: &mut Context<Self>) {
+    if self.progress == Some((done, total)) {
+      return;
+    }
+    self.progress = Some((done, total));
+    WorkspaceHost::notify(
+      &*self.host,
+      NativeEvent::ToastProgress {
+        id: format!("open-workspaces-{}", cx.entity_id()),
+        title: format!("Creating {}…", plural(total, "1 workspace", "workspaces")),
+        done,
+        total,
+      },
+    );
+  }
+
   fn opened(&mut self, results: Vec<(Target, Opened)>, cx: &mut Context<Self>) {
     self.pending = false;
+    // The lines that can't be opened were left out: the toast names them.
+    let skipped: Vec<String> = self
+      .lines()
+      .into_iter()
+      .filter_map(|(raw, checked)| match checked {
+        Some(Err(err)) => Some(format!("{raw}: {err}")),
+        _ => None,
+      })
+      .collect();
     let mut repos: Vec<String> = Vec::new();
     let (mut created, mut reused, mut first) = (0, 0, None);
     for (target, result) in &results {
@@ -756,10 +835,13 @@ impl OpenWorkspacesDialog {
     }
     let opened = summary(created, reused);
     if self.errors.is_empty() {
-      WorkspaceHost::notify(
-        &*self.host,
-        Toast::success(opened.trim_end_matches('.')).into(),
-      );
+      let title = opened.trim_end_matches('.');
+      let toast = if skipped.is_empty() {
+        Toast::success(title)
+      } else {
+        Toast::warning(title).description(format!("Skipped {}", skipped.join("; ")))
+      };
+      WorkspaceHost::notify(&*self.host, toast.into());
       if let Some((repo_path, id)) = first {
         (self.sink)(
           ScreenAction::Field {
@@ -769,25 +851,15 @@ impl OpenWorkspacesDialog {
           cx,
         );
       }
-      self.close(cx);
     } else {
       WorkspaceHost::notify(
         &*self.host,
         Toast::error("Some workspaces could not be opened")
-          .description(format!("{} failed. {opened}", self.errors.len()))
+          .description(format!("{}. {opened}", self.errors.join("; ")))
           .into(),
       );
-      // What opened is open now, and a retry should say so.
-      self.checks.clear();
-      self.open_branches.extend(
-        results
-          .iter()
-          .filter(|(t, r)| r.is_ok() && t.repo_path == self.route.repo_path)
-          .map(|(t, _)| t.branch.clone()),
-      );
-      self.check_lines(cx);
     }
-    cx.notify();
+    self.alive = None;
   }
 
   #[expect(
@@ -1015,7 +1087,7 @@ impl OpenWorkspacesDialog {
       .filter(|(_, c)| matches!(c, Some(Err(_))))
       .count();
     let status = if unchecked > 0 {
-      format!("Checking {}…", plural(unchecked, "1 line", "lines"))
+      format!("Checking {}…", plural(unchecked, "line", "lines"))
     } else {
       data::preview(&targets)
     };
@@ -1077,7 +1149,8 @@ impl OpenWorkspacesDialog {
         .label(if self.pending {
           "Creating…".to_string()
         } else {
-          match targets.len() {
+          // A line still checking counts as the workspace it will likely open.
+          match targets.len() + unchecked {
             0 | 1 => "Create workspace".to_string(),
             n => format!("Create {n} workspaces"),
           }
@@ -1152,7 +1225,7 @@ impl OpenWorkspacesDialog {
           .test_support(),
       )
       .when(invalid > 0, |this| {
-        let invalid = plural(invalid, "1 line can't be opened", "lines can't be opened");
+        let invalid = plural(invalid, "line can't be opened", "lines can't be opened");
         this.child(
           ui::text(div(), TextSize::Sm)
             .id("open-workspaces-invalid")
@@ -1735,20 +1808,27 @@ fn pick_row(
 }
 
 /// How the dialog's targets are opened or made.
-struct Plan {
-  repo_path: String,
-  stack_on: Option<String>,
-  sparse_paths: String,
-  symlinked_dirs: String,
+pub(super) struct Plan {
+  pub(super) repo_path: String,
+  pub(super) stack_on: Option<String>,
+  pub(super) sparse_paths: String,
+  pub(super) symlinked_dirs: String,
 }
 
 impl Plan {
   /// Opens or makes the targets in order, so a stacked line's parent comes
   /// first: runs of existing branches of one repository at a time, new
   /// branches on their base or the Stack on branch, and Linear issues as the
-  /// Linear view opens them; each result in the targets' order.
-  fn run(&self, host: &dyn OpenWorkspacesHost, targets: Vec<Target>) -> Vec<(Target, Opened)> {
+  /// Linear view opens them; each result in the targets' order. `progress`
+  /// hears how many are done after each one lands.
+  pub(super) fn run(
+    &self,
+    host: &dyn OpenWorkspacesHost,
+    targets: Vec<Target>,
+    progress: &dyn Fn(usize),
+  ) -> Vec<(Target, Opened)> {
     let mut results: Vec<Option<Opened>> = vec![None; targets.len()];
+    let mut done = 0;
     let mut batch: Vec<usize> = Vec::new();
     for i in 0..=targets.len() {
       let next = targets.get(i);
@@ -1772,7 +1852,9 @@ impl Plan {
           .collect();
         for (b, opened) in batch.drain(..).zip(host.open_workspaces(repo, &requests)) {
           results[b] = Some(opened);
+          done += 1;
         }
+        progress(done);
       }
       let Some(target) = next else { break };
       results[i] = Some(if let Some(issue) = &target.issue {
@@ -1783,6 +1865,8 @@ impl Plan {
         batch.push(i);
         continue;
       });
+      done += 1;
+      progress(done);
     }
     targets
       .into_iter()
@@ -1835,26 +1919,17 @@ impl Plan {
   }
 }
 
-/// `n` as "1 thing" or "n things".
-fn plural(n: usize, one: &str, many: &str) -> String {
-  if n == 1 {
-    one.to_string()
-  } else {
-    format!("{n} {many}")
-  }
-}
-
 /// What the dialog opened.
 fn summary(created: usize, reused: usize) -> String {
   match (created, reused) {
-    (c, 0) => format!("Created {}.", plural(c, "1 workspace", "workspaces")),
+    (c, 0) => format!("Created {}.", plural(c, "workspace", "workspaces")),
     (0, r) => format!(
       "Opened {}.",
-      plural(r, "1 existing workspace", "existing workspaces")
+      plural(r, "existing workspace", "existing workspaces")
     ),
     (c, r) => format!(
       "Created {}, opened {r} existing.",
-      plural(c, "1 workspace", "workspaces")
+      plural(c, "workspace", "workspaces")
     ),
   }
 }

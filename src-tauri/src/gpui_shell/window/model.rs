@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::{
   data::Data,
   remote::{Remote, RemoteEffect},
+  tree,
 };
 use crate::{
   gpui_shell::{confirm::Question, native::ToastTone},
@@ -308,6 +309,8 @@ pub enum Effect {
     repo_path: String,
     workspace_id: Option<i64>,
     agent: Option<String>,
+    /// The account profile, as `profile` or `profile/mode`.
+    profile: Option<String>,
     prompt: Option<String>,
     mode: Option<String>,
     name: Option<String>,
@@ -320,6 +323,8 @@ pub enum Effect {
   /// Opens the folder at this path in a new window, first offering to
   /// initialize a repository in it if it has none.
   OpenInNewWindow(String),
+  /// Opens a window on the start screen.
+  NewWindow,
   /// Initializes a Git repository in the folder at `path` (confirmed),
   /// then opens it here or in a new window.
   InitRepo {
@@ -778,6 +783,25 @@ impl Model {
     self.select_workspace(Some(&workspace), data);
   }
 
+  /// Cmd+A in the sidebar: the open workspace's stack, or the whole list
+  /// once that is selected or the workspace stands alone.
+  pub fn select_all(&mut self, rows: &[Workspace]) {
+    let open = self
+      .selected
+      .and_then(|id| rows.iter().find(|w| w.id == id));
+    let stack: BTreeSet<i64> = open
+      .map(|w| tree::entire_stack(rows, &w.branch_name))
+      .unwrap_or_default()
+      .iter()
+      .map(|w| w.id)
+      .collect();
+    let all: BTreeSet<i64> = rows.iter().map(|w| w.id).collect();
+    let grows = |set: &BTreeSet<i64>| set.len() > 1 && !set.is_subset(&self.multi);
+    if let Some(next) = [stack, all].into_iter().find(grows) {
+      self.multi = next;
+    }
+  }
+
   /// A click on the home row or the list: drops the multi-selection.
   pub fn clear_multi(&mut self) {
     self.multi.clear();
@@ -930,6 +954,7 @@ impl Model {
       repo_path: self.repo().to_string(),
       workspace_id,
       agent: None,
+      profile: None,
       prompt: None,
       mode: None,
       name: None,

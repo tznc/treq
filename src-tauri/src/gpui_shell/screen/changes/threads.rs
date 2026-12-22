@@ -103,8 +103,7 @@ impl ChangesView {
   pub(super) fn end_pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.end_drag(cx);
     self.threads.selected = gpui_kit::base::TextSelection::selected_text(window, cx);
-    // Selected text without a copy of its own (a local comment's) copies
-    // through the diff's keys.
+    // Selected text without its own copy (a local comment's) copies through the diff's keys.
     if !self.threads.selected.trim().is_empty() {
       window.focus(&self.focus, cx);
     }
@@ -466,15 +465,6 @@ impl ChangesView {
       },
       cx,
     );
-  }
-
-  /// Whether a saved local review comment quotes the GitHub comment at `url`.
-  fn quoted_in_review(&self, url: &str) -> bool {
-    self
-      .review
-      .comments
-      .iter()
-      .any(|c| c.github_comment_url.as_deref() == Some(url))
   }
 
   /// Whether `c` quotes a comment of one of the threads on `key`'s line.
@@ -919,8 +909,7 @@ impl ChangesView {
               .text_color(p.muted_foreground)
               .child(comment_date(&comment.created_at, this_year)),
           )
-          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p)))
-          .children(self.quoted_in_review(&comment.url).then(|| quoted_badge(p))),
+          .child(ui::icon(theme::ICON_GITHUB, 14., Tone::Primary.text(p))),
       )
       .child(self.github_comment_body(comment, lines, p))
       .child(
@@ -1272,25 +1261,6 @@ fn sent_tag(p: &Palette) -> impl IntoElement {
 fn quotes(c: &LineComment, thread: &GhReviewThread) -> bool {
   let url = c.github_comment_url.as_deref();
   url.is_some() && thread.comments.iter().any(|g| Some(g.url.as_str()) == url)
-}
-
-/// Marks a GitHub comment that a local review comment quotes.
-fn quoted_badge(p: &Palette) -> impl IntoElement {
-  let label = "Quoted in your review";
-  // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
-  ui::text(div(), TextSize::Xs)
-    .selector("github-comment-quoted")
-    .role(gpui::Role::Label)
-    .aria_label(label)
-    .flex_none()
-    .px_1p5()
-    .py_0p5()
-    .rounded(radius::SM)
-    .bg(violet(p, 0.1))
-    .text_color(Tone::GitMerged.text(p))
-    .font_weight(FontWeight::MEDIUM)
-    .child(label)
-    .test_support()
 }
 
 fn resolved_badge(p: &Palette) -> impl IntoElement {

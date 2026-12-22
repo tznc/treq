@@ -54,7 +54,7 @@ fn id() -> impl Strategy<Value = i64> {
 fn shortcut() -> impl Strategy<Value = Shortcut> {
   prop_oneof![
     Just(Shortcut::NewWorkspace),
-    Just(Shortcut::Stack),
+    Just(Shortcut::NewWindow),
     Just(Shortcut::Palette),
     Just(Shortcut::AgentPrompt),
     Just(Shortcut::FilePicker),
@@ -102,6 +102,7 @@ fn sidebar() -> impl Strategy<Value = SidebarAction> {
       .prop_map(|(id, shift, toggle)| SidebarAction::SelectWorkspace { id, shift, toggle }),
     (id(), any::<bool>())
       .prop_map(|(id, descendants)| SidebarAction::SelectStack { id, descendants }),
+    Just(SidebarAction::SelectAll),
     Just(SidebarAction::ClearSelection),
     Just(SidebarAction::OpenSettings),
     Just(SidebarAction::OpenCommandPalette),

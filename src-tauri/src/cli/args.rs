@@ -244,6 +244,10 @@ mod tests {
     let sub = matches.subcommand.unwrap();
     assert_eq!(sub.matches.args["exact-branch"].value, Value::Bool(true));
 
+    let matches = parse(["treq", "add", "feat/s", "--before", "feat/a"]).unwrap();
+    let sub = matches.subcommand.unwrap();
+    assert_eq!(sub.matches.args["before"].value, Value::from("feat/a"));
+
     let matches = parse(["treq", "commit", "feat/x", "-m", "msg", "--push"]).unwrap();
     let sub = matches.subcommand.unwrap();
     assert_eq!(sub.matches.args["push"].value, Value::Bool(true));

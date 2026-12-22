@@ -120,6 +120,10 @@ pub(in crate::gpui_shell::screen) struct Review {
   pub parked: Option<Snapshot>,
   /// Drop comments whose lines are gone once the reloaded diffs are read.
   pub prune: bool,
+  /// Quotes shown in full, by comment id, or `DRAFT_QUOTE` for the comment box's.
+  quotes_open: HashSet<String>,
+  /// Pending review comments folded to their header, by id.
+  comments_folded: HashSet<String>,
   /// The workspace whose kept review was read.
   hydrated: Option<(String, i64)>,
   save: Option<Task<()>>,
@@ -1516,8 +1520,16 @@ impl ChangesView {
               .flex_col()
               .gap_1p5()
               .children(self.agent_tag(id, p))
-              .children(self.quote_header(id, p))
-              .child(self.comment_body(id, text, p, cx)),
+              .children(self.quote_header(id, p, cx))
+              .child(if self.review.comments_folded.contains(id) {
+                div()
+                  .line_clamp(1)
+                  .text_ellipsis()
+                  .text_color(muted)
+                  .child(text.to_string())
+              } else {
+                self.comment_body(id, text, p, cx)
+              }),
           )
           .child(
             self.tip(
@@ -1551,10 +1563,18 @@ impl ChangesView {
   }
 
   /// A saved quote's pending label and the text it quotes.
-  fn quote_header(&self, id: &str, p: &Palette) -> Option<impl IntoElement> {
+  fn quote_header(
+    &self,
+    id: &str,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> Option<impl IntoElement> {
     let c = self.review.comments.iter().find(|c| c.id == id)?;
-    let author = c.github_author.as_deref()?;
+    c.github_author.as_deref()?;
     let label = "Pending review comment";
+    let folded = self.review.comments_folded.contains(id);
+    let key = id.to_string();
+    let muted = p.muted_foreground;
     Some(
       div()
         .flex()
@@ -1562,22 +1582,115 @@ impl ChangesView {
         .items_start()
         .gap_1p5()
         .child(
-          // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .selector("pending-comment-label")
-            .role(gpui::Role::Label)
-            .aria_label(label)
-            .px_1p5()
-            .py_0p5()
-            .rounded(radius::SM)
-            .bg(Tone::GitMerged.color(p).opacity(0.1))
-            .text_color(Tone::GitMerged.text(p))
-            .font_weight(FontWeight::MEDIUM)
-            .child(label)
-            .test_support(),
+          div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+              div()
+                .selector(SharedString::from(format!("fold-comment-{id}")))
+                .role(gpui::Role::Button)
+                .aria_label(if folded {
+                  "Expand comment"
+                } else {
+                  "Collapse comment"
+                })
+                .aria_expanded(!folded)
+                .test_support()
+                .flex_none()
+                .p_0p5()
+                .rounded(radius::SM)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover()))
+                .child(ui::icon(
+                  if folded {
+                    theme::ICON_CHEVRON_RIGHT
+                  } else {
+                    theme::ICON_CHEVRON_DOWN
+                  },
+                  12.,
+                  muted,
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                  cx.stop_propagation();
+                  if !view.review.comments_folded.remove(&key) {
+                    view.review.comments_folded.insert(key.clone());
+                  }
+                  cx.notify();
+                })),
+            )
+            .child(
+              // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
+              ui::text(div(), TextSize::Xs)
+                .selector("pending-comment-label")
+                .role(gpui::Role::Label)
+                .aria_label(label)
+                .px_1p5()
+                .py_0p5()
+                .rounded(radius::SM)
+                .bg(Tone::GitMerged.color(p).opacity(0.1))
+                .text_color(Tone::GitMerged.text(p))
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
+                .test_support(),
+            ),
         )
-        .child(quote_block(author, &c.line_content.join(" "), p)),
+        .when(!folded, |d| {
+          d.child(self.quote_block(id, &c.line_content.join(" "), p, cx))
+        }),
     )
+  }
+
+  /// The quoted text, two lines until a click shows it in full.
+  fn quote_block(
+    &self,
+    key: &str,
+    text: &str,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let open = self.review.quotes_open.contains(key);
+    let tip = if open {
+      "Click to collapse quote"
+    } else {
+      "Click to expand quote"
+    };
+    let tip_key = format!("comment-quote-tip-{key}");
+    let key = key.to_string();
+    let quote = div()
+      .selector(SharedString::from(format!("comment-quote-{key}")))
+      .role(gpui::Role::Button)
+      .aria_label(if open {
+        "Collapse quote"
+      } else {
+        "Expand quote"
+      })
+      .aria_expanded(open)
+      .test_support()
+      .border_l_2()
+      .border_color(Tone::Primary.border(p))
+      .pl_3()
+      .italic()
+      .text_color(p.muted_foreground)
+      .cursor_pointer()
+      .hover(move |s| s.bg(p.hover()))
+      .on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
+        if !view.review.quotes_open.remove(&key) {
+          view.review.quotes_open.insert(key.clone());
+        }
+        cx.notify();
+      }))
+      .child(
+        div()
+          .selector("comment-quote-text")
+          .role(gpui::Role::Paragraph)
+          .aria_label(text.to_string())
+          .test_support()
+          .when(!open, |d| d.line_clamp(2).text_ellipsis())
+          .child(text.to_string()),
+      );
+    self.tip(tip_key, tip, quote, cx)
   }
 
   /// The bot tag on a draft the review agent wrote, as its local cards have.
@@ -1757,11 +1870,11 @@ impl ChangesView {
       }))
       .children(label.map(|label| div().mb_2().text_color(p.muted_foreground).child(label)))
       .children(self.review.draft.as_ref().and_then(|d| {
-        let quote = d.quote.as_ref()?;
+        d.quote.as_ref()?;
         Some(
           div()
             .mb_2()
-            .child(quote_block(&quote.author, &d.line_content.join(" "), p)),
+            .child(self.quote_block(DRAFT_QUOTE, &d.line_content.join(" "), p, cx)),
         )
       }))
       .children(self.review.draft_input.as_ref().map(|i| {
@@ -2537,35 +2650,8 @@ pub(super) fn comment_strip_fill(p: &Palette) -> Hsla {
   p.background
 }
 
-/// `Quoting @author` over the quoted text, as the comment box and saved quotes show it.
-fn quote_block(author: &str, text: &str, p: &Palette) -> impl IntoElement {
-  let heading = format!("Quoting @{author}");
-  div()
-    .selector("comment-quote")
-    .role(gpui::Role::Group)
-    .aria_label(heading.clone())
-    .test_support()
-    .border_l_2()
-    .border_color(Tone::Primary.border(p))
-    .pl_3()
-    .italic()
-    .text_color(p.muted_foreground)
-    .child(
-      ui::text(div(), TextSize::Sm)
-        .font_weight(FontWeight::MEDIUM)
-        .not_italic()
-        .mb_0p5()
-        .child(heading),
-    )
-    .child(
-      div()
-        .selector("comment-quote-text")
-        .role(gpui::Role::Paragraph)
-        .aria_label(text.to_string())
-        .test_support()
-        .child(text.to_string()),
-    )
-}
+/// The comment box's key in `quotes_open`.
+const DRAFT_QUOTE: &str = "draft";
 
 #[cfg(test)]
 mod row_paint_tests {

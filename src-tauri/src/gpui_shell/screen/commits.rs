@@ -42,7 +42,7 @@ use super::{
   },
   highlight,
   prefetch::{self, CommitDiffs},
-  ActionSink, ScreenAction,
+  ActionSink, SendsActions,
 };
 use crate::{
   gpui_shell::{
@@ -224,6 +224,12 @@ pub struct CommitsView {
 impl HasTooltips for CommitsView {
   fn tooltips(&mut self) -> &mut Tooltips {
     &mut self.tips
+  }
+}
+
+impl SendsActions for CommitsView {
+  fn sink(&self) -> &ActionSink {
+    &self.react
   }
 }
 
@@ -440,21 +446,6 @@ impl CommitsView {
     self.loading_more = true;
     cx.notify();
     self.load(cx);
-  }
-
-  fn send_react(&self, action: ScreenAction, cx: &mut App) {
-    let react = self.react.clone();
-    cx.defer(move |cx| react(action, cx));
-  }
-
-  fn field(&self, field: &str, value: serde_json::Value, cx: &mut App) {
-    self.send_react(
-      ScreenAction::Field {
-        field: field.into(),
-        value,
-      },
-      cx,
-    );
   }
 
   /// Everything React read from the repository is stale.

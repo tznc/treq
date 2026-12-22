@@ -95,6 +95,7 @@ table prompt_history
   fk sessions|session_id|id|NO ACTION|CASCADE
   fk workspaces|workspace_id|id|NO ACTION|CASCADE
   index idx_prompt_history_created_at|0|created_at
+  index idx_prompt_history_session|0|session_id
   index idx_prompt_history_workspace|0|workspace_id
 table repo_trust
   column id|INTEGER|0|NULL|1
@@ -146,6 +147,7 @@ table stashes
   column workspace_label|TEXT|1|NULL|0
   fk workspaces|workspace_id|id|NO ACTION|SET NULL
   index idx_stashes_created_at|0|created_at
+  index idx_stashes_workspace|0|workspace_id
 table supporting_repos
   column added_at|TEXT|1|NULL|0
   column id|INTEGER|0|NULL|1
@@ -179,8 +181,7 @@ table workspace_files
   column relative_path|TEXT|1|NULL|0
   column workspace_id|INTEGER|0|NULL|0
   fk workspaces|workspace_id|id|NO ACTION|CASCADE
-  index idx_workspace_files_parent|0|workspace_id,parent_path
-  index idx_workspace_files_workspace|0|workspace_id
+  index idx_workspace_files_search|0|workspace_id,is_directory,relative_path
 table workspace_pr_sync
   column description|TEXT|0|NULL|0
   column pr_number|INTEGER|1|NULL|0
@@ -200,6 +201,7 @@ table workspaces
   column pr_base_branch|TEXT|0|NULL|0
   column refreshed_at|TEXT|0|NULL|0
   column sparse_patterns|TEXT|0|NULL|0
+  column stack_parent|TEXT|0|NULL|0
   column target_branch|TEXT|0|NULL|0
   column title|TEXT|0|NULL|0
   column workspace_name|TEXT|1|NULL|0
