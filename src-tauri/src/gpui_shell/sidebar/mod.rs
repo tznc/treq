@@ -815,6 +815,8 @@ impl Render for Sidebar {
     let mut sidebar = ui::text(div(), TextSize::Sm)
       .selector("sidebar")
       .track_focus(&self.focus)
+      // A press anywhere focuses the sidebar for Cmd+A; the sidebar itself is not a control.
+      .cursor_default()
       .on_mouse_down(
         MouseButton::Left,
         cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)),
