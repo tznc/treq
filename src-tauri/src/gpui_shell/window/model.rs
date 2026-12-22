@@ -785,8 +785,9 @@ impl Model {
   }
 
   /// Cmd+A in the sidebar: the open workspace's stack, or the whole list
-  /// once that is selected or the workspace stands alone.
-  pub fn select_all(&mut self, rows: &[Workspace]) {
+  /// once that is selected or the workspace stands alone, then
+  /// `everywhere`: every workspace of every repository in the window.
+  pub fn select_all(&mut self, rows: &[Workspace], everywhere: BTreeSet<(String, i64)>) {
     let repo = self.repo().to_string();
     let open = self
       .selected
@@ -799,7 +800,7 @@ impl Model {
       .collect();
     let all: BTreeSet<(String, i64)> = rows.iter().map(|w| (repo.clone(), w.id)).collect();
     let grows = |set: &BTreeSet<(String, i64)>| set.len() > 1 && !set.is_subset(&self.multi);
-    if let Some(next) = [stack, all].into_iter().find(grows) {
+    if let Some(next) = [stack, all, everywhere].into_iter().find(grows) {
       self.multi = next;
     }
   }
