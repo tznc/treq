@@ -268,12 +268,18 @@ pub fn replay(parser: &mut vt100::Parser) -> Vec<u8> {
 
 // -- Server -------------------------------------------------------------------
 
+type PtyWriter = Arc<Mutex<Box<dyn Write + Send>>>;
+
+/// The daemon holds its one lock only to read or change state: writing to
+/// the PTY or to a client can wait (a program that stops reading, a client
+/// that stops reading for up to [`CLIENT_WRITE_TIMEOUT`]), so it happens
+/// outside, and only that session waits.
 struct Session {
   master: Box<dyn portable_pty::MasterPty + Send>,
-  writer: Box<dyn Write + Send>,
+  writer: PtyWriter,
   child: Box<dyn portable_pty::Child + Send + Sync>,
   parser: vt100::Parser,
-  clients: Vec<(u64, UnixStream)>,
+  clients: Vec<(u64, Arc<UnixStream>)>,
   title: Option<String>,
   /// Unix seconds of the last output.
   last_output: Option<u64>,
@@ -582,7 +588,7 @@ fn ensure_session(daemon: &Arc<Daemon>, name: &str, spec: &StartSpec) -> Result<
     name.to_string(),
     Session {
       master: pair.master,
-      writer,
+      writer: Arc::new(Mutex::new(writer)),
       child,
       parser: new_screen(cols, rows),
       clients: Vec::new(),
@@ -602,15 +608,25 @@ fn ensure_session(daemon: &Arc<Daemon>, name: &str, spec: &StartSpec) -> Result<
         Ok(0) | Err(_) => break,
         Ok(n) => n,
       };
-      let mut state = daemon.lock();
-      let Some(session) = state.sessions.get_mut(&name) else {
-        break;
+      let clients = {
+        let mut state = daemon.lock();
+        let Some(session) = state.sessions.get_mut(&name) else {
+          break;
+        };
+        session.parser.process(&buf[..n]);
+        session.last_output = Some(unix_now());
+        session.clients.clone()
       };
-      session.parser.process(&buf[..n]);
-      session.last_output = Some(unix_now());
-      session
-        .clients
-        .retain_mut(|(_, client)| client.write_all(&buf[..n]).is_ok());
+      let failed: Vec<u64> = clients
+        .iter()
+        .filter(|(_, client)| (&**client).write_all(&buf[..n]).is_err())
+        .map(|(id, _)| *id)
+        .collect();
+      if !failed.is_empty() {
+        if let Some(session) = daemon.lock().sessions.get_mut(&name) {
+          session.clients.retain(|(id, _)| !failed.contains(id));
+        }
+      }
     }
     // The process exited or was stopped. Ending client streams tells attached terminals it's over.
     let ended = daemon.lock().sessions.remove(&name);
@@ -629,39 +645,46 @@ fn ensure_session(daemon: &Arc<Daemon>, name: &str, spec: &StartSpec) -> Result<
   Ok(())
 }
 
+/// The session's PTY writer, taken under the lock to write outside it.
+fn writer_of(daemon: &Daemon, name: &str) -> Result<PtyWriter, String> {
+  daemon
+    .lock()
+    .sessions
+    .get(name)
+    .map(|session| session.writer.clone())
+    .ok_or_else(|| not_found(name))
+}
+
+fn write_input(writer: &Mutex<Box<dyn Write + Send>>, bytes: &[u8]) -> std::io::Result<()> {
+  writer
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+    .write_all(bytes)
+}
+
 fn paste(daemon: &Daemon, name: &str, text: &str, submit: bool) -> Result<(), String> {
-  {
-    let mut state = daemon.lock();
-    let session = state
-      .sessions
-      .get_mut(name)
-      .ok_or_else(|| not_found(name))?;
-    let mut bytes = Vec::with_capacity(text.len() + 12);
+  let (writer, bracketed) = {
+    let state = daemon.lock();
+    let session = state.sessions.get(name).ok_or_else(|| not_found(name))?;
     // Bracket the paste only for a program that asked, as tmux's `paste-buffer -p` does.
-    let bracketed = session.parser.screen().bracketed_paste();
-    if bracketed {
-      bytes.extend(b"\x1b[200~");
-    }
-    bytes.extend(text.as_bytes());
-    if bracketed {
-      bytes.extend(b"\x1b[201~");
-    }
-    session
-      .writer
-      .write_all(&bytes)
-      .map_err(|e| format!("Failed to send text: {e}"))?;
+    (
+      session.writer.clone(),
+      session.parser.screen().bracketed_paste(),
+    )
+  };
+  let mut bytes = Vec::with_capacity(text.len() + 12);
+  if bracketed {
+    bytes.extend(b"\x1b[200~");
   }
+  bytes.extend(text.as_bytes());
+  if bracketed {
+    bytes.extend(b"\x1b[201~");
+  }
+  write_input(&writer, &bytes).map_err(|e| format!("Failed to send text: {e}"))?;
   if submit {
     std::thread::sleep(SUBMIT_DELAY);
-    let mut state = daemon.lock();
-    let session = state
-      .sessions
-      .get_mut(name)
-      .ok_or_else(|| not_found(name))?;
-    session
-      .writer
-      .write_all(b"\r")
-      .map_err(|e| format!("Failed to send Enter: {e}"))?;
+    let writer = writer_of(daemon, name)?;
+    write_input(&writer, b"\r").map_err(|e| format!("Failed to send Enter: {e}"))?;
   }
   Ok(())
 }
@@ -705,17 +728,16 @@ fn attach(
     if let Err(e) = client.set_write_timeout(Some(CLIENT_WRITE_TIMEOUT)) {
       tracing::warn!("Failed to set a write timeout on a client of session {name}: {e}");
     }
-    session.clients.push((id, client));
+    session.clients.push((id, Arc::new(client)));
   }
 
   loop {
     match Frame::read(&mut reader) {
       Ok(Some(Frame::Input(bytes))) => {
-        let mut state = daemon.lock();
-        let Some(session) = state.sessions.get_mut(name) else {
+        let Ok(writer) = writer_of(daemon, name) else {
           break;
         };
-        if session.writer.write_all(&bytes).is_err() {
+        if write_input(&writer, &bytes).is_err() {
           break;
         }
       }
@@ -1200,6 +1222,44 @@ mod tests {
     let hello: Hello = serde_json::from_value(daemon.call(&Request::Hello).unwrap()).unwrap();
     assert_eq!(hello.protocol, PROTOCOL_VERSION);
     assert_eq!(hello.sessions, 0);
+  }
+
+  /// Bytes waiting in `client`'s socket that it has not read.
+  fn unread(client: &UnixStream) -> usize {
+    use std::os::unix::io::AsRawFd;
+    let mut queued: libc::c_int = 0;
+    // SAFETY: `queued` is a live `c_int`, the type FIONREAD writes.
+    let ok = unsafe { libc::ioctl(client.as_raw_fd(), libc::FIONREAD, &mut queued) } == 0;
+    assert!(ok, "FIONREAD failed: {}", std::io::Error::last_os_error());
+    queued as usize
+  }
+
+  /// A client that stops reading holds up its own session for up to
+  /// [`CLIENT_WRITE_TIMEOUT`], never the daemon.
+  #[test]
+  fn a_client_that_stops_reading_does_not_hold_up_the_daemon() {
+    let daemon = TestDaemon::start();
+    daemon.start_session("flood", "yes flood");
+    let not_reading = daemon.attach("flood");
+    // The daemon blocks writing to the full socket, so the unread bytes stop growing.
+    let mut last = 0;
+    assert!(
+      crate::test_repo::wait_until(Duration::from_secs(10), || {
+        let now = unread(not_reading.get_ref());
+        let full = now > 0 && now == last;
+        last = now;
+        full
+      }),
+      "the flood never filled the client's socket"
+    );
+
+    let started = Instant::now();
+    daemon.call(&Request::Hello).unwrap();
+    let elapsed = started.elapsed();
+    assert!(
+      elapsed < Duration::from_secs(1),
+      "hello waited {elapsed:?} on a stuck client"
+    );
   }
 
   #[test]
