@@ -346,10 +346,7 @@ pub(crate) fn start_instance_registry_heartbeat(app: AppHandle) {
           log::warn!("Skipping instance heartbeat for empty repo path");
           continue;
         }
-        // An unchanged window set only needs a refresh well inside `HEARTBEAT_TIMEOUT_MS`.
-        if last_written.get(&repo_path).is_some_and(|(written, at)| {
-          *written == windows && now.saturating_sub(*at) < agent_dispatch::HEARTBEAT_TIMEOUT_MS / 3
-        }) {
+        if !agent_dispatch::heartbeat_due(last_written.get(&repo_path), &windows, now) {
           continue;
         }
         if let Err(error) = local_db::heartbeat_instance_registry(
