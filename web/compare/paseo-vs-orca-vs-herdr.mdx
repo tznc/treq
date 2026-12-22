@@ -1,0 +1,78 @@
+---
+sidebar_position: 62
+title: Paseo vs Orca vs Herdr Compared (2026)
+description: Paseo vs Orca vs Herdr. Three free, open source apps for running coding agents in parallel, compared on worktrees, review, phones and remote access.
+---
+
+# Paseo vs Orca vs Herdr
+
+_Pick Paseo if you want the same app on desktop, web and phone. Pick Orca if you want a worktree and an editor around every task. Pick Herdr if you want the agent's own terminal, kept alive._
+
+All three run the coding agents you already pay for, on your own machines, for free. Paseo is an app and a background server that you reach from any device. Orca, from Stably AI, is a desktop IDE built around [git worktrees](/learn/concepts/git/git-worktrees). Herdr is a runtime for agent terminals. Every fact below was checked on each project's own site, docs or repository as of December 22, 2026.
+
+## At a Glance
+
+| | Paseo | Orca | Herdr |
+| --- | --- | --- | --- |
+| Form | Desktop, web and phone apps, plus a CLI | Desktop app and CLI, with a phone companion | Desktop, terminal and phone apps |
+| Desktop platforms | macOS, Windows and Linux | macOS, Windows and Linux | macOS on Apple silicon, Windows and Linux |
+| Phone apps | iOS and Android, the full app | iOS and Android, in beta | iPhone, iPad and Android |
+| Agents | 11 built in, 37 or more through the Agent Client Protocol | Any CLI agent | Any terminal agent |
+| Code isolation | You pick a new worktree, an existing one or the project folder | One worktree per task, by default | You create a worktree when you want one |
+| Review | Diff view with comments sent to the agent | Diff view with comments sent to the agent | No diff view documented |
+| Built-in browser | Yes, in the desktop app | Yes, one per worktree | Not documented |
+| Remote machines | SSH, Tailscale or an encrypted relay | SSH hosts, an Orca server or cloud VMs | Any machine over SSH |
+| Stacked pull requests | Not documented | Creates and merges GitHub stacks | Not offered |
+| License | Apache 2.0 | MIT | Apache 2.0 |
+| Price | Free. The hosted Hub add-on has a paid plan | Free. Enterprise by contact | Free |
+
+## Where Paseo Differs
+
+Paseo splits the app from the server that runs your agents. The server, which Paseo calls a daemon, runs on your laptop, a remote box or in Docker. Desktop, web, phone and command-line clients all connect to it. Your phone can reach it over Tailscale or through a relay that is encrypted end to end. Paseo's docs say the daemon "never requires an account or sends telemetry."
+
+Agents can also run other agents. Paseo gives each one tools to create workspaces, start a second agent and wait for its report. Schedules start an agent at set times. Paseo Hub, a separate service, starts agents from GitHub, Linear, Slack and Discord events.
+
+## Where Orca Differs
+
+Orca makes isolation the default. Each task opens in its own worktree with its own terminals, editor tabs and browser tabs. In Paseo and Herdr, two agents share files until you ask for a worktree.
+
+Orca also goes furthest on pull requests. If a new pull request targets the branch of another open one, Orca offers to stack it on GitHub. It can then merge the stack up to the layer you choose. Check one default before you start: new agents launch with their permission prompts bypassed, and you can switch to **Manual** in settings.
+
+## Where Herdr Differs
+
+Herdr shows you the agent's own terminal interface. A small server, herdr-core, holds those terminals, so they survive closing or crashing the app, though not a reboot. The sidebar shows which agent is working, done or waiting on you, across every machine you add.
+
+Herdr leaves the code to you. It can create a worktree from its terminal app or with `herdr worktree create`, but its docs describe no diff view. Its phone apps connect to your machines over SSH, with no account and no relay.
+
+## Who Should Choose Which
+
+- **You work from a phone or browser as much as a desktop.** Paseo.
+- **You review diffs and open pull requests in the same window.** Orca, or Paseo if you also need the web app.
+- **You want every agent isolated without thinking about it.** Orca.
+- **You live in the terminal and watch many machines.** Herdr.
+- **You want agents to start from Slack or Linear.** Orca's bots or Paseo Hub.
+
+## Is Paseo Free?
+
+Yes. The Paseo app and server are free and open source under Apache 2.0. You still pay for the agents it runs, such as your Claude or ChatGPT plan. You can run Paseo Hub yourself for free. The hosted Hub has a Free plan with one seat and a monthly limit on agent runs, and a paid Pro plan.
+
+## Stacking Agent Work
+
+None of the three documents rebasing one agent's local branch when the branch below it changes. Orca's stacks start once pull requests exist. [Treq](/), the site you are reading, handles the earlier step. Each agent gets a [workspace](/docs/concepts/workspaces) that can target another workspace, and Treq rebases the ones above when a lower one changes.
+
+Treq is a free, Apache 2.0 desktop app with no phone or web client, and it starts [six agents](/docs/concepts/agent-sessions). Choose it when your tasks depend on each other, not to replace Paseo's reach. See [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Herdr](./treq-vs-herdr.mdx).
+
+## Sources
+
+Checked December 22, 2026:
+
+- Paseo: [repository](https://github.com/getpaseo/paseo), [downloads](https://paseo.sh/download), [workspaces](https://paseo.sh/docs/workspaces), [providers](https://paseo.sh/docs/providers), [remote access](https://paseo.sh/docs/server/remote-access), [security](https://paseo.sh/docs/security), [hosted Hub](https://paseo.sh/docs/hub/hosted)
+- Orca: [worktrees](https://orca.dev/docs/model/worktrees), [supported agents](https://orca.dev/docs/agents/supported), [GitHub reviews](https://orca.dev/docs/review/github), [ways to run](https://www.orca.dev/docs/ways-to-run), [mobile](https://orca.dev/docs/mobile)
+- Herdr: [home page](https://herdr.dev), [CLI reference](https://herdr.dev/docs/cli-reference/)
+
+## Next Steps
+
+- [Orca vs Herdr](./orca-vs-herdr.mdx): the two-way comparison in more depth
+- [Herdr Alternatives](./herdr-alternatives.mdx): more tools to weigh against Herdr
+- [Best Tools for Running AI Coding Agents in Parallel](./best-parallel-agent-tools.mdx): the wider field
+- [Parallel Coding Agents](/learn/parallel-coding-agents): why each agent needs its own working copy
