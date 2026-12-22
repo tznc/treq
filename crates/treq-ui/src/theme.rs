@@ -354,12 +354,9 @@ pub const CONTROL_LG: f32 = 32.;
 /// The 4px spacing scale for gaps and padding (Bootstrap's spacers, MUI's
 /// 4px grid). Lay out with these rather than raw pixel values.
 pub mod space {
-  pub const XS: f32 = 4.;
   pub const SM: f32 = 8.;
   pub const MD: f32 = 12.;
   pub const LG: f32 = 16.;
-  pub const XL: f32 = 24.;
-  pub const XXL: f32 = 32.;
 }
 
 /// Between the fields of a form.
@@ -979,55 +976,16 @@ pub mod tw {
 
   pub const GITHUB: u32 = 0x24292f;
   pub const GITHUB_DARK: u32 = 0x3d444d;
-  pub const BLUE_500: u32 = 0x3b82f6;
-  pub const BLUE_600: u32 = 0x2563eb;
-  pub const EMERALD_500: u32 = 0x10b981;
-  pub const AMBER_200: u32 = 0xfde68a;
-  pub const AMBER_300: u32 = 0xfcd34d;
-  pub const AMBER_500: u32 = 0xf59e0b;
-  pub const AMBER_700: u32 = 0xb45309;
-  pub const AMBER_800: u32 = 0x92400e;
-  pub const BLUE_300: u32 = 0x93c5fd;
-  pub const BLUE_400: u32 = 0x60a5fa;
-  pub const BLUE_700: u32 = 0x1d4ed8;
-  pub const EMERALD_300: u32 = 0x6ee7b7;
-  pub const EMERALD_700: u32 = 0x047857;
-  pub const RED_300: u32 = 0xfca5a5;
   pub const RED_400: u32 = 0xf87171;
   pub const RED_700: u32 = 0xb91c1c;
-  pub const SKY_300: u32 = 0x7dd3fc;
-  pub const SKY_400: u32 = 0x38bdf8;
-  pub const SKY_500: u32 = 0x0ea5e9;
-  pub const SKY_600: u32 = 0x0284c7;
-  pub const SKY_700: u32 = 0x0369a1;
-  pub const VIOLET_400: u32 = 0xa78bfa;
-  pub const VIOLET_500: u32 = 0x8b5cf6;
-  pub const VIOLET_600: u32 = 0x7c3aed;
-  pub const ZINC_300: u32 = 0xd4d4d8;
-  pub const ZINC_500: u32 = 0x71717a;
-  pub const ZINC_700: u32 = 0x3f3f46;
-  pub const GREEN_500: u32 = 0x22c55e;
-  pub const GREEN_600: u32 = 0x16a34a;
-  pub const RED_500: u32 = 0xef4444;
-  pub const RED_600: u32 = 0xdc2626;
-  pub const YELLOW_50: u32 = 0xfefce8;
-  pub const YELLOW_100: u32 = 0xfef9c3;
-  pub const YELLOW_500: u32 = 0xeab308;
-  pub const YELLOW_300: u32 = 0xfde047;
-  pub const AMBER_400: u32 = 0xfbbf24;
-  pub const AMBER_600: u32 = 0xd97706;
-  pub const RED_50: u32 = 0xfef2f2;
   pub const RED_200: u32 = 0xfecaca;
-  pub const RED_900: u32 = 0x7f1d1d;
   pub const RED_950: u32 = 0x450a0a;
-  pub const YELLOW_950: u32 = 0x422006;
   pub const GREEN_400: u32 = 0x4ade80;
   pub const GREEN_200: u32 = 0xbbf7d0;
   pub const GREEN_700: u32 = 0x15803d;
   pub const GREEN_950: u32 = 0x052e16;
   pub const YELLOW_400: u32 = 0xfacc15;
   pub const YELLOW_700: u32 = 0xa16207;
-  pub const YELLOW_600: u32 = 0xca8a04;
 }
 
 #[cfg(test)]
