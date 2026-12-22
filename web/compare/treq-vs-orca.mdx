@@ -17,9 +17,9 @@ Orca presents a broad environment with support for any CLI agent, built-in editi
 | --- | --- | --- |
 | Positioning | Stacking ADE, open-source Graphite alternative | Agent development environment, worktree IDE for coding agents |
 | Isolation model | Jujutsu workspaces over a colocated Git repo | Worktree per task, with terminal and browser tab |
-| Review surface | PR-style diffs, comments sent back to the agent | Diff and Git tracking inside a broader ADE |
-| Stacked changes | Core workflow | Not emphasized publicly |
-| Auto-rebase | Core workflow | Not emphasized publicly |
+| Review surface | PR-style diffs, comments sent back to the agent | Line comments on diffs, sent to the agent as one batch |
+| Stacked changes | Core workflow, built locally before you push | Creates, extends and merges GitHub stacks |
+| Auto-rebase | Core workflow | Not documented for local worktrees |
 | Provider support | Claude, Codex, Cursor (now Grok Build), Copilot, Devin and Gemini | Any CLI agent |
 | Extra surfaces | Desktop review and terminals | File editor, browser or design mode, mobile companion |
 | Remote work | [Roadmap](/roadmap): SSH remote development | SSH worktrees and enterprise packaging |
@@ -42,9 +42,10 @@ Both products accept that parallel agents need isolation. Both are open source. 
 | Parallel agent sessions | Yes | Yes |
 | Worktree or workspace isolation | Yes | Yes |
 | Review and diff UI | PR-style diffs with line comments | Yes |
-| Comments sent back to the agent | Yes | Broader ADE review, less public emphasis on stacked review loops |
-| Stacked PR or stacked workspace support | Yes | Not emphasized publicly |
-| Auto-rebase and conflict handling | Yes | Not emphasized publicly |
+| Comments sent back to the agent | Yes | Yes |
+| Stacked PR or stacked workspace support | Stacked workspaces and PRs | Stacked PRs on GitHub |
+| Auto-rebase of dependents | Yes | Not documented |
+| Agent-driven conflict resolution | Yes | Yes, with **Resolve with AI** |
 | Built-in file editor | Not the product center | Yes |
 | Browser or design mode | Not public on the site today | Yes |
 | Mobile companion | No | Yes |
@@ -57,6 +58,8 @@ Both products accept that parallel agents need isolation. Both are open source. 
 Orca's public momentum comes from breadth and speed. High GitHub traction, frequent releases, and a wide feature set make it look like a full environment for agent work. That is useful when you want one product for editing, browsing, mobile access, and remote worktrees.
 
 Treq uses the stack as its primary workflow. Each workspace represents one reviewable layer and records which lower workspace it targets. Automatic rebasing keeps the dependency chain current while agents continue working. Isolation via worktrees, which Orca already has, does not rebase dependents when a base moves. Treq's [workspaces](/docs/concepts/workspaces) use colocated Jujutsu for that rebase.
+
+Orca stacks at the pull request. When you open a pull request against the branch of another open one, Orca offers to stack them on GitHub, and it can merge up to the layer you choose. This works on GitHub only. Its docs do not describe rebasing a local worktree when the one below it changes.
 
 That creates a clear trade-off. Choose Orca when you want a full environment more than a specific merge workflow. Choose Treq when weak reviews, drifting stacks, and conflict-heavy AI branches are the costly failures.
 

@@ -8,7 +8,7 @@ description: Treq vs Paradev, formerly Superset. Two desktop apps for parallel c
 
 _Two local-first ADEs for different workflows: stacked changes or broad agent control._
 
-Superset is now called Paradev. Its old site redirects to paradev.com, and its CLI is still `superset`. Treq and Paradev both run coding agents in isolated workspaces and give you a place to review the result. Facts about Paradev were checked against its site, docs and repository in November 2026. For a wider list, read [Paradev (Superset) Alternatives](./paradev-alternatives.mdx).
+Superset is now called Paradev. Its old site redirects to paradev.com, and its command is now `paradev`, with `superset` kept as an alias. Treq and Paradev both run coding agents in isolated workspaces and give you a place to review the result. Facts about Paradev were checked against its site, docs and repository in November 2026. Plans and stacking were rechecked on December 22, 2026. For a wider list, read [Paradev (Superset) Alternatives](./paradev-alternatives.mdx).
 
 Treq is built around human review, stacked workspaces, auto-rebase, and sending conflicts back to the agent. Paradev is built around running many CLI agents in parallel. It also sells paid plans for teams.
 
@@ -20,11 +20,11 @@ Treq is built around human review, stacked workspaces, auto-rebase, and sending 
 | Desktop platforms | macOS, Windows and Linux | macOS, with an experimental Linux AppImage. No Windows build |
 | Isolation model | Jujutsu workspaces over a colocated Git repo | Git worktrees per task |
 | Review surface | PR-style diffs, line comments sent back to the agent | Changes pane, plus a PR pane for checks, review threads and merge |
-| Stacked changes | Core workflow | PR pane shows GitHub stacks and merges a whole stack |
+| Stacked changes | Core workflow | PR pane creates and merges GitHub stacks |
 | Auto-rebase | Core workflow | Not documented. A restack button appears after a lower layer merges |
 | Conflict handling | Send resolution instructions to the agent | Manual, unless you drive it yourself |
 | Provider model | Claude, Codex, Cursor (now Grok Build), Copilot, Devin and Gemini | Any CLI agent, with 15 listed as supported |
-| Remote or cloud workspaces | [Roadmap](/roadmap): SSH remote development | Remote access on Pro, cloud workspaces on Team and Ultra |
+| Remote or cloud workspaces | [Roadmap](/roadmap): SSH remote development | Remote access and cloud workspaces on Pro, Team and Ultra |
 | License | Apache 2.0 | MIT |
 | Pricing | Free desktop, [Pro](/pricing) at $15 per user per month | Free, Pro $20, Team $60, Ultra $200 per user per month, Enterprise custom |
 
@@ -44,7 +44,7 @@ Both products solve the same first problem. Several agents should not share one 
 | Parallel agent sessions | Yes | Yes, with an explicit 100+ agent ambition |
 | Workspace isolation | Yes | Yes |
 | Review and diff UI | PR-style diffs with line comments | Yes |
-| Comments sent back to the agent | Yes | Review surfaces exist, agent-loop feedback is not the center of the public pitch |
+| Comments sent back to the agent | Yes | Yes, from selected diff lines |
 | Stacked PR or stacked workspace support | Yes | GitHub stacks in the PR pane |
 | Auto-rebase of dependents | Yes | No. Restack by hand after a lower layer merges |
 | Agent-driven conflict resolution | Yes | Not emphasized publicly |
@@ -56,7 +56,7 @@ Both products solve the same first problem. Several agents should not share one 
 
 Both products run parallel agents in isolated workspaces. Git worktrees give Paradev isolation. They do not give it Treq's automatic rebase of a dependent stack. Treq uses colocated [Jujutsu workspaces](/docs/concepts/workspaces) so a target move can rebase every layer above it in the background.
 
-Paradev's PR pane does understand stacks. It reads GitHub's own stack, or infers one from base branches, merges every open layer below a PR, and offers a restack once a lower layer has merged. It does not document rebasing dependent worktrees while the lower layer is still changing, which is the step Treq automates.
+Paradev's PR pane does understand stacks. It reads GitHub's own stack, or infers one from base branches and can create it on GitHub. It merges every open layer below a PR, and offers a restack once a lower layer has merged. It does not document rebasing dependent worktrees while the lower layer is still changing, which is the step Treq automates.
 
 Treq organizes agent work as linked, reviewable layers. A large feature should ship as smaller PRs that stay in sync. Diff comments return to the agent. Auto-rebase keeps the stack current. Conflicts stay in the review loop instead of becoming a separate merge chore.
 
