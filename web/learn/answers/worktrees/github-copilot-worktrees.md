@@ -33,6 +33,28 @@ Pass a task description instead of a branch name, and Copilot uses it as the ope
 
 **VS Code.** In the **Agents** window, choose **New Worktree** and a base branch when you start a session. [Git worktrees in VS Code](./worktrees-in-vscode.md) covers the editor's own worktree commands and cleanup.
 
+## Copilot Worktree vs Workspace
+
+Choose **New worktree** when the agent should work apart from you. Work in your existing checkout, or workspace, when the agent needs the edits you have not committed yet. The worktree option is the same everywhere, but each interface names the other option differently:
+
+| Interface | Work in a separate copy | Work in your existing files |
+|---|---|---|
+| Copilot CLI | `copilot --worktree` | `copilot` |
+| GitHub Copilot app, **Workspace** dropdown | **New worktree** | **Current checkout** |
+| VS Code Agents window | **New Worktree** | **Branch** |
+
+The choice decides what the agent can see and where its edits land:
+
+| | Worktree | Existing checkout |
+|---|---|---|
+| Starts from | Committed files on the base branch | Your files as they are now |
+| Uncommitted and untracked files | Not copied | Visible to the agent |
+| Edits land | In another folder, on another branch | In the folder you have open |
+| Two sessions at once | Safe, with one worktree each | Both can change the same files |
+| When it finishes | Merge the branch or open a pull request | The edits are already there |
+
+A worktree separates files, not permissions. The agent can still reach the rest of your machine, and two worktrees can still collide on a port or a database.
+
 ## Where Copilot CLI Puts Worktrees
 
 Copilot CLI creates worktrees under `<repo>.worktrees/`, next to your repository, unless you set `worktreePathTemplate`. A new worktree branches off your current `HEAD`. Set `worktreeBaseRef` to `"defaultBranch"` to branch off the remote default branch instead. Sessions started with `--worktree` resume in the same worktree after `/restart`.
@@ -45,11 +67,12 @@ Treq starts GitHub Copilot CLI as one of its supported agents, in edit mode only
 
 ## Sources
 
-Checked December 5, 2026:
+Checked December 22, 2026:
 
 - [Copilot CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
 - [GitHub Copilot app: agent sessions](https://docs.github.com/en/copilot/how-tos/github-copilot-app/agent-sessions)
 - [VS Code: work with agents in worktrees](https://code.visualstudio.com/docs/agents/run/worktrees)
+- [VS Code: Agents window](https://code.visualstudio.com/docs/agents/run/agents-window)
 
 ## Related
 
