@@ -1547,6 +1547,83 @@ pub fn sync_workspaces(repo_path: &str) -> Result<(), String> {
   Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+  /// Discoveries that loaded the repo, on this thread.
+  static DISCOVERY_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A repo's last discovery and the files it was read from.
+struct Discovery {
+  key: DiscoveryKey,
+  workspaces: Vec<jj::DiscoveredWorkspace>,
+}
+
+/// What discovery reads: the operation the repo loads at, named by the files
+/// in `op_heads/heads`, and the workspace paths in `workspace_store/index`.
+/// Every change to a workspace, bookmark or working-copy commit is a new
+/// operation; commits never change.
+#[derive(PartialEq, Eq)]
+struct DiscoveryKey {
+  op_heads: Vec<std::ffi::OsString>,
+  store_index: (std::time::SystemTime, u64),
+}
+
+static DISCOVERIES: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Discovery>>> =
+  std::sync::LazyLock::new(Default::default);
+
+fn discovery_key(repo_path: &str) -> Option<DiscoveryKey> {
+  let repo_dir = Path::new(repo_path).join(".jj").join("repo");
+  let mut op_heads = std::fs::read_dir(repo_dir.join("op_heads").join("heads"))
+    .ok()?
+    .map(|entry| entry.map(|entry| entry.file_name()))
+    .collect::<std::io::Result<Vec<_>>>()
+    .ok()?;
+  op_heads.sort();
+  let index = std::fs::metadata(repo_dir.join("workspace_store").join("index")).ok()?;
+  Some(DiscoveryKey {
+    op_heads,
+    store_index: (index.modified().ok()?, index.len()),
+  })
+}
+
+/// [`jj::discover_workspaces_with_conflicts`], which loads the repo and
+/// every working-copy commit, reused while its key is unchanged: the sidebar
+/// polls every 10 s. The key is read before the load, so a change during it
+/// costs one more load, never a stale result.
+fn discover_workspaces(repo_path: &str) -> Result<Vec<jj::DiscoveredWorkspace>, jj::JjError> {
+  let key = discovery_key(repo_path);
+  if let Some(key) = &key {
+    if let Some(hit) = DISCOVERIES
+      .lock_or_recover()
+      .get(repo_path)
+      .filter(|discovery| discovery.key == *key)
+    {
+      return Ok(hit.workspaces.clone());
+    }
+  }
+  #[cfg(test)]
+  DISCOVERY_LOADS.with(|loads| loads.set(loads.get() + 1));
+  let workspaces = jj::discover_workspaces_with_conflicts(repo_path)?;
+  let mut discoveries = DISCOVERIES.lock_or_recover();
+  match key {
+    // A conflicted bookmark is resolved on each read until it heals.
+    Some(key) if !workspaces.iter().any(|w| w.bookmark_conflicted) => {
+      discoveries.insert(
+        repo_path.to_string(),
+        Discovery {
+          key,
+          workspaces: workspaces.clone(),
+        },
+      );
+    }
+    _ => {
+      discoveries.remove(repo_path);
+    }
+  }
+  Ok(workspaces)
+}
+
 /// Lists the minimal workspace status needed by the sidebar.
 ///
 /// Discovers jj workspaces, heals conflicted bookmarks losslessly onto a linear
@@ -1559,7 +1636,7 @@ pub fn sync_workspaces(repo_path: &str) -> Result<(), String> {
 pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarStatus>, String> {
   let repo_mutation_lock = commit_lock_for_repo(repo_path);
   let repo_mutation_guard = repo_mutation_lock.lock_or_recover();
-  let discovered = jj::discover_workspaces_with_conflicts(repo_path)
+  let discovered = discover_workspaces(repo_path)
     .map_err(|e| format!("Failed to discover workspaces from jj: {}", e))?;
 
   // Conflicted bookmarks break tip and PR revsets, so they resolve losslessly before any read.
@@ -1600,7 +1677,7 @@ pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarSt
 
   // Discovery loads the repo once for all workspaces: only a resolution above makes it stale.
   let discovered = if resolved_any {
-    jj::discover_workspaces_with_conflicts(repo_path).map_err(|e| {
+    discover_workspaces(repo_path).map_err(|e| {
       format!(
         "Failed to rediscover workspaces after bookmark resolve: {}",
         e
@@ -2213,6 +2290,70 @@ mod tests {
       crate::jj::jj_get_commit_id(&repo_path, "fix/example").expect("bookmark target unchanged"),
       before
     );
+  }
+
+  fn discovery_loads() -> usize {
+    super::DISCOVERY_LOADS.with(std::cell::Cell::get)
+  }
+
+  #[test]
+  fn list_workspace_statuses_reuses_discovery_when_nothing_changed() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    super::create_workspace(&repo_path, "fix/one", None, None, None, None, None)
+      .expect("create workspace");
+    let first = super::list_workspace_statuses(&repo_path).expect("first read");
+
+    let loads = discovery_loads();
+    let second = super::list_workspace_statuses(&repo_path).expect("second read");
+
+    assert_eq!(
+      discovery_loads(),
+      loads,
+      "an unchanged repo was loaded again"
+    );
+    let view =
+      |statuses: &[super::WorkspaceSidebarStatus]| -> Vec<(i64, String, bool, Option<String>)> {
+        statuses
+          .iter()
+          .map(|s| {
+            (
+              s.current.id,
+              s.current.branch_name.clone(),
+              s.has_conflicts,
+              s.last_activity_at.clone(),
+            )
+          })
+          .collect()
+      };
+    assert_eq!(view(&second), view(&first));
+  }
+
+  #[test]
+  fn list_workspace_statuses_rediscovers_after_a_jj_operation() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    super::create_workspace(&repo_path, "fix/one", None, None, None, None, None)
+      .expect("create workspace");
+    assert_eq!(
+      super::list_workspace_statuses(&repo_path)
+        .expect("first read")
+        .len(),
+      1
+    );
+
+    super::create_workspace(&repo_path, "fix/two", None, None, None, None, None)
+      .expect("create second workspace");
+    let loads = discovery_loads();
+    let statuses = super::list_workspace_statuses(&repo_path).expect("second read");
+
+    assert_eq!(discovery_loads(), loads + 1);
+    let mut branches: Vec<&str> = statuses
+      .iter()
+      .map(|s| s.current.branch_name.as_str())
+      .collect();
+    branches.sort();
+    assert_eq!(branches, vec!["fix/one", "fix/two"]);
   }
 
   #[test]
