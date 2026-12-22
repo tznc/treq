@@ -95,16 +95,19 @@ pub fn rebase_root_subtree_from_workspace_force(
   let mut combined_messages = Vec::new();
   let mut bookmark_conflicts = Vec::new();
   let mut summary_target_branch = default_branch.to_string();
+  // Every workspace in the subtree rebases onto targets from the same fetch.
+  let fetch = crate::core::rebase_guard::FetchOnce::default();
 
   for workspace in &scoped {
     if workspace.id == root.id {
       // The root moves onto its own target first; its children follow below.
-      match super::rebase_single_workspace(
+      match super::rebase_single_workspace_with_fetch(
         repo_path,
         root.id,
         default_branch,
         false,
         conflict_marker_style,
+        &fetch,
       ) {
         Ok(Some(result)) => {
           all_success &= result.rebase_result.success;
@@ -146,7 +149,7 @@ pub fn rebase_root_subtree_from_workspace_force(
     }
 
     let full_path = get_full_workspace_path(workspace);
-    let sync = crate::core::rebase_guard::sync_target(repo_path, &target_branch);
+    let sync = fetch.sync_target(repo_path, &target_branch);
     if !passes_guard(repo_path, workspace, &sync) {
       all_success = false;
       if let Some(hold) = crate::core::rebase_guard::hold(repo_path, workspace.id) {

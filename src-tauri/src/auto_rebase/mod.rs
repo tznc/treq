@@ -1,7 +1,7 @@
 mod batch;
 mod subtree;
 
-use crate::core::rebase_guard::{self, TargetSync};
+use crate::core::rebase_guard::{self, FetchOnce, TargetSync};
 use crate::jj::{self, BookmarkConflictCommit, JjRebaseResult};
 use crate::local_db::{self, Workspace};
 use serde::{Deserialize, Serialize};
@@ -382,6 +382,26 @@ pub fn rebase_single_workspace(
   force: bool,
   conflict_marker_style: &str,
 ) -> Result<Option<AutoRebaseResult>, String> {
+  rebase_single_workspace_with_fetch(
+    repo_path,
+    workspace_id,
+    default_branch,
+    force,
+    conflict_marker_style,
+    &FetchOnce::default(),
+  )
+}
+
+/// [`rebase_single_workspace`], syncing the target through `fetch`, which an
+/// operation that rebases several workspaces shares.
+pub(crate) fn rebase_single_workspace_with_fetch(
+  repo_path: &str,
+  workspace_id: i64,
+  default_branch: &str,
+  force: bool,
+  conflict_marker_style: &str,
+  fetch: &FetchOnce,
+) -> Result<Option<AutoRebaseResult>, String> {
   let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)?
     .ok_or_else(|| format!("Workspace {} not found", workspace_id))?;
 
@@ -399,7 +419,7 @@ pub fn rebase_single_workspace(
 
   let full_path = get_full_workspace_path(&workspace);
   // Fetch first so the needs-rebase check sees the target as origin has it.
-  let sync = rebase_guard::sync_target(repo_path, &target_branch);
+  let sync = fetch.sync_target(repo_path, &target_branch);
   // Skip the needs-rebase check only when force=true.
   if !force {
     let is_descendant = match jj::jj_workspace_parent_descends_from_target(
