@@ -384,6 +384,12 @@ const FOCUS_BASE: Duration = if cfg!(test) {
   Duration::from_millis(150)
 };
 
+#[cfg(test)]
+thread_local! {
+  /// Holds every column this far into its entrance.
+  pub(super) static TEST_ENTER: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
 /// A transition's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
 /// recording from a software-rendered screen catches more than one frame.
 fn motion(base: Duration) -> Duration {
@@ -2178,6 +2184,10 @@ struct Column {
 impl Column {
   /// How far into its entrance it is, eased (0 to 1), while it eases in.
   fn enter_progress(&self) -> Option<f32> {
+    #[cfg(test)]
+    if let Some(progress) = TEST_ENTER.get() {
+      return Some(progress);
+    }
     eased(self.entered?, motion(ENTER_BASE))
   }
 }
@@ -5004,6 +5014,10 @@ impl Render for TerminalPane {
       // Columns and dividers alternate in the row.
       if let Some(index) = self.columns.iter().position(|c| c.id == id) {
         self.row_scroll.scroll_to_item(index * 2);
+        // A new column widens from nothing: the row follows it until it is whole.
+        if self.columns[index].enter_progress().is_some() {
+          self.reveal = Some(id);
+        }
       }
     }
     let mut row: Vec<gpui::AnyElement> = Vec::new();
