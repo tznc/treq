@@ -127,6 +127,7 @@ fn summaries(n: usize) -> Vec<WorkspaceSummary> {
         commits_ahead: i % 5,
         terminals: i % 3,
         last_activity_at: None,
+        latest_commit_at: None,
       }
     })
     .collect()

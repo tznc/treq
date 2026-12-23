@@ -193,6 +193,7 @@ pub async fn load_summaries(repo: String, join: bool) -> Result<Vec<WorkspaceSum
             commits_ahead: 0,
             terminals: 0,
             last_activity_at: None,
+            latest_commit_at: None,
           })
           .collect(),
       )
@@ -1255,6 +1256,7 @@ mod tests {
       commits_ahead: 0,
       terminals: 0,
       last_activity_at: None,
+      latest_commit_at: None,
     }
   }
 

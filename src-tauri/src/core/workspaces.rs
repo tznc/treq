@@ -1667,6 +1667,23 @@ pub struct WorkspaceSummary {
   pub terminals: usize,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub last_activity_at: Option<String>,
+  /// The newest author time of the commits ahead (RFC 3339); a time after
+  /// now marks work scheduled for later.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub latest_commit_at: Option<String>,
+}
+
+/// The newest of `commits`' author times, skipping any that do not parse.
+pub fn latest_commit_at(commits: &[jj::JjLogCommit]) -> Option<String> {
+  commits
+    .iter()
+    .filter_map(|c| {
+      chrono::DateTime::parse_from_rfc3339(&c.timestamp)
+        .ok()
+        .map(|t| (t, &c.timestamp))
+    })
+    .max_by_key(|(t, _)| *t)
+    .map(|(_, stamp)| stamp.clone())
 }
 
 /// [`list_workspace_statuses`] plus each workspace's uncommitted changes,
@@ -1693,13 +1710,11 @@ pub fn workspace_summaries(repo_path: &str) -> Result<Vec<WorkspaceSummary>, Str
           .target_branch
           .clone()
           .unwrap_or_else(|| default_branch.clone());
-        let commits_ahead = if target.is_empty() {
-          0
-        } else {
-          jj::jj_get_commits_ahead(&dir, &target)
-            .map(|ahead| ahead.commits.len())
-            .unwrap_or(0)
-        };
+        let ahead = (!target.is_empty())
+          .then(|| jj::jj_get_commits_ahead(&dir, &target).ok())
+          .flatten();
+        let commits_ahead = ahead.as_ref().map_or(0, |a| a.commits.len());
+        let latest_commit_at = ahead.and_then(|a| latest_commit_at(&a.commits));
         let id = workspace.id.to_string();
         let terminals = sessions
           .iter()
@@ -1712,6 +1727,7 @@ pub fn workspace_summaries(repo_path: &str) -> Result<Vec<WorkspaceSummary>, Str
           commits_ahead,
           terminals,
           last_activity_at: status.last_activity_at,
+          latest_commit_at,
         }
       })
       .collect(),
@@ -1763,11 +1779,48 @@ pub fn workspaces_have_changes(
       .is_some_and(|files| !files.is_empty());
     (workspace.id, changed)
   };
+  par_map(workspaces, has_changes).into_iter().collect()
+}
+
+/// [`latest_commit_at`] of each of `workspaces`' commits ahead of its target
+/// (or the default branch); workspaces with none are left out.
+pub fn workspaces_latest_commits(
+  repo_path: &str,
+  workspaces: &[local_db::Workspace],
+) -> HashMap<i64, String> {
+  let default_branch = jj::get_default_branch(repo_path).unwrap_or_default();
+  let latest = |workspace: &local_db::Workspace| {
+    let path = Path::new(repo_path)
+      .join(".treq")
+      .join("workspaces")
+      .join(&workspace.workspace_path);
+    let target = workspace
+      .target_branch
+      .as_deref()
+      .unwrap_or(&default_branch);
+    let latest = path
+      .to_str()
+      .filter(|_| !target.is_empty())
+      .and_then(|path| jj::jj_get_commits_ahead(path, target).ok())
+      .and_then(|ahead| latest_commit_at(&ahead.commits));
+    (workspace.id, latest)
+  };
+  par_map(workspaces, latest)
+    .into_iter()
+    .filter_map(|(id, latest)| latest.map(|l| (id, l)))
+    .collect()
+}
+
+/// `f` of each of `workspaces`, a few at a time instead of one after another.
+fn par_map<T: Send>(
+  workspaces: &[local_db::Workspace],
+  f: impl Fn(&local_db::Workspace) -> T + Sync,
+) -> Vec<T> {
   let threads = std::thread::available_parallelism()
     .map_or(1, |n| n.get())
     .clamp(1, 4);
   if workspaces.len() < 2 || threads == 1 {
-    return workspaces.iter().map(has_changes).collect();
+    return workspaces.iter().map(&f).collect();
   }
   let next = std::sync::atomic::AtomicUsize::new(0);
   std::thread::scope(|scope| {
@@ -1780,7 +1833,7 @@ pub fn workspaces_have_changes(
             let Some(workspace) = workspaces.get(index) else {
               break found;
             };
-            found.push(has_changes(workspace));
+            found.push(f(workspace));
           }
         })
       })
@@ -5940,4 +5993,40 @@ pub fn reset_workspace_to_remote(repo_path: &str, workspace_id: i64) -> Result<u
     SyncSource::WorkspaceToHome,
   )?;
   Ok(dropped)
+}
+
+#[cfg(test)]
+mod latest_commit_tests {
+  use super::latest_commit_at;
+
+  fn commit(timestamp: &str) -> crate::jj::JjLogCommit {
+    serde_json::from_value(serde_json::json!({
+      "commit_id": "c", "short_id": "c", "change_id": "c", "description": "",
+      "author_name": "a", "timestamp": timestamp, "parent_ids": [],
+      "is_working_copy": false, "bookmarks": [], "is_immutable": false,
+      "insertions": 0, "deletions": 0,
+    }))
+    .unwrap()
+  }
+
+  #[test]
+  fn picks_the_newest_author_time_across_zones() {
+    let commits = [
+      commit("2026-12-22T10:00:00+00:00"),
+      // Later in absolute time, though its local hour is earlier.
+      commit("2026-12-23T01:00:00-08:00"),
+      commit("not a date"),
+      commit("2026-12-21T09:00:00+00:00"),
+    ];
+    assert_eq!(
+      latest_commit_at(&commits).as_deref(),
+      Some("2026-12-23T01:00:00-08:00")
+    );
+  }
+
+  #[test]
+  fn none_without_a_readable_time() {
+    assert_eq!(latest_commit_at(&[]), None);
+    assert_eq!(latest_commit_at(&[commit("123")]), None);
+  }
 }
