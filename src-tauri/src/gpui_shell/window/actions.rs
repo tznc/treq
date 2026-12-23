@@ -19,7 +19,6 @@ use super::{
   sidebar, snapshots, tree,
 };
 use crate::{
-  core::agent_launch::pane_session_id,
   gpui_shell::{
     native::{NativeEvent, OpenRequest, ToastTone},
     screen::ScreenAction,
@@ -732,37 +731,8 @@ impl Model {
   /// `handleGpuiTerminalField`.
   fn terminal_field(&mut self, field: &str, value: &Value, data: &Data) -> Handled {
     match field {
-      "terminal.activeSession" => {
-        let Some(pane) = value.as_i64() else {
-          self.active_session = None;
-          return done();
-        };
-        self.active_session = Some(pane);
-        for repo in self.linked_repos(data) {
-          let Some(session) = data
-            .sessions(&repo)
-            .iter()
-            .find(|s| pane_session_id(&repo, &self.main_repo, s.id) == pane)
-            .cloned()
-          else {
-            continue;
-          };
-          self.activate_repo(&repo, data);
-          self.page = Page::Workspace;
-          if let Some(id) = session.workspace_id {
-            if let Some(workspace) = self.workspace_in(&repo, id, data) {
-              if self.selected != Some(workspace.id) {
-                // Keep the tab the user was on, at its base page.
-                let tab = self.view.tab;
-                self.set_selected(Some(workspace.id));
-                self.view.tab = tab;
-                self.view.file_browser = None;
-              }
-            }
-          }
-          break;
-        }
-      }
+      // Focus alone never switches workspace: only a header label (`terminal.navigate`) does.
+      "terminal.activeSession" => self.active_session = value.as_i64(),
       "terminal.closeSession" => {
         if value.as_i64().is_some() && value.as_i64() == self.active_session {
           self.active_session = None;
