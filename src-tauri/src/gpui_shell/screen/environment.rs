@@ -98,7 +98,7 @@ pub(crate) fn menu<V: 'static>(
   let usable = status.is_some_and(|s| s.configured && s.cli_available);
   let detail = match status {
     None => "Checking…",
-    Some(s) if !s.configured => "No .devcontainer config in this repo",
+    Some(s) if !s.configured => "No devcontainer.json found",
     Some(s) if !s.cli_available => "Install the Dev Containers CLI",
     Some(_) if starting => "Starting…",
     Some(s) if s.running => "Running",

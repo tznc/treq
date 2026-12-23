@@ -1,5 +1,7 @@
 //! Devcontainer environments: run a repository's terminals and agent sessions
-//! inside the container its `.devcontainer` config describes.
+//! inside the container its devcontainer config describes. A repository without
+//! one falls back to its project's config, then the application's; both live
+//! in the app data directory, outside every repository.
 //!
 //! Treq treats the container like a remote host that shares the local
 //! filesystem. It starts the container with the Dev Containers CLI and
@@ -11,7 +13,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rusqlite::Connection;
 use serde::Serialize;
+
+use super::projects;
 
 /// Repo setting that selects where new terminals and agent sessions run.
 pub const ENVIRONMENT_SETTING: &str = "environment";
@@ -26,9 +31,9 @@ const ID_LABEL_KEY: &str = "treq.repo";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevcontainerStatus {
-  /// The repository has a devcontainer config.
+  /// The repository has a devcontainer config, its own or a fallback.
   pub configured: bool,
-  /// Path of the config, relative to the repository.
+  /// Path of the config in use.
   pub config_path: Option<String>,
   /// The Dev Containers CLI (`devcontainer`) is on PATH.
   pub cli_available: bool,
@@ -36,11 +41,53 @@ pub struct DevcontainerStatus {
   pub running: bool,
 }
 
-/// The devcontainer config of `repo_path`, relative to it, if there is one.
-pub fn config_path(repo_path: &Path) -> Option<&'static str> {
-  [".devcontainer/devcontainer.json", ".devcontainer.json"]
+/// Where the application's devcontainer config lives: used by repositories
+/// that have none of their own or from a project.
+pub fn app_config_path(app_dir: &Path) -> PathBuf {
+  app_dir.join("devcontainer/devcontainer.json")
+}
+
+/// Where project `id`'s devcontainer config lives: used by its repositories
+/// that have none of their own.
+pub fn project_config_path(app_dir: &Path, id: &str) -> PathBuf {
+  app_dir
+    .join("projects")
+    .join(id)
+    .join("devcontainer/devcontainer.json")
+}
+
+/// The devcontainer config `repo_path` uses: its own, else its project's
+/// (the last opened that has one), else the application's. Only a repository
+/// on this machine falls back.
+fn resolve_config(conn: &Connection, app_dir: Option<&Path>, repo_path: &Path) -> Option<PathBuf> {
+  let own = [".devcontainer/devcontainer.json", ".devcontainer.json"]
     .into_iter()
-    .find(|relative| repo_path.join(relative).is_file())
+    .map(|relative| repo_path.join(relative))
+    .find(|path| path.is_file());
+  if own.is_some() || !repo_path.is_dir() {
+    return own;
+  }
+  let app_dir = app_dir?;
+  projects::projects_with_repo(conn, &repo_path.to_string_lossy())
+    .unwrap_or_default()
+    .iter()
+    .map(|project| project_config_path(app_dir, &project.id))
+    .chain([app_config_path(app_dir)])
+    .find(|path| path.is_file())
+}
+
+/// The devcontainer config `repo_path` uses, if there is one.
+pub fn config_for(conn: &Connection, repo_path: &str) -> Option<PathBuf> {
+  resolve_config(conn, super::app_data_dir().as_deref(), Path::new(repo_path))
+}
+
+/// Arguments naming a config outside the repository, which the Dev Containers
+/// CLI cannot find by itself. `exec` needs them as much as `up`.
+fn config_args(repo_path: &str, config: Option<&Path>) -> Vec<String> {
+  config
+    .filter(|path| !path.starts_with(repo_path))
+    .map(|path| vec!["--config".into(), path.to_string_lossy().into_owned()])
+    .unwrap_or_default()
 }
 
 /// The repository a working directory belongs to: the parent of
@@ -140,7 +187,12 @@ pub fn additional_features(config_json: &str) -> Option<String> {
 
 /// Arguments for `devcontainer up` that start (or reuse) Treq's container.
 /// `claude_code` carries the config text when Claude Code should be set up.
-pub fn up_args(repo_path: &str, temp_dir: &str, claude_code: Option<&str>) -> Vec<String> {
+pub fn up_args(
+  repo_path: &str,
+  temp_dir: &str,
+  config: Option<&Path>,
+  claude_code: Option<&str>,
+) -> Vec<String> {
   let mut args: Vec<String> = vec![
     "up".into(),
     "--workspace-folder".into(),
@@ -154,6 +206,7 @@ pub fn up_args(repo_path: &str, temp_dir: &str, claude_code: Option<&str>) -> Ve
     "--mount".into(),
     format!("type=volume,source={AGENT_PROFILES_VOLUME},target={AGENT_PROFILES_DIR}"),
   ];
+  args.extend(config_args(repo_path, config));
   if let Some(config_json) = claude_code {
     args.push("--mount".into());
     args.push(format!(
@@ -173,27 +226,29 @@ pub fn exec_shell_command(
   repo_path: &str,
   working_dir: &str,
   pty_session_id: &str,
+  config: Option<&Path>,
 ) -> (String, Vec<String>) {
   let script = format!(
     "export TERM=xterm-256color TREQ_PTY_SESSION_ID={}; cd {} && exec \"${{SHELL:-/bin/sh}}\" -l",
     crate::core::remote::shell_quote(pty_session_id),
     crate::core::remote::shell_quote(working_dir),
   );
-  (
-    "devcontainer".into(),
-    vec![
-      "exec".into(),
-      "--workspace-folder".into(),
-      repo_path.into(),
-      "--id-label".into(),
-      id_label(repo_path),
-      "--remote-env".into(),
-      format!("CLAUDE_CONFIG_DIR={CLAUDE_CONFIG_DIR}"),
-      "sh".into(),
-      "-c".into(),
-      script,
-    ],
-  )
+  let mut args: Vec<String> = vec![
+    "exec".into(),
+    "--workspace-folder".into(),
+    repo_path.into(),
+    "--id-label".into(),
+    id_label(repo_path),
+  ];
+  args.extend(config_args(repo_path, config));
+  args.extend([
+    "--remote-env".into(),
+    format!("CLAUDE_CONFIG_DIR={CLAUDE_CONFIG_DIR}"),
+    "sh".into(),
+    "-c".into(),
+    script,
+  ]);
+  ("devcontainer".into(), args)
 }
 
 fn cli_available() -> bool {
@@ -211,12 +266,12 @@ fn is_running(repo_path: &str) -> bool {
     .is_some_and(|output| !output.stdout.trim_ascii().is_empty())
 }
 
-pub fn status(repo_path: &str) -> DevcontainerStatus {
-  let config = config_path(Path::new(repo_path));
+/// The state of `repo_path`'s container; `config` is what [`config_for`] found.
+pub fn status(repo_path: &str, config: Option<&Path>) -> DevcontainerStatus {
   let cli = cli_available();
   DevcontainerStatus {
     configured: config.is_some(),
-    config_path: config.map(str::to_string),
+    config_path: config.map(|path| path.to_string_lossy().into_owned()),
     cli_available: cli,
     running: config.is_some() && is_running(repo_path),
   }
@@ -225,9 +280,13 @@ pub fn status(repo_path: &str) -> DevcontainerStatus {
 /// Starts Treq's container for `repo_path`, building it first if needed.
 /// With `claude_code`, also installs Claude Code and mounts its config
 /// volume. Blocks until `devcontainer up` exits.
-pub fn up(repo_path: &str, claude_code: bool) -> Result<DevcontainerStatus, String> {
-  let Some(config) = config_path(Path::new(repo_path)) else {
-    return Err("This repository has no .devcontainer/devcontainer.json".into());
+pub fn up(
+  repo_path: &str,
+  config: Option<&Path>,
+  claude_code: bool,
+) -> Result<DevcontainerStatus, String> {
+  let Some(config) = config else {
+    return Err("No devcontainer.json in this repository, its project or the application".into());
   };
   if !cli_available() {
     return Err(
@@ -235,11 +294,12 @@ pub fn up(repo_path: &str, claude_code: bool) -> Result<DevcontainerStatus, Stri
         .into(),
     );
   }
-  let config_json = std::fs::read_to_string(Path::new(repo_path).join(config)).unwrap_or_default();
+  let config_json = std::fs::read_to_string(config).unwrap_or_default();
   let output = Command::new("devcontainer")
     .args(up_args(
       repo_path,
       &temp_dir_string(),
+      Some(config),
       claude_code.then_some(config_json.as_str()),
     ))
     .env("PATH", crate::binary_paths::get_extended_path())
@@ -255,7 +315,7 @@ pub fn up(repo_path: &str, claude_code: bool) -> Result<DevcontainerStatus, Stri
       log::warn!("treq CLI not installed in devcontainer: {e}");
     }
   }
-  Ok(status(repo_path))
+  Ok(status(repo_path, Some(config)))
 }
 
 /// Overrides the downloaded CLI with a local Linux build of `treq`, for
@@ -577,45 +637,119 @@ mod tests {
   use super::*;
   use tempfile::TempDir;
 
+  const CONFIG: &str = r#"{"image":"alpine:3.20"}"#;
+
+  fn write_config(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, CONFIG).unwrap();
+  }
+
+  /// An app data dir and database, and a repository `repo` in it.
+  fn fallback_fixture() -> (TempDir, rusqlite::Connection, PathBuf) {
+    let temp = TempDir::new().unwrap();
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    projects::init(&conn).unwrap();
+    let repo = temp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    (temp, conn, repo)
+  }
+
+  fn save_project(conn: &rusqlite::Connection, name: &str, repo: &Path) -> String {
+    projects::save(conn, name, &[repo.to_string_lossy().into_owned()])
+      .unwrap()
+      .id
+  }
+
   #[test]
   fn finds_devcontainer_config() {
-    let temp = TempDir::new().unwrap();
-    assert_eq!(config_path(temp.path()), None);
-    std::fs::write(temp.path().join(".devcontainer.json"), "{}").unwrap();
-    assert_eq!(config_path(temp.path()), Some(".devcontainer.json"));
-    std::fs::create_dir(temp.path().join(".devcontainer")).unwrap();
-    std::fs::write(temp.path().join(".devcontainer/devcontainer.json"), "{}").unwrap();
+    let (temp, conn, repo) = fallback_fixture();
+    let find = || resolve_config(&conn, Some(temp.path()), &repo);
+    assert_eq!(find(), None);
+    write_config(&repo.join(".devcontainer.json"));
+    assert_eq!(find(), Some(repo.join(".devcontainer.json")));
+    write_config(&repo.join(".devcontainer/devcontainer.json"));
+    assert_eq!(find(), Some(repo.join(".devcontainer/devcontainer.json")));
+  }
+
+  #[test]
+  fn falls_back_to_the_project_then_the_application_config() {
+    let (temp, conn, repo) = fallback_fixture();
+    let id = save_project(&conn, "Checkout", &repo);
+    let find = || resolve_config(&conn, Some(temp.path()), &repo);
+    let app = app_config_path(temp.path());
+    write_config(&app);
+    assert_eq!(find(), Some(app));
+    let project = project_config_path(temp.path(), &id);
+    write_config(&project);
+    assert_eq!(find(), Some(project));
+    write_config(&repo.join(".devcontainer.json"));
+    assert_eq!(find(), Some(repo.join(".devcontainer.json")));
+  }
+
+  #[test]
+  fn ignores_the_config_of_a_project_without_the_repo() {
+    let (temp, conn, repo) = fallback_fixture();
+    let other = save_project(&conn, "Other", &temp.path().join("other"));
+    write_config(&project_config_path(temp.path(), &other));
+    assert_eq!(resolve_config(&conn, Some(temp.path()), &repo), None);
+  }
+
+  #[test]
+  fn uses_the_last_opened_project_that_has_a_config() {
+    let (temp, conn, repo) = fallback_fixture();
+    let ids = ["A", "B", "C"].map(|name| save_project(&conn, name, &repo));
+    write_config(&project_config_path(temp.path(), &ids[0]));
+    write_config(&project_config_path(temp.path(), &ids[1]));
+    projects::mark_opened(&conn, &ids[0]).unwrap();
+    projects::mark_opened(&conn, &ids[2]).unwrap();
     assert_eq!(
-      config_path(temp.path()),
-      Some(".devcontainer/devcontainer.json")
+      resolve_config(&conn, Some(temp.path()), &repo),
+      Some(project_config_path(temp.path(), &ids[0]))
     );
+  }
+
+  #[test]
+  fn does_not_fall_back_for_a_repo_that_is_not_on_this_machine() {
+    let (temp, conn, _) = fallback_fixture();
+    write_config(&app_config_path(temp.path()));
+    let remote = Path::new("/not/on/this/machine");
+    assert_eq!(resolve_config(&conn, Some(temp.path()), remote), None);
   }
 
   #[test]
   fn status_reports_a_repo_without_config_as_unconfigured() {
-    let temp = TempDir::new().unwrap();
-    let status = status(temp.path().to_str().unwrap());
+    let status = status("/src/app", None);
     assert!(!status.configured);
-    assert_eq!(status.config_path, None);
     assert!(!status.running);
   }
 
   #[test]
-  fn status_finds_the_config_and_reports_the_container_stopped() {
+  fn status_reports_a_configured_container_stopped() {
     let temp = TempDir::new().unwrap();
-    std::fs::create_dir(temp.path().join(".devcontainer")).unwrap();
-    std::fs::write(
-      temp.path().join(".devcontainer/devcontainer.json"),
-      r#"{"image":"alpine:3.20"}"#,
-    )
-    .unwrap();
-    let status = status(temp.path().to_str().unwrap());
+    let repo = temp.path().to_str().unwrap();
+    let config = temp.path().join(".devcontainer.json");
+    let status = status(repo, Some(&config));
     assert!(status.configured);
-    assert_eq!(
-      status.config_path.as_deref(),
-      Some(".devcontainer/devcontainer.json")
-    );
     assert!(!status.running);
+  }
+
+  /// The CLI finds a repository's own config; one outside it must be named,
+  /// to `exec` as well as to `up`.
+  #[test]
+  fn names_only_a_config_outside_the_repo() {
+    let own = Path::new("/src/app/.devcontainer/devcontainer.json");
+    assert_eq!(config_args("/src/app", Some(own)), Vec::<String>::new());
+    assert_eq!(config_args("/src/app", None), Vec::<String>::new());
+    let shared = Path::new("/data/devcontainer/devcontainer.json");
+    let named = ["--config", "/data/devcontainer/devcontainer.json"];
+    let up = up_args("/src/app", "/tmp", Some(shared), None);
+    assert!(up.windows(2).any(|pair| pair == named), "{up:?}");
+    let (_, exec) = exec_shell_command("/src/app", "/src/app", "s-1", Some(shared));
+    let program = exec.iter().position(|arg| arg == "sh").unwrap();
+    assert!(
+      exec[..program].windows(2).any(|pair| pair == named),
+      "{exec:?}"
+    );
   }
 
   #[test]
@@ -632,7 +766,7 @@ mod tests {
 
   #[test]
   fn up_mounts_repo_and_temp_dir_at_host_paths() {
-    let args = up_args("/src/app", "/tmp", None);
+    let args = up_args("/src/app", "/tmp", None, None);
     assert_eq!(
       args,
       vec![
@@ -686,7 +820,7 @@ mod tests {
 
   #[test]
   fn up_adds_claude_code_and_config_volume() {
-    let args = up_args("/src/app", "/tmp", Some(r#"{"image":"debian"}"#));
+    let args = up_args("/src/app", "/tmp", None, Some(r#"{"image":"debian"}"#));
     assert_eq!(
       &args[11..],
       [
@@ -724,7 +858,8 @@ mod tests {
 
   #[test]
   fn exec_opens_login_shell_in_working_dir() {
-    let (program, args) = exec_shell_command("/src/app", "/src/app/.treq/workspaces/a b", "s-1");
+    let (program, args) =
+      exec_shell_command("/src/app", "/src/app/.treq/workspaces/a b", "s-1", None);
     assert_eq!(program, "devcontainer");
     assert_eq!(
       &args[..6],
