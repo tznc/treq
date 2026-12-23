@@ -53,6 +53,15 @@ pub fn remote(repo_path: &str) -> Result<Option<GitRemoteInfo>, String> {
   github::get_git_remote_url_impl(repo_path)
 }
 
+/// The rename of the repository's GitHub remote, when GitHub names it
+/// otherwise now; `None` without `gh`.
+pub fn renamed_repo(repo_path: &str) -> Option<github::RemoteRename> {
+  let (gh, path) = gh().ok()?;
+  github::remote_rename_impl(repo_path, |name| {
+    github::gh_canonical_full_name(&gh, name, &path)
+  })
+}
+
 pub fn list_issues(
   repo: &str,
   state: &str,
@@ -64,7 +73,8 @@ pub fn list_issues(
 
 pub fn list_prs(repo: &str, state: &str, page: u32) -> Result<GhListPage<GhPullRequest>, String> {
   let (gh, path) = gh()?;
-  github::gh_list_prs_impl(&gh, repo, state, GH_LIST_PAGE_SIZE, page, &path)
+  let repo = github::gh_canonical_full_name(&gh, repo, &path);
+  github::gh_list_prs_impl(&gh, &repo, state, GH_LIST_PAGE_SIZE, page, &path)
 }
 
 /// The open pull requests matching `query`, up to `limit`; with `mine`, only
@@ -76,7 +86,8 @@ pub fn search_open_prs(
   limit: u32,
 ) -> Result<Vec<GhPullRequest>, String> {
   let (gh, path) = gh()?;
-  github::gh_search_open_prs_impl(&gh, repo, mine, query, limit, &path)
+  let repo = github::gh_canonical_full_name(&gh, repo, &path);
+  github::gh_search_open_prs_impl(&gh, &repo, mine, query, limit, &path)
 }
 
 /// An issue with its comments' reactions filled in.

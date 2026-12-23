@@ -506,6 +506,20 @@ if (group === "api" && command === "graphql") {
   }
   out({ data: {} });
 }
+// `gh api repos/<owner>/<name>`: GitHub redirects a renamed repository to
+// its new name. A test renames it by writing the new `owner/name` to
+// fake-gh-renamed in HOME.
+if (group === "api" && /^repos\/[^/]+\/[^/]+$/.test(command ?? "")) {
+  const renamed = join(process.env.HOME ?? "", "fake-gh-renamed");
+  const fullName = existsSync(renamed)
+    ? readFileSync(renamed, "utf8").trim()
+    : command.slice("repos/".length);
+  if (after("--jq") === ".full_name") {
+    process.stdout.write(`${fullName}\n`);
+    process.exit(0);
+  }
+  out({ full_name: fullName });
+}
 if (group === "api" && command === "user") {
   if (after("--jq") === ".login") {
     process.stdout.write("octocat\n");

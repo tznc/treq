@@ -251,6 +251,26 @@ async fn search_prs(gh: &GithubHttp, q: &str, want: u32) -> Result<Vec<GhPullReq
   Ok(prs)
 }
 
+/// `full_name` as it is on GitHub now, as [`github::gh_canonical_full_name`]
+/// finds it: search does not follow renames, the REST URL does.
+async fn canonical_full_name(gh: &GithubHttp, full_name: &str) -> String {
+  let key = format!("{} {full_name}", gh.api_base);
+  if let Some(name) = github::cached_canonical_name(&key) {
+    return name;
+  }
+  let answer = gh
+    .rest(Method::GET, &format!("/repos/{full_name}"), None)
+    .await;
+  match answer
+    .as_ref()
+    .ok()
+    .and_then(|repo| repo["full_name"].as_str())
+  {
+    Some(name) if github::remember_canonical_name(&key, name) => name.to_string(),
+    _ => full_name.to_string(),
+  }
+}
+
 /// `gh_list_prs_impl`: `gh pr list --state` searches GitHub the same way.
 async fn list_prs(
   gh: &GithubHttp,
@@ -267,7 +287,7 @@ async fn list_prs(
     "all" => "",
     other => return Err(format!("Unknown pull request state: {other}")),
   };
-  let repo = format!("repo:{full_name}");
+  let repo = format!("repo:{}", canonical_full_name(gh, full_name).await);
   let q = search_terms(&[&repo, "is:pr", filter, "sort:created-desc"]);
   let limit = GH_LIST_PAGE_SIZE.max(1);
   let page = page.max(1);
@@ -279,17 +299,21 @@ async fn list_prs(
       "closed" => "is:closed is:unmerged",
       _ => filter,
     };
-    list.total_count = count_prs(gh, &search_terms(&[&repo, "is:pr", count_filter])).await;
+    list.total_count = count_prs(gh, &search_terms(&[&repo, "is:pr", count_filter])).await?;
   }
   Ok(list)
 }
 
 /// How many pull requests the search `q` matches; `None` when GitHub
-/// cannot say, which the host also reads as no total.
-async fn count_prs(gh: &GithubHttp, q: &str) -> Option<u64> {
+/// cannot say, which the host also reads as no total. An error when GitHub
+/// refused the search, as on the host.
+async fn count_prs(gh: &GithubHttp, q: &str) -> Result<Option<u64>, String> {
   let query = "query($q: String!) { search(query: $q, type: ISSUE, first: 0) { issueCount } }";
-  let response = gh.graphql(query, json!({ "q": q })).await.ok()?;
-  response["data"]["search"]["issueCount"].as_u64()
+  match gh.graphql(query, json!({ "q": q })).await {
+    Ok(response) => Ok(response["data"]["search"]["issueCount"].as_u64()),
+    Err(error) if github::search_refused(&error) => Err(error),
+    Err(_) => Ok(None),
+  }
 }
 
 /// `gh_search_open_prs_impl`.
@@ -300,7 +324,7 @@ async fn search_open_prs(
   query: &str,
   limit: u32,
 ) -> Result<Vec<GhPullRequest>, String> {
-  let repo = format!("repo:{full_name}");
+  let repo = format!("repo:{}", canonical_full_name(gh, full_name).await);
   let author = if mine { "author:@me" } else { "" };
   let q = search_terms(&[
     &repo,
@@ -881,6 +905,93 @@ mod tests {
       value,
       via_gh::<Vec<GhPullRequest>>(json!([gh_listed_pr(7)]))
     );
+  }
+
+  /// GitHub's REST answer for a repository renamed from `old`: it redirects,
+  /// and the body names the repository as it is now.
+  async fn mount_rename(server: &MockServer, old: &str, new: &str) {
+    Mock::given(method("GET"))
+      .and(path(format!("/repos/{old}")))
+      .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "full_name": new })))
+      .mount(server)
+      .await;
+  }
+
+  #[tokio::test]
+  async fn list_prs_searches_a_renamed_repository_by_its_new_name() {
+    let (server, gh) = start().await;
+    mount_rename(&server, "o/old", "o/new").await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_partial_json(json!({ "variables": {
+        "q": "repo:o/new is:pr is:open draft:false sort:created-desc",
+      }})))
+      .respond_with(search_page(vec![gql_listed_pr(5)], None))
+      .expect(1)
+      .mount(&server)
+      .await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_partial_json(json!({ "variables": {
+        "q": "repo:o/new is:pr is:open draft:false",
+      }})))
+      .respond_with(data(json!({ "search": { "issueCount": 1 } })))
+      .expect(1)
+      .mount(&server)
+      .await;
+    let query = GithubQuery::ListPrs {
+      state: "open".into(),
+      page: 1,
+    };
+    let value = github_read(&gh, "o/old", query).await.unwrap();
+    assert_eq!(value["totalCount"], 1);
+  }
+
+  #[tokio::test]
+  async fn search_open_prs_searches_a_renamed_repository_by_its_new_name() {
+    let (server, gh) = start().await;
+    mount_rename(&server, "o/old", "o/new").await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_partial_json(json!({ "variables": {
+        "q": "repo:o/new is:pr is:open sort:created-desc",
+      }})))
+      .respond_with(search_page(vec![gql_listed_pr(7)], None))
+      .expect(1)
+      .mount(&server)
+      .await;
+    let query = GithubQuery::SearchOpenPrs {
+      mine: false,
+      query: String::new(),
+      limit: 5,
+    };
+    let value = github_read(&gh, "o/old", query).await.unwrap();
+    assert_eq!(value.as_array().unwrap().len(), 1);
+  }
+
+  #[tokio::test]
+  async fn list_prs_reports_a_count_github_refuses() {
+    let (server, gh) = start().await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_string_contains("pageInfo"))
+      .respond_with(search_page(vec![], None))
+      .mount(&server)
+      .await;
+    Mock::given(method("POST"))
+      .and(path("/graphql"))
+      .and(body_string_contains("issueCount"))
+      .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+        "message": "API rate limit exceeded"
+      })))
+      .mount(&server)
+      .await;
+    let query = GithubQuery::ListPrs {
+      state: "open".into(),
+      page: 1,
+    };
+    let error = github_read(&gh, "o/r", query).await.unwrap_err();
+    assert!(error.contains("403"), "{error}");
   }
 
   #[tokio::test]

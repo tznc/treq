@@ -107,9 +107,106 @@ pub fn fork_owner_impl(repo_path: &str) -> Option<String> {
   (base.full_name != push.full_name).then_some(push.owner)
 }
 
+/// A GitHub remote whose repository was renamed: GitHub answers for the old
+/// name, but search does not, so the remote should name the new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRename {
+  /// The remote PRs and issues are read from: `upstream` or `origin`.
+  pub remote: String,
+  /// The repository's `owner/name` now.
+  pub to: String,
+  /// The remote's URL with the new name, in the form it has now.
+  pub url: String,
+}
+
+/// Points `remote` at `url` in the repository's git config.
+pub fn set_remote_url_impl(repo_path: &str, remote: &str, url: &str) -> Result<(), String> {
+  let path = git_config_path(repo_path)?.ok_or("Not a git repository")?;
+  let mut config =
+    gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
+      .map_err(|e| format!("Failed to read the git config: {e}"))?;
+  let key = format!("remote.{remote}.url");
+  if config.string(key.as_str()).is_none() {
+    return Err(format!("The repository has no {remote} remote"));
+  }
+  config
+    .set_raw_value_by("remote", Some(remote.into()), "url", url)
+    .map_err(|e| format!("Failed to update the {remote} remote: {e}"))?;
+  std::fs::write(&path, config.to_bstring())
+    .map_err(|e| format!("Failed to write the git config: {e}"))
+}
+
+/// The rename of the repository PRs and issues are read from, if GitHub
+/// (`canonical`, given the remote's `owner/name`) names it otherwise.
+pub fn remote_rename_impl(
+  repo_path: &str,
+  canonical: impl FnOnce(&str) -> String,
+) -> Option<RemoteRename> {
+  // The remote `get_git_remote_url_impl` reads from.
+  let (remote, url, info) = ["upstream", "origin"].into_iter().find_map(|name| {
+    let url = github_remote_url(repo_path, name).ok().flatten()?;
+    let info = parse_github_remote(&url)?;
+    Some((name, url, info))
+  })?;
+  let to = canonical(&info.full_name);
+  // GitHub names are case-insensitive: search finds either spelling.
+  if to.eq_ignore_ascii_case(&info.full_name) || valid_repo_path(&to).is_none() {
+    return None;
+  }
+  let suffix = if url.ends_with(".git") { ".git" } else { "" };
+  let new_url = if url.starts_with("git@github.com:") {
+    format!("git@github.com:{to}{suffix}")
+  } else if url.starts_with("http://") {
+    format!("http://github.com/{to}{suffix}")
+  } else {
+    format!("https://github.com/{to}{suffix}")
+  };
+  Some(RemoteRename {
+    remote: remote.to_string(),
+    url: new_url,
+    to,
+  })
+}
+
 /// Parse `remote_name`'s GitHub URL from .git/config.
 fn remote_info_impl(repo_path: &str, remote_name: &str) -> Result<Option<GitRemoteInfo>, String> {
+  Ok(github_remote_url(repo_path, remote_name)?.and_then(|url| parse_github_remote(&url)))
+}
+
+/// `remote_name`'s first GitHub URL in .git/config, as written there.
+fn github_remote_url(repo_path: &str, remote_name: &str) -> Result<Option<String>, String> {
   let section = format!(r#"[remote "{remote_name}"]"#);
+  let Some(git_config_path) = git_config_path(repo_path)? else {
+    return Ok(None);
+  };
+  let contents = std::fs::read_to_string(&git_config_path).map_err(|e| e.to_string())?;
+
+  // Parse INI-style .git/config: find the remote's section and its url
+  let mut in_origin_remote = false;
+  for line in contents.lines() {
+    let trimmed = line.trim();
+    if trimmed.starts_with('[') {
+      in_origin_remote = trimmed == section;
+      continue;
+    }
+    if in_origin_remote {
+      if let Some(rest) = trimmed.strip_prefix("url") {
+        let rest = rest.trim_start();
+        if let Some(url) = rest.strip_prefix('=') {
+          if parse_github_remote(url.trim()).is_some() {
+            return Ok(Some(url.trim().to_string()));
+          }
+        }
+      }
+    }
+  }
+
+  Ok(None)
+}
+
+/// The repository's shared git config file, also from a worktree; `None`
+/// outside a git repository.
+fn git_config_path(repo_path: &str) -> Result<Option<std::path::PathBuf>, String> {
   let dot_git = Path::new(repo_path).join(".git");
   let git_dir = if dot_git.is_dir() {
     dot_git
@@ -145,33 +242,7 @@ fn remote_info_impl(repo_path: &str, remote_name: &str) -> Result<Option<GitRemo
     git_dir
   };
   let git_config_path = config_dir.join("config");
-  if !git_config_path.exists() {
-    return Ok(None);
-  }
-
-  let contents = std::fs::read_to_string(&git_config_path).map_err(|e| e.to_string())?;
-
-  // Parse INI-style .git/config: find the remote's section and its url
-  let mut in_origin_remote = false;
-  for line in contents.lines() {
-    let trimmed = line.trim();
-    if trimmed.starts_with('[') {
-      in_origin_remote = trimmed == section;
-      continue;
-    }
-    if in_origin_remote {
-      if let Some(rest) = trimmed.strip_prefix("url") {
-        let rest = rest.trim_start();
-        if let Some(url) = rest.strip_prefix('=') {
-          if let Some(info) = parse_github_remote(url.trim()) {
-            return Ok(Some(info));
-          }
-        }
-      }
-    }
-  }
-
-  Ok(None)
+  Ok(git_config_path.exists().then_some(git_config_path))
 }
 
 // ── GitHub Issues / PRs ─────────────────────────────────────────────────────
@@ -946,12 +1017,68 @@ pub fn gh_list_prs_impl(
       "--jq",
       ".total_count",
     ];
-    list.total_count = run_gh(gh_path, &args, extended_path)
-      .and_then(check_gh_output)
-      .ok()
-      .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
+    let count = run_gh(gh_path, &args, extended_path).and_then(check_gh_output);
+    list.total_count = match count {
+      Ok(bytes) => String::from_utf8_lossy(&bytes).trim().parse().ok(),
+      // The list may be empty only because the search was refused.
+      Err(error) if search_refused(&error) => return Err(error),
+      Err(_) => None,
+    };
   }
   Ok(list)
+}
+
+/// Whether GitHub refused a search outright (HTTP 422 or 403): a `repo:`
+/// it cannot search, such as a renamed repository's old name, or a rate
+/// limit. Its results, then, say nothing about the repository.
+pub(crate) fn search_refused(error: &str) -> bool {
+  let error = error.to_ascii_lowercase();
+  ["http 422", "http 403", "returned 422", "returned 403"]
+    .iter()
+    .any(|status| error.contains(status))
+}
+
+/// Each repository's current `owner/name` by the name its remote gives,
+/// once GitHub has said it.
+fn canonical_names() -> &'static std::sync::Mutex<HashMap<String, String>> {
+  static NAMES: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+  NAMES.get_or_init(Default::default)
+}
+
+pub(crate) fn cached_canonical_name(key: &str) -> Option<String> {
+  canonical_names().lock().ok()?.get(key).cloned()
+}
+
+/// Remembers `name` for `key` when it is an `owner/name`; returns whether it was.
+pub(crate) fn remember_canonical_name(key: &str, name: &str) -> bool {
+  let valid = valid_repo_path(name).is_some();
+  if let (true, Ok(mut names)) = (valid, canonical_names().lock()) {
+    names.insert(key.to_string(), name.to_string());
+  }
+  valid
+}
+
+/// `full_name` as it is on GitHub now. A renamed repository's REST URL
+/// redirects to the new name, but search does not follow renames: a
+/// `repo:` qualifier with the old name fails. The remote's name when GitHub
+/// cannot say.
+pub fn gh_canonical_full_name(gh_path: &str, full_name: &str, extended_path: &str) -> String {
+  if let Some(name) = cached_canonical_name(full_name) {
+    return name;
+  }
+  let path = format!("repos/{full_name}");
+  let answer = run_gh(
+    gh_path,
+    &["api", &path, "--jq", ".full_name"],
+    extended_path,
+  )
+  .and_then(check_gh_output)
+  .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
+  match answer {
+    Ok(name) if remember_canonical_name(full_name, &name) => name,
+    _ => full_name.to_string(),
+  }
 }
 
 /// Open pull requests, newest first, drafts included: the viewer's own
@@ -2909,6 +3036,98 @@ mod tests {
     url = https://github.com/owner/repo.git
 "#;
 
+  /// [`remote_rename_impl`] for the repository in `dir`, with GitHub
+  /// naming `old` as `new`.
+  fn rename(dir: &TempDir, old: &str, new: &str) -> Option<RemoteRename> {
+    remote_rename_impl(dir.path().to_str().unwrap(), |name| {
+      assert_eq!(name, old, "looked up the remote's name");
+      new.to_string()
+    })
+  }
+
+  #[test]
+  fn remote_rename_gives_the_set_url_fix_in_the_remotes_ssh_form() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = git@github.com:supabase/k8s-declarative.git\n",
+    );
+    let found = rename(&dir, "supabase/k8s-declarative", "supabase/k8s").unwrap();
+    assert_eq!(
+      found,
+      RemoteRename {
+        remote: "origin".into(),
+        to: "supabase/k8s".into(),
+        url: "git@github.com:supabase/k8s.git".into(),
+      }
+    );
+  }
+
+  #[test]
+  fn remote_rename_keeps_an_https_remote_without_dot_git() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = https://github.com/o/old\n",
+    );
+    let found = rename(&dir, "o/old", "o/new").unwrap();
+    assert_eq!(found.url, "https://github.com/o/new");
+  }
+
+  #[test]
+  fn remote_rename_names_the_upstream_a_fork_reads_from() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, FORK_CONFIG);
+    let found = rename(&dir, "owner/repo", "owner/renamed").unwrap();
+    assert_eq!(found.remote, "upstream");
+    assert_eq!(found.url, "https://github.com/owner/renamed.git");
+  }
+
+  #[test]
+  fn set_remote_url_points_the_remote_at_the_new_name() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, FORK_CONFIG);
+    let repo = dir.path().to_str().unwrap();
+    set_remote_url_impl(repo, "upstream", "https://github.com/owner/renamed.git").unwrap();
+    let base = get_git_remote_url_impl(repo).unwrap().unwrap();
+    assert_eq!(base.full_name, "owner/renamed");
+    let push = get_push_remote_info_impl(repo).unwrap().unwrap();
+    assert_eq!(push.full_name, "me/repo", "other remotes stay as they were");
+  }
+
+  #[test]
+  fn set_remote_url_fails_for_a_remote_the_repository_lacks() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(&dir, "[remote \"origin\"]\n url = git@github.com:o/r.git\n");
+    let repo = dir.path().to_str().unwrap();
+    assert!(set_remote_url_impl(repo, "upstream", "https://github.com/o/x.git").is_err());
+    assert_eq!(
+      get_git_remote_url_impl(repo).unwrap().unwrap().full_name,
+      "o/r"
+    );
+  }
+
+  #[test]
+  fn remote_rename_is_none_when_only_the_case_differs() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = git@github.com:Acme/Repo.git\n",
+    );
+    assert_eq!(rename(&dir, "Acme/Repo", "acme/repo"), None);
+  }
+
+  #[test]
+  fn remote_rename_is_none_without_a_github_remote() {
+    let dir = TempDir::new().unwrap();
+    write_git_config(
+      &dir,
+      "[remote \"origin\"]\n url = https://gitlab.com/o/r.git\n",
+    );
+    let found = remote_rename_impl(dir.path().to_str().unwrap(), |_| unreachable!());
+    assert_eq!(found, None);
+  }
+
   #[test]
   fn base_repo_is_upstream_when_a_fork_has_one() {
     let dir = TempDir::new().unwrap();
@@ -3691,6 +3910,77 @@ echo '[]'"#,
     );
     let page = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin").unwrap();
     assert!(page.items.is_empty());
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_follows_a_rename() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"test "$*" = "api repos/renamed-old/name --jq .full_name" || exit 9
+echo renamed-new/name"#,
+    );
+    let name = gh_canonical_full_name(&gh_path, "renamed-old/name", "/usr/bin:/bin");
+    assert_eq!(name, "renamed-new/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_asks_github_once_per_name() {
+    let bin_dir = TempDir::new().unwrap();
+    let calls = bin_dir.path().join("calls");
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      &format!("echo x >> {}\necho cached-new/name", calls.display()),
+    );
+    gh_canonical_full_name(&gh_path, "cached-old/name", "/usr/bin:/bin");
+    let name = gh_canonical_full_name(&gh_path, "cached-old/name", "/usr/bin:/bin");
+    assert_eq!(name, "cached-new/name");
+    assert_eq!(fs::read_to_string(calls).unwrap().lines().count(), 1);
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_keeps_the_remote_name_when_github_cannot_say() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(&bin_dir, "echo 'HTTP 404: Not Found' >&2; exit 1");
+    let name = gh_canonical_full_name(&gh_path, "missing/name", "/usr/bin:/bin");
+    assert_eq!(name, "missing/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_canonical_full_name_ignores_an_answer_that_is_not_owner_name() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(&bin_dir, "echo '[]'");
+    let name = gh_canonical_full_name(&gh_path, "garbled/name", "/usr/bin:/bin");
+    assert_eq!(name, "garbled/name");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_list_prs_reports_a_search_github_refuses() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"case "$1" in pr) echo '[]' ;; *) echo 'gh: Validation Failed (HTTP 422)' >&2; exit 1 ;; esac"#,
+    );
+    let result = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin");
+    let error = result.err().expect("the refused search fails the list");
+    assert!(error.contains("HTTP 422"), "{error}");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn gh_list_prs_lists_without_a_total_when_the_count_fails_otherwise() {
+    let bin_dir = TempDir::new().unwrap();
+    let gh_path = write_fake_gh(
+      &bin_dir,
+      r#"case "$1" in pr) echo '[]' ;; *) echo 'connection reset' >&2; exit 1 ;; esac"#,
+    );
+    let page = gh_list_prs_impl(&gh_path, "owner/repo", "open", 30, 1, "/usr/bin:/bin").unwrap();
+    assert_eq!(page.total_count, None);
   }
 
   #[test]

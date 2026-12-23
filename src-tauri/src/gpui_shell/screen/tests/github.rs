@@ -9,7 +9,7 @@ use crate::{
   core::{JobInfo, RunJobSummary, RunSummary, SetupScriptStatus, WorkflowInfo},
   github::{
     GhAuthor, GhIssue, GhIssueComment, GhLabel, GhListPage, GhPullRequest, GhReactionGroup,
-    GitRemoteInfo, PrCheckEntry, PrCiStatus, PrInfo,
+    GitRemoteInfo, PrCheckEntry, PrCiStatus, PrInfo, RemoteRename,
   },
   gpui_shell::screen::{
     github::GithubView,
@@ -40,6 +40,8 @@ pub(super) struct Fake {
   mentionable: Vec<String>,
   /// Other repositories' remotes, by path.
   remotes: HashMap<String, GitRemoteInfo>,
+  /// The remote's repository was renamed on GitHub, until the remote is updated.
+  rename: std::sync::Mutex<Option<RemoteRename>>,
 }
 
 fn author(login: &str) -> GhAuthor {
@@ -159,6 +161,17 @@ impl GithubHost for FakeHost {
       return Ok(Some(remote.clone()));
     }
     Ok(self.github.remote.clone())
+  }
+
+  fn renamed_repo(&self, _repo_path: &str) -> Option<RemoteRename> {
+    self.github.rename.lock().unwrap().clone()
+  }
+
+  fn set_remote_url(&self, _repo_path: &str, remote: &str, url: &str) -> Result<(), String> {
+    self.record(format!("set remote {remote} {url}"));
+    self.gh_fails("set_remote_url")?;
+    *self.github.rename.lock().unwrap() = None;
+    Ok(())
   }
 
   fn list_issues(
@@ -451,6 +464,65 @@ fn github_detail_markdown_links_open_in_the_browser(cx: &mut TestAppContext) {
     y -= gpui::px(4.);
   }
   assert!(opened(), "{:?}", host.calls());
+}
+
+fn renamed_remote() -> Fake {
+  Fake {
+    rename: std::sync::Mutex::new(Some(RemoteRename {
+      remote: "origin".into(),
+      to: "acme/treq-next".into(),
+      url: "git@github.com:acme/treq-next.git".into(),
+    })),
+    ..issues()
+  }
+}
+
+#[gpui::test]
+fn github_updates_a_remote_that_names_a_renamed_repository(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = harness(cx, renamed_remote(), route("issues", None, false));
+  let screen = h.rendered();
+  let alert = by::role(gpui::Role::Alert).name("Repository renamed to acme/treq-next");
+  expect(screen.get_by_role(alert.clone())).to_be_visible();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Update remote")));
+  h.cx.run_until_parked();
+  screen.redraw();
+  assert!(host
+    .calls()
+    .contains(&"set remote origin git@github.com:acme/treq-next.git".to_string()));
+  assert!(
+    screen.query_by_role(alert).is_none(),
+    "the alert goes once fixed"
+  );
+}
+
+#[gpui::test]
+fn github_keeps_the_rename_alert_with_the_error_when_the_update_fails(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let fake = Fake {
+    fail: vec!["set_remote_url"],
+    ..renamed_remote()
+  };
+  let (mut h, _) = harness(cx, fake, route("issues", None, false));
+  let screen = h.rendered();
+  screen
+    .user()
+    .click(&screen.get_by_role(by::role(gpui::Role::Button).name("Update remote")));
+  h.cx.run_until_parked();
+  screen.redraw();
+  let alert = by::role(gpui::Role::Alert).name("Couldn't update the origin remote");
+  expect(screen.get_by_role(alert)).to_be_visible();
+  expect(screen.get_by_role(by::role(gpui::Role::Button).name("Update remote"))).to_be_visible();
+}
+
+#[gpui::test]
+fn github_shows_no_rename_warning_for_a_current_remote(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(cx, issues(), route("issues", None, false));
+  let screen = h.rendered();
+  assert!(screen.query_by_role(by::role(gpui::Role::Alert)).is_none());
 }
 
 #[gpui::test]

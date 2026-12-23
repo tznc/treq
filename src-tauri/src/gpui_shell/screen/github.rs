@@ -38,7 +38,7 @@ use crate::{
     running_checks::{CheckRun, ChecksTarget},
     RunSummary,
   },
-  github::{GhIssue, GhListPage, GhPullRequest, GitRemoteInfo, PrCiStatus},
+  github::{GhIssue, GhListPage, GhPullRequest, GitRemoteInfo, PrCiStatus, RemoteRename},
   gpui_shell::{
     checks_run,
     form::{self, Controls, SelectOption},
@@ -250,6 +250,10 @@ pub struct GithubView {
   pub(super) dark: bool,
   /// `None` while reading.
   pub(super) remote: Option<Option<GitRemoteInfo>>,
+  /// The remote names a repository GitHub has since renamed.
+  renamed: Option<RemoteRename>,
+  /// Why updating the renamed remote failed.
+  rename_error: Option<String>,
   remote_for: String,
   /// The project's repositories' `owner/repo`, by path, for the switcher.
   repo_names: HashMap<String, Option<String>>,
@@ -324,6 +328,8 @@ impl GithubView {
       route,
       dark,
       remote: None,
+      renamed: None,
+      rename_error: None,
       repo_names: HashMap::new(),
       issues: Pages::default(),
       prs: Pages::default(),
@@ -366,6 +372,8 @@ impl GithubView {
       if self.route.repo_path != self.remote_for {
         self.remote_for = self.route.repo_path.clone();
         self.remote = None;
+        self.renamed = None;
+        self.rename_error = None;
         self.load_remote(cx);
         self.load_workspaces(cx);
       }
@@ -422,11 +430,13 @@ impl GithubView {
           log::warn!("github panel: remote: {err}");
           None
         });
-        (repo_path, remote, host.logs_enabled())
+        let renamed = remote.as_ref().and_then(|_| host.renamed_repo(&repo_path));
+        (repo_path, remote, renamed, host.logs_enabled())
       },
-      |view, (repo_path, remote, logs), cx| {
+      |view, (repo_path, remote, renamed, logs), cx| {
         if view.route.repo_path == repo_path {
           view.remote = Some(remote);
+          view.renamed = renamed;
           view.logs_enabled = logs;
           view.sync(cx);
         }
@@ -1424,6 +1434,7 @@ impl GithubView {
       .when(show_detail, |d| d.w(zpx(380.)).flex_none())
       .when(!show_detail, |d| d.flex_1().min_w_0())
       .child(header)
+      .children(self.renamed_alert(p, cx))
       .child(
         div()
           .flex()
@@ -1438,6 +1449,59 @@ impl GithubView {
         |d| d.child(self.new_issue_form(p, window, cx)),
       )
       .child(div().flex_1().min_h_0().child(body))
+  }
+
+  /// Search does not follow a rename, so lists stay empty until the remote
+  /// names the repository as it is now.
+  fn renamed_alert(&self, p: &Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    let renamed = self.renamed.as_ref()?;
+    let (title, message, severity) = match &self.rename_error {
+      Some(error) => (
+        format!("Couldn't update the {} remote", renamed.remote),
+        error.clone(),
+        ui::Severity::Danger,
+      ),
+      None => (
+        format!("Repository renamed to {}", renamed.to),
+        format!(
+          "The {} remote still uses the old name, so pull requests can't be searched. \
+           Update it to {}.",
+          renamed.remote, renamed.url
+        ),
+        ui::Severity::Warning,
+      ),
+    };
+    let alert = ui::Alert::new("github-rename-alert", title, p)
+      .severity(severity)
+      .message(message)
+      .action(
+        Button::new("github-rename-update", p)
+          .variant(Variant::Outline)
+          .size(Size::Sm)
+          .label("Update remote")
+          .on_click(cx.listener(|view, _, _, cx| view.update_renamed_remote(cx))),
+      );
+    Some(div().flex_none().px_4().pb_2().child(alert))
+  }
+
+  /// Points the remote at the repository's new name, then reads it again.
+  fn update_renamed_remote(&mut self, cx: &mut Context<Self>) {
+    let Some(renamed) = self.renamed.clone() else {
+      return;
+    };
+    let repo_path = self.route.repo_path.clone();
+    self.run(
+      cx,
+      move |host| host.set_remote_url(&repo_path, &renamed.remote, &renamed.url),
+      |view, result, cx| match result {
+        Ok(()) => {
+          view.renamed = None;
+          view.rename_error = None;
+          view.load_remote(cx);
+        }
+        Err(error) => view.rename_error = Some(error),
+      },
+    );
   }
 
   fn view_tabs(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
