@@ -1822,7 +1822,8 @@ mod tests {
       ),
       &data,
     );
-    assert_eq!((model.selected, model.page), (Some(1), Page::Workspace));
+    assert_eq!(model.selected, Some(1));
+    assert_eq!(model.page, Page::Workspace);
     model.screen_action(
       &field(
         "terminal.navigate",
