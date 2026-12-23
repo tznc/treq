@@ -196,6 +196,17 @@ pub fn relative(base: &str, full: &str) -> String {
     .to_string()
 }
 
+/// The folders between `base` and `path`, outermost first; none outside `base`.
+pub fn folders_above(base: &str, path: &str) -> Vec<String> {
+  let Some(rel) = path.strip_prefix(&format!("{base}/")) else {
+    return Vec::new();
+  };
+  rel
+    .match_indices('/')
+    .map(|(i, _)| format!("{base}/{}", &rel[..i]))
+    .collect()
+}
+
 /// The last component of `path`.
 pub fn file_name(path: &str) -> &str {
   path.rsplit('/').next().unwrap_or(path)
@@ -473,6 +484,16 @@ mod tests {
     assert_eq!(relative("/ws", "/ws/src/a.rs"), "src/a.rs");
     assert_eq!(relative("/ws", "/other/a.rs"), "/other/a.rs");
     assert_eq!(relative("", "/ws/a.rs"), "/ws/a.rs");
+  }
+
+  #[test]
+  fn folders_above_a_path_stop_at_the_base() {
+    assert_eq!(
+      folders_above("/ws", "/ws/.github/workflows/pages.yml"),
+      ["/ws/.github", "/ws/.github/workflows"]
+    );
+    assert!(folders_above("/ws", "/ws/a.rs").is_empty());
+    assert!(folders_above("/ws", "/other/src/a.rs").is_empty());
   }
 
   #[test]

@@ -292,6 +292,9 @@ test("code: file view, Markdown preview and a TSX file", async ({ page }) => {
   await settle(page, 800);
   await page.keyboard.press("Enter");
   await settle(page, 1500);
+  for (const name of ["packages", "web", "src", "pages", "Home.tsx"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  }
   await capture(page, {
     name: "03-code-file-view-tsx",
     title: "File view: a conflicted TSX file",

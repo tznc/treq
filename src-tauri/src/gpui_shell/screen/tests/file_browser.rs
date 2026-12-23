@@ -36,6 +36,14 @@ fn browser_host() -> FakeHost {
       ],
     ),
     (format!("{BASE}/src"), vec![entry("src/login.rs", false)]),
+    (
+      format!("{BASE}/.github"),
+      vec![entry(".github/workflows", true)],
+    ),
+    (
+      format!("{BASE}/.github/workflows"),
+      vec![entry(".github/workflows/pages.yml", false)],
+    ),
   ]);
   host.file_texts = HashMap::from([
     (format!("{BASE}/README.md"), "# Login\nSign in here".into()),
@@ -43,6 +51,10 @@ fn browser_host() -> FakeHost {
     (
       format!("{BASE}/src/login.rs"),
       "fn login() {\n  login_user();\n}".into(),
+    ),
+    (
+      format!("{BASE}/.github/workflows/pages.yml"),
+      "name: Deploy to Pages".into(),
     ),
   ]);
   host.working = serde_json::from_value(serde_json::json!({
@@ -158,6 +170,47 @@ fn file_browser_opens_what_react_asks_for(cx: &mut TestAppContext) {
     }
   });
   assert_eq!(selected(&mut h), Some(format!("{BASE}/a.rs")));
+}
+
+/// Cmd+P names only the file's own folder; the folders above it open too.
+#[gpui::test]
+fn file_browser_expands_every_folder_above_the_file_it_opens_on(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = harness(
+    cx,
+    serde_json::json!({
+      "selectedFile": format!("{BASE}/.github/workflows/pages.yml"),
+      "expandedDir": format!("{BASE}/.github/workflows"),
+    }),
+  );
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  for name in [".github", "workflows", "pages.yml"] {
+    expect(screen.get_by_role(by::role(gpui::Role::Button).name(name))).to_be_visible();
+  }
+}
+
+/// A file far down a long tree opens with its row on screen.
+#[gpui::test]
+fn file_browser_scrolls_the_tree_to_the_file_it_opens_on(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = browser_host();
+  let root = host.dirs.get_mut(BASE).expect("root");
+  root.extend((0..200).map(|i| entry(&format!("dir-{i:03}"), true)));
+  let (mut h, _) = workspace_harness(cx, host, browser_route(serde_json::json!({})));
+  h.cx.run_until_parked();
+  h.update(|s| {
+    if let View::Workspace(route) = &mut s.view {
+      route.file_browser.as_mut().unwrap().selected_file = Some(format!("{BASE}/src/login.rs"));
+    }
+  });
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  expect(screen.get_by_role(by::role(gpui::Role::Button).name("login.rs"))).to_be_visible();
 }
 
 #[gpui::test]

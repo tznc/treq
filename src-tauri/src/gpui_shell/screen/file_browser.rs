@@ -35,8 +35,8 @@ use serde_json::json;
 use tauri_plugin_gpui::gpui::{
   self, anchored, deferred, div, list, point, prelude::*, px, uniform_list, App, Bounds,
   ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyDownEvent, ListAlignment,
-  ListOffset, ListState, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Subscription,
-  Task, UniformListScrollHandle, Window,
+  ListOffset, ListState, MouseButton, MouseDownEvent, Pixels, ScrollStrategy, SharedString,
+  Stateful, Subscription, Task, UniformListScrollHandle, Window,
 };
 
 use gpui_kit::base::TextSelection;
@@ -47,10 +47,10 @@ use super::{
   changes_review::{count_label, review_markdown, LineComment},
   code::Parent,
   file_browser_data::{
-    comment_counts, comment_target, dir_status, file_name, flatten, inherit_ignored, is_binary,
-    is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text, readme,
-    relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
-    COMMENT_HUNK,
+    comment_counts, comment_target, dir_status, file_name, flatten, folders_above, inherit_ignored,
+    is_binary, is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text,
+    readme, relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks,
+    TreeRow, COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
   highlight, prefetch, ActionSink, ScreenAction, SendsActions,
@@ -185,6 +185,8 @@ pub struct FileBrowserView {
   tree_rows: Option<Rc<Vec<TreeRow>>>,
   pub(super) changed: Vec<ChangedFile>,
   tree_scroll: UniformListScrollHandle,
+  /// The route opened a file whose row the tree has yet to scroll to.
+  scroll_to_selected: bool,
   /// The tree's width, and whether its edge is being dragged.
   tree_width: f32,
   tree_resizing: bool,
@@ -288,6 +290,7 @@ impl FileBrowserView {
       expanded: HashSet::new(),
       changed: Vec::new(),
       tree_scroll: UniformListScrollHandle::new(),
+      scroll_to_selected: false,
       tree_width: TREE_WIDTH,
       tree_resizing: false,
       selected: None,
@@ -409,15 +412,26 @@ impl FileBrowserView {
       return;
     }
     let old = std::mem::replace(&mut self.route, route.clone());
+    // A folder shows only once every folder above it is expanded.
+    let base = self.base();
+    let mut dirs = Vec::new();
     if route.selected_file != old.selected_file {
       if let Some(path) = route.selected_file {
         self.select_file(&path, cx);
+        dirs = folders_above(&base, &path);
+        self.scroll_to_selected = true;
       }
     }
     if route.expanded_dir != old.expanded_dir {
       if let Some(dir) = route.expanded_dir {
-        self.load_dir(dir, true, true, cx);
+        dirs.extend(folders_above(&base, &dir));
+        dirs.push(dir);
       }
+    }
+    dirs.sort();
+    dirs.dedup();
+    for dir in dirs {
+      self.load_dir(dir, true, true, cx);
     }
   }
 
@@ -1528,6 +1542,16 @@ impl FileBrowserView {
       .get_or_insert_with(|| Rc::new(flatten(root, &self.expanded, &self.cache)))
       .clone();
     let count = rows.len();
+    if self.scroll_to_selected {
+      let selected = self.selected.as_deref();
+      if let Some(ix) = rows
+        .iter()
+        .position(|row| Some(row.entry.path.as_str()) == selected)
+      {
+        self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+        self.scroll_to_selected = false;
+      }
+    }
     panel
       .child(
         uniform_list(
