@@ -1785,6 +1785,16 @@ pub fn hide_all() {
   hide(Slot::Menu);
 }
 
+/// Destroys the popup windows, so they don't keep the app running once
+/// the last repo window closes. The next popup builds a new one. Main thread only.
+pub fn destroy_all() {
+  let popups: Vec<PopupWindow> =
+    WINDOWS.with(|windows| windows.borrow_mut().drain().map(|(_, p)| p).collect());
+  for popup in popups {
+    popup.window.destroy().ignore_closed();
+  }
+}
+
 /// Hides the tooltip. Main thread only.
 pub fn hide_tooltip() {
   hide(Slot::Tooltip);
