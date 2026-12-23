@@ -203,7 +203,8 @@ pub fn folders_above(base: &str, path: &str) -> Vec<String> {
   };
   rel
     .match_indices('/')
-    .map(|(i, _)| format!("{base}/{}", &rel[..i]))
+    .filter_map(|(i, _)| rel.get(..i))
+    .map(|dir| format!("{base}/{dir}"))
     .collect()
 }
 
