@@ -1793,7 +1793,11 @@ impl WorkspaceView {
       values.push(Tab::Logs);
       tabs.push(ui::Tab::new("workspace-tab-logs", "Logs").icon(theme::ICON_DATABASE));
     }
-    let selected = values.iter().position(|t| *t == row.tab).unwrap_or(0);
+    // The route's tab, as the body draws it: the row can be the last workspace's while this one loads.
+    let selected = values
+      .iter()
+      .position(|t| *t == self.route.tab)
+      .unwrap_or(0);
     let sink = self.sink.clone();
     let home_sink = self.sink.clone();
     let home_values = values.clone();
