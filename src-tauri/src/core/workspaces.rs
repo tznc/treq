@@ -1984,8 +1984,9 @@ pub fn workspace_status(
 #[cfg(test)]
 mod tests {
   use super::{
-    diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
-    parse_hunk_spec, parse_workspace_metadata, plan_merge_landing, plan_workspace_target_move,
+    diff_target_revision, live_stack_target, merge_linear_issue_metadata_json,
+    merge_tracker_item_metadata_json, parse_hunk_spec, parse_workspace_metadata,
+    plan_merge_landing, plan_workspace_target_move,
     resolve_workspace_diff_base_revision_from_last_rebased,
     resolve_workspace_diff_conflict_marker_style,
     resolve_workspace_diff_tip_revision_from_workspace_state,
@@ -3432,6 +3433,37 @@ mod tests {
     assert!(diff.committed_files.is_empty());
     assert!(!diff.too_large_to_render);
     assert!(jj::revision_diff_if_workspace_missing(temp_dir.path()).is_none());
+  }
+
+  #[test]
+  fn live_stack_target_skips_deleted_bookmarks_down_the_stack() {
+    let stack = [
+      test_workspace(1, "a", Some("main")),
+      test_workspace(2, "b", Some("a")),
+      test_workspace(3, "x", Some("y")),
+      test_workspace(4, "y", Some("x")),
+    ];
+    let exists = |live: &'static [&'static str]| move |name: &str| live.contains(&name);
+    assert_eq!(
+      live_stack_target("b", &stack, exists(&["main", "b"]), "main"),
+      "b"
+    );
+    assert_eq!(
+      live_stack_target("b", &stack, exists(&["main", "a"]), "main"),
+      "a"
+    );
+    assert_eq!(
+      live_stack_target("b", &stack, exists(&["main"]), "main"),
+      "main"
+    );
+    assert_eq!(
+      live_stack_target("gone", &stack, exists(&["main"]), "main"),
+      "main"
+    );
+    assert_eq!(
+      live_stack_target("x", &stack, exists(&["main"]), "main"),
+      "main"
+    );
   }
 
   #[test]
@@ -5485,8 +5517,15 @@ fn resolve_workspace_diff_base_revision(
   workspace: &local_db::Workspace,
   repo: &jj::WorkspaceRepo,
 ) -> Result<String, String> {
-  let target_branch = diff_target_revision(
+  let workspaces = local_db::get_workspaces(repo_path)?;
+  let target_branch = live_stack_target(
     workspace.target_branch.as_deref().unwrap_or("main"),
+    &workspaces,
+    |name| branch_exists(repo, name),
+    &default_branch_or_main(repo_path),
+  );
+  let target_branch = diff_target_revision(
+    &target_branch,
     |name| repo.is_bookmark_conflicted(name),
     |name| repo.bookmark_presence(name, "origin").1,
   );
@@ -5572,6 +5611,34 @@ fn resolve_workspace_diff_tip_revision_from_workspace_state(
     "@-".to_string()
   } else {
     branch_name.to_string()
+  }
+}
+
+/// `target`, or, when its bookmark is gone (a merged PR whose branch a
+/// fetch deleted), the first target further down the stack that still
+/// exists, else `default_branch`.
+fn live_stack_target(
+  target: &str,
+  workspaces: &[local_db::Workspace],
+  exists: impl Fn(&str) -> bool,
+  default_branch: &str,
+) -> String {
+  let mut current = target.to_string();
+  let mut visited = HashSet::new();
+  while !exists(&current) && visited.insert(current.clone()) {
+    match workspaces
+      .iter()
+      .find(|w| w.branch_name == current)
+      .and_then(|w| w.target_branch.clone())
+    {
+      Some(next) if !next.is_empty() => current = next,
+      _ => return default_branch.to_string(),
+    }
+  }
+  if exists(&current) {
+    current
+  } else {
+    default_branch.to_string()
   }
 }
 
