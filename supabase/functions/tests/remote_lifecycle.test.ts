@@ -241,18 +241,20 @@ Deno.test("a failed reverse cutover stops the source again and leaves it retirin
   assertEquals(w.states, [["src", "waking"], ["src", "suspended"]]);
 });
 
-Deno.test("operator controls accept every provider kind, including e2b and fly_machines", async () => {
+Deno.test("operator controls accept every provider kind, including e2b", async () => {
   const { requireKind } = await import("../_shared/remote/operator-controls.ts");
-  for (const kind of ["boat", "daytona", "e2b", "fly_machines", "local"]) {
+  for (const kind of ["boat", "daytona", "e2b", "local"]) {
     assertEquals(requireKind(kind), kind);
   }
-  let threw = false;
-  try {
-    requireKind("fly_sprites");
-  } catch {
-    threw = true;
+  for (const kind of ["fly_sprites", "fly_machines"]) {
+    let threw = false;
+    try {
+      requireKind(kind);
+    } catch {
+      threw = true;
+    }
+    assertEquals(threw, true);
   }
-  assertEquals(threw, true);
 });
 
 // ── Deleting an instance's machines ─────────────────────────────────────
