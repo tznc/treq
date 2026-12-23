@@ -1791,7 +1791,7 @@ mod tests {
   }
 
   #[test]
-  fn follows_the_terminal_to_its_workspace() {
+  fn keeps_the_workspace_until_a_terminal_label_is_clicked() {
     let (mut model, mut data) = (model(), data());
     data.apply(
       "/repo",
@@ -1808,8 +1808,11 @@ mod tests {
         ..RepoRead::default()
       },
     );
+    model.set_selected(Some(2));
+    model.page = Page::Linear;
     model.screen_action(&field("terminal.activeSession", 5.into()), &data);
-    assert_eq!((model.active_session, model.selected), (Some(5), Some(3)));
+    assert_eq!((model.active_session, model.selected), (Some(5), Some(2)));
+    assert_eq!(model.page, Page::Linear, "focus leaves the page too");
     model.screen_action(&field("terminal.closeSession", 5.into()), &data);
     assert_eq!(model.active_session, None);
     model.screen_action(
@@ -1819,7 +1822,15 @@ mod tests {
       ),
       &data,
     );
-    assert_eq!(model.selected, Some(1));
+    assert_eq!((model.selected, model.page), (Some(1), Page::Workspace));
+    model.screen_action(
+      &field(
+        "terminal.navigate",
+        json!({"key": "/repo", "isMainRepo": true}),
+      ),
+      &data,
+    );
+    assert_eq!(model.selected, None);
     model.screen_action(&field("terminal.shortcut", "k".into()), &data);
     assert!(model.dialogs.palette);
   }
@@ -1837,37 +1848,6 @@ mod tests {
       &data,
     );
     assert_eq!((model.selected, model.view.tab), (Some(1), Tab::Changes));
-  }
-
-  /// Clicking another workspace's terminal keeps the tab the user was on,
-  /// at its base page: no file or commit carried over from the last one.
-  #[test]
-  fn a_terminal_click_keeps_the_tab_at_its_base_page() {
-    let (mut model, mut data) = (model(), data());
-    data.apply(
-      "/repo",
-      RepoRead {
-        sessions: Some(vec![Session {
-          id: 5,
-          workspace_id: Some(3),
-          name: "Claude 1".into(),
-          created_at: String::new(),
-          last_accessed: String::new(),
-          model: None,
-          link_url: None,
-        }]),
-        ..RepoRead::default()
-      },
-    );
-    model.set_selected(Some(1));
-    model.open_file("/repo/.treq/workspaces/a/src/main.rs");
-    model.view.scroll_to_commit = Some("abc".into());
-    model.view.tab = Tab::Changes;
-    model.screen_action(&field("terminal.activeSession", 5.into()), &data);
-    assert_eq!(model.selected, Some(3));
-    assert_eq!(model.view.tab, Tab::Changes);
-    assert_eq!(model.view.file_browser, None);
-    assert_eq!(model.view.scroll_to_commit, None);
   }
 
   /// The AI Review agent's turn ending is the review done: the controller
