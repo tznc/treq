@@ -81,6 +81,25 @@ pub fn config_for(conn: &Connection, repo_path: &str) -> Option<PathBuf> {
   resolve_config(conn, super::app_data_dir().as_deref(), Path::new(repo_path))
 }
 
+/// What a new fallback config starts as.
+const STARTER_CONFIG: &str = r#"{
+  // Reference: https://containers.dev/implementors/json_reference/
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu"
+}
+"#;
+
+/// Writes a starter config at `path` unless a file is there already.
+pub fn ensure_config(path: &Path) -> Result<(), String> {
+  if path.exists() {
+    return Ok(());
+  }
+  let write = || {
+    std::fs::create_dir_all(path.parent().unwrap_or(path))?;
+    std::fs::write(path, STARTER_CONFIG)
+  };
+  write().map_err(|e| format!("Could not create {}: {e}", path.display()))
+}
+
 /// Arguments naming a config outside the repository, which the Dev Containers
 /// CLI cannot find by itself. `exec` needs them as much as `up`.
 fn config_args(repo_path: &str, config: Option<&Path>) -> Vec<String> {
@@ -706,6 +725,17 @@ mod tests {
       resolve_config(&conn, Some(temp.path()), &repo),
       Some(project_config_path(temp.path(), &ids[0]))
     );
+  }
+
+  #[test]
+  fn creates_a_starter_config_once() {
+    let temp = TempDir::new().unwrap();
+    let path = app_config_path(temp.path());
+    ensure_config(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), STARTER_CONFIG);
+    std::fs::write(&path, CONFIG).unwrap();
+    ensure_config(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CONFIG);
   }
 
   #[test]

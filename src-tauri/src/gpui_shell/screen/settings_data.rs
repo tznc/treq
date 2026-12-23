@@ -1,7 +1,10 @@
 //! What the settings screen reads from and writes to the backend, with the
 //! defaults React's `SettingsPage` applies to what it reads.
 
-use std::collections::HashMap;
+use std::{
+  collections::HashMap,
+  path::{Path, PathBuf},
+};
 
 use crate::core::{
   agent_modes,
@@ -13,6 +16,7 @@ use crate::{
   core::{
     agent_command::AGENT_INSTRUCTIONS_SETTING,
     app_setup_script::{self, AppSetupScriptStatus},
+    devcontainer,
     feature_preview::{self, PreviewFeature},
     skills::{
       self, CustomSkill, CustomizedSkill, InstalledSkill, SkillCatalogEntry, SkillCatalogSkillView,
@@ -35,6 +39,9 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn save_setup_script(&self, script: &str, always_run: bool) -> Result<(), String>;
   /// Starts a run; the status reports it as running once this returns.
   fn run_setup_script(&self);
+  /// Opens the application's devcontainer config in the system's editor,
+  /// creating it first if needed.
+  fn edit_app_devcontainer(&self) -> Result<(), String>;
   /// Parses `.treq/config.yaml` and writes what it sets into the repository's
   /// settings, as `load_repo_yaml_config`.
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String>;
@@ -96,6 +103,24 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn notify(&self, event: NativeEvent);
 }
 
+impl Backend {
+  /// Opens the devcontainer config `path` names under the app data directory
+  /// in the system's editor, creating it first if needed.
+  pub(super) fn edit_devcontainer_config(
+    &self,
+    path: impl FnOnce(&Path) -> PathBuf,
+  ) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = path(&crate::core::app_data_dir().ok_or("TREQ_APP_DATA_DIR is not set")?);
+    devcontainer::ensure_config(&path)?;
+    self
+      .app()
+      .opener()
+      .open_path(path.to_string_lossy(), None::<&str>)
+      .map_err(|e| format!("Could not open {}: {e}", path.display()))
+  }
+}
+
 impl SettingsHost for Backend {
   fn settings(&self, keys: &[String]) -> Result<Values, String> {
     self.with_db(|db| db.get_settings_batch(keys).map_err(|e| e.to_string()))
@@ -120,6 +145,10 @@ impl SettingsHost for Backend {
 
   fn run_setup_script(&self) {
     app_setup_script::spawn_run_if_needed(app_setup_script::Trigger::Manual);
+  }
+
+  fn edit_app_devcontainer(&self) -> Result<(), String> {
+    self.edit_devcontainer_config(devcontainer::app_config_path)
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {

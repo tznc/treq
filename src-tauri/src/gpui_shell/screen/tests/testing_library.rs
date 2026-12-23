@@ -10,6 +10,16 @@ use super::*;
 
 // agent-notification-setting.test.tsx
 
+/// Scrolls the Application tab to its end.
+fn scroll_settings_to_end(screen: &gpui_testing_library::Screen) {
+  let page = screen.get_by_role(by::role(Role::ComboBox).name("Theme"));
+  screen.fire_event().scroll(
+    &page,
+    gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-20000.))),
+  );
+  screen.redraw();
+}
+
 /// The toggle sits below the setup checklist, so scroll the page to it.
 fn notify_toggle(screen: &gpui_testing_library::Screen) -> gpui_testing_library::Node {
   let name = "Notify when an agent finishes";
@@ -788,6 +798,62 @@ fn tab_moves_between_the_instructions_and_the_context_paths(cx: &mut TestAppCont
     .filter(|w| w.starts_with("project context "))
     .collect();
   assert_eq!(writes, ["project context \"ab\" [\"/p.md\"]"]);
+}
+
+const EDIT_DEVCONTAINER: &str = "Edit devcontainer.json";
+
+#[gpui::test]
+fn the_project_dialog_edits_the_project_devcontainer(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    failing: vec!["edit_devcontainer"],
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let edit = screen.get_by_role(by::role(Role::Button).name(EDIT_DEVCONTAINER));
+  screen.user().click(&edit);
+  h.cx.run_until_parked();
+  assert!(host
+    .calls()
+    .contains(&"edit project devcontainer".to_string()));
+  screen.redraw();
+  expect(screen.get_by_role(by::role(Role::Alert).name("no editor"))).to_be_visible();
+}
+
+#[gpui::test]
+fn the_project_dialog_hides_the_devcontainer_while_the_preview_is_off(cx: &mut TestAppContext) {
+  let mut h = Harness::with_host(cx, project_context_screen(), Arc::new(FakeHost::default()));
+  let edit = by::role(Role::Button).name(EDIT_DEVCONTAINER);
+  assert!(h.rendered().query_by_role(edit).is_none());
+}
+
+#[gpui::test]
+fn application_settings_edit_the_application_devcontainer(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    failing: vec!["edit_devcontainer"],
+    ..FakeHost::with_settings(&[("feature_preview.devcontainers", "true")])
+  });
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let screen = h.rendered();
+  scroll_settings_to_end(&screen);
+  let edit = screen.get_by_role(by::role(Role::Button).name(EDIT_DEVCONTAINER));
+  screen.user().click(&edit);
+  h.cx.run_until_parked();
+  assert!(host.calls().contains(&"edit app devcontainer".to_string()));
+  screen.redraw();
+  expect(screen.get_by_role(by::role(Role::Alert).name("no editor"))).to_be_visible();
+}
+
+#[gpui::test]
+fn application_settings_hide_the_devcontainer_while_the_preview_is_off(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::with_settings(&[(
+    "feature_preview.devcontainers",
+    "false",
+  )]));
+  let mut h = Harness::with_host(cx, settings_route("application"), host);
+  let edit = by::role(Role::Button).name(EDIT_DEVCONTAINER);
+  assert!(h.rendered().query_by_role(edit).is_none());
 }
 
 /// An OS file drag sends no mouse events, so files dropped right after

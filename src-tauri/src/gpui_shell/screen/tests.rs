@@ -466,6 +466,14 @@ impl settings_data::SettingsHost for FakeHost {
     self.record("run setup".into());
   }
 
+  fn edit_app_devcontainer(&self) -> Result<(), String> {
+    self.record("edit app devcontainer".into());
+    if self.failing.contains(&"edit_devcontainer") {
+      return Err("no editor".into());
+    }
+    Ok(())
+  }
+
   fn repo_config(&self, repo_path: &str) -> Result<crate::repo_config::RepoConfig, String> {
     self.record(format!("read config {repo_path}"));
     Ok(self.config.clone())
@@ -3067,6 +3075,18 @@ impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
     self.record(format!("project context {prompt:?} {paths:?}"));
     if self.failing.contains(&"set_project_context") {
       return Err("save failed".into());
+    }
+    Ok(())
+  }
+
+  fn project_devcontainer_enabled(&self) -> bool {
+    self.devcontainers
+  }
+
+  fn edit_project_devcontainer(&self) -> Result<(), String> {
+    self.record("edit project devcontainer".into());
+    if self.failing.contains(&"edit_devcontainer") {
+      return Err("no editor".into());
     }
     Ok(())
   }

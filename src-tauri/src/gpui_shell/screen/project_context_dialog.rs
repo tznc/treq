@@ -1,6 +1,7 @@
 //! The Project instructions dialog: the prompt every agent in the project's
 //! windows starts with, and the files, folders or URLs they may read
-//! (`core::projects::set_context`).
+//! (`core::projects::set_context`). It also opens the project's devcontainer
+//! config, a file of its own that Save does not touch.
 
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
@@ -10,7 +11,8 @@ use treq_ui::SelectorExt as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use serde::Deserialize;
 use tauri_plugin_gpui::gpui::{
-  div, prelude::*, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Subscription, Window,
+  div, prelude::*, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Role, Subscription,
+  Window,
 };
 
 use super::{
@@ -64,6 +66,8 @@ pub struct ProjectContextDialog {
   pub(super) paths: String,
   pub(super) pending: bool,
   pub(super) error: String,
+  /// The devcontainers preview is on.
+  devcontainer: bool,
   pub(super) dismissed: bool,
   _subscriptions: Vec<Subscription>,
 }
@@ -79,6 +83,7 @@ impl ProjectContextDialog {
     Self {
       prompt: route.prompt.clone(),
       paths: route.context_paths.join("\n"),
+      devcontainer: host.project_devcontainer_enabled(),
       route,
       host,
       sink,
@@ -130,6 +135,22 @@ impl ProjectContextDialog {
           .update_in(cx, |view, window, cx| view.add_paths(files, window, cx))
           .ignore_closed();
       }
+    })
+    .detach();
+  }
+
+  fn edit_devcontainer(&mut self, cx: &mut Context<Self>) {
+    let host = self.host.clone();
+    cx.spawn(async move |this, cx| {
+      let result = cx
+        .background_spawn(async move { host.edit_project_devcontainer() })
+        .await;
+      this
+        .update(cx, |view, cx| {
+          view.error = result.err().unwrap_or_default();
+          cx.notify();
+        })
+        .ignore_closed();
     })
     .detach();
   }
@@ -301,11 +322,36 @@ impl Render for ProjectContextDialog {
               .text_color(p.muted_foreground)
               .child("Drop files here, pick them with Add files…, or type a path or URL per line."),
           )
+          .when(self.devcontainer, |this| {
+            this
+              .child(
+                div()
+                  .flex()
+                  .items_center()
+                  .justify_between()
+                  .child(label("Devcontainer"))
+                  .child(
+                    Button::new("project-context-devcontainer", &p)
+                      .variant(Variant::Outline)
+                      .label("Edit devcontainer.json")
+                      .on_click(cx.listener(|view, _, _, cx| view.edit_devcontainer(cx))),
+                  ),
+              )
+              .child(
+                ui::text(div(), TextSize::Sm)
+                  .text_color(p.muted_foreground)
+                  .child("Used by the project's repositories that have no devcontainer.json of their own."),
+              )
+          })
           .when(!self.error.is_empty(), |this| {
             this.child(
               ui::text(div(), TextSize::Sm)
+                .selector("project-context-error")
+                .role(Role::Alert)
+                .aria_label(self.error.clone())
                 .text_color(p.destructive)
-                .child(self.error.clone()),
+                .child(self.error.clone())
+                .test_support(),
             )
           }),
       )

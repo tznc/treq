@@ -263,6 +263,8 @@ pub struct Application {
   pub checklist: checklist::Checklist,
   pub setup_script: SetupScript,
   pub agent_instructions: String,
+  /// The devcontainers preview is on.
+  pub devcontainer: bool,
   pub profiles: Vec<ProfileRow>,
   pub default_profiles: Vec<DefaultProfile>,
   pub profile_agent_options: Vec<SelectOption>,
@@ -1593,6 +1595,20 @@ impl SettingsView {
     );
   }
 
+  fn edit_devcontainer(&mut self, cx: &mut Context<Self>) {
+    self.spawn(
+      cx,
+      |host| host.edit_app_devcontainer(),
+      |view, result, _| {
+        let field = "app.devcontainer".to_string();
+        match result {
+          Ok(()) => view.marks.remove(&field),
+          Err(err) => view.marks.insert(field, FieldMark::Error(err)),
+        };
+      },
+    );
+  }
+
   pub(super) fn handle(&mut self, action: ScreenAction, cx: &mut Context<Self>) {
     match action {
       ScreenAction::Press { id } if self.press_account(&id, cx) => {}
@@ -1635,6 +1651,7 @@ impl SettingsView {
             (self.react)(ScreenAction::Press { id }, cx);
           }
           "app.setupScript.run" => self.run_setup(cx),
+          "app.devcontainer.edit" => self.edit_devcontainer(cx),
           "app.addProfile" => self.add_profile(cx),
           "app.saveMode" => self.save_mode(cx),
           "repo.reviewPrompt.tune" => self.tune_review_prompt(cx),
@@ -1941,6 +1958,7 @@ impl SettingsView {
         ]),
         notify_agent_finished: app.notify_agent_finished,
         agent_instructions: app.agent_instructions,
+        devcontainer: self.preview_on(PreviewFeature::Devcontainers),
         profiles: app
           .profiles
           .iter()
@@ -3139,6 +3157,21 @@ impl SettingsView {
         self.mark_of("app.agentInstructions"),
         p,
       ))
+      .when(app.devcontainer, |this| {
+        this.child(saved_field_block(
+          "Devcontainer",
+          div().flex().child(
+            Button::new("settings-devcontainer-edit", p)
+              .variant(Variant::Outline)
+              .size(Size::Sm)
+              .label("Edit devcontainer.json")
+              .on_click(self.press("app.devcontainer.edit")),
+          ),
+          Some("Used by every repository that has no devcontainer.json of its own or from its project."),
+          self.mark_of("app.devcontainer"),
+          p,
+        ))
+      })
   }
 
   fn repository(
