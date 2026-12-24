@@ -65,6 +65,7 @@ pub mod remote_ssh_host_key_probe;
 pub mod remote_ssh_transport;
 pub mod remote_ssh_ws_stream;
 pub mod remote_sync;
+pub mod reply_drafts;
 pub mod repo;
 pub mod resolve;
 pub mod review;

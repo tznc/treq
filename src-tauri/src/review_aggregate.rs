@@ -42,6 +42,9 @@ pub struct NormalizedReviewComment {
   /// it is not, and None when the source does not track resolution at all
   /// (local draft comments).
   pub resolved: Option<bool>,
+  /// The reply an agent drafted for a GitHub thread, not sent yet.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub draft_reply: Option<String>,
 }
 
 /// The frontend's `LineComment`, as stored in `pending_reviews.comments`. Only
@@ -75,6 +78,7 @@ pub fn normalize_agent_comments(comments: Vec<AgentReviewComment>) -> Vec<Normal
       body: comment.comment_text,
       suggested_replacement: comment.suggested_replacement,
       resolved: Some(comment.status == "resolved"),
+      draft_reply: None,
     })
     .collect()
 }
@@ -99,6 +103,7 @@ pub fn normalize_human_comments(comments_json: &str) -> Vec<NormalizedReviewComm
       suggested_replacement: None,
       // Draft line comments have no resolved state to report.
       resolved: None,
+      draft_reply: None,
     })
     .collect()
 }
@@ -131,6 +136,7 @@ pub fn normalize_github_threads(threads: Vec<GhReviewThread>) -> Vec<NormalizedR
         body,
         suggested_replacement: None,
         resolved: Some(thread.is_resolved),
+        draft_reply: None,
       }
     })
     .collect()
@@ -161,6 +167,19 @@ fn github_comments(
     &extended_path,
   )
   .map(normalize_github_threads)
+}
+
+/// Sets each thread's drafted reply, so an agent does not draft it twice.
+fn attach_draft_replies(
+  repo_path: &str,
+  threads: &mut [NormalizedReviewComment],
+) -> Result<(), String> {
+  for draft in crate::core::reply_drafts::list(repo_path)? {
+    if let Some(thread) = threads.iter_mut().find(|t| t.id == draft.target_id) {
+      thread.draft_reply = Some(draft.comment_text);
+    }
+  }
+  Ok(())
 }
 
 /// What [`aggregate_review_comments`] found.
@@ -217,7 +236,8 @@ fn aggregate_with_gh(
     comments.extend(normalize_human_comments(&review.comments));
   }
   let github_error = match github_comments(repo_path, &workspace, gh_path) {
-    Ok(threads) => {
+    Ok(mut threads) => {
+      attach_draft_replies(repo_path, &mut threads)?;
       comments.extend(threads);
       None
     }
@@ -362,6 +382,20 @@ mod tests {
     assert_eq!(normalized[0].resolved, Some(true));
     assert!(normalized[0].body.contains("same unwrap problem"));
     assert!(normalized[0].body.contains("@octocat"));
+  }
+
+  #[test]
+  fn a_thread_carries_the_reply_drafted_for_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let repo = dir.path().to_str().unwrap();
+    crate::core::reply_drafts::save(repo, "PRRT_a", "Fixed").unwrap();
+    let mut threads = normalize_agent_comments(vec![
+      agent_comment("PRRT_a", "open"),
+      agent_comment("PRRT_b", "open"),
+    ]);
+    attach_draft_replies(repo, &mut threads).unwrap();
+    assert_eq!(threads[0].draft_reply.as_deref(), Some("Fixed"));
+    assert_eq!(threads[1].draft_reply, None);
   }
 
   #[test]

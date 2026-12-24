@@ -1972,6 +1972,29 @@ pub fn list_agent_review_comments(
   Ok(comments)
 }
 
+/// All local review comments on targets of one type, oldest first.
+pub fn list_agent_review_comments_of_type(
+  repo_path: &str,
+  target_type: &str,
+) -> Result<Vec<AgentReviewComment>, String> {
+  let conn = get_connection(repo_path)?;
+  let mut stmt = conn
+    .prepare(&format!(
+      "{AGENT_REVIEW_COMMENT_SELECT}
+             WHERE repo_path = ?1 AND target_type = ?2
+             ORDER BY created_at ASC"
+    ))
+    .map_err(|e| format!("Failed to prepare query: {e}"))?;
+  let comments = stmt
+    .query_map(params![repo_path, target_type], |row| {
+      agent_review_comment_from_row(row)
+    })
+    .map_err(|e| format!("Failed to list agent review comments: {e}"))?
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .map_err(|e| format!("Failed to read agent review comments: {e}"))?;
+  Ok(comments)
+}
+
 /// Fetch one local review comment by id.
 pub fn get_agent_review_comment(
   repo_path: &str,
@@ -2072,10 +2095,12 @@ pub struct ReviewHistoryEntry {
   pub decided_at: Option<String>,
 }
 
-/// Linear reviews have their own prompt and review prompt edits are not
-/// code review; history covers code review only.
+/// Linear reviews have their own prompt, and review prompt edits and drafted
+/// replies are not code review; history covers code review only.
 fn is_code_review_target(target_type: &str) -> bool {
-  !target_type.starts_with("linear") && target_type != "review_prompt"
+  !target_type.starts_with("linear")
+    && target_type != "review_prompt"
+    && target_type != crate::core::reply_drafts::TARGET_TYPE
 }
 
 fn decide_review_history(

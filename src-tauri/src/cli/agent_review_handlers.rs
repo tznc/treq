@@ -186,7 +186,22 @@ pub(super) fn handle_agent_review_command(
               comment.end_line,
               comment.body
             );
+            if let Some(reply) = &comment.draft_reply {
+              println!("  draft reply: {reply}");
+            }
           }
+          Ok(())
+        }
+      }
+    }
+    "reply" => {
+      let thread_id = require_value(matches, "comment-id")?;
+      let body = require_value(matches, "comment")?;
+      let draft = core::reply_drafts::save(&repo_path, &thread_id, &body)?;
+      match format {
+        OutputFormat::Json => print_json(&draft),
+        OutputFormat::Human => {
+          println!("Drafted a reply to {thread_id}. The user sends it from Treq");
           Ok(())
         }
       }
