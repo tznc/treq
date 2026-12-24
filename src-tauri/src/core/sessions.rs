@@ -32,6 +32,15 @@ pub fn set_session_link(repo_path: &str, session_id: i64, url: &str) -> Result<(
   local_db::set_session_link(repo_path, session_id, url)
 }
 
+/// The session whose terminal is `pty`, with its repository out of `repos`.
+pub fn session_of_pty(repos: &[String], pty: &str) -> Option<(String, i64)> {
+  let id = pty.rsplit_once('-')?.1.parse().ok()?;
+  let repo = repos
+    .iter()
+    .find(|repo| super::agent_launch::agent_pty_id(repo, id) == pty)?;
+  Some((repo.clone(), id))
+}
+
 /// The repo's agent sessions, oldest first.
 pub fn list_sessions(repo_path: &str) -> Result<Vec<Session>, String> {
   local_db::get_sessions(repo_path)
