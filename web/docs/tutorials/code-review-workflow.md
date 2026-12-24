@@ -57,8 +57,6 @@ To comment on a single commit, open the **Commits** tab, expand the commit, and 
 
 If the workspace branch has an open [GitHub pull request](/docs/concepts/github-integration), the **Changes** tab also shows its review threads on the matching lines. **Quote** copies a GitHub comment into a new local comment, so you can send it to an agent. Quoting does not reply on GitHub. **Resolve** on a GitHub thread resolves that thread on GitHub.
 
-An agent that works through the threads can draft a reply to each one with `treq agent-review reply`. The draft opens in a reply box under its thread and is not on GitHub yet. Edit it, then click **Send reply** or **Send & resolve** to post it, or **Discard draft** to delete it.
-
 ## GitHub Pull Request Review
 
 ### Open the Pull Request
