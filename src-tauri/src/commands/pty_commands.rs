@@ -31,14 +31,14 @@ fn resolve_local_working_dir(
 }
 
 /// The repository and working directory for a PTY that should run in the
-/// repository's devcontainer, or `None` to run it on the host. The repo's
-/// `environment` setting decides, and only while the preview is on.
+/// repository's devcontainer, or `None` to run it on the host. Always the host
+/// while the preview is off.
 pub(crate) fn devcontainer_repo(
   state: &AppState,
   repo_path: Option<&str>,
   working_dir: Option<&str>,
 ) -> Option<(String, String)> {
-  use crate::core::devcontainer::{repo_root_for, ENVIRONMENT_DEVCONTAINER, ENVIRONMENT_SETTING};
+  use crate::core::devcontainer::{repo_root_for, uses_devcontainer};
   use crate::core::feature_preview::{self, PreviewFeature};
   use crate::lock_ext::LockExt;
 
@@ -53,9 +53,7 @@ pub(crate) fn devcontainer_repo(
   if !feature_preview::is_enabled(&db, PreviewFeature::Devcontainers) {
     return None;
   }
-  let environment = db.get_repo_setting(&repo, ENVIRONMENT_SETTING).ok()??;
-  drop(db);
-  (environment == ENVIRONMENT_DEVCONTAINER).then_some((repo, dir))
+  uses_devcontainer(&db, &repo).then_some((repo, dir))
 }
 
 /// What a PTY session runs and where.
@@ -67,7 +65,7 @@ pub(crate) struct Launch {
 }
 
 /// Resolves a session's shell and directory: over ssh for a remote host, in
-/// the repo's devcontainer when it uses one, else on the host in the
+/// the repo's devcontainer (started if needed) when it uses one, else on the host in the
 /// workspace's directory.
 #[expect(
   clippy::too_many_arguments,
@@ -101,7 +99,14 @@ pub(crate) fn launch(
     match devcontainer_repo(state, repo_path, working_dir.as_deref()) {
       Some((repo, dir)) => {
         use crate::{core::devcontainer, lock_ext::LockExt};
-        let config = devcontainer::config_for(&state.db.lock_or_recover(), &repo);
+        let (config, claude_code) = {
+          let db = state.db.lock_or_recover();
+          (
+            devcontainer::config_for(&db, &repo),
+            devcontainer::installs_claude_code(&db, &repo),
+          )
+        };
+        devcontainer::ensure_running(&repo, config.as_deref(), claude_code)?;
         let (program, args) =
           devcontainer::exec_shell_command(&repo, &dir, session_id, config.as_deref());
         Launch {
