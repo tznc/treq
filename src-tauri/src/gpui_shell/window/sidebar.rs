@@ -10,11 +10,12 @@ use super::{
   tree,
 };
 use crate::{
+  core::agent_launch::pane_session_id,
   github::PrInfo,
-  gpui_shell::screen::display_title,
+  gpui_shell::screen::{agent_column_id, display_title},
   gpui_shell::sidebar::{
-    open_pr_first, PrState, RepoSection, ReviewPip, RowStatus, SidebarRow, SidebarSnapshot,
-    StatusColor,
+    linked_rows, open_pr_first, PrState, RepoSection, ReviewPip, RowStatus, SessionItem,
+    SidebarRow, SidebarSnapshot, StatusColor,
   },
   local_db::Workspace,
 };
@@ -188,7 +189,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     model.page,
     Page::Github(_) | Page::Linear | Page::Settings { .. } | Page::ProjectHome
   );
-  let repos = order
+  let repos: Vec<RepoSection> = order
     .iter()
     .map(|path| {
       let missing = data
@@ -259,6 +260,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
       }
     })
     .collect();
+  let sessions = sessions(model, data, &repos, page_selects);
   let main = if model.main_repo.is_empty() {
     on_screen
   } else {
@@ -284,11 +286,59 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     project: data.project().map(|p| p.name.clone()),
     project_home: Some(matches!(model.page, Page::ProjectHome)),
     repos,
-    sessions: Vec::new(),
+    sessions,
     modal: None,
     can_back: model.history.can_go(true),
     can_forward: model.history.can_go(false),
   })
+}
+
+/// The agent sessions open in the window, in the terminal pane's order, each
+/// with what it links to out of `repos`.
+fn sessions(
+  model: &Model,
+  data: &Data,
+  repos: &[RepoSection],
+  page_selects: bool,
+) -> Vec<SessionItem> {
+  let item = |terminal: &TerminalSummary| {
+    let own = terminal.repo_path.as_deref().filter(|_| terminal.agent)?;
+    let (id, session) = data.sessions(own).iter().find_map(|session| {
+      let id = pane_session_id(own, &model.main_repo, session.id);
+      (terminal.id.as_deref() == Some(agent_column_id(id).as_str())).then_some((id, session))
+    })?;
+    let links = session.linked(own);
+    let groups = repos
+      .iter()
+      .filter_map(|repo| {
+        let here = links.iter().filter(|link| link.repo_path == repo.path);
+        let (mut home, mut ids) = (false, Vec::new());
+        for link in here {
+          match link.workspace_id {
+            Some(id) => ids.push(id),
+            None => home = true,
+          }
+        }
+        let workspaces = linked_rows(&repo.workspaces, &ids);
+        (home || !workspaces.is_empty()).then(|| RepoSection {
+          path: repo.path.clone(),
+          home_ref: home.then(|| repo.home_ref.clone().unwrap_or_else(|| "…".into())),
+          label: repo.label.clone().filter(|_| repos.len() > 1),
+          workspaces,
+          ..*repo
+        })
+      })
+      .collect();
+    Some(SessionItem {
+      id,
+      name: session.name.clone(),
+      selected: page_selects && model.active_session == Some(id),
+      streaming: terminal.streaming,
+      collapsed: model.collapsed_sessions.contains(&id),
+      groups,
+    })
+  };
+  model.terminals.iter().filter_map(item).collect()
 }
 
 /// The sidebar of a project with no repository: its name, its Home and the
@@ -494,6 +544,84 @@ mod tests {
     let fix = repo.workspaces[1].status.as_ref().unwrap();
     assert_eq!(fix.color, StatusColor::Red);
     assert_eq!(snapshot.bulk_archive, None);
+  }
+
+  fn agent(id: &str, repo: &str, streaming: bool) -> TerminalSummary {
+    TerminalSummary {
+      id: Some(id.into()),
+      name: None,
+      agent: true,
+      branch: None,
+      repo_path: Some(repo.into()),
+      streaming,
+    }
+  }
+
+  #[test]
+  fn lists_open_sessions_with_what_they_link_to() {
+    let mut data = data_with(vec![
+      workspace(1, "login", Some("main")),
+      workspace(2, "fix", Some("login")),
+      workspace(3, "other", Some("main")),
+    ]);
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/src/lib".into(),
+      exists: true,
+    }]);
+    let link = |repo: &str, workspace_id| crate::local_db::SessionLink {
+      repo_path: repo.into(),
+      workspace_id,
+    };
+    let session = |id, name: &str, links| crate::local_db::Session {
+      id,
+      workspace_id: Some(2),
+      name: name.into(),
+      created_at: String::new(),
+      last_accessed: String::new(),
+      model: None,
+      link_url: None,
+      links,
+    };
+    data.apply(
+      "/repo",
+      RepoRead {
+        sessions: Some(vec![
+          session(4, "Closed", vec![]),
+          session(
+            5,
+            "Claude",
+            vec![link("/repo", Some(1)), link("/src/lib", None)],
+          ),
+        ]),
+        ..RepoRead::default()
+      },
+    );
+    let mut model = Model::new(Some("/repo".into()));
+    model.active_session = Some(5);
+    let mut shell = agent("agent-4", "/repo", false);
+    shell.agent = false;
+    model.terminals = vec![shell, agent("agent-5", "/repo", true)];
+
+    let sessions = snapshot(&model, &data).unwrap().sessions;
+    assert_eq!(sessions.len(), 1, "a session with no terminal is not open");
+    let session = &sessions[0];
+    assert_eq!((session.id, session.name.as_str()), (5, "Claude"));
+    assert!(session.selected && session.streaming && !session.collapsed);
+    let groups: Vec<_> = session
+      .groups
+      .iter()
+      .map(|g| {
+        let rows: Vec<_> = g.workspaces.iter().map(|r| (r.id, r.depth)).collect();
+        (g.label.as_deref(), g.home_ref.is_some(), rows)
+      })
+      .collect();
+    assert_eq!(
+      groups,
+      [
+        (Some("repo"), false, vec![(1, 0), (2, 1)]),
+        (Some("lib"), true, vec![]),
+      ]
+    );
   }
 
   #[test]

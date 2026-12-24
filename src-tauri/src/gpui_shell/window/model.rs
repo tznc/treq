@@ -485,6 +485,8 @@ pub struct Model {
   pub dialogs: Dialogs,
   /// Folded workspace groups.
   pub collapsed: BTreeSet<String>,
+  /// Folded sessions, by pane id; they end with the window, so nothing saves them.
+  pub collapsed_sessions: BTreeSet<i64>,
   pub prefs: Prefs,
   pub terminals: Vec<TerminalSummary>,
   /// The terminal pane's commands (`GpuiTerminalCommand`), newest last.

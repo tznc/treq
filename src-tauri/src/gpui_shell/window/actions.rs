@@ -260,6 +260,31 @@ impl Model {
         done()
       }
       SidebarAction::ToggleRepo { repo_path } => with(self.toggle_repo(repo_path)),
+      SidebarAction::OpenSession { id } => {
+        let started = self.linked_repos(data).into_iter().find_map(|repo| {
+          let session = data
+            .sessions(&repo)
+            .iter()
+            .find(|s| pane_session_id(&repo, &self.main_repo, s.id) == *id)?;
+          Some((session.workspace_id, repo))
+        });
+        if let Some((workspace, repo)) = started {
+          match workspace.and_then(|w| self.workspace_in(&repo, w, data)) {
+            Some(workspace) => self.select_workspace(Some(&workspace), data),
+            None => self.select_repo_home(&repo, data),
+          }
+          self.active_session = Some(*id);
+          // It may be active already, with a shell focused or the pane folded.
+          self.terminal("focusSession", json!({ "sessionId": id }));
+        }
+        done()
+      }
+      SidebarAction::ToggleSession { id } => {
+        if !self.collapsed_sessions.remove(id) {
+          self.collapsed_sessions.insert(*id);
+        }
+        done()
+      }
       // The menus, Bulk Archive and drags run in `sidebar_actions`.
       _ => None,
     }
@@ -1823,6 +1848,42 @@ mod tests {
     assert_eq!(model.selected, Some(1));
     model.screen_action(&field("terminal.shortcut", "k".into()), &data);
     assert!(model.dialogs.palette);
+  }
+
+  #[test]
+  fn opening_a_session_shows_where_it_started_and_focuses_it() {
+    let (mut model, mut data) = (model(), data());
+    let session = |id, workspace_id| Session {
+      id,
+      workspace_id,
+      name: "Claude".into(),
+      created_at: String::new(),
+      last_accessed: String::new(),
+      model: None,
+      link_url: None,
+      links: Vec::new(),
+    };
+    data.apply(
+      "/repo",
+      RepoRead {
+        sessions: Some(vec![session(5, Some(3)), session(6, None)]),
+        ..RepoRead::default()
+      },
+    );
+    model.sidebar_action(&SidebarAction::OpenSession { id: 5 }, &data);
+    assert_eq!((model.active_session, model.selected), (Some(5), Some(3)));
+    let command = model.commands.last().unwrap();
+    assert_eq!(
+      (&command["kind"], &command["sessionId"]),
+      (&json!("focusSession"), &json!(5))
+    );
+    model.sidebar_action(&SidebarAction::OpenSession { id: 6 }, &data);
+    assert_eq!((model.active_session, model.selected), (Some(6), None));
+
+    model.sidebar_action(&SidebarAction::ToggleSession { id: 5 }, &data);
+    assert!(model.collapsed_sessions.contains(&5));
+    model.sidebar_action(&SidebarAction::ToggleSession { id: 5 }, &data);
+    assert!(model.collapsed_sessions.is_empty());
   }
 
   /// A terminal label's diff counts open that workspace's Changes tab.

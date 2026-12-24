@@ -20,6 +20,24 @@ pub struct SessionItem {
   pub groups: Vec<RepoSection>,
 }
 
+/// The rows of `ids` out of a repository's `rows`, each nested under the
+/// nearest linked workspace it stacks on.
+pub fn linked_rows(rows: &[SidebarRow], ids: &[i64]) -> Vec<SidebarRow> {
+  let mut above: Vec<u32> = Vec::new();
+  let mut linked = Vec::new();
+  for row in rows {
+    above.retain(|depth| *depth < row.depth);
+    if ids.contains(&row.id) {
+      linked.push(SidebarRow {
+        depth: above.len() as u32,
+        ..row.clone()
+      });
+      above.push(row.depth);
+    }
+  }
+  linked
+}
+
 /// How far a session's workspaces sit right of the WORKSPACES list's: their
 /// icons start under the session's name.
 const SESSION_INDENT: f32 = 22.;
