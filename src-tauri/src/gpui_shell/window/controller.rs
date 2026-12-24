@@ -404,7 +404,14 @@ impl WindowController {
         };
         while changes.next().await.is_some() {
           if this
-            .update(cx, |this, cx| this.read(Read::POLL, cx))
+            .update(cx, |this, cx| {
+              // An agent links its session from the CLI.
+              let read = Read {
+                sessions: true,
+                ..Read::POLL
+              };
+              this.read(read, cx)
+            })
             .is_err()
           {
             break;

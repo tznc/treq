@@ -187,6 +187,20 @@ treq project list                      # saved projects on this machine
 - One branch name across repositories (pass `--exact-branch`) keeps related work easy to find
   (for example `treq/checkout-quotes` in both the API and the web repo).
 
+## Link the workspaces you work on
+
+Treq shows the user which workspaces each agent session works on. The one you
+started in is linked already. When your task moves to another workspace or
+home repository, link it, and unlink it when you no longer work there.
+
+```bash
+treq agent link <branch_name>... [-r <repo>]   # . is the home repository
+treq agent unlink <branch_name>... [-r <repo>]
+treq agent link                                # list what is linked
+```
+
+Do not link a workspace you only read, or one you handed to another agent.
+
 ## Message other agents
 
 Agents treq started can message each other, in this window, in another

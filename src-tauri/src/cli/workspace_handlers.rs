@@ -568,6 +568,8 @@ pub(super) fn handle_workspace_move(matches: &Matches) -> bool {
 pub(super) fn handle_workspace_agent(matches: &Matches) -> bool {
   match matches.subcommand.as_deref() {
     Some(sub) if sub.name == "start" => handle_agent_start(&sub.matches),
+    Some(sub) if sub.name == "link" => super::session_link_handlers::handle(&sub.matches, true),
+    Some(sub) if sub.name == "unlink" => super::session_link_handlers::handle(&sub.matches, false),
     _ => {
       super::log_cli_error("Error: an agent subcommand is required");
       eprintln!("Usage: treq agent start <branch> <prompt> [-m <edit|plan>] [-a <agent>] [-p <profile[/mode]>]");
