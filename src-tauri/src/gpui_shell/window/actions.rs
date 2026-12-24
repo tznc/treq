@@ -1804,6 +1804,7 @@ mod tests {
           last_accessed: String::new(),
           model: None,
           link_url: None,
+          links: Vec::new(),
         }]),
         ..RepoRead::default()
       },
@@ -1855,6 +1856,7 @@ mod tests {
           last_accessed: String::new(),
           model: None,
           link_url: None,
+          links: Vec::new(),
         }]),
         ..RepoRead::default()
       },

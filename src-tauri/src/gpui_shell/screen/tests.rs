@@ -2730,6 +2730,7 @@ fn terminal_host() -> FakeHost {
     last_accessed: String::new(),
     model: None,
     link_url: None,
+    links: Vec::new(),
   }];
   host.workspaces = host.loaded.workspace.clone().into_iter().collect();
   host

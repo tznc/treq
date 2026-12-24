@@ -58,6 +58,31 @@ pub struct Session {
   pub model: Option<String>,
   /// What the session works on, opened from its header (a PR review's PR).
   pub link_url: Option<String>,
+  /// What the session linked itself to, oldest first; [`Session::linked`]
+  /// adds where it started.
+  #[serde(default)]
+  pub links: Vec<SessionLink>,
+}
+
+/// A workspace a session works on, or with no `workspace_id` a repository's
+/// home.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct SessionLink {
+  pub repo_path: String,
+  pub workspace_id: Option<i64>,
+}
+
+impl Session {
+  /// Everything this session of `repo_path` works on, each once: where it
+  /// started, then its links.
+  pub fn linked(&self, repo_path: &str) -> Vec<SessionLink> {
+    let start = SessionLink {
+      repo_path: repo_path.to_string(),
+      workspace_id: self.workspace_id,
+    };
+    let links = self.links.iter().filter(|link| **link != start).cloned();
+    std::iter::once(start.clone()).chain(links).collect()
+  }
 }
 
 static INITIALIZED_DBS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -1455,6 +1480,7 @@ pub fn get_sessions(repo_path: &str) -> Result<Vec<Session>, String> {
         .prepare("SELECT id, workspace_id, name, created_at, last_accessed, model, link_url FROM sessions ORDER BY created_at ASC")
         .map_err(|e| format!("Failed to prepare sessions query: {}", e))?;
 
+  let mut links = session_links(&conn, repo_path)?;
   let sessions = stmt
     .query_map([], |row| {
       Ok(Session {
@@ -1465,6 +1491,7 @@ pub fn get_sessions(repo_path: &str) -> Result<Vec<Session>, String> {
         last_accessed: row.get(4)?,
         model: row.get(5)?,
         link_url: row.get(6)?,
+        links: links.remove(&row.get(0)?).unwrap_or_default(),
       })
     })
     .map_err(|e| format!("Failed to query sessions: {}", e))?;
@@ -1472,6 +1499,74 @@ pub fn get_sessions(repo_path: &str) -> Result<Vec<Session>, String> {
   sessions
     .collect::<Result<Vec<_>, _>>()
     .map_err(|e| e.to_string())
+}
+
+fn session_links(
+  conn: &Connection,
+  repo_path: &str,
+) -> Result<HashMap<i64, Vec<SessionLink>>, String> {
+  let read = |e: rusqlite::Error| format!("Failed to read session links: {}", e);
+  let mut stmt = conn
+    .prepare("SELECT session_id, repo_path, workspace_id FROM session_workspaces ORDER BY rowid")
+    .map_err(read)?;
+  let rows = stmt
+    .query_map([], |row| {
+      let (repo, workspace): (String, i64) = (row.get(1)?, row.get(2)?);
+      let link = SessionLink {
+        repo_path: if repo.is_empty() {
+          repo_path.to_string()
+        } else {
+          repo
+        },
+        workspace_id: (workspace != 0).then_some(workspace),
+      };
+      Ok((row.get(0)?, link))
+    })
+    .map_err(read)?;
+  let mut links: HashMap<i64, Vec<SessionLink>> = HashMap::new();
+  for row in rows {
+    let (session, link) = row.map_err(read)?;
+    links.entry(session).or_default().push(link);
+  }
+  Ok(links)
+}
+
+/// `link`'s columns in the database of `repo_path`: see the migration.
+fn link_columns<'a>(repo_path: &str, link: &'a SessionLink) -> (&'a str, i64) {
+  let repo = if link.repo_path == repo_path {
+    ""
+  } else {
+    &link.repo_path
+  };
+  (repo, link.workspace_id.unwrap_or(0))
+}
+
+/// Links session `id` to another workspace or home; linking twice does nothing.
+pub fn link_session(repo_path: &str, id: i64, link: &SessionLink) -> Result<(), String> {
+  let conn = get_connection(repo_path)?;
+  let (repo, workspace) = link_columns(repo_path, link);
+  conn
+    .execute(
+      "INSERT INTO session_workspaces (session_id, repo_path, workspace_id)
+         VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+      params![id, repo, workspace],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("Failed to link session: {}", e))
+}
+
+/// Removes a link; false when there was none.
+pub fn unlink_session(repo_path: &str, id: i64, link: &SessionLink) -> Result<bool, String> {
+  let conn = get_connection(repo_path)?;
+  let (repo, workspace) = link_columns(repo_path, link);
+  conn
+    .execute(
+      "DELETE FROM session_workspaces
+         WHERE session_id = ?1 AND repo_path = ?2 AND workspace_id = ?3",
+      params![id, repo, workspace],
+    )
+    .map(|removed| removed > 0)
+    .map_err(|e| format!("Failed to unlink session: {}", e))
 }
 
 pub fn add_session(
@@ -2985,6 +3080,91 @@ mod tests {
       get_sessions(repo_path).unwrap()[0].link_url.as_deref(),
       Some("https://github.com/o/r/pull/4")
     );
+  }
+
+  fn link_test_workspace(repo_path: &str, branch: &str) -> i64 {
+    let dir = format!("{repo_path}/.treq/workspaces/{branch}");
+    add_workspace(
+      repo_path,
+      branch.into(),
+      dir,
+      branch.into(),
+      None,
+      None,
+      None,
+    )
+    .expect("add_workspace")
+  }
+
+  #[test]
+  fn links_a_session_to_workspaces_and_homes_once_each() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let repo_path = temp_dir.path().to_str().unwrap();
+    let start = link_test_workspace(repo_path, "start");
+    let other = link_test_workspace(repo_path, "other");
+    let id = add_session(repo_path, Some(start), "Claude".into()).expect("add_session");
+    let link = |repo: &str, workspace_id| SessionLink {
+      repo_path: repo.into(),
+      workspace_id,
+    };
+    let (own, lib) = (link(repo_path, Some(other)), link("/src/lib", None));
+    for target in [&own, &lib, &own] {
+      link_session(repo_path, id, target).expect("link");
+    }
+
+    let session = get_sessions(repo_path).unwrap().remove(0);
+    assert_eq!(
+      session.linked(repo_path),
+      [link(repo_path, Some(start)), own.clone(), lib.clone()],
+      "the workspace it started in comes first"
+    );
+
+    assert!(unlink_session(repo_path, id, &own).unwrap());
+    assert!(
+      !unlink_session(repo_path, id, &own).unwrap(),
+      "already gone"
+    );
+    let session = get_sessions(repo_path).unwrap().remove(0);
+    assert_eq!(
+      session.linked(repo_path),
+      [link(repo_path, Some(start)), lib]
+    );
+  }
+
+  #[test]
+  fn linking_where_a_session_started_lists_it_once() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let repo_path = temp_dir.path().to_str().unwrap();
+    let id = add_session(repo_path, None, "Claude".into()).expect("add_session");
+    let home = SessionLink {
+      repo_path: repo_path.into(),
+      workspace_id: None,
+    };
+    link_session(repo_path, id, &home).expect("link");
+    assert_eq!(
+      get_sessions(repo_path).unwrap()[0].linked(repo_path),
+      [home]
+    );
+  }
+
+  #[test]
+  fn deleting_a_session_drops_its_links() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let repo_path = temp_dir.path().to_str().unwrap();
+    let id = add_session(repo_path, None, "Claude".into()).expect("add_session");
+    let lib = SessionLink {
+      repo_path: "/src/lib".into(),
+      workspace_id: None,
+    };
+    link_session(repo_path, id, &lib).expect("link");
+    delete_session(repo_path, id).expect("delete");
+    let left: i64 = get_connection(repo_path)
+      .unwrap()
+      .query_row("SELECT COUNT(*) FROM session_workspaces", [], |row| {
+        row.get(0)
+      })
+      .unwrap();
+    assert_eq!(left, 0);
   }
 
   #[test]
