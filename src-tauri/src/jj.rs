@@ -5811,10 +5811,10 @@ while [ ! -e "$GIT_DIR/resume" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1));
     let fetch_path = home_path.clone();
     let fetching = std::thread::spawn(move || jj_git_fetch(&fetch_path).map(drop));
     let pruned = home.path().join(".git/pruned");
-    while !pruned.exists() {
-      assert!(!fetching.is_finished(), "fetch never pruned topic");
-      std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    crate::test_repo::wait_until(std::time::Duration::from_secs(20), || {
+      pruned.exists() || fetching.is_finished()
+    });
+    assert!(pruned.exists(), "fetch never pruned topic");
 
     let imported = import_git_refs(&home_path);
     fs::write(home.path().join(".git/resume"), "").expect("resume fetch");
