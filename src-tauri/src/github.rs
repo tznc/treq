@@ -3472,6 +3472,7 @@ echo 'https://github.com/owner/repo/pull/8'"#,
 
   /// Fake gh that records each argument (one per `\0`-terminated record) and
   /// prints `stdout`.
+  #[cfg(unix)]
   fn write_recording_gh(dir: &TempDir, stdout: &str) -> (String, std::path::PathBuf) {
     let args_path = dir.path().join("args");
     let out_path = dir.path().join("out.json");
@@ -3487,6 +3488,7 @@ echo 'https://github.com/owner/repo/pull/8'"#,
     (gh, args_path)
   }
 
+  #[cfg(unix)]
   fn recorded_args(path: &std::path::Path) -> Vec<String> {
     fs::read_to_string(path)
       .unwrap()

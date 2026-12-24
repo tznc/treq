@@ -24,7 +24,8 @@ jobs:
   windows-rust-tests:
     name: rust / test / windows-latest
     runs-on: windows-latest
-    timeout-minutes: 45
+    # An uncached build takes about 21 minutes and the tests over 23.
+    timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -98,7 +99,8 @@ jobs:
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
             -L "https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/${asset}" \
             -o "$tmp/jj.zip"
-          unzip -q "$tmp/jj.zip" -d "$tmp"
+          # Windows' own tar reads zips; the runner image has no unzip.
+          /c/Windows/System32/tar.exe -xf "$tmp/jj.zip" -C "$tmp"
           jj_bin=$(find "$tmp" -type f -name jj.exe | head -n 1)
           test -n "$jj_bin"
           install -m 755 "$jj_bin" .ci-bin/jj.exe
@@ -135,7 +137,8 @@ jobs:
   test-macos:
     name: test-rust / test / macos-latest
     runs-on: macos-latest
-    timeout-minutes: 30
+    # An uncached build takes about 24 minutes and the tests 5.
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_TEST_DEBUG: 0
