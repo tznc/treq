@@ -1981,7 +1981,7 @@ pub fn workspace_status(
   })
 }
 
-#[allow(
+#[expect(
   clippy::items_after_test_module,
   reason = "moving this module to the end would rewrite half the file"
 )]
