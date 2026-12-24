@@ -1981,1637 +1981,6 @@ pub fn workspace_status(
   })
 }
 
-#[expect(
-  clippy::items_after_test_module,
-  reason = "moving this module to the end would rewrite half the file"
-)]
-#[cfg(test)]
-mod tests {
-  use super::{
-    diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
-    parse_hunk_spec, parse_workspace_metadata, plan_merge_landing, plan_workspace_target_move,
-    resolve_workspace_diff_base_revision_from_last_rebased,
-    resolve_workspace_diff_conflict_marker_style,
-    resolve_workspace_diff_tip_revision_from_workspace_state,
-    resolve_workspace_diff_workspace_revision, retarget_child_prs, HunkSpec, MergeLandingPlan,
-    WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget, WorkspaceTargetMoveStep,
-  };
-  use crate::jj;
-  use crate::local_db::Workspace;
-  use rusqlite::Connection;
-  use std::fs;
-  use std::process::Command;
-  use tempfile::TempDir;
-
-  #[test]
-  fn ls_workspace_leaves_out_version_control_directories() {
-    let temp = TempDir::new().expect("tempdir");
-    for dir in [".git", ".jj", ".github", "src"] {
-      fs::create_dir(temp.path().join(dir)).expect("create dir");
-    }
-    fs::write(temp.path().join(".env"), "").expect("write file");
-    let repo_path = temp.path().to_str().expect("utf8 path");
-
-    let entries = super::ls_workspace(repo_path, None).expect("list workspace");
-
-    let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, [".github", "src", ".env"]);
-  }
-
-  fn test_workspace(id: i64, branch: &str, target: Option<&str>) -> Workspace {
-    Workspace {
-      id,
-      repo_path: "/tmp/repo".to_string(),
-      workspace_name: branch.to_string(),
-      workspace_path: format!("ws/{}", branch),
-      branch_name: branch.to_string(),
-      created_at: "2026-01-01T00:00:00.000Z".to_string(),
-      refreshed_at: None,
-      metadata: None,
-      target_branch: target.map(str::to_string),
-      title: branch.to_string(),
-      description: None,
-      moved_files: None,
-      not_on_remote: false,
-      sparse_patterns: None,
-      archived: false,
-    }
-  }
-
-  fn linear_workspace(id: i64, branch: &str, key: &str, archived: bool) -> Workspace {
-    Workspace {
-      metadata: Some(
-        merge_linear_issue_metadata_json(None, key, "https://linear.app/x", "Title")
-          .expect("metadata"),
-      ),
-      archived,
-      ..test_workspace(id, branch, Some("main"))
-    }
-  }
-
-  #[test]
-  fn workspace_texts_change_when_a_title_changes() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = temp.path().to_str().expect("utf8 path");
-    crate::local_db::init_local_db(repo_path).expect("initialize database");
-    let a = crate::local_db::add_workspace_targeting(
-      repo_path,
-      "a".into(),
-      "a".into(),
-      "a".into(),
-      None,
-      None,
-      None,
-      false,
-      "main",
-    )
-    .expect("register a");
-    let before = super::workspace_texts(repo_path);
-    assert!(before.is_some());
-    assert_eq!(super::workspace_texts(repo_path), before);
-    crate::local_db::update_workspace_title(repo_path, a.id, "Renamed").expect("rename");
-    assert_ne!(super::workspace_texts(repo_path), before);
-  }
-
-  #[test]
-  fn apply_workspace_target_branch_refuses_a_stack_cycle_before_rebasing() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = temp.path().to_str().expect("utf8 path");
-    crate::local_db::init_local_db(repo_path).expect("initialize database");
-    let a = crate::local_db::add_workspace_targeting(
-      repo_path,
-      "a".into(),
-      "a".into(),
-      "a".into(),
-      None,
-      None,
-      None,
-      false,
-      "main",
-    )
-    .expect("register a");
-    crate::local_db::add_workspace_targeting(
-      repo_path,
-      "b".into(),
-      "b".into(),
-      "b".into(),
-      None,
-      None,
-      None,
-      false,
-      "a",
-    )
-    .expect("register b");
-
-    let err = super::apply_workspace_target_branch(repo_path, a.id, "b").unwrap_err();
-
-    assert_eq!(err, "Retargeting a onto b would create a stack cycle");
-    let stored = crate::local_db::get_workspace_by_id(repo_path, a.id)
-      .expect("lookup")
-      .expect("stored");
-    assert_eq!(stored.target_branch.as_deref(), Some("main"));
-  }
-
-  #[test]
-  fn linear_issue_base_branch_stacks_on_the_parents_workspace() {
-    let workspaces = [
-      test_workspace(1, "feat/plain", Some("main")),
-      linear_workspace(2, "eng-1-parent", "ENG-1", false),
-    ];
-    assert_eq!(
-      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
-      "eng-1-parent"
-    );
-  }
-
-  #[test]
-  fn linear_issue_base_branch_defaults_without_a_parent_workspace() {
-    let workspaces = [linear_workspace(2, "eng-9-other", "ENG-9", false)];
-    assert_eq!(
-      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
-      "main"
-    );
-    assert_eq!(
-      super::linear_issue_base_branch(&workspaces, None, "main"),
-      "main"
-    );
-  }
-
-  #[test]
-  fn linear_issue_base_branch_ignores_an_archived_parent_workspace() {
-    let workspaces = [linear_workspace(2, "eng-1-parent", "ENG-1", true)];
-    assert_eq!(
-      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
-      "main"
-    );
-  }
-
-  #[test]
-  fn sub_issue_workspace_targets_the_parents_branch() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let (parent, _) =
-      super::open_or_create_workspace_from_issue(&repo_path, "eng-1-parent", "main", "P", None)
-        .expect("parent workspace");
-    super::merge_linear_issue_metadata(&repo_path, parent.id, "ENG-1", "u", "P")
-      .expect("link parent");
-
-    let base = super::linear_issue_base_branch(
-      &super::list_workspaces(&repo_path).expect("list"),
-      Some("ENG-1"),
-      "main",
-    );
-    let (child, created) =
-      super::open_or_create_workspace_from_issue(&repo_path, "eng-2-child", &base, "C", None)
-        .expect("child workspace");
-
-    assert!(created);
-    assert_eq!(child.target_branch.as_deref(), Some("eng-1-parent"));
-  }
-
-  fn init_workspace_creation_repo(temp: &TempDir) -> String {
-    let status = Command::new("jj")
-      .current_dir(temp.path())
-      .args(["git", "init", "--colocate", "."])
-      .status()
-      .expect("jj init");
-    assert!(status.success());
-    // No commit yet, so get_default_branch reads init.defaultBranch: "master" on Windows CI.
-    let status = Command::new("git")
-      .current_dir(temp.path())
-      .args(["config", "init.defaultBranch", "main"])
-      .status()
-      .expect("git config init.defaultBranch");
-    assert!(status.success());
-    let repo_path = temp.path().to_str().expect("utf8 path").to_string();
-    crate::jj::jj_set_bookmark(&repo_path, "main", "@").expect("set main bookmark");
-    repo_path
-  }
-
-  #[test]
-  fn create_workspace_rejects_registered_retry_without_changing_existing_work() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let created = super::create_workspace(&repo_path, "fix/example", None, None, None, None, None)
-      .expect("create workspace");
-    let marker = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&created.workspace_path)
-      .join("keep-me.txt");
-    fs::write(&marker, "existing work").expect("write marker");
-    let before = crate::jj::jj_get_commit_id(&repo_path, "fix/example").expect("bookmark target");
-
-    let err = super::create_workspace(&repo_path, "fix/example", None, None, None, None, None)
-      .expect_err("retry must fail");
-
-    assert!(
-      err.contains("already registered"),
-      "unexpected error: {err}"
-    );
-    assert_eq!(
-      fs::read_to_string(marker).expect("marker retained"),
-      "existing work"
-    );
-    assert_eq!(
-      crate::jj::jj_get_commit_id(&repo_path, "fix/example").expect("bookmark target unchanged"),
-      before
-    );
-  }
-
-  #[test]
-  fn list_workspace_statuses_waits_for_in_flight_create() {
-    use crate::lock_ext::LockExt;
-
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let lock = crate::core::repo::commit_lock_for_repo(&repo_path);
-    let guard = lock.lock_or_recover();
-
-    // create_workspace's window: jj has registered the workspace, the DB row is not written yet.
-    let full_path = crate::jj::create_workspace(
-      &repo_path,
-      "fix/race",
-      "fix/race",
-      true,
-      None,
-      Some("main"),
-      None,
-    )
-    .expect("register jj workspace");
-    let name = std::path::Path::new(&full_path)
-      .file_name()
-      .and_then(|n| n.to_str())
-      .expect("workspace dir name")
-      .to_string();
-    let status_repo = repo_path.clone();
-    let statuses = std::thread::spawn(move || super::list_workspace_statuses(&status_repo));
-    // Discovery holds a handle to the lock while it waits for create to finish.
-    let waits = crate::test_repo::wait_until(std::time::Duration::from_secs(5), || {
-      std::sync::Arc::strong_count(&lock) > 2
-    });
-    assert!(waits, "list_workspace_statuses never took the commit lock");
-
-    let id = crate::local_db::add_workspace(
-      &repo_path,
-      name.clone(),
-      name,
-      "fix/race".to_string(),
-      Some("created by create_workspace".to_string()),
-      None,
-      None,
-    )
-    .expect("create's DB insert must not collide with sidebar discovery");
-    drop(guard);
-
-    let statuses = statuses.join().expect("status thread").expect("statuses");
-    assert_eq!(statuses.len(), 1);
-    assert_eq!(statuses[0].current.id, id);
-    assert_eq!(
-      statuses[0].current.description.as_deref(),
-      Some("created by create_workspace")
-    );
-  }
-
-  #[test]
-  fn create_workspace_rolls_back_when_setup_step_fails() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
-    for args in [
-      vec!["commit", "-m", "add tracked file"],
-      vec!["bookmark", "set", "main", "-r", "@-"],
-    ] {
-      let status = Command::new("jj")
-        .current_dir(temp.path())
-        .args(&args)
-        .status()
-        .expect("jj");
-      assert!(status.success(), "jj {:?}", args);
-    }
-
-    // Symlinking a tracked path fails after jj has created the workspace.
-    let err = super::create_workspace_with_symlinked_dirs(
-      &repo_path,
-      "fix/rollback",
-      None,
-      None,
-      None,
-      None,
-      None,
-      Some(vec!["tracked.txt".to_string()]),
-    )
-    .expect_err("symlink over a tracked file must fail");
-    assert!(err.contains("already exists"), "unexpected error: {err}");
-
-    assert!(!crate::jj::list_jj_workspaces(&repo_path)
-      .expect("list jj workspaces")
-      .iter()
-      .any(|name| name.ends_with("fix-rollback")));
-    assert!(fs::read_dir(temp.path().join(".treq/workspaces"))
-      .map(|mut entries| entries.next().is_none())
-      .unwrap_or(true));
-    assert!(super::list_workspaces(&repo_path)
-      .expect("list workspaces")
-      .is_empty());
-    crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").unwrap_err();
-    assert!(gix::open(&repo_path)
-      .expect("open git")
-      .try_find_reference("refs/heads/fix/rollback")
-      .expect("find ref")
-      .is_none());
-
-    let retried = super::create_workspace(&repo_path, "fix/rollback", None, None, None, None, None)
-      .expect("retry after rollback");
-    assert_eq!(retried.branch_name, "fix/rollback");
-  }
-
-  #[test]
-  fn create_workspace_rollback_restores_an_existing_bookmark() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
-    for args in [
-      vec!["commit", "-m", "add tracked file"],
-      vec!["bookmark", "set", "main", "fix/existing", "-r", "@-"],
-    ] {
-      let status = Command::new("jj")
-        .current_dir(temp.path())
-        .args(&args)
-        .status()
-        .expect("jj");
-      assert!(status.success(), "jj {:?}", args);
-    }
-    let before = crate::jj::jj_get_commit_id(&repo_path, "fix/existing").expect("bookmark");
-
-    super::create_workspace_with_symlinked_dirs(
-      &repo_path,
-      "fix/existing",
-      None,
-      None,
-      None,
-      None,
-      None,
-      Some(vec!["tracked.txt".to_string()]),
-    )
-    .expect_err("symlink over a tracked file must fail");
-
-    assert_eq!(
-      crate::jj::jj_get_commit_id(&repo_path, "fix/existing").expect("bookmark kept"),
-      before
-    );
-  }
-
-  #[test]
-  fn create_workspace_rollback_warns_when_conflicted_bookmark_cannot_be_restored() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
-    for args in [
-      vec!["commit", "-m", "add tracked file"],
-      vec!["bookmark", "set", "fix/conflicted", "-r", "@-"],
-      vec!["bookmark", "set", "fix/conflicted", "-r", "@"],
-      vec!["--at-op", "@-", "bookmark", "forget", "fix/conflicted"],
-    ] {
-      let status = Command::new("jj")
-        .current_dir(temp.path())
-        .args(&args)
-        .status();
-      assert!(status.expect("jj").success(), "jj {:?}", args);
-    }
-    let log = std::sync::Arc::new(fs::File::create(temp.path().join("log")).expect("log"));
-    let _g = tracing::subscriber::set_default(tracing_subscriber::fmt().with_writer(log).finish());
-    super::create_workspace_with_symlinked_dirs(
-      &repo_path,
-      "fix/conflicted",
-      None,
-      None,
-      None,
-      None,
-      None,
-      Some(vec!["tracked.txt".to_string()]),
-    )
-    .expect_err("symlink over a tracked file must fail");
-    let log = fs::read_to_string(temp.path().join("log")).expect("read log");
-    assert!(log.contains("restore bookmark fix/conflicted"), "{log}");
-  }
-
-  #[test]
-  fn validate_branch_name_rejects_invalid_git_ref_names() {
-    for bad in [
-      "",
-      " ",
-      "foo bar",
-      " leading",
-      "trailing ",
-      "tab\tname",
-      "a..b",
-      "feat/",
-      "/feat",
-      "a//b",
-      "-x",
-      "x.lock",
-      "a/.b",
-      ".a",
-      "x.",
-      "a~b",
-      "a^b",
-      "a:b",
-      "a?b",
-      "a*b",
-      "a[b",
-      "a\\b",
-      "@",
-      "a@{b",
-    ] {
-      super::validate_branch_name(bad).expect_err(&format!("{bad:?} should be rejected"));
-    }
-    for good in [
-      "feat/x",
-      "fix-1",
-      "ty/eng-1_x",
-      "release/1.2",
-      "café",
-      "a@b",
-    ] {
-      super::validate_branch_name(good)
-        .unwrap_or_else(|e| panic!("{good:?} should be accepted: {e}"));
-    }
-  }
-
-  #[test]
-  fn create_workspace_rejects_invalid_branch_name() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-
-    let err = super::create_workspace(&repo_path, "foo bar", None, None, None, None, None)
-      .expect_err("invalid name must be rejected");
-
-    assert!(
-      err.contains("Invalid branch name"),
-      "unexpected error: {err}"
-    );
-    assert!(super::list_workspaces(&repo_path)
-      .expect("list workspaces")
-      .is_empty());
-  }
-
-  #[test]
-  fn rename_workspace_dry_run_rejects_invalid_branch_name() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(&repo_path, "feat/old", None, None, None, None, None)
-      .expect("create workspace");
-
-    for dry_run in [true, false] {
-      let result =
-        super::rename_workspace(&repo_path, ws.id, "foo bar", dry_run).expect("rename result");
-      assert!(!result.success, "dry_run={dry_run}");
-      assert!(
-        result.message.contains("Invalid branch name"),
-        "unexpected message: {}",
-        result.message
-      );
-    }
-    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap();
-  }
-
-  #[test]
-  fn rename_workspace_moves_bookmark_and_retargets_children() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let parent = super::create_workspace(&repo_path, "feat/old", None, None, None, None, None)
-      .expect("create parent");
-    let child = super::create_workspace(
-      &repo_path,
-      "feat/child",
-      None,
-      None,
-      Some("feat/old"),
-      None,
-      None,
-    )
-    .expect("create child");
-    let before = crate::jj::jj_get_commit_id(&repo_path, "feat/old").expect("old target");
-
-    let result = super::rename_workspace(&repo_path, parent.id, "feat/new", false).expect("rename");
-
-    assert!(result.success, "{}", result.message);
-    assert_eq!(result.updated_children_ids, vec![child.id]);
-    assert_eq!(
-      crate::jj::jj_get_commit_id(&repo_path, "feat/new").expect("new target"),
-      before
-    );
-    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap_err();
-    let child = crate::local_db::get_workspace_by_id(&repo_path, child.id)
-      .expect("lookup")
-      .expect("child");
-    assert_eq!(child.target_branch.as_deref(), Some("feat/new"));
-
-    // The sidebar's discovery pass must not undo the rename.
-    super::list_workspace_statuses(&repo_path).expect("statuses");
-    let parent = crate::local_db::get_workspace_by_id(&repo_path, parent.id)
-      .expect("lookup")
-      .expect("parent");
-    assert_eq!(parent.branch_name, "feat/new");
-  }
-
-  #[test]
-  fn retarget_rolls_back_bridge_lift_when_the_move_fails() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let a = super::create_workspace(&repo_path, "feat/a", None, None, None, None, None)
-      .expect("create a");
-    let b = super::create_workspace(&repo_path, "feat/b", None, None, Some("feat/a"), None, None)
-      .expect("create b");
-    super::create_workspace(&repo_path, "feat/c", None, None, Some("feat/b"), None, None)
-      .expect("create c");
-    // Break the final step: a's workspace directory is gone, so its rebase fails.
-    fs::remove_dir_all(temp.path().join(".treq/workspaces").join(&a.workspace_path))
-      .expect("remove a's workspace dir");
-
-    // Moving a onto its grandchild c first lifts b onto main, then fails.
-    super::retarget_workspace(&repo_path, a.id, "feat/c", "main")
-      .expect_err("moving a workspace with no directory must fail");
-
-    let b = crate::local_db::get_workspace_by_id(&repo_path, b.id)
-      .expect("lookup")
-      .expect("b");
-    assert_eq!(
-      b.target_branch.as_deref(),
-      Some("feat/a"),
-      "the bridge lift must be undone when a later step fails"
-    );
-  }
-
-  #[test]
-  fn update_workspace_with_title_clears_title_and_description() {
-    use super::MaybeEmptyParam;
-
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(
-      &repo_path,
-      "feat/clear",
-      Some("old description".to_string()),
-      None,
-      None,
-      None,
-      None,
-    )
-    .expect("create workspace");
-    crate::local_db::update_workspace_title(&repo_path, ws.id, "Old title").expect("set title");
-
-    let updated = super::update_workspace_with_title(
-      &repo_path,
-      ws.id,
-      MaybeEmptyParam::Omitted,
-      MaybeEmptyParam::EmptyValue,
-      MaybeEmptyParam::EmptyValue,
-    )
-    .expect("update workspace");
-
-    assert_eq!(updated.title, "feat/clear", "title falls back to branch");
-    assert_eq!(updated.description, None);
-  }
-
-  #[test]
-  fn update_workspace_with_empty_target_uses_repo_default_branch() {
-    use super::MaybeEmptyParam;
-
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    // A repo whose trunk is not called "main".
-    crate::jj::jj_set_bookmark(&repo_path, "trunk", "main").expect("set trunk");
-    crate::jj::jj_delete_bookmark(&repo_path, "main").expect("drop main");
-    let status = Command::new("git")
-      .current_dir(temp.path())
-      .args(["config", "init.defaultBranch", "trunk"])
-      .status()
-      .expect("git config");
-    assert!(status.success());
-    let base = super::create_workspace(&repo_path, "feat/base", None, None, None, None, None)
-      .expect("create base");
-    let ws = super::create_workspace(
-      &repo_path,
-      "feat/child",
-      None,
-      None,
-      Some("feat/base"),
-      None,
-      None,
-    )
-    .expect("create child");
-    assert_eq!(ws.target_branch.as_deref(), Some(base.branch_name.as_str()));
-
-    let updated = super::update_workspace_with_title(
-      &repo_path,
-      ws.id,
-      MaybeEmptyParam::EmptyValue,
-      MaybeEmptyParam::Omitted,
-      MaybeEmptyParam::Omitted,
-    )
-    .expect("clear target");
-
-    assert_eq!(updated.target_branch.as_deref(), Some("trunk"));
-  }
-
-  #[test]
-  fn create_new_workspace_applies_title_and_marks_first_rebase() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-
-    let ws = super::create_new_workspace(
-      &repo_path,
-      "feat/cli",
-      None,
-      WorkspaceMetadata {
-        title: Some("From the CLI".to_string()),
-        description: Some("desc".to_string()),
-        ..Default::default()
-      },
-      None,
-    )
-    .expect("create workspace");
-
-    assert_eq!(ws.title, "From the CLI");
-    assert_eq!(ws.description.as_deref(), Some("desc"));
-    assert_eq!(
-      crate::local_db::get_workspace_last_rebased_commit(&repo_path, ws.id).expect("rebase flag"),
-      Some(String::new())
-    );
-  }
-
-  fn is_suffixed(name: &str, prefix: &str) -> bool {
-    name
-      .strip_prefix(prefix)
-      .and_then(|rest| rest.strip_prefix('-'))
-      .is_some_and(|s| s.len() == 6 && s.chars().all(|c| c.is_ascii_alphanumeric()))
-  }
-
-  #[test]
-  fn create_new_workspace_suffixes_a_new_branch() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_new_workspace(
-      &repo_path,
-      "feat/x",
-      None,
-      WorkspaceMetadata::default(),
-      None,
-    )
-    .expect("create workspace");
-    assert!(is_suffixed(&ws.branch_name, "feat/x"), "{}", ws.branch_name);
-  }
-
-  #[test]
-  fn create_new_workspace_flattens_a_name_under_an_existing_branch() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    crate::jj::jj_set_bookmark(&repo_path, "studio", "@").expect("set studio bookmark");
-    let ws = super::create_new_workspace(
-      &repo_path,
-      "studio/copy-id",
-      None,
-      WorkspaceMetadata::default(),
-      None,
-    )
-    .expect("create workspace");
-    assert!(
-      is_suffixed(&ws.branch_name, "studio-copy-id"),
-      "{}",
-      ws.branch_name
-    );
-  }
-
-  #[test]
-  fn create_new_workspace_keeps_an_existing_branch_name() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    crate::jj::jj_set_bookmark(&repo_path, "feat/existing", "@").expect("set bookmark");
-    let ws = super::create_new_workspace(
-      &repo_path,
-      "feat/existing",
-      None,
-      WorkspaceMetadata::default(),
-      None,
-    )
-    .expect("create workspace");
-    assert_eq!(ws.branch_name, "feat/existing");
-  }
-
-  #[test]
-  fn create_new_workspace_keeps_the_name_when_exact_branch_is_set() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_new_workspace(
-      &repo_path,
-      "feat/exact",
-      None,
-      WorkspaceMetadata {
-        exact_branch: true,
-        ..Default::default()
-      },
-      None,
-    )
-    .expect("create workspace");
-    assert_eq!(ws.branch_name, "feat/exact");
-  }
-
-  #[test]
-  fn exact_branch_reads_from_metadata_json() {
-    assert!(parse_workspace_metadata(Some(r#"{"exact_branch":true}"#)).exact_branch);
-    assert!(!parse_workspace_metadata(Some("{}")).exact_branch);
-  }
-
-  #[test]
-  fn new_workspaces_run_stacks_on_the_suffixed_parent() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
-      .expect("run");
-    let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
-    let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
-      .expect("db")
-      .expect("parent");
-    let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
-      .expect("db")
-      .expect("child");
-    assert!(
-      is_suffixed(&parent.branch_name, "feat/parent"),
-      "{}",
-      parent.branch_name
-    );
-    assert!(
-      is_suffixed(&child.branch_name, "feat/child"),
-      "{}",
-      child.branch_name
-    );
-    assert_eq!(
-      child.target_branch.as_deref(),
-      Some(parent.branch_name.as_str())
-    );
-  }
-
-  #[test]
-  fn parse_included_copy_files_trims_and_skips_blank_lines() {
-    assert_eq!(
-      super::parse_included_copy_files(Some(" .env \n\n  config/local.yml\n")),
-      Some(vec![".env".to_string(), "config/local.yml".to_string()])
-    );
-    assert_eq!(super::parse_included_copy_files(None), None);
-  }
-
-  #[test]
-  fn create_workspace_reuses_branch_name_after_archive() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let first = super::create_workspace(&repo_path, "fix/reuse", None, None, None, None, None)
-      .expect("create workspace");
-    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
-
-    let second = super::create_workspace(&repo_path, "fix/reuse", None, None, None, None, None)
-      .expect("recreate archived branch name");
-
-    assert_ne!(second.id, first.id);
-    assert!(temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&second.workspace_path)
-      .exists());
-    let live = super::list_workspaces(&repo_path).expect("list workspaces");
-    assert_eq!(live.len(), 1);
-    assert_eq!(live[0].id, second.id);
-  }
-
-  #[test]
-  fn archive_keeps_workspace_bookmark() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let first = super::create_workspace(&repo_path, "fix/keep", None, None, None, None, None)
-      .expect("create workspace");
-    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").unwrap();
-
-    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
-
-    // Archive keeps the branch: restoring or reopening the workspace needs it.
-    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").expect("bookmark survives archive");
-  }
-
-  #[test]
-  fn archive_keeps_bookmark_on_working_copy_tip() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(&repo_path, "fix/wc", None, None, None, None, None)
-      .expect("create workspace");
-    let ws_dir = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&ws.workspace_path);
-    let ws_dir = ws_dir.to_str().expect("utf-8");
-    // Workspaces from before d4a24ff, or advanced after a rebase, bookmark their empty WC commit.
-    super::advance_bookmark_to_working_copy_tip(ws_dir, "fix/wc").expect("advance bookmark");
-
-    super::archive_workspace(&repo_path, &ws.id).expect("archive workspace");
-
-    crate::jj::jj_get_commit_id(&repo_path, "fix/wc").expect("bookmark survives archive");
-  }
-
-  #[test]
-  fn workspace_branch_deleted_once_its_bookmark_is_gone() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(&repo_path, "fix/merged", None, None, None, None, None)
-      .expect("create workspace");
-    assert!(!super::workspace_branch_deleted(&repo_path, ws.id));
-
-    crate::jj::jj_delete_bookmark(&repo_path, "fix/merged").expect("delete bookmark");
-
-    assert!(super::workspace_branch_deleted(&repo_path, ws.id));
-  }
-
-  #[test]
-  fn workspace_diff_tolerates_missing_workspace_bookmark() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(&repo_path, "fix/gone", None, None, None, None, None)
-      .expect("create workspace");
-    let main = crate::jj::jj_get_commit_id(&repo_path, "main").expect("main commit");
-    crate::local_db::update_workspace_last_rebased_commit(&repo_path, ws.id, &main)
-      .expect("record rebase");
-    // A merged PR's bookmark is deleted by fetch while the workspace is open.
-    crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
-
-    super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
-  }
-
-  #[test]
-  fn workspace_cli_patch_covers_commits_and_working_copy() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let ws = super::create_workspace(&repo_path, "fix/patch", None, None, None, None, None)
-      .expect("create workspace");
-    let ws_dir = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&ws.workspace_path);
-    fs::write(ws_dir.join("committed.txt"), "one\n").expect("write committed file");
-    super::commit_workspace(&repo_path, ws.id, "add committed file").expect("commit");
-    fs::write(ws_dir.join("dirty.txt"), "two\n").expect("write dirty file");
-
-    let diff = super::workspace_cli_patch(&repo_path, ws.id).expect("patch");
-
-    let mut paths: Vec<&str> = diff.hunks_by_file.iter().map(|f| f.path.as_str()).collect();
-    paths.sort();
-    assert_eq!(paths, ["committed.txt", "dirty.txt"]);
-  }
-
-  #[test]
-  fn archive_moves_directory_out_before_background_removal() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let first = super::create_workspace(&repo_path, "fix/race", None, None, None, None, None)
-      .expect("create workspace");
-    let workspace_dir = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&first.workspace_path);
-
-    let leftover = super::archive_workspace_leaving_directory(&repo_path, &first.id)
-      .expect("archive workspace")
-      .expect("leftover directory");
-
-    // The directory leaves the slot before deletion, so a quick recreate can't race the removal.
-    assert!(!workspace_dir.exists());
-    let second = super::create_workspace(&repo_path, "fix/race", None, None, None, None, None)
-      .expect("recreate while removal is pending");
-    let marker = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&second.workspace_path)
-      .join("keep-me.txt");
-    fs::write(&marker, "new work").expect("write marker");
-
-    crate::jj::remove_workspace_directory_only(&leftover).expect("background removal");
-
-    assert_ne!(second.workspace_path, first.workspace_path);
-    assert_eq!(fs::read_to_string(marker).expect("marker"), "new work");
-  }
-
-  #[test]
-  fn open_or_create_workspace_from_pr_ignores_archived_workspace() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let first = super::create_workspace(&repo_path, "fix/pr", None, None, None, None, None)
-      .expect("create workspace");
-    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
-
-    let (workspace, created) =
-      super::open_or_create_workspace_from_pr(&repo_path, "fix/pr", "main", None, None, None)
-        .expect("open PR workspace");
-
-    assert!(created);
-    assert_ne!(workspace.id, first.id);
-    assert!(!workspace.archived);
-  }
-
-  #[test]
-  fn open_or_create_workspace_from_pr_recreates_workspace_with_missing_directory() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let first = super::create_workspace(&repo_path, "fix/pr", None, None, None, None, None)
-      .expect("create workspace");
-    let workspace_dir = temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&first.workspace_path);
-    fs::remove_dir_all(&workspace_dir).expect("remove workspace directory");
-
-    let (workspace, created) =
-      super::open_or_create_workspace_from_pr(&repo_path, "fix/pr", "main", None, None, None)
-        .expect("open PR workspace");
-
-    assert!(created);
-    assert!(temp
-      .path()
-      .join(".treq/workspaces")
-      .join(&workspace.workspace_path)
-      .exists());
-    let listed = super::list_workspace_statuses(&repo_path).expect("list statuses");
-    assert!(listed.iter().any(|s| s.current.id == workspace.id));
-  }
-
-  #[test]
-  fn open_or_create_workspaces_reports_each_branch() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let existing = super::create_workspace(&repo_path, "fix/open", None, None, None, None, None)
-      .expect("create workspace");
-    crate::jj::jj_set_bookmark(&repo_path, "feat/new", "@").expect("set bookmark");
-    // Branch checks read git refs.
-    let status = Command::new("jj")
-      .current_dir(temp.path())
-      .args(["git", "export"])
-      .status()
-      .expect("jj git export");
-    assert!(status.success());
-    let request = |head: &str, title: Option<&str>| super::BranchWorkspaceRequest {
-      head_branch: head.into(),
-      base_branch: "main".into(),
-      title: title.map(str::to_string),
-      description: None,
-      pr_number: None,
-    };
-
-    let results = super::open_or_create_workspaces(
-      &repo_path,
-      &[
-        request("fix/open", None),
-        request("feat/new", Some("New thing")),
-        request("feat/missing", None),
-      ],
-    );
-
-    let (reused, created) = results[0].as_ref().expect("existing workspace");
-    assert_eq!((reused.id, *created), (existing.id, false));
-    let (made, created) = results[1].as_ref().expect("new workspace");
-    assert!(*created);
-    assert_eq!(made.branch_name, "feat/new");
-    assert_eq!(made.title, "New thing");
-    assert_eq!(made.target_branch.as_deref(), Some("main"));
-    assert!(results[2].as_ref().unwrap_err().contains("feat/missing"));
-  }
-
-  #[test]
-  fn open_or_create_workspace_from_issue_ignores_archived_workspace() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let (first, _) =
-      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
-        .expect("create issue workspace");
-    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
-
-    let (workspace, created) =
-      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
-        .expect("reopen issue workspace");
-
-    assert!(created);
-    assert_ne!(workspace.id, first.id);
-  }
-
-  #[test]
-  fn create_workspace_ignores_orphaned_partial_directory_under_the_old_name() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let partial = temp.path().join(".treq/workspaces/fix-partial");
-    fs::create_dir_all(partial.join(".jj")).expect("create partial");
-    fs::write(partial.join("partial"), "incomplete").expect("write marker");
-
-    let created = super::create_workspace(&repo_path, "fix/partial", None, None, None, None, None)
-      .expect("create beside the orphaned partial dir");
-
-    assert_eq!(created.branch_name, "fix/partial");
-    assert_eq!(
-      created.workspace_path,
-      format!("{}-fix-partial", created.id)
-    );
-  }
-
-  #[test]
-  fn create_workspace_recovers_workspace_registered_by_interrupted_create() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    // A create killed after jj registration, before leaving the root commit and bookmarking.
-    fs::create_dir_all(temp.path().join(".treq/workspaces")).expect("workspaces dir");
-    let status = Command::new("jj")
-      .current_dir(temp.path())
-      .args(["workspace", "add", "--name", "fix-killed", "-r", "root()"])
-      .arg(".treq/workspaces/fix-killed")
-      .status()
-      .expect("jj workspace add");
-    assert!(status.success());
-
-    let created = super::create_workspace(&repo_path, "fix/killed", None, None, None, None, None)
-      .expect("retry recovers the interrupted create");
-
-    assert_eq!(created.workspace_path, format!("{}-fix-killed", created.id));
-    crate::jj::jj_get_commit_id(&repo_path, "fix/killed").unwrap();
-  }
-
-  #[test]
-  fn create_workspace_leaves_no_directory_when_source_is_missing() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-
-    super::create_workspace(
-      &repo_path,
-      "fix/bad-source",
-      None,
-      None,
-      Some("nonexistent"),
-      None,
-      None,
-    )
-    .expect_err("missing source must fail");
-
-    assert!(fs::read_dir(temp.path().join(".treq/workspaces"))
-      .map(|mut entries| entries.next().is_none())
-      .unwrap_or(true));
-    assert!(super::list_workspaces(&repo_path)
-      .expect("list workspaces")
-      .is_empty());
-  }
-
-  #[test]
-  fn opens_or_creates_linear_issue_workspace_without_existing_branch() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-
-    let (created, was_created) = super::open_or_create_workspace_from_issue(
-      &repo_path,
-      "ty/treq-281-linear-integration",
-      "main",
-      "Linear integration should CRUD issues",
-      Some("Implement the issue workflow"),
-    )
-    .expect("create Linear issue workspace");
-
-    assert!(was_created);
-    assert_eq!(created.branch_name, "ty/treq-281-linear-integration");
-    assert_eq!(created.target_branch.as_deref(), Some("main"));
-    assert_eq!(created.title, "Linear integration should CRUD issues");
-    assert_eq!(
-      created.description.as_deref(),
-      Some("Implement the issue workflow")
-    );
-
-    let (reopened, was_created) = super::open_or_create_workspace_from_issue(
-      &repo_path,
-      "ty/treq-281-linear-integration",
-      "main",
-      "Ignored replacement title",
-      None,
-    )
-    .expect("reuse Linear issue workspace");
-
-    assert!(!was_created);
-    assert_eq!(reopened.id, created.id);
-    assert_eq!(reopened.title, "Linear integration should CRUD issues");
-  }
-
-  #[test]
-  fn retarget_child_prs_skips_a_merge_without_children() {
-    let plan = MergeLandingPlan {
-      target_branch: "main".into(),
-      landed_branches: vec!["feat/a".into()],
-      retargeted: vec![],
-      can_rollup: false,
-    };
-    assert!(retarget_child_prs("/nonexistent", &plan).is_empty());
-  }
-
-  #[test]
-  fn plan_merge_landing_lands_workspace_into_its_target() {
-    let parent = test_workspace(1, "feat/parent", Some("main"));
-    let child = test_workspace(2, "feat/child", Some("feat/parent"));
-    let other = test_workspace(3, "feat/other", Some("main"));
-
-    let plan =
-      plan_merge_landing(&[parent, child, other], 1, "main", false).expect("plan should succeed");
-
-    assert_eq!(plan.target_branch, "main");
-    assert_eq!(plan.landed_branches, vec!["feat/parent".to_string()]);
-    assert!(!plan.can_rollup);
-    assert_eq!(
-      plan.retargeted,
-      vec![WorkspaceRetarget {
-        workspace_id: 2,
-        branch_name: "feat/child".to_string(),
-        from_branch: "feat/parent".to_string(),
-        to_branch: "main".to_string(),
-      }]
-    );
-  }
-
-  #[test]
-  fn plan_merge_landing_stacked_without_rollup_lands_into_parent() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    let b = test_workspace(2, "feat/b", Some("feat/a"));
-
-    let plan = plan_merge_landing(&[a, b], 2, "main", false).expect("plan should succeed");
-
-    assert_eq!(plan.target_branch, "feat/a");
-    assert_eq!(plan.landed_branches, vec!["feat/b".to_string()]);
-    assert!(plan.can_rollup);
-    assert!(plan.retargeted.is_empty());
-  }
-
-  #[test]
-  fn plan_merge_landing_rollup_lands_whole_stack_into_root() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    let b = test_workspace(2, "feat/b", Some("feat/a"));
-    let c = test_workspace(3, "feat/c", Some("feat/b"));
-    let sibling = test_workspace(4, "feat/sibling", Some("feat/a"));
-    let top = test_workspace(5, "feat/top", Some("feat/c"));
-
-    let plan =
-      plan_merge_landing(&[a, b, c, sibling, top], 3, "main", true).expect("plan should succeed");
-
-    assert_eq!(plan.target_branch, "main");
-    assert_eq!(
-      plan.landed_branches,
-      vec![
-        "feat/a".to_string(),
-        "feat/b".to_string(),
-        "feat/c".to_string()
-      ]
-    );
-    let moved: Vec<(&str, &str, &str)> = plan
-      .retargeted
-      .iter()
-      .map(|r| {
-        (
-          r.branch_name.as_str(),
-          r.from_branch.as_str(),
-          r.to_branch.as_str(),
-        )
-      })
-      .collect();
-    assert_eq!(
-      moved,
-      vec![
-        ("feat/sibling", "feat/a", "main"),
-        ("feat/top", "feat/c", "main")
-      ]
-    );
-  }
-
-  #[test]
-  fn merge_landing_keeps_landed_workspaces_that_still_carry_a_stack() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    let b = test_workspace(2, "feat/b", Some("feat/a"));
-    let c = test_workspace(3, "feat/c", Some("feat/b"));
-    let sibling = test_workspace(4, "feat/sibling", Some("feat/a"));
-    let lone = test_workspace(5, "feat/lone", Some("main"));
-    let all = [a, b, c, sibling, lone];
-
-    let rollup = plan_merge_landing(&all, 3, "main", true).expect("plan");
-    assert_eq!(rollup.kept_landed_branches(), ["feat/a".to_string()]);
-    let base = plan_merge_landing(&all, 1, "main", false).expect("plan");
-    assert_eq!(base.kept_landed_branches(), ["feat/a".to_string()]);
-    let alone = plan_merge_landing(&all, 5, "main", false).expect("plan");
-    assert!(alone.kept_landed_branches().is_empty());
-  }
-
-  #[test]
-  fn plan_merge_landing_errors_for_unknown_workspace() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    plan_merge_landing(&[a], 99, "main", false).unwrap_err();
-  }
-
-  #[test]
-  fn plan_move_onto_non_descendant_is_single_step() {
-    let parent = test_workspace(1, "feat/parent", Some("main"));
-    let other = test_workspace(2, "feat/other", Some("main"));
-    let child = test_workspace(3, "feat/child", Some("feat/parent"));
-
-    let steps = plan_workspace_target_move(
-      &[parent, other, child.clone()],
-      "feat/child",
-      "feat/other",
-      "main",
-    )
-    .expect("plan should succeed");
-
-    assert_eq!(
-      steps,
-      vec![WorkspaceTargetMoveStep {
-        workspace_id: child.id,
-        branch_name: "feat/child".to_string(),
-        new_target_branch: "feat/other".to_string(),
-      }]
-    );
-  }
-
-  #[test]
-  fn plan_parent_below_child_lifts_child_first() {
-    let parent = test_workspace(1, "feat/parent", Some("main"));
-    let child = test_workspace(2, "feat/child", Some("feat/parent"));
-
-    let steps = plan_workspace_target_move(
-      &[parent.clone(), child.clone()],
-      "feat/parent",
-      "feat/child",
-      "main",
-    )
-    .expect("plan should succeed");
-
-    assert_eq!(
-      steps,
-      vec![
-        WorkspaceTargetMoveStep {
-          workspace_id: child.id,
-          branch_name: "feat/child".to_string(),
-          new_target_branch: "main".to_string(),
-        },
-        WorkspaceTargetMoveStep {
-          workspace_id: parent.id,
-          branch_name: "feat/parent".to_string(),
-          new_target_branch: "feat/child".to_string(),
-        },
-      ]
-    );
-  }
-
-  #[test]
-  fn plan_three_level_root_below_tip_lifts_bridge() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    let b = test_workspace(2, "feat/b", Some("feat/a"));
-    let c = test_workspace(3, "feat/c", Some("feat/b"));
-
-    let steps = plan_workspace_target_move(&[a.clone(), b.clone(), c], "feat/a", "feat/c", "main")
-      .expect("plan should succeed");
-
-    assert_eq!(
-      steps,
-      vec![
-        WorkspaceTargetMoveStep {
-          workspace_id: b.id,
-          branch_name: "feat/b".to_string(),
-          new_target_branch: "main".to_string(),
-        },
-        WorkspaceTargetMoveStep {
-          workspace_id: a.id,
-          branch_name: "feat/a".to_string(),
-          new_target_branch: "feat/c".to_string(),
-        },
-      ]
-    );
-  }
-
-  #[test]
-  fn plan_middle_below_child_in_three_level_stack() {
-    let a = test_workspace(1, "feat/a", Some("main"));
-    let b = test_workspace(2, "feat/b", Some("feat/a"));
-    let c = test_workspace(3, "feat/c", Some("feat/b"));
-
-    let steps = plan_workspace_target_move(&[a, b.clone(), c.clone()], "feat/b", "feat/c", "main")
-      .expect("plan should succeed");
-
-    assert_eq!(
-      steps,
-      vec![
-        WorkspaceTargetMoveStep {
-          workspace_id: c.id,
-          branch_name: "feat/c".to_string(),
-          new_target_branch: "feat/a".to_string(),
-        },
-        WorkspaceTargetMoveStep {
-          workspace_id: b.id,
-          branch_name: "feat/b".to_string(),
-          new_target_branch: "feat/c".to_string(),
-        },
-      ]
-    );
-  }
-
-  #[test]
-  fn plan_rejects_self_target() {
-    let parent = test_workspace(1, "feat/parent", Some("main"));
-    let err = plan_workspace_target_move(&[parent], "feat/parent", "feat/parent", "main")
-      .expect_err("self target should fail");
-    assert!(err.to_lowercase().contains("cycle"));
-  }
-
-  #[test]
-  fn plan_uses_default_branch_when_lifting_off_null_target_root() {
-    let parent = test_workspace(1, "feat/parent", None);
-    let child = test_workspace(2, "feat/child", Some("feat/parent"));
-
-    let steps = plan_workspace_target_move(
-      &[parent.clone(), child.clone()],
-      "feat/parent",
-      "feat/child",
-      "develop",
-    )
-    .expect("plan should succeed");
-
-    assert_eq!(
-      steps,
-      vec![
-        WorkspaceTargetMoveStep {
-          workspace_id: child.id,
-          branch_name: "feat/child".to_string(),
-          new_target_branch: "develop".to_string(),
-        },
-        WorkspaceTargetMoveStep {
-          workspace_id: parent.id,
-          branch_name: "feat/parent".to_string(),
-          new_target_branch: "feat/child".to_string(),
-        },
-      ]
-    );
-  }
-
-  #[test]
-  fn parse_workspace_metadata_full_json() {
-    let parsed = parse_workspace_metadata(Some(
-      r#"{"title":"T","description":"D","moved_files":["a.rs"],"sparse_patterns":["src","docs"],"symlinked_dirs":["node_modules"]}"#,
-    ));
-    assert_eq!(parsed.title.as_deref(), Some("T"));
-    assert_eq!(parsed.description.as_deref(), Some("D"));
-    assert_eq!(parsed.moved_files, Some(vec!["a.rs".to_string()]));
-    assert_eq!(
-      parsed.sparse_patterns,
-      Some(vec!["src".to_string(), "docs".to_string()])
-    );
-    assert_eq!(
-      parsed.symlinked_dirs,
-      Some(vec!["node_modules".to_string()])
-    );
-  }
-
-  #[test]
-  fn parse_workspace_metadata_missing_fields_and_empty_arrays() {
-    let parsed = parse_workspace_metadata(Some(
-      r#"{"title":"T","moved_files":[],"sparse_patterns":[],"symlinked_dirs":[]}"#,
-    ));
-    assert_eq!(parsed.title.as_deref(), Some("T"));
-    assert_eq!(parsed.description, None);
-    assert_eq!(parsed.moved_files, None, "empty array should become None");
-    assert_eq!(
-      parsed.sparse_patterns, None,
-      "empty array should become None"
-    );
-    assert_eq!(
-      parsed.symlinked_dirs, None,
-      "empty array should become None"
-    );
-
-    let absent = parse_workspace_metadata(None);
-    assert_eq!(absent.title, None);
-    assert_eq!(absent.sparse_patterns, None);
-    assert_eq!(absent.symlinked_dirs, None);
-
-    let invalid = parse_workspace_metadata(Some("not json"));
-    assert_eq!(invalid.title, None);
-    assert_eq!(invalid.sparse_patterns, None);
-    assert_eq!(invalid.symlinked_dirs, None);
-  }
-
-  #[test]
-  fn resolve_workspace_diff_conflict_marker_style_defaults_when_settings_table_missing() {
-    let temp_dir = TempDir::new().expect("temp dir should be created");
-    let db_path = temp_dir.path().join("treq.db");
-    Connection::open(&db_path)
-      .expect("db should be openable")
-      .execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)", [])
-      .expect("setup table should succeed");
-
-    let _app_data_dir = crate::core::AppDataDirGuard::set(temp_dir.path());
-    let style = resolve_workspace_diff_conflict_marker_style("/unused/repo/path");
-
-    assert_eq!(
-      style.expect("should resolve style"),
-      crate::core::DEFAULT_CONFLICT_MARKER_STYLE
-    );
-  }
-
-  #[test]
-  fn resolve_workspace_diff_base_revision_prefers_last_rebased_commit() {
-    let base = resolve_workspace_diff_base_revision_from_last_rebased(
-      Some("  abc123  ".to_string()),
-      "main",
-    );
-    assert_eq!(base, "abc123");
-  }
-
-  #[test]
-  fn revision_diff_is_empty_when_workspace_dir_is_gone() {
-    let temp_dir = TempDir::new().expect("temp dir");
-    let missing = temp_dir.path().join("already-removed");
-    let diff =
-      jj::revision_diff_if_workspace_missing(&missing).expect("missing dir should skip jj load");
-    assert!(diff.uncommitted_files.is_empty());
-    assert!(diff.committed_files.is_empty());
-    assert!(!diff.too_large_to_render);
-    assert!(jj::revision_diff_if_workspace_missing(temp_dir.path()).is_none());
-  }
-
-  #[test]
-  fn diff_bases_on_origin_when_the_local_target_is_conflicted() {
-    assert_eq!(
-      diff_target_revision("main", |_| true, |_| true),
-      "main@origin"
-    );
-    assert_eq!(diff_target_revision("main", |_| false, |_| true), "main");
-    assert_eq!(diff_target_revision("main", |_| true, |_| false), "main");
-  }
-
-  #[test]
-  fn resolve_workspace_diff_base_revision_falls_back_to_target_branch() {
-    assert_eq!(
-      resolve_workspace_diff_base_revision_from_last_rebased(None, "main"),
-      "main"
-    );
-    assert_eq!(
-      resolve_workspace_diff_base_revision_from_last_rebased(Some("   ".to_string()), "dev"),
-      "dev"
-    );
-  }
-
-  #[test]
-  fn resolve_workspace_diff_tip_revision_prefers_workspace_branch_over_parent_pointer() {
-    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("feature", "main", 3);
-    assert_eq!(tip, "feature");
-  }
-
-  #[test]
-  fn resolve_workspace_diff_tip_revision_uses_parent_pointer_only_for_empty_target_workspace() {
-    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("main", "main", 0);
-    assert_eq!(tip, "@-");
-  }
-
-  #[test]
-  fn resolve_workspace_diff_uses_working_copy_for_conflicted_bookmark() {
-    assert_eq!(
-      resolve_workspace_diff_workspace_revision("feature", true),
-      "@"
-    );
-    assert_eq!(
-      resolve_workspace_diff_workspace_revision("feature", false),
-      "feature"
-    );
-  }
-
-  #[test]
-  fn parse_hunk_spec_accepts_file_range_format() {
-    let spec = parse_hunk_spec("src/main.rs:10-20").expect("valid hunk spec");
-    assert_eq!(
-      spec,
-      HunkSpec {
-        file_path: "src/main.rs".to_string(),
-        start_line: 10,
-        end_line: 20,
-      }
-    );
-  }
-
-  #[test]
-  fn parse_hunk_spec_rejects_malformed_values() {
-    parse_hunk_spec("src/main.rs").unwrap_err();
-    parse_hunk_spec("src/main.rs:10").unwrap_err();
-    parse_hunk_spec("src/main.rs:abc-10").unwrap_err();
-    parse_hunk_spec("src/main.rs:20-10").unwrap_err();
-  }
-
-  #[test]
-  fn workspace_move_request_requires_at_least_one_selector() {
-    let request = WorkspaceMoveRequest::default();
-    assert!(!request.has_selectors());
-  }
-
-  #[test]
-  fn merge_tracker_item_metadata_preserves_linear_fields() {
-    let existing = merge_linear_issue_metadata_json(None, "ENG-1", "https://l/ENG-1", "L").unwrap();
-    let result = merge_tracker_item_metadata_json(
-      Some(&existing),
-      "github",
-      "#7",
-      "https://github.com/acme/app/issues/7",
-      "Rotate keys",
-    )
-    .unwrap();
-    let parsed: WorkspaceMetadata = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed.linear_issue_key.as_deref(), Some("ENG-1"));
-    assert_eq!(parsed.tracker_provider.as_deref(), Some("github"));
-    assert_eq!(parsed.tracker_item_key.as_deref(), Some("#7"));
-    assert_eq!(
-      parsed.tracker_item_url.as_deref(),
-      Some("https://github.com/acme/app/issues/7")
-    );
-    assert_eq!(parsed.tracker_item_title.as_deref(), Some("Rotate keys"));
-  }
-
-  #[test]
-  fn merge_linear_issue_metadata_empty_existing() {
-    let result = merge_linear_issue_metadata_json(
-      None,
-      "ENG-123",
-      "https://linear.app/issue/ENG-123",
-      "Test Issue",
-    );
-    let json = result.unwrap();
-    let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
-    assert_eq!(parsed.linear_issue_key, Some("ENG-123".to_string()));
-    assert_eq!(
-      parsed.linear_issue_url,
-      Some("https://linear.app/issue/ENG-123".to_string())
-    );
-    assert_eq!(parsed.linear_issue_title, Some("Test Issue".to_string()));
-  }
-
-  #[test]
-  fn merge_linear_issue_metadata_preserves_existing_fields() {
-    let existing = r#"{"title":"My Workspace","description":"A description"}"#;
-    let result = merge_linear_issue_metadata_json(
-      Some(existing),
-      "ENG-456",
-      "https://linear.app/issue/ENG-456",
-      "Another Issue",
-    );
-    let json = result.unwrap();
-    let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
-    assert_eq!(parsed.title, Some("My Workspace".to_string()));
-    assert_eq!(parsed.description, Some("A description".to_string()));
-    assert_eq!(parsed.linear_issue_key, Some("ENG-456".to_string()));
-    assert_eq!(
-      parsed.linear_issue_url,
-      Some("https://linear.app/issue/ENG-456".to_string())
-    );
-    assert_eq!(parsed.linear_issue_title, Some("Another Issue".to_string()));
-  }
-
-  #[test]
-  fn merge_linear_issue_metadata_persists_to_real_workspace() {
-    let temp = TempDir::new().expect("tempdir");
-    let repo_path = init_workspace_creation_repo(&temp);
-    let created = super::create_workspace(
-      &repo_path,
-      "eng-142-fix-login-bug",
-      None,
-      None,
-      None,
-      None,
-      None,
-    )
-    .expect("create workspace");
-
-    let updated = super::merge_linear_issue_metadata(
-      &repo_path,
-      created.id,
-      "ENG-142",
-      "https://linear.app/treq/issue/ENG-142",
-      "Fix login bug",
-    )
-    .expect("merge linear metadata");
-
-    let parsed = parse_workspace_metadata(updated.metadata.as_deref());
-    assert_eq!(parsed.linear_issue_key, Some("ENG-142".to_string()));
-    assert_eq!(
-      parsed.linear_issue_url,
-      Some("https://linear.app/treq/issue/ENG-142".to_string())
-    );
-    assert_eq!(parsed.linear_issue_title, Some("Fix login bug".to_string()));
-
-    let reloaded = crate::local_db::get_workspace_by_id(&repo_path, created.id)
-      .expect("get workspace")
-      .expect("workspace exists");
-    let reparsed = parse_workspace_metadata(reloaded.metadata.as_deref());
-    assert_eq!(reparsed.linear_issue_key, Some("ENG-142".to_string()));
-  }
-}
-
 /// Merges a workspace's commits into the home repository and cleans up the workspace.
 ///
 /// # Arguments
@@ -5944,4 +4313,1631 @@ pub fn reset_workspace_to_remote(repo_path: &str, workspace_id: i64) -> Result<u
     SyncSource::WorkspaceToHome,
   )?;
   Ok(dropped)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{
+    diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
+    parse_hunk_spec, parse_workspace_metadata, plan_merge_landing, plan_workspace_target_move,
+    resolve_workspace_diff_base_revision_from_last_rebased,
+    resolve_workspace_diff_conflict_marker_style,
+    resolve_workspace_diff_tip_revision_from_workspace_state,
+    resolve_workspace_diff_workspace_revision, retarget_child_prs, HunkSpec, MergeLandingPlan,
+    WorkspaceMetadata, WorkspaceMoveRequest, WorkspaceRetarget, WorkspaceTargetMoveStep,
+  };
+  use crate::jj;
+  use crate::local_db::Workspace;
+  use rusqlite::Connection;
+  use std::fs;
+  use std::process::Command;
+  use tempfile::TempDir;
+
+  #[test]
+  fn ls_workspace_leaves_out_version_control_directories() {
+    let temp = TempDir::new().expect("tempdir");
+    for dir in [".git", ".jj", ".github", "src"] {
+      fs::create_dir(temp.path().join(dir)).expect("create dir");
+    }
+    fs::write(temp.path().join(".env"), "").expect("write file");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+
+    let entries = super::ls_workspace(repo_path, None).expect("list workspace");
+
+    let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, [".github", "src", ".env"]);
+  }
+
+  fn test_workspace(id: i64, branch: &str, target: Option<&str>) -> Workspace {
+    Workspace {
+      id,
+      repo_path: "/tmp/repo".to_string(),
+      workspace_name: branch.to_string(),
+      workspace_path: format!("ws/{}", branch),
+      branch_name: branch.to_string(),
+      created_at: "2026-01-01T00:00:00.000Z".to_string(),
+      refreshed_at: None,
+      metadata: None,
+      target_branch: target.map(str::to_string),
+      title: branch.to_string(),
+      description: None,
+      moved_files: None,
+      not_on_remote: false,
+      sparse_patterns: None,
+      archived: false,
+    }
+  }
+
+  fn linear_workspace(id: i64, branch: &str, key: &str, archived: bool) -> Workspace {
+    Workspace {
+      metadata: Some(
+        merge_linear_issue_metadata_json(None, key, "https://linear.app/x", "Title")
+          .expect("metadata"),
+      ),
+      archived,
+      ..test_workspace(id, branch, Some("main"))
+    }
+  }
+
+  #[test]
+  fn workspace_texts_change_when_a_title_changes() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    crate::local_db::init_local_db(repo_path).expect("initialize database");
+    let a = crate::local_db::add_workspace_targeting(
+      repo_path,
+      "a".into(),
+      "a".into(),
+      "a".into(),
+      None,
+      None,
+      None,
+      false,
+      "main",
+    )
+    .expect("register a");
+    let before = super::workspace_texts(repo_path);
+    assert!(before.is_some());
+    assert_eq!(super::workspace_texts(repo_path), before);
+    crate::local_db::update_workspace_title(repo_path, a.id, "Renamed").expect("rename");
+    assert_ne!(super::workspace_texts(repo_path), before);
+  }
+
+  #[test]
+  fn apply_workspace_target_branch_refuses_a_stack_cycle_before_rebasing() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = temp.path().to_str().expect("utf8 path");
+    crate::local_db::init_local_db(repo_path).expect("initialize database");
+    let a = crate::local_db::add_workspace_targeting(
+      repo_path,
+      "a".into(),
+      "a".into(),
+      "a".into(),
+      None,
+      None,
+      None,
+      false,
+      "main",
+    )
+    .expect("register a");
+    crate::local_db::add_workspace_targeting(
+      repo_path,
+      "b".into(),
+      "b".into(),
+      "b".into(),
+      None,
+      None,
+      None,
+      false,
+      "a",
+    )
+    .expect("register b");
+
+    let err = super::apply_workspace_target_branch(repo_path, a.id, "b").unwrap_err();
+
+    assert_eq!(err, "Retargeting a onto b would create a stack cycle");
+    let stored = crate::local_db::get_workspace_by_id(repo_path, a.id)
+      .expect("lookup")
+      .expect("stored");
+    assert_eq!(stored.target_branch.as_deref(), Some("main"));
+  }
+
+  #[test]
+  fn linear_issue_base_branch_stacks_on_the_parents_workspace() {
+    let workspaces = [
+      test_workspace(1, "feat/plain", Some("main")),
+      linear_workspace(2, "eng-1-parent", "ENG-1", false),
+    ];
+    assert_eq!(
+      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
+      "eng-1-parent"
+    );
+  }
+
+  #[test]
+  fn linear_issue_base_branch_defaults_without_a_parent_workspace() {
+    let workspaces = [linear_workspace(2, "eng-9-other", "ENG-9", false)];
+    assert_eq!(
+      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
+      "main"
+    );
+    assert_eq!(
+      super::linear_issue_base_branch(&workspaces, None, "main"),
+      "main"
+    );
+  }
+
+  #[test]
+  fn linear_issue_base_branch_ignores_an_archived_parent_workspace() {
+    let workspaces = [linear_workspace(2, "eng-1-parent", "ENG-1", true)];
+    assert_eq!(
+      super::linear_issue_base_branch(&workspaces, Some("ENG-1"), "main"),
+      "main"
+    );
+  }
+
+  #[test]
+  fn sub_issue_workspace_targets_the_parents_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let (parent, _) =
+      super::open_or_create_workspace_from_issue(&repo_path, "eng-1-parent", "main", "P", None)
+        .expect("parent workspace");
+    super::merge_linear_issue_metadata(&repo_path, parent.id, "ENG-1", "u", "P")
+      .expect("link parent");
+
+    let base = super::linear_issue_base_branch(
+      &super::list_workspaces(&repo_path).expect("list"),
+      Some("ENG-1"),
+      "main",
+    );
+    let (child, created) =
+      super::open_or_create_workspace_from_issue(&repo_path, "eng-2-child", &base, "C", None)
+        .expect("child workspace");
+
+    assert!(created);
+    assert_eq!(child.target_branch.as_deref(), Some("eng-1-parent"));
+  }
+
+  fn init_workspace_creation_repo(temp: &TempDir) -> String {
+    let status = Command::new("jj")
+      .current_dir(temp.path())
+      .args(["git", "init", "--colocate", "."])
+      .status()
+      .expect("jj init");
+    assert!(status.success());
+    // No commit yet, so get_default_branch reads init.defaultBranch: "master" on Windows CI.
+    let status = Command::new("git")
+      .current_dir(temp.path())
+      .args(["config", "init.defaultBranch", "main"])
+      .status()
+      .expect("git config init.defaultBranch");
+    assert!(status.success());
+    let repo_path = temp.path().to_str().expect("utf8 path").to_string();
+    crate::jj::jj_set_bookmark(&repo_path, "main", "@").expect("set main bookmark");
+    repo_path
+  }
+
+  #[test]
+  fn create_workspace_rejects_registered_retry_without_changing_existing_work() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let created = super::create_workspace(&repo_path, "fix/example", None, None, None, None, None)
+      .expect("create workspace");
+    let marker = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&created.workspace_path)
+      .join("keep-me.txt");
+    fs::write(&marker, "existing work").expect("write marker");
+    let before = crate::jj::jj_get_commit_id(&repo_path, "fix/example").expect("bookmark target");
+
+    let err = super::create_workspace(&repo_path, "fix/example", None, None, None, None, None)
+      .expect_err("retry must fail");
+
+    assert!(
+      err.contains("already registered"),
+      "unexpected error: {err}"
+    );
+    assert_eq!(
+      fs::read_to_string(marker).expect("marker retained"),
+      "existing work"
+    );
+    assert_eq!(
+      crate::jj::jj_get_commit_id(&repo_path, "fix/example").expect("bookmark target unchanged"),
+      before
+    );
+  }
+
+  #[test]
+  fn list_workspace_statuses_waits_for_in_flight_create() {
+    use crate::lock_ext::LockExt;
+
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let lock = crate::core::repo::commit_lock_for_repo(&repo_path);
+    let guard = lock.lock_or_recover();
+
+    // create_workspace's window: jj has registered the workspace, the DB row is not written yet.
+    let full_path = crate::jj::create_workspace(
+      &repo_path,
+      "fix/race",
+      "fix/race",
+      true,
+      None,
+      Some("main"),
+      None,
+    )
+    .expect("register jj workspace");
+    let name = std::path::Path::new(&full_path)
+      .file_name()
+      .and_then(|n| n.to_str())
+      .expect("workspace dir name")
+      .to_string();
+    let status_repo = repo_path.clone();
+    let statuses = std::thread::spawn(move || super::list_workspace_statuses(&status_repo));
+    // Discovery holds a handle to the lock while it waits for create to finish.
+    let waits = crate::test_repo::wait_until(std::time::Duration::from_secs(5), || {
+      std::sync::Arc::strong_count(&lock) > 2
+    });
+    assert!(waits, "list_workspace_statuses never took the commit lock");
+
+    let id = crate::local_db::add_workspace(
+      &repo_path,
+      name.clone(),
+      name,
+      "fix/race".to_string(),
+      Some("created by create_workspace".to_string()),
+      None,
+      None,
+    )
+    .expect("create's DB insert must not collide with sidebar discovery");
+    drop(guard);
+
+    let statuses = statuses.join().expect("status thread").expect("statuses");
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].current.id, id);
+    assert_eq!(
+      statuses[0].current.description.as_deref(),
+      Some("created by create_workspace")
+    );
+  }
+
+  #[test]
+  fn create_workspace_rolls_back_when_setup_step_fails() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
+    for args in [
+      vec!["commit", "-m", "add tracked file"],
+      vec!["bookmark", "set", "main", "-r", "@-"],
+    ] {
+      let status = Command::new("jj")
+        .current_dir(temp.path())
+        .args(&args)
+        .status()
+        .expect("jj");
+      assert!(status.success(), "jj {:?}", args);
+    }
+
+    // Symlinking a tracked path fails after jj has created the workspace.
+    let err = super::create_workspace_with_symlinked_dirs(
+      &repo_path,
+      "fix/rollback",
+      None,
+      None,
+      None,
+      None,
+      None,
+      Some(vec!["tracked.txt".to_string()]),
+    )
+    .expect_err("symlink over a tracked file must fail");
+    assert!(err.contains("already exists"), "unexpected error: {err}");
+
+    assert!(!crate::jj::list_jj_workspaces(&repo_path)
+      .expect("list jj workspaces")
+      .iter()
+      .any(|name| name.ends_with("fix-rollback")));
+    assert!(fs::read_dir(temp.path().join(".treq/workspaces"))
+      .map(|mut entries| entries.next().is_none())
+      .unwrap_or(true));
+    assert!(super::list_workspaces(&repo_path)
+      .expect("list workspaces")
+      .is_empty());
+    crate::jj::jj_get_commit_id(&repo_path, "fix/rollback").unwrap_err();
+    assert!(gix::open(&repo_path)
+      .expect("open git")
+      .try_find_reference("refs/heads/fix/rollback")
+      .expect("find ref")
+      .is_none());
+
+    let retried = super::create_workspace(&repo_path, "fix/rollback", None, None, None, None, None)
+      .expect("retry after rollback");
+    assert_eq!(retried.branch_name, "fix/rollback");
+  }
+
+  #[test]
+  fn create_workspace_rollback_restores_an_existing_bookmark() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
+    for args in [
+      vec!["commit", "-m", "add tracked file"],
+      vec!["bookmark", "set", "main", "fix/existing", "-r", "@-"],
+    ] {
+      let status = Command::new("jj")
+        .current_dir(temp.path())
+        .args(&args)
+        .status()
+        .expect("jj");
+      assert!(status.success(), "jj {:?}", args);
+    }
+    let before = crate::jj::jj_get_commit_id(&repo_path, "fix/existing").expect("bookmark");
+
+    super::create_workspace_with_symlinked_dirs(
+      &repo_path,
+      "fix/existing",
+      None,
+      None,
+      None,
+      None,
+      None,
+      Some(vec!["tracked.txt".to_string()]),
+    )
+    .expect_err("symlink over a tracked file must fail");
+
+    assert_eq!(
+      crate::jj::jj_get_commit_id(&repo_path, "fix/existing").expect("bookmark kept"),
+      before
+    );
+  }
+
+  #[test]
+  fn create_workspace_rollback_warns_when_conflicted_bookmark_cannot_be_restored() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    fs::write(temp.path().join("tracked.txt"), "tracked").expect("write tracked file");
+    for args in [
+      vec!["commit", "-m", "add tracked file"],
+      vec!["bookmark", "set", "fix/conflicted", "-r", "@-"],
+      vec!["bookmark", "set", "fix/conflicted", "-r", "@"],
+      vec!["--at-op", "@-", "bookmark", "forget", "fix/conflicted"],
+    ] {
+      let status = Command::new("jj")
+        .current_dir(temp.path())
+        .args(&args)
+        .status();
+      assert!(status.expect("jj").success(), "jj {:?}", args);
+    }
+    let log = std::sync::Arc::new(fs::File::create(temp.path().join("log")).expect("log"));
+    let _g = tracing::subscriber::set_default(tracing_subscriber::fmt().with_writer(log).finish());
+    super::create_workspace_with_symlinked_dirs(
+      &repo_path,
+      "fix/conflicted",
+      None,
+      None,
+      None,
+      None,
+      None,
+      Some(vec!["tracked.txt".to_string()]),
+    )
+    .expect_err("symlink over a tracked file must fail");
+    let log = fs::read_to_string(temp.path().join("log")).expect("read log");
+    assert!(log.contains("restore bookmark fix/conflicted"), "{log}");
+  }
+
+  #[test]
+  fn validate_branch_name_rejects_invalid_git_ref_names() {
+    for bad in [
+      "",
+      " ",
+      "foo bar",
+      " leading",
+      "trailing ",
+      "tab\tname",
+      "a..b",
+      "feat/",
+      "/feat",
+      "a//b",
+      "-x",
+      "x.lock",
+      "a/.b",
+      ".a",
+      "x.",
+      "a~b",
+      "a^b",
+      "a:b",
+      "a?b",
+      "a*b",
+      "a[b",
+      "a\\b",
+      "@",
+      "a@{b",
+    ] {
+      super::validate_branch_name(bad).expect_err(&format!("{bad:?} should be rejected"));
+    }
+    for good in [
+      "feat/x",
+      "fix-1",
+      "ty/eng-1_x",
+      "release/1.2",
+      "café",
+      "a@b",
+    ] {
+      super::validate_branch_name(good)
+        .unwrap_or_else(|e| panic!("{good:?} should be accepted: {e}"));
+    }
+  }
+
+  #[test]
+  fn create_workspace_rejects_invalid_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+
+    let err = super::create_workspace(&repo_path, "foo bar", None, None, None, None, None)
+      .expect_err("invalid name must be rejected");
+
+    assert!(
+      err.contains("Invalid branch name"),
+      "unexpected error: {err}"
+    );
+    assert!(super::list_workspaces(&repo_path)
+      .expect("list workspaces")
+      .is_empty());
+  }
+
+  #[test]
+  fn rename_workspace_dry_run_rejects_invalid_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "feat/old", None, None, None, None, None)
+      .expect("create workspace");
+
+    for dry_run in [true, false] {
+      let result =
+        super::rename_workspace(&repo_path, ws.id, "foo bar", dry_run).expect("rename result");
+      assert!(!result.success, "dry_run={dry_run}");
+      assert!(
+        result.message.contains("Invalid branch name"),
+        "unexpected message: {}",
+        result.message
+      );
+    }
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap();
+  }
+
+  #[test]
+  fn rename_workspace_moves_bookmark_and_retargets_children() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let parent = super::create_workspace(&repo_path, "feat/old", None, None, None, None, None)
+      .expect("create parent");
+    let child = super::create_workspace(
+      &repo_path,
+      "feat/child",
+      None,
+      None,
+      Some("feat/old"),
+      None,
+      None,
+    )
+    .expect("create child");
+    let before = crate::jj::jj_get_commit_id(&repo_path, "feat/old").expect("old target");
+
+    let result = super::rename_workspace(&repo_path, parent.id, "feat/new", false).expect("rename");
+
+    assert!(result.success, "{}", result.message);
+    assert_eq!(result.updated_children_ids, vec![child.id]);
+    assert_eq!(
+      crate::jj::jj_get_commit_id(&repo_path, "feat/new").expect("new target"),
+      before
+    );
+    crate::jj::jj_get_commit_id(&repo_path, "feat/old").unwrap_err();
+    let child = crate::local_db::get_workspace_by_id(&repo_path, child.id)
+      .expect("lookup")
+      .expect("child");
+    assert_eq!(child.target_branch.as_deref(), Some("feat/new"));
+
+    // The sidebar's discovery pass must not undo the rename.
+    super::list_workspace_statuses(&repo_path).expect("statuses");
+    let parent = crate::local_db::get_workspace_by_id(&repo_path, parent.id)
+      .expect("lookup")
+      .expect("parent");
+    assert_eq!(parent.branch_name, "feat/new");
+  }
+
+  #[test]
+  fn retarget_rolls_back_bridge_lift_when_the_move_fails() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let a = super::create_workspace(&repo_path, "feat/a", None, None, None, None, None)
+      .expect("create a");
+    let b = super::create_workspace(&repo_path, "feat/b", None, None, Some("feat/a"), None, None)
+      .expect("create b");
+    super::create_workspace(&repo_path, "feat/c", None, None, Some("feat/b"), None, None)
+      .expect("create c");
+    // Break the final step: a's workspace directory is gone, so its rebase fails.
+    fs::remove_dir_all(temp.path().join(".treq/workspaces").join(&a.workspace_path))
+      .expect("remove a's workspace dir");
+
+    // Moving a onto its grandchild c first lifts b onto main, then fails.
+    super::retarget_workspace(&repo_path, a.id, "feat/c", "main")
+      .expect_err("moving a workspace with no directory must fail");
+
+    let b = crate::local_db::get_workspace_by_id(&repo_path, b.id)
+      .expect("lookup")
+      .expect("b");
+    assert_eq!(
+      b.target_branch.as_deref(),
+      Some("feat/a"),
+      "the bridge lift must be undone when a later step fails"
+    );
+  }
+
+  #[test]
+  fn update_workspace_with_title_clears_title_and_description() {
+    use super::MaybeEmptyParam;
+
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(
+      &repo_path,
+      "feat/clear",
+      Some("old description".to_string()),
+      None,
+      None,
+      None,
+      None,
+    )
+    .expect("create workspace");
+    crate::local_db::update_workspace_title(&repo_path, ws.id, "Old title").expect("set title");
+
+    let updated = super::update_workspace_with_title(
+      &repo_path,
+      ws.id,
+      MaybeEmptyParam::Omitted,
+      MaybeEmptyParam::EmptyValue,
+      MaybeEmptyParam::EmptyValue,
+    )
+    .expect("update workspace");
+
+    assert_eq!(updated.title, "feat/clear", "title falls back to branch");
+    assert_eq!(updated.description, None);
+  }
+
+  #[test]
+  fn update_workspace_with_empty_target_uses_repo_default_branch() {
+    use super::MaybeEmptyParam;
+
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    // A repo whose trunk is not called "main".
+    crate::jj::jj_set_bookmark(&repo_path, "trunk", "main").expect("set trunk");
+    crate::jj::jj_delete_bookmark(&repo_path, "main").expect("drop main");
+    let status = Command::new("git")
+      .current_dir(temp.path())
+      .args(["config", "init.defaultBranch", "trunk"])
+      .status()
+      .expect("git config");
+    assert!(status.success());
+    let base = super::create_workspace(&repo_path, "feat/base", None, None, None, None, None)
+      .expect("create base");
+    let ws = super::create_workspace(
+      &repo_path,
+      "feat/child",
+      None,
+      None,
+      Some("feat/base"),
+      None,
+      None,
+    )
+    .expect("create child");
+    assert_eq!(ws.target_branch.as_deref(), Some(base.branch_name.as_str()));
+
+    let updated = super::update_workspace_with_title(
+      &repo_path,
+      ws.id,
+      MaybeEmptyParam::EmptyValue,
+      MaybeEmptyParam::Omitted,
+      MaybeEmptyParam::Omitted,
+    )
+    .expect("clear target");
+
+    assert_eq!(updated.target_branch.as_deref(), Some("trunk"));
+  }
+
+  #[test]
+  fn create_new_workspace_applies_title_and_marks_first_rebase() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/cli",
+      None,
+      WorkspaceMetadata {
+        title: Some("From the CLI".to_string()),
+        description: Some("desc".to_string()),
+        ..Default::default()
+      },
+      None,
+    )
+    .expect("create workspace");
+
+    assert_eq!(ws.title, "From the CLI");
+    assert_eq!(ws.description.as_deref(), Some("desc"));
+    assert_eq!(
+      crate::local_db::get_workspace_last_rebased_commit(&repo_path, ws.id).expect("rebase flag"),
+      Some(String::new())
+    );
+  }
+
+  fn is_suffixed(name: &str, prefix: &str) -> bool {
+    name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_prefix('-'))
+      .is_some_and(|s| s.len() == 6 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+  }
+
+  #[test]
+  fn create_new_workspace_suffixes_a_new_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/x",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(is_suffixed(&ws.branch_name, "feat/x"), "{}", ws.branch_name);
+  }
+
+  #[test]
+  fn create_new_workspace_flattens_a_name_under_an_existing_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "studio", "@").expect("set studio bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "studio/copy-id",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert!(
+      is_suffixed(&ws.branch_name, "studio-copy-id"),
+      "{}",
+      ws.branch_name
+    );
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_an_existing_branch_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    crate::jj::jj_set_bookmark(&repo_path, "feat/existing", "@").expect("set bookmark");
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/existing",
+      None,
+      WorkspaceMetadata::default(),
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/existing");
+  }
+
+  #[test]
+  fn create_new_workspace_keeps_the_name_when_exact_branch_is_set() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_new_workspace(
+      &repo_path,
+      "feat/exact",
+      None,
+      WorkspaceMetadata {
+        exact_branch: true,
+        ..Default::default()
+      },
+      None,
+    )
+    .expect("create workspace");
+    assert_eq!(ws.branch_name, "feat/exact");
+  }
+
+  #[test]
+  fn exact_branch_reads_from_metadata_json() {
+    assert!(parse_workspace_metadata(Some(r#"{"exact_branch":true}"#)).exact_branch);
+    assert!(!parse_workspace_metadata(Some("{}")).exact_branch);
+  }
+
+  #[test]
+  fn new_workspaces_run_stacks_on_the_suffixed_parent() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let rows = crate::core::new_workspaces::run(&repo_path, "feat/parent\n  feat/child\n", None)
+      .expect("run");
+    let ids: Vec<i64> = rows.iter().map(|r| r.workspace_id.expect("made")).collect();
+    let parent = crate::local_db::get_workspace_by_id(&repo_path, ids[0])
+      .expect("db")
+      .expect("parent");
+    let child = crate::local_db::get_workspace_by_id(&repo_path, ids[1])
+      .expect("db")
+      .expect("child");
+    assert!(
+      is_suffixed(&parent.branch_name, "feat/parent"),
+      "{}",
+      parent.branch_name
+    );
+    assert!(
+      is_suffixed(&child.branch_name, "feat/child"),
+      "{}",
+      child.branch_name
+    );
+    assert_eq!(
+      child.target_branch.as_deref(),
+      Some(parent.branch_name.as_str())
+    );
+  }
+
+  #[test]
+  fn parse_included_copy_files_trims_and_skips_blank_lines() {
+    assert_eq!(
+      super::parse_included_copy_files(Some(" .env \n\n  config/local.yml\n")),
+      Some(vec![".env".to_string(), "config/local.yml".to_string()])
+    );
+    assert_eq!(super::parse_included_copy_files(None), None);
+  }
+
+  #[test]
+  fn create_workspace_reuses_branch_name_after_archive() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let first = super::create_workspace(&repo_path, "fix/reuse", None, None, None, None, None)
+      .expect("create workspace");
+    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
+
+    let second = super::create_workspace(&repo_path, "fix/reuse", None, None, None, None, None)
+      .expect("recreate archived branch name");
+
+    assert_ne!(second.id, first.id);
+    assert!(temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&second.workspace_path)
+      .exists());
+    let live = super::list_workspaces(&repo_path).expect("list workspaces");
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].id, second.id);
+  }
+
+  #[test]
+  fn archive_keeps_workspace_bookmark() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let first = super::create_workspace(&repo_path, "fix/keep", None, None, None, None, None)
+      .expect("create workspace");
+    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").unwrap();
+
+    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
+
+    // Archive keeps the branch: restoring or reopening the workspace needs it.
+    crate::jj::jj_get_commit_id(&repo_path, "fix/keep").expect("bookmark survives archive");
+  }
+
+  #[test]
+  fn archive_keeps_bookmark_on_working_copy_tip() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/wc", None, None, None, None, None)
+      .expect("create workspace");
+    let ws_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&ws.workspace_path);
+    let ws_dir = ws_dir.to_str().expect("utf-8");
+    // Workspaces from before d4a24ff, or advanced after a rebase, bookmark their empty WC commit.
+    super::advance_bookmark_to_working_copy_tip(ws_dir, "fix/wc").expect("advance bookmark");
+
+    super::archive_workspace(&repo_path, &ws.id).expect("archive workspace");
+
+    crate::jj::jj_get_commit_id(&repo_path, "fix/wc").expect("bookmark survives archive");
+  }
+
+  #[test]
+  fn workspace_branch_deleted_once_its_bookmark_is_gone() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/merged", None, None, None, None, None)
+      .expect("create workspace");
+    assert!(!super::workspace_branch_deleted(&repo_path, ws.id));
+
+    crate::jj::jj_delete_bookmark(&repo_path, "fix/merged").expect("delete bookmark");
+
+    assert!(super::workspace_branch_deleted(&repo_path, ws.id));
+  }
+
+  #[test]
+  fn workspace_diff_tolerates_missing_workspace_bookmark() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/gone", None, None, None, None, None)
+      .expect("create workspace");
+    let main = crate::jj::jj_get_commit_id(&repo_path, "main").expect("main commit");
+    crate::local_db::update_workspace_last_rebased_commit(&repo_path, ws.id, &main)
+      .expect("record rebase");
+    // A merged PR's bookmark is deleted by fetch while the workspace is open.
+    crate::jj::jj_delete_bookmark(&repo_path, "fix/gone").expect("delete bookmark");
+
+    super::workspace_cli_diff(&repo_path, ws.id).expect("diff without the bookmark");
+  }
+
+  #[test]
+  fn workspace_cli_patch_covers_commits_and_working_copy() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let ws = super::create_workspace(&repo_path, "fix/patch", None, None, None, None, None)
+      .expect("create workspace");
+    let ws_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&ws.workspace_path);
+    fs::write(ws_dir.join("committed.txt"), "one\n").expect("write committed file");
+    super::commit_workspace(&repo_path, ws.id, "add committed file").expect("commit");
+    fs::write(ws_dir.join("dirty.txt"), "two\n").expect("write dirty file");
+
+    let diff = super::workspace_cli_patch(&repo_path, ws.id).expect("patch");
+
+    let mut paths: Vec<&str> = diff.hunks_by_file.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["committed.txt", "dirty.txt"]);
+  }
+
+  #[test]
+  fn archive_moves_directory_out_before_background_removal() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let first = super::create_workspace(&repo_path, "fix/race", None, None, None, None, None)
+      .expect("create workspace");
+    let workspace_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&first.workspace_path);
+
+    let leftover = super::archive_workspace_leaving_directory(&repo_path, &first.id)
+      .expect("archive workspace")
+      .expect("leftover directory");
+
+    // The directory leaves the slot before deletion, so a quick recreate can't race the removal.
+    assert!(!workspace_dir.exists());
+    let second = super::create_workspace(&repo_path, "fix/race", None, None, None, None, None)
+      .expect("recreate while removal is pending");
+    let marker = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&second.workspace_path)
+      .join("keep-me.txt");
+    fs::write(&marker, "new work").expect("write marker");
+
+    crate::jj::remove_workspace_directory_only(&leftover).expect("background removal");
+
+    assert_ne!(second.workspace_path, first.workspace_path);
+    assert_eq!(fs::read_to_string(marker).expect("marker"), "new work");
+  }
+
+  #[test]
+  fn open_or_create_workspace_from_pr_ignores_archived_workspace() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let first = super::create_workspace(&repo_path, "fix/pr", None, None, None, None, None)
+      .expect("create workspace");
+    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
+
+    let (workspace, created) =
+      super::open_or_create_workspace_from_pr(&repo_path, "fix/pr", "main", None, None, None)
+        .expect("open PR workspace");
+
+    assert!(created);
+    assert_ne!(workspace.id, first.id);
+    assert!(!workspace.archived);
+  }
+
+  #[test]
+  fn open_or_create_workspace_from_pr_recreates_workspace_with_missing_directory() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let first = super::create_workspace(&repo_path, "fix/pr", None, None, None, None, None)
+      .expect("create workspace");
+    let workspace_dir = temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&first.workspace_path);
+    fs::remove_dir_all(&workspace_dir).expect("remove workspace directory");
+
+    let (workspace, created) =
+      super::open_or_create_workspace_from_pr(&repo_path, "fix/pr", "main", None, None, None)
+        .expect("open PR workspace");
+
+    assert!(created);
+    assert!(temp
+      .path()
+      .join(".treq/workspaces")
+      .join(&workspace.workspace_path)
+      .exists());
+    let listed = super::list_workspace_statuses(&repo_path).expect("list statuses");
+    assert!(listed.iter().any(|s| s.current.id == workspace.id));
+  }
+
+  #[test]
+  fn open_or_create_workspaces_reports_each_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let existing = super::create_workspace(&repo_path, "fix/open", None, None, None, None, None)
+      .expect("create workspace");
+    crate::jj::jj_set_bookmark(&repo_path, "feat/new", "@").expect("set bookmark");
+    // Branch checks read git refs.
+    let status = Command::new("jj")
+      .current_dir(temp.path())
+      .args(["git", "export"])
+      .status()
+      .expect("jj git export");
+    assert!(status.success());
+    let request = |head: &str, title: Option<&str>| super::BranchWorkspaceRequest {
+      head_branch: head.into(),
+      base_branch: "main".into(),
+      title: title.map(str::to_string),
+      description: None,
+      pr_number: None,
+    };
+
+    let results = super::open_or_create_workspaces(
+      &repo_path,
+      &[
+        request("fix/open", None),
+        request("feat/new", Some("New thing")),
+        request("feat/missing", None),
+      ],
+    );
+
+    let (reused, created) = results[0].as_ref().expect("existing workspace");
+    assert_eq!((reused.id, *created), (existing.id, false));
+    let (made, created) = results[1].as_ref().expect("new workspace");
+    assert!(*created);
+    assert_eq!(made.branch_name, "feat/new");
+    assert_eq!(made.title, "New thing");
+    assert_eq!(made.target_branch.as_deref(), Some("main"));
+    assert!(results[2].as_ref().unwrap_err().contains("feat/missing"));
+  }
+
+  #[test]
+  fn open_or_create_workspace_from_issue_ignores_archived_workspace() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let (first, _) =
+      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
+        .expect("create issue workspace");
+    super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
+
+    let (workspace, created) =
+      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
+        .expect("reopen issue workspace");
+
+    assert!(created);
+    assert_ne!(workspace.id, first.id);
+  }
+
+  #[test]
+  fn create_workspace_ignores_orphaned_partial_directory_under_the_old_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let partial = temp.path().join(".treq/workspaces/fix-partial");
+    fs::create_dir_all(partial.join(".jj")).expect("create partial");
+    fs::write(partial.join("partial"), "incomplete").expect("write marker");
+
+    let created = super::create_workspace(&repo_path, "fix/partial", None, None, None, None, None)
+      .expect("create beside the orphaned partial dir");
+
+    assert_eq!(created.branch_name, "fix/partial");
+    assert_eq!(
+      created.workspace_path,
+      format!("{}-fix-partial", created.id)
+    );
+  }
+
+  #[test]
+  fn create_workspace_recovers_workspace_registered_by_interrupted_create() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    // A create killed after jj registration, before leaving the root commit and bookmarking.
+    fs::create_dir_all(temp.path().join(".treq/workspaces")).expect("workspaces dir");
+    let status = Command::new("jj")
+      .current_dir(temp.path())
+      .args(["workspace", "add", "--name", "fix-killed", "-r", "root()"])
+      .arg(".treq/workspaces/fix-killed")
+      .status()
+      .expect("jj workspace add");
+    assert!(status.success());
+
+    let created = super::create_workspace(&repo_path, "fix/killed", None, None, None, None, None)
+      .expect("retry recovers the interrupted create");
+
+    assert_eq!(created.workspace_path, format!("{}-fix-killed", created.id));
+    crate::jj::jj_get_commit_id(&repo_path, "fix/killed").unwrap();
+  }
+
+  #[test]
+  fn create_workspace_leaves_no_directory_when_source_is_missing() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+
+    super::create_workspace(
+      &repo_path,
+      "fix/bad-source",
+      None,
+      None,
+      Some("nonexistent"),
+      None,
+      None,
+    )
+    .expect_err("missing source must fail");
+
+    assert!(fs::read_dir(temp.path().join(".treq/workspaces"))
+      .map(|mut entries| entries.next().is_none())
+      .unwrap_or(true));
+    assert!(super::list_workspaces(&repo_path)
+      .expect("list workspaces")
+      .is_empty());
+  }
+
+  #[test]
+  fn opens_or_creates_linear_issue_workspace_without_existing_branch() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+
+    let (created, was_created) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "ty/treq-281-linear-integration",
+      "main",
+      "Linear integration should CRUD issues",
+      Some("Implement the issue workflow"),
+    )
+    .expect("create Linear issue workspace");
+
+    assert!(was_created);
+    assert_eq!(created.branch_name, "ty/treq-281-linear-integration");
+    assert_eq!(created.target_branch.as_deref(), Some("main"));
+    assert_eq!(created.title, "Linear integration should CRUD issues");
+    assert_eq!(
+      created.description.as_deref(),
+      Some("Implement the issue workflow")
+    );
+
+    let (reopened, was_created) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "ty/treq-281-linear-integration",
+      "main",
+      "Ignored replacement title",
+      None,
+    )
+    .expect("reuse Linear issue workspace");
+
+    assert!(!was_created);
+    assert_eq!(reopened.id, created.id);
+    assert_eq!(reopened.title, "Linear integration should CRUD issues");
+  }
+
+  #[test]
+  fn retarget_child_prs_skips_a_merge_without_children() {
+    let plan = MergeLandingPlan {
+      target_branch: "main".into(),
+      landed_branches: vec!["feat/a".into()],
+      retargeted: vec![],
+      can_rollup: false,
+    };
+    assert!(retarget_child_prs("/nonexistent", &plan).is_empty());
+  }
+
+  #[test]
+  fn plan_merge_landing_lands_workspace_into_its_target() {
+    let parent = test_workspace(1, "feat/parent", Some("main"));
+    let child = test_workspace(2, "feat/child", Some("feat/parent"));
+    let other = test_workspace(3, "feat/other", Some("main"));
+
+    let plan =
+      plan_merge_landing(&[parent, child, other], 1, "main", false).expect("plan should succeed");
+
+    assert_eq!(plan.target_branch, "main");
+    assert_eq!(plan.landed_branches, vec!["feat/parent".to_string()]);
+    assert!(!plan.can_rollup);
+    assert_eq!(
+      plan.retargeted,
+      vec![WorkspaceRetarget {
+        workspace_id: 2,
+        branch_name: "feat/child".to_string(),
+        from_branch: "feat/parent".to_string(),
+        to_branch: "main".to_string(),
+      }]
+    );
+  }
+
+  #[test]
+  fn plan_merge_landing_stacked_without_rollup_lands_into_parent() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+
+    let plan = plan_merge_landing(&[a, b], 2, "main", false).expect("plan should succeed");
+
+    assert_eq!(plan.target_branch, "feat/a");
+    assert_eq!(plan.landed_branches, vec!["feat/b".to_string()]);
+    assert!(plan.can_rollup);
+    assert!(plan.retargeted.is_empty());
+  }
+
+  #[test]
+  fn plan_merge_landing_rollup_lands_whole_stack_into_root() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+    let c = test_workspace(3, "feat/c", Some("feat/b"));
+    let sibling = test_workspace(4, "feat/sibling", Some("feat/a"));
+    let top = test_workspace(5, "feat/top", Some("feat/c"));
+
+    let plan =
+      plan_merge_landing(&[a, b, c, sibling, top], 3, "main", true).expect("plan should succeed");
+
+    assert_eq!(plan.target_branch, "main");
+    assert_eq!(
+      plan.landed_branches,
+      vec![
+        "feat/a".to_string(),
+        "feat/b".to_string(),
+        "feat/c".to_string()
+      ]
+    );
+    let moved: Vec<(&str, &str, &str)> = plan
+      .retargeted
+      .iter()
+      .map(|r| {
+        (
+          r.branch_name.as_str(),
+          r.from_branch.as_str(),
+          r.to_branch.as_str(),
+        )
+      })
+      .collect();
+    assert_eq!(
+      moved,
+      vec![
+        ("feat/sibling", "feat/a", "main"),
+        ("feat/top", "feat/c", "main")
+      ]
+    );
+  }
+
+  #[test]
+  fn merge_landing_keeps_landed_workspaces_that_still_carry_a_stack() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+    let c = test_workspace(3, "feat/c", Some("feat/b"));
+    let sibling = test_workspace(4, "feat/sibling", Some("feat/a"));
+    let lone = test_workspace(5, "feat/lone", Some("main"));
+    let all = [a, b, c, sibling, lone];
+
+    let rollup = plan_merge_landing(&all, 3, "main", true).expect("plan");
+    assert_eq!(rollup.kept_landed_branches(), ["feat/a".to_string()]);
+    let base = plan_merge_landing(&all, 1, "main", false).expect("plan");
+    assert_eq!(base.kept_landed_branches(), ["feat/a".to_string()]);
+    let alone = plan_merge_landing(&all, 5, "main", false).expect("plan");
+    assert!(alone.kept_landed_branches().is_empty());
+  }
+
+  #[test]
+  fn plan_merge_landing_errors_for_unknown_workspace() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    plan_merge_landing(&[a], 99, "main", false).unwrap_err();
+  }
+
+  #[test]
+  fn plan_move_onto_non_descendant_is_single_step() {
+    let parent = test_workspace(1, "feat/parent", Some("main"));
+    let other = test_workspace(2, "feat/other", Some("main"));
+    let child = test_workspace(3, "feat/child", Some("feat/parent"));
+
+    let steps = plan_workspace_target_move(
+      &[parent, other, child.clone()],
+      "feat/child",
+      "feat/other",
+      "main",
+    )
+    .expect("plan should succeed");
+
+    assert_eq!(
+      steps,
+      vec![WorkspaceTargetMoveStep {
+        workspace_id: child.id,
+        branch_name: "feat/child".to_string(),
+        new_target_branch: "feat/other".to_string(),
+      }]
+    );
+  }
+
+  #[test]
+  fn plan_parent_below_child_lifts_child_first() {
+    let parent = test_workspace(1, "feat/parent", Some("main"));
+    let child = test_workspace(2, "feat/child", Some("feat/parent"));
+
+    let steps = plan_workspace_target_move(
+      &[parent.clone(), child.clone()],
+      "feat/parent",
+      "feat/child",
+      "main",
+    )
+    .expect("plan should succeed");
+
+    assert_eq!(
+      steps,
+      vec![
+        WorkspaceTargetMoveStep {
+          workspace_id: child.id,
+          branch_name: "feat/child".to_string(),
+          new_target_branch: "main".to_string(),
+        },
+        WorkspaceTargetMoveStep {
+          workspace_id: parent.id,
+          branch_name: "feat/parent".to_string(),
+          new_target_branch: "feat/child".to_string(),
+        },
+      ]
+    );
+  }
+
+  #[test]
+  fn plan_three_level_root_below_tip_lifts_bridge() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+    let c = test_workspace(3, "feat/c", Some("feat/b"));
+
+    let steps = plan_workspace_target_move(&[a.clone(), b.clone(), c], "feat/a", "feat/c", "main")
+      .expect("plan should succeed");
+
+    assert_eq!(
+      steps,
+      vec![
+        WorkspaceTargetMoveStep {
+          workspace_id: b.id,
+          branch_name: "feat/b".to_string(),
+          new_target_branch: "main".to_string(),
+        },
+        WorkspaceTargetMoveStep {
+          workspace_id: a.id,
+          branch_name: "feat/a".to_string(),
+          new_target_branch: "feat/c".to_string(),
+        },
+      ]
+    );
+  }
+
+  #[test]
+  fn plan_middle_below_child_in_three_level_stack() {
+    let a = test_workspace(1, "feat/a", Some("main"));
+    let b = test_workspace(2, "feat/b", Some("feat/a"));
+    let c = test_workspace(3, "feat/c", Some("feat/b"));
+
+    let steps = plan_workspace_target_move(&[a, b.clone(), c.clone()], "feat/b", "feat/c", "main")
+      .expect("plan should succeed");
+
+    assert_eq!(
+      steps,
+      vec![
+        WorkspaceTargetMoveStep {
+          workspace_id: c.id,
+          branch_name: "feat/c".to_string(),
+          new_target_branch: "feat/a".to_string(),
+        },
+        WorkspaceTargetMoveStep {
+          workspace_id: b.id,
+          branch_name: "feat/b".to_string(),
+          new_target_branch: "feat/c".to_string(),
+        },
+      ]
+    );
+  }
+
+  #[test]
+  fn plan_rejects_self_target() {
+    let parent = test_workspace(1, "feat/parent", Some("main"));
+    let err = plan_workspace_target_move(&[parent], "feat/parent", "feat/parent", "main")
+      .expect_err("self target should fail");
+    assert!(err.to_lowercase().contains("cycle"));
+  }
+
+  #[test]
+  fn plan_uses_default_branch_when_lifting_off_null_target_root() {
+    let parent = test_workspace(1, "feat/parent", None);
+    let child = test_workspace(2, "feat/child", Some("feat/parent"));
+
+    let steps = plan_workspace_target_move(
+      &[parent.clone(), child.clone()],
+      "feat/parent",
+      "feat/child",
+      "develop",
+    )
+    .expect("plan should succeed");
+
+    assert_eq!(
+      steps,
+      vec![
+        WorkspaceTargetMoveStep {
+          workspace_id: child.id,
+          branch_name: "feat/child".to_string(),
+          new_target_branch: "develop".to_string(),
+        },
+        WorkspaceTargetMoveStep {
+          workspace_id: parent.id,
+          branch_name: "feat/parent".to_string(),
+          new_target_branch: "feat/child".to_string(),
+        },
+      ]
+    );
+  }
+
+  #[test]
+  fn parse_workspace_metadata_full_json() {
+    let parsed = parse_workspace_metadata(Some(
+      r#"{"title":"T","description":"D","moved_files":["a.rs"],"sparse_patterns":["src","docs"],"symlinked_dirs":["node_modules"]}"#,
+    ));
+    assert_eq!(parsed.title.as_deref(), Some("T"));
+    assert_eq!(parsed.description.as_deref(), Some("D"));
+    assert_eq!(parsed.moved_files, Some(vec!["a.rs".to_string()]));
+    assert_eq!(
+      parsed.sparse_patterns,
+      Some(vec!["src".to_string(), "docs".to_string()])
+    );
+    assert_eq!(
+      parsed.symlinked_dirs,
+      Some(vec!["node_modules".to_string()])
+    );
+  }
+
+  #[test]
+  fn parse_workspace_metadata_missing_fields_and_empty_arrays() {
+    let parsed = parse_workspace_metadata(Some(
+      r#"{"title":"T","moved_files":[],"sparse_patterns":[],"symlinked_dirs":[]}"#,
+    ));
+    assert_eq!(parsed.title.as_deref(), Some("T"));
+    assert_eq!(parsed.description, None);
+    assert_eq!(parsed.moved_files, None, "empty array should become None");
+    assert_eq!(
+      parsed.sparse_patterns, None,
+      "empty array should become None"
+    );
+    assert_eq!(
+      parsed.symlinked_dirs, None,
+      "empty array should become None"
+    );
+
+    let absent = parse_workspace_metadata(None);
+    assert_eq!(absent.title, None);
+    assert_eq!(absent.sparse_patterns, None);
+    assert_eq!(absent.symlinked_dirs, None);
+
+    let invalid = parse_workspace_metadata(Some("not json"));
+    assert_eq!(invalid.title, None);
+    assert_eq!(invalid.sparse_patterns, None);
+    assert_eq!(invalid.symlinked_dirs, None);
+  }
+
+  #[test]
+  fn resolve_workspace_diff_conflict_marker_style_defaults_when_settings_table_missing() {
+    let temp_dir = TempDir::new().expect("temp dir should be created");
+    let db_path = temp_dir.path().join("treq.db");
+    Connection::open(&db_path)
+      .expect("db should be openable")
+      .execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)", [])
+      .expect("setup table should succeed");
+
+    let _app_data_dir = crate::core::AppDataDirGuard::set(temp_dir.path());
+    let style = resolve_workspace_diff_conflict_marker_style("/unused/repo/path");
+
+    assert_eq!(
+      style.expect("should resolve style"),
+      crate::core::DEFAULT_CONFLICT_MARKER_STYLE
+    );
+  }
+
+  #[test]
+  fn resolve_workspace_diff_base_revision_prefers_last_rebased_commit() {
+    let base = resolve_workspace_diff_base_revision_from_last_rebased(
+      Some("  abc123  ".to_string()),
+      "main",
+    );
+    assert_eq!(base, "abc123");
+  }
+
+  #[test]
+  fn revision_diff_is_empty_when_workspace_dir_is_gone() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let missing = temp_dir.path().join("already-removed");
+    let diff =
+      jj::revision_diff_if_workspace_missing(&missing).expect("missing dir should skip jj load");
+    assert!(diff.uncommitted_files.is_empty());
+    assert!(diff.committed_files.is_empty());
+    assert!(!diff.too_large_to_render);
+    assert!(jj::revision_diff_if_workspace_missing(temp_dir.path()).is_none());
+  }
+
+  #[test]
+  fn diff_bases_on_origin_when_the_local_target_is_conflicted() {
+    assert_eq!(
+      diff_target_revision("main", |_| true, |_| true),
+      "main@origin"
+    );
+    assert_eq!(diff_target_revision("main", |_| false, |_| true), "main");
+    assert_eq!(diff_target_revision("main", |_| true, |_| false), "main");
+  }
+
+  #[test]
+  fn resolve_workspace_diff_base_revision_falls_back_to_target_branch() {
+    assert_eq!(
+      resolve_workspace_diff_base_revision_from_last_rebased(None, "main"),
+      "main"
+    );
+    assert_eq!(
+      resolve_workspace_diff_base_revision_from_last_rebased(Some("   ".to_string()), "dev"),
+      "dev"
+    );
+  }
+
+  #[test]
+  fn resolve_workspace_diff_tip_revision_prefers_workspace_branch_over_parent_pointer() {
+    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("feature", "main", 3);
+    assert_eq!(tip, "feature");
+  }
+
+  #[test]
+  fn resolve_workspace_diff_tip_revision_uses_parent_pointer_only_for_empty_target_workspace() {
+    let tip = resolve_workspace_diff_tip_revision_from_workspace_state("main", "main", 0);
+    assert_eq!(tip, "@-");
+  }
+
+  #[test]
+  fn resolve_workspace_diff_uses_working_copy_for_conflicted_bookmark() {
+    assert_eq!(
+      resolve_workspace_diff_workspace_revision("feature", true),
+      "@"
+    );
+    assert_eq!(
+      resolve_workspace_diff_workspace_revision("feature", false),
+      "feature"
+    );
+  }
+
+  #[test]
+  fn parse_hunk_spec_accepts_file_range_format() {
+    let spec = parse_hunk_spec("src/main.rs:10-20").expect("valid hunk spec");
+    assert_eq!(
+      spec,
+      HunkSpec {
+        file_path: "src/main.rs".to_string(),
+        start_line: 10,
+        end_line: 20,
+      }
+    );
+  }
+
+  #[test]
+  fn parse_hunk_spec_rejects_malformed_values() {
+    parse_hunk_spec("src/main.rs").unwrap_err();
+    parse_hunk_spec("src/main.rs:10").unwrap_err();
+    parse_hunk_spec("src/main.rs:abc-10").unwrap_err();
+    parse_hunk_spec("src/main.rs:20-10").unwrap_err();
+  }
+
+  #[test]
+  fn workspace_move_request_requires_at_least_one_selector() {
+    let request = WorkspaceMoveRequest::default();
+    assert!(!request.has_selectors());
+  }
+
+  #[test]
+  fn merge_tracker_item_metadata_preserves_linear_fields() {
+    let existing = merge_linear_issue_metadata_json(None, "ENG-1", "https://l/ENG-1", "L").unwrap();
+    let result = merge_tracker_item_metadata_json(
+      Some(&existing),
+      "github",
+      "#7",
+      "https://github.com/acme/app/issues/7",
+      "Rotate keys",
+    )
+    .unwrap();
+    let parsed: WorkspaceMetadata = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed.linear_issue_key.as_deref(), Some("ENG-1"));
+    assert_eq!(parsed.tracker_provider.as_deref(), Some("github"));
+    assert_eq!(parsed.tracker_item_key.as_deref(), Some("#7"));
+    assert_eq!(
+      parsed.tracker_item_url.as_deref(),
+      Some("https://github.com/acme/app/issues/7")
+    );
+    assert_eq!(parsed.tracker_item_title.as_deref(), Some("Rotate keys"));
+  }
+
+  #[test]
+  fn merge_linear_issue_metadata_empty_existing() {
+    let result = merge_linear_issue_metadata_json(
+      None,
+      "ENG-123",
+      "https://linear.app/issue/ENG-123",
+      "Test Issue",
+    );
+    let json = result.unwrap();
+    let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed.linear_issue_key, Some("ENG-123".to_string()));
+    assert_eq!(
+      parsed.linear_issue_url,
+      Some("https://linear.app/issue/ENG-123".to_string())
+    );
+    assert_eq!(parsed.linear_issue_title, Some("Test Issue".to_string()));
+  }
+
+  #[test]
+  fn merge_linear_issue_metadata_preserves_existing_fields() {
+    let existing = r#"{"title":"My Workspace","description":"A description"}"#;
+    let result = merge_linear_issue_metadata_json(
+      Some(existing),
+      "ENG-456",
+      "https://linear.app/issue/ENG-456",
+      "Another Issue",
+    );
+    let json = result.unwrap();
+    let parsed: WorkspaceMetadata = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed.title, Some("My Workspace".to_string()));
+    assert_eq!(parsed.description, Some("A description".to_string()));
+    assert_eq!(parsed.linear_issue_key, Some("ENG-456".to_string()));
+    assert_eq!(
+      parsed.linear_issue_url,
+      Some("https://linear.app/issue/ENG-456".to_string())
+    );
+    assert_eq!(parsed.linear_issue_title, Some("Another Issue".to_string()));
+  }
+
+  #[test]
+  fn merge_linear_issue_metadata_persists_to_real_workspace() {
+    let temp = TempDir::new().expect("tempdir");
+    let repo_path = init_workspace_creation_repo(&temp);
+    let created = super::create_workspace(
+      &repo_path,
+      "eng-142-fix-login-bug",
+      None,
+      None,
+      None,
+      None,
+      None,
+    )
+    .expect("create workspace");
+
+    let updated = super::merge_linear_issue_metadata(
+      &repo_path,
+      created.id,
+      "ENG-142",
+      "https://linear.app/treq/issue/ENG-142",
+      "Fix login bug",
+    )
+    .expect("merge linear metadata");
+
+    let parsed = parse_workspace_metadata(updated.metadata.as_deref());
+    assert_eq!(parsed.linear_issue_key, Some("ENG-142".to_string()));
+    assert_eq!(
+      parsed.linear_issue_url,
+      Some("https://linear.app/treq/issue/ENG-142".to_string())
+    );
+    assert_eq!(parsed.linear_issue_title, Some("Fix login bug".to_string()));
+
+    let reloaded = crate::local_db::get_workspace_by_id(&repo_path, created.id)
+      .expect("get workspace")
+      .expect("workspace exists");
+    let reparsed = parse_workspace_metadata(reloaded.metadata.as_deref());
+    assert_eq!(reparsed.linear_issue_key, Some("ENG-142".to_string()));
+  }
 }
