@@ -132,11 +132,14 @@ treq agent-review resolve --comment-id <id>
 
 - Run `list` from the workspace directory. It returns every comment on the
   workspace diff: review agent comments (`local-agent`), the user's draft
-  comments (`local-human`), and the GitHub PR threads (`github`). Do not call
-  `gh` or a GitHub skill to fetch comments; `list` already includes them.
-- Address the `open` and `unknown` comments. Skip `resolved` ones.
+  comments (`local-human`), comments the user sent to an agent
+  (`sent-review`), and the GitHub PR threads (`github`). Do not call `gh` or a
+  GitHub skill to fetch comments; `list` already includes them, unless it
+  warns on stderr that it could not read the PR threads.
+- Address the `open` and `unknown` comments (`"resolved": false` and `null` in
+  JSON). Skip `resolved` ones (`true`).
 - After fixing a `local-agent` comment, run `resolve` with its id. Resolve
-  `local-human` and `github` comments where the user left them, not here.
+  the others where the user left them, not here.
 
 ## Supporting repositories
 
