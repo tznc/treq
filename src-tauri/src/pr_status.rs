@@ -1192,6 +1192,7 @@ mod tests {
   /// A `gh` that logs each call to `calls.log` beside it: a full page of
   /// other repos' PRs for the bulk list, and one PR for any branch asked
   /// about by name. Asking about `bad` fails.
+  #[cfg(unix)]
   fn fake_gh(dir: &std::path::Path) -> String {
     let script = dir.join("gh");
     let log = dir.join("calls.log");
@@ -1226,6 +1227,7 @@ esac
     script.to_string_lossy().to_string()
   }
 
+  #[cfg(unix)]
   fn gh_calls(dir: &std::path::Path) -> usize {
     std::fs::read_to_string(dir.join("calls.log"))
       .unwrap_or_default()
@@ -1234,6 +1236,7 @@ esac
   }
 
   #[test]
+  #[cfg(unix)]
   fn a_truncated_page_costs_one_gh_call_per_missing_branch() {
     let dir = tempfile::TempDir::new().unwrap();
     let gh = fake_gh(dir.path());
@@ -1251,6 +1254,7 @@ esac
 
   /// `cargo test --lib bulk_fetch_wall_time -- --ignored --nocapture`
   #[test]
+  #[cfg(unix)]
   #[ignore = "measurement"]
   fn bulk_fetch_wall_time() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -1276,6 +1280,7 @@ esac
   }
 
   #[test]
+  #[cfg(unix)]
   fn a_gh_error_on_one_branch_keeps_the_others() {
     let dir = tempfile::TempDir::new().unwrap();
     let gh = fake_gh(dir.path());
