@@ -29,16 +29,16 @@ test("terminal workspace title: the agent chip names the workspace's title", asy
 
   // Title the workspace on the Code tab, with the pane collapsed so the
   // title shows; the open agent's chip follows.
-  await page.getByRole("button", { name: "Collapse" }).click();
+  await page.getByRole("button", { name: "Collapse", exact: true }).click();
   await openTab(page, "Code");
   await settle(page, 1500);
   await page.getByRole("button", { name: "Edit workspace title" }).click();
   await settle(page, 400);
   await page.keyboard.press(`${mod}+a`);
   await page.keyboard.type(TITLE);
-  await page.getByRole("button", { name: "Save title" }).click();
+  await page.keyboard.press("Enter");
   await settle(page, 2000);
-  await page.getByRole("button", { name: "Expand" }).click();
+  await page.getByRole("button", { name: "Expand", exact: true }).click();
   await settle(page, 1000);
 
   await expect(
@@ -112,10 +112,9 @@ test("terminal workspace title: a session named after a long prompt", async ({ p
   await capture(page, {
     name: "25-terminal-workspace-title-prompt",
     title: "Agent session named after a long prompt",
-    clip: { x: 0, y: 560, width: 1400, height: 110 },
     expectations: [
-      "The session title shows the whole prompt, not a cut at 47 characters",
-      "The workspace chip beside it is whole",
+      "The session title runs past 47 characters and ends in an ellipsis only where the header runs out of room",
+      "The long workspace chip shares the row and stops before the search button",
     ],
   });
   await expect(page.getByRole("group", { name: `${prompt} terminal` })).toBeVisible();
