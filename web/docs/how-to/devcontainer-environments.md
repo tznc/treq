@@ -67,4 +67,4 @@ Because the paths match, Treq passes host paths to the container unchanged. Each
 ## Limitations
 
 - Remote SSH repositories ignore this setting.
-- Treq does not stop the container. Stop it with `docker stop` when you are done; the next terminal or agent starts it again.
+- Treq does not stop the container. Stop it with `docker stop` when you are done. The next terminal or agent starts it again.
