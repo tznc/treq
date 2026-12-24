@@ -5174,6 +5174,57 @@ pub fn jj_import_remaining_git_refs(repo_path: &str) -> Result<(), JjError> {
   import_remaining_git_refs(&mut loaded)
 }
 
+/// Imports the deletion of remote branches that a working copy sits on,
+/// keeping their commits. GitHub deletes a merged PR's branch, and a plain
+/// import would then abandon its commits and empty the workspace's history.
+fn import_deleted_workspace_branches(
+  repo: &mut MutableRepo,
+  import_options: &git::GitImportOptions,
+) -> Result<(), JjError> {
+  let git_repo = git::get_git_repo(repo.store())
+    .map_err(|e| JjError::GitWorkspaceError(format!("Failed to open git repo: {e}")))?;
+  let working_copies: Vec<_> = repo.view().wc_commit_ids().values().cloned().collect();
+  let deleted: HashSet<_> = repo
+    .view()
+    .all_remote_bookmarks()
+    // jj only abandons the commits of tracked bookmarks.
+    .filter(|(symbol, remote_ref)| {
+      remote_ref.is_tracked() && symbol.remote != git::REMOTE_NAME_FOR_LOCAL_GIT_REPO
+    })
+    .filter(|(symbol, _)| {
+      let name = format!(
+        "refs/remotes/{}/{}",
+        symbol.remote.as_str(),
+        symbol.name.as_str()
+      );
+      matches!(git_repo.try_find_reference(&name), Ok(None))
+    })
+    .filter(|(_, remote_ref)| {
+      remote_ref.target.added_ids().any(|tip| {
+        working_copies
+          .iter()
+          .any(|wc| repo.index().is_ancestor(tip, wc).unwrap_or(false))
+      })
+    })
+    .map(|(symbol, _)| symbol.to_owned())
+    .collect();
+  if deleted.is_empty() {
+    return Ok(());
+  }
+  let keep_commits = git::GitImportOptions {
+    auto_local_bookmark: import_options.auto_local_bookmark,
+    abandon_unreachable_commits: false,
+    remote_auto_track_bookmarks: HashMap::new(),
+  };
+  block_on(git::import_some_refs(
+    repo,
+    &keep_commits,
+    |kind, symbol| kind == git::GitRefKind::Bookmark && deleted.contains(&symbol.to_owned()),
+  ))
+  .map_err(|e| JjError::GitWorkspaceError(format!("Failed to import deleted branches: {e}")))?;
+  Ok(())
+}
+
 fn import_remaining_git_refs(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjError> {
   let import_options = git::GitImportOptions {
     auto_local_bookmark: false,
@@ -5181,6 +5232,7 @@ fn import_remaining_git_refs(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjE
     remote_auto_track_bookmarks: HashMap::new(),
   };
   let mut tx = loaded.repo.start_transaction();
+  import_deleted_workspace_branches(tx.repo_mut(), &import_options)?;
   block_on(git::import_refs(tx.repo_mut(), &import_options))
     .map_err(|e| JjError::GitWorkspaceError(format!("git import_refs: {}", e)))?;
   if tx.repo().has_changes() {

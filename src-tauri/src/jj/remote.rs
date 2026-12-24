@@ -518,7 +518,14 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
   fetch
     .fetch(remote, refspecs, &mut SilentGitCallback, None, None)
     .map_err(|e| JjError::IoError(format!("Fetch failed: {}", e)))?;
-  block_on(fetch.import_refs())
+  drop(fetch);
+  import_deleted_workspace_branches(tx.repo_mut(), &import_options)?;
+  // What `GitFetch::import_refs` imports: this remote's bookmarks and git's own tags.
+  let imported = git::import_some_refs(tx.repo_mut(), &import_options, |kind, symbol| match kind {
+    git::GitRefKind::Bookmark => symbol.remote == remote,
+    git::GitRefKind::Tag => symbol.remote == git::REMOTE_NAME_FOR_LOCAL_GIT_REPO,
+  });
+  block_on(imported)
     .map_err(|e| JjError::IoError(format!("Fetch failed to import refs: {}", e)))?;
   reset_conflicted_bookmarks_origin_contains(tx.repo_mut());
   // The fetch can move `main`: without an export, the next git move of it conflicts jj's `main`.
