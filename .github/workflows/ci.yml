@@ -372,8 +372,8 @@ jobs:
     # A cold build (a Cargo.lock change misses the cache) takes about 15
     # minutes on its own.
     timeout-minutes: 30
-    # Not run on macOS: its runners are the scarcest and slowest, and the
-    # tests rarely differ by platform.
+    # macOS runs daily in macos-tests.yml: macOS runners are the
+    # scarcest and slowest, and the tests rarely differ by platform.
     name: test-rust / test / ubuntu-22.04
     runs-on: ubuntu-22.04
     steps:
