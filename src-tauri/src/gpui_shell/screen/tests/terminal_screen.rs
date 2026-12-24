@@ -2427,6 +2427,65 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
   );
 }
 
+fn session_link(repo: &str, workspace_id: Option<i64>) -> crate::local_db::SessionLink {
+  crate::local_db::SessionLink {
+    repo_path: repo.into(),
+    workspace_id,
+  }
+}
+
+/// The navigation sent by clicking the header chip named `name`.
+fn click_chip(h: &mut Harness, name: &str) -> Option<serde_json::Value> {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  let chip = screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  screen.user().click(&chip);
+  h.sent().into_iter().rev().find_map(|a| match a {
+    ScreenAction::Field { field, value } if field == "terminal.navigate" => Some(value),
+    _ => None,
+  })
+}
+
+/// Every workspace and home a session linked itself to gets a chip, which
+/// navigates there.
+#[gpui::test]
+fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
+  let mut host = terminal_host();
+  let mut other = host.workspaces[0].clone();
+  (other.id, other.title) = (8, "Add logout".into());
+  other.workspace_path = "/repo/.treq/workspaces/logout".into();
+  host.workspaces.push(other);
+  host.sessions[0].links = vec![
+    session_link("/repo", Some(8)),
+    session_link("/src/lib", None),
+    session_link("/repo", Some(99)),
+  ];
+  let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  assert!(h.shows(gpui::Role::Button, "Go to Add login"));
+  assert_eq!(
+    click_chip(&mut h, "Go to Add logout"),
+    Some(serde_json::json!({ "key": "/repo/.treq/workspaces/logout", "isMainRepo": false }))
+  );
+  assert_eq!(
+    click_chip(&mut h, "Go to lib"),
+    Some(serde_json::json!({ "key": "/src/lib", "isMainRepo": true }))
+  );
+}
+
+#[gpui::test]
+fn terminal_agent_header_counts_links_past_the_first_two(cx: &mut TestAppContext) {
+  let mut host = terminal_host();
+  host.sessions[0].links = ["/src/a", "/src/b", "/src/c", "/src/d"]
+    .map(|repo| session_link(repo, None))
+    .to_vec();
+  let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  assert!(h.shows(gpui::Role::Button, "Go to b"));
+  assert!(!h.shows(gpui::Role::Button, "Go to c"));
+  assert!(h.shows(gpui::Role::Label, "Also linked to c, d"));
+}
+
 #[gpui::test]
 fn terminal_agent_header_links_to_what_it_reviews(cx: &mut TestAppContext) {
   let mut host = terminal_host();

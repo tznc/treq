@@ -2182,6 +2182,19 @@ impl Column {
   }
 }
 
+/// A workspace or repository home an agent session linked itself to.
+#[derive(Debug, Clone, PartialEq)]
+struct Linked {
+  /// Its workspace's title or branch, or its repository's directory name.
+  name: String,
+  /// Its directory, which `terminal.navigate` takes.
+  dir: String,
+  home: bool,
+}
+
+/// How many links a header shows before it counts the rest.
+const LINKS_SHOWN: usize = 2;
+
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
   Agent {
@@ -2195,6 +2208,8 @@ enum Kind {
     agent: String,
     /// What the session works on (a reviewed PR), opened from its header.
     link: Option<String>,
+    /// The workspaces and homes the session linked itself to.
+    linked: Vec<Linked>,
   },
   Shell {
     dir: String,
@@ -2348,6 +2363,8 @@ pub struct TerminalPane {
   releases_seen: u64,
   /// Agent sessions being read before their columns open, by pane id.
   opening: std::collections::HashMap<i64, Task<()>>,
+  /// The latest [`Pane::read_links`]; a newer one replaces it.
+  reading_links: Option<Task<()>>,
   /// The column whose name is being edited in its header.
   renaming: Option<Renaming>,
 }
@@ -2440,6 +2457,7 @@ impl TerminalPane {
       _environment_task: None,
       _keys: None,
       opening: Default::default(),
+      reading_links: None,
       renaming: None,
       _msg_watch: None,
     }
@@ -2844,6 +2862,9 @@ impl TerminalPane {
         self.run(command, window, cx);
       }
     }
+    if route.sessions_revision != previous.sessions_revision {
+      self.read_links(cx);
+    }
     if route.active_session_id != previous.active_session_id
       || route.sessions_revision != previous.sessions_revision
       || route.pending != previous.pending
@@ -3232,6 +3253,59 @@ impl TerminalPane {
         .ignore_closed();
     });
     self.opening.insert(pane_id, task);
+  }
+
+  /// Reads again what every open agent session links to, in the background.
+  fn read_links(&mut self, cx: &mut Context<Self>) {
+    let open: Vec<(i64, String)> = self
+      .columns
+      .iter()
+      .filter_map(|c| match &c.kind {
+        Kind::Agent {
+          session_id,
+          repo_path,
+          ..
+        } => Some((*session_id, repo_path.clone())),
+        _ => None,
+      })
+      .collect();
+    if open.is_empty() {
+      return;
+    }
+    let host = self.host.clone();
+    let read = cx.background_executor().spawn(async move {
+      let find = |(id, repo): (i64, String)| {
+        let sessions = host.sessions(&repo).ok()?;
+        let session = sessions.into_iter().find(|s| s.id == id)?;
+        let links = linked(&*host, &repo, &session);
+        Some(((id, repo), links))
+      };
+      open.into_iter().filter_map(find).collect::<Vec<_>>()
+    });
+    self.reading_links = Some(cx.spawn(async move |this, cx| {
+      let read = read.await;
+      this
+        .update(cx, |pane, cx| {
+          for column in &mut pane.columns {
+            if let Kind::Agent {
+              session_id,
+              repo_path,
+              linked,
+              ..
+            } = &mut column.kind
+            {
+              let found = read
+                .iter()
+                .find(|((id, repo), _)| id == session_id && repo == repo_path);
+              if let Some((_, links)) = found.filter(|(_, links)| links != linked) {
+                linked.clone_from(links);
+                cx.notify();
+              }
+            }
+          }
+        })
+        .ignore_closed();
+    }));
   }
 
   /// The active terminal's directory, else the workspace's.
@@ -3992,7 +4066,6 @@ impl TerminalPane {
       l if l <= 0. => off,
       l => mix(off, on_resolved, l),
     };
-    let id = column.id.clone();
     // Agent headers, and a selected shell's in dark theme, sit on a dark fill, so text goes light.
     let on_dark = !matches!(column.kind, Kind::Shell { .. }) || (active && self.dark);
     let d = theme::palette(true);
@@ -4002,7 +4075,7 @@ impl TerminalPane {
       (p.muted_foreground, p.foreground)
     };
     let place = self.place.clone();
-    let label = |name: String, main: bool, key: String, react: ActionSink| {
+    let label = |id: String, name: String, main: bool, key: String, react: ActionSink| {
       let tones = if on_dark { &d } else { p };
       let changes = (key.clone(), react.clone());
       let loc = place.workspace_loc(&key).map(|loc| {
@@ -4105,6 +4178,7 @@ impl TerminalPane {
         repo_path,
         agent,
         link,
+        linked,
         ..
       } => {
         let key = workspace_path.clone().unwrap_or_else(|| repo_path.clone());
@@ -4152,6 +4226,56 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
+        let mut chip = |id: String, name: String, main: bool, key: String| {
+          self
+            .tooltips
+            .wrap(
+              format!("terminal-workspace-label-tip-{id}"),
+              Side::Top,
+              Some(TooltipContent::Text(name.clone().into())),
+              label(id, name, main, key, self.react.clone()),
+              cx,
+            )
+            .min_w_0()
+            .flex()
+            .overflow_hidden()
+        };
+        let mut chips = vec![chip(
+          column.id.clone(),
+          label_name,
+          workspace_path.is_none(),
+          key,
+        )];
+        for (i, link) in linked.iter().take(LINKS_SHOWN).enumerate() {
+          chips.push(chip(
+            format!("{}-{i}", column.id),
+            link.name.clone(),
+            link.home,
+            link.dir.clone(),
+          ));
+        }
+        let more = linked.get(LINKS_SHOWN..).filter(|rest| !rest.is_empty());
+        let more = more.map(|rest| {
+          let names: Vec<&str> = rest.iter().map(|l| l.name.as_str()).collect();
+          let names = names.join(", ");
+          self.tooltips.wrap(
+            format!("terminal-more-links-tip-{}", column.id),
+            Side::Top,
+            Some(TooltipContent::Text(names.clone().into())),
+            // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+            ui::text(div(), TextSize::Xs)
+              .selector(SharedString::from(format!(
+                "terminal-more-links-{}",
+                column.id
+              )))
+              .role(gpui::Role::Label)
+              .aria_label(format!("Also linked to {names}"))
+              .flex_none()
+              .text_color(d.muted_foreground)
+              .child(format!("+{}", rest.len())),
+            cx,
+          )
+        });
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4206,25 +4330,8 @@ impl TerminalPane {
               .overflow_hidden()
               .child(ui::icon(agent_icon(agent), 16., d.foreground))
               .child(self.title(&column.id, name.clone(), d.foreground, cx))
-              .child(
-                self
-                  .tooltips
-                  .wrap(
-                    format!("terminal-workspace-label-tip-{}", column.id),
-                    Side::Top,
-                    Some(TooltipContent::Text(label_name.clone().into())),
-                    label(
-                      label_name,
-                      workspace_path.is_none(),
-                      key,
-                      self.react.clone(),
-                    ),
-                    cx,
-                  )
-                  .min_w_0()
-                  .flex()
-                  .overflow_hidden(),
-              )
+              .children(chips)
+              .children(more)
               .children(link),
           )
           .child(
@@ -4383,7 +4490,13 @@ impl TerminalPane {
                 format!("terminal-workspace-label-tip-{}", column.id),
                 Side::Top,
                 Some(TooltipContent::Text(name.clone().into())),
-                label(name, main, dir.clone(), self.react.clone()),
+                label(
+                  column.id.clone(),
+                  name,
+                  main,
+                  dir.clone(),
+                  self.react.clone(),
+                ),
                 cx,
               )),
           )
@@ -4803,6 +4916,34 @@ pub(super) fn link_label(url: &str) -> String {
   }
 }
 
+/// What `session` of `repo` links to besides where it started; a deleted
+/// workspace is left out.
+fn linked(
+  host: &dyn terminal_data::TerminalHost,
+  repo: &str,
+  session: &crate::local_db::Session,
+) -> Vec<Linked> {
+  let links = session.linked(repo).into_iter().skip(1);
+  links
+    .filter_map(|link| match link.workspace_id {
+      None => Some(Linked {
+        name: link.repo_path.rsplit('/').next()?.to_string(),
+        dir: link.repo_path,
+        home: true,
+      }),
+      Some(id) => {
+        let workspaces = super::code_data::CodeHost::workspaces(host, &link.repo_path).ok()?;
+        let workspace = workspaces.into_iter().find(|w| w.id == id && !w.archived)?;
+        Some(Linked {
+          name: super::display_title(&workspace),
+          dir: super::merge::full_path(&workspace),
+          home: false,
+        })
+      }
+    })
+    .collect()
+}
+
 /// The session's column and what its terminal starts, read from the
 /// session tables of the repository `main` and its supporting ones.
 fn agent_session(
@@ -4864,6 +5005,7 @@ fn agent_session(
       mode,
       review: pending.is_some_and(|p| p.review),
     };
+    let linked = linked(host, &repo, &session);
     let kind = Kind::Agent {
       pane_id,
       session_id: session.id,
@@ -4873,6 +5015,7 @@ fn agent_session(
       workspace_name: workspace_name.clone(),
       agent,
       link: session.link_url.clone(),
+      linked,
     };
     return Some((
       kind,
