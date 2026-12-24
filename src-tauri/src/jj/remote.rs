@@ -497,6 +497,7 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
     .lock()
     .unwrap_or_else(|poisoned| poisoned.into_inner());
   let mut loaded = load_workspace_repo(repo_path)?;
+  let _refs_lock = lock_refs_for_fetch(&mut loaded)?;
   let subprocess_options = git_subprocess_options(&loaded.settings)?;
   let import_options = git::GitImportOptions {
     auto_local_bookmark: false,
@@ -529,9 +530,58 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
     loaded.repo = block_on(tx.commit("fetch from git remote"))
       .map_err(|e| JjError::IoError(format!("Failed to commit fetch: {}", e)))?;
   }
-  import_colocated_git_state(&mut loaded, repo_path)?;
+  import_git_head_if_needed(&mut loaded, repo_path)?;
+  import_locked_git_refs(&mut loaded)?;
 
   Ok(String::new())
+}
+
+/// The lock file a fetch holds exclusively, and each git ref import shared, in
+/// every Treq process. `git fetch --prune` deletes stale refs seconds before
+/// it moves the others: an import in between abandons merged commits that only
+/// a pruned branch still held, and jj then rewrites their published
+/// descendants.
+fn open_refs_lock(loaded: &LoadedWorkspaceRepo) -> Result<fs::File, JjError> {
+  fs::File::create(loaded.workspace.repo_path().join("treq_fetch.lock"))
+    .map_err(|e| JjError::IoError(format!("Failed to open fetch lock: {e}")))
+}
+
+/// Waits for running imports and any other fetch, and returns the held lock.
+fn lock_refs_for_fetch(loaded: &mut LoadedWorkspaceRepo) -> Result<fs::File, JjError> {
+  let file = open_refs_lock(loaded)?;
+  file
+    .lock()
+    .map_err(|e| JjError::IoError(format!("Failed to lock git refs: {e}")))?;
+  reload_if_op_head_moved(loaded)?;
+  Ok(file)
+}
+
+/// The held lock, or `None` while a fetch runs. Never waits for the network.
+pub(super) fn lock_refs_for_import(
+  loaded: &mut LoadedWorkspaceRepo,
+) -> Result<Option<fs::File>, JjError> {
+  let file = open_refs_lock(loaded)?;
+  match file.try_lock_shared() {
+    Ok(()) => {}
+    Err(fs::TryLockError::WouldBlock) => return Ok(None),
+    Err(fs::TryLockError::Error(e)) => {
+      return Err(JjError::IoError(format!("Failed to lock git refs: {e}")))
+    }
+  }
+  reload_if_op_head_moved(loaded)?;
+  Ok(Some(file))
+}
+
+/// Moves `loaded` to the op head, so a repo loaded before another fetch or
+/// import finished does not repeat its work in a sibling operation.
+fn reload_if_op_head_moved(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjError> {
+  let heads = block_on(loaded.repo.op_heads_store().get_op_heads())
+    .map_err(|e| JjError::IoError(format!("Failed to read op heads: {e}")))?;
+  if heads != [loaded.repo.op_id().clone()] {
+    loaded.repo = block_on(loaded.repo.loader().load_at_head())
+      .map_err(|e| JjError::IoError(format!("Failed to load repo: {e}")))?;
+  }
+  Ok(())
 }
 
 /// A local bookmark split by racing operations, every side of which origin

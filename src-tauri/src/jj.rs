@@ -5174,7 +5174,17 @@ pub fn jj_import_remaining_git_refs(repo_path: &str) -> Result<(), JjError> {
   import_remaining_git_refs(&mut loaded)
 }
 
+/// Imports git refs, unless a fetch is running: that fetch imports them itself
+/// once git has moved them all.
 fn import_remaining_git_refs(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjError> {
+  let Some(_lock) = remote::lock_refs_for_import(loaded)? else {
+    return Ok(());
+  };
+  import_locked_git_refs(loaded)
+}
+
+/// [`import_remaining_git_refs`] for a caller holding the fetch lock.
+fn import_locked_git_refs(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjError> {
   let import_options = git::GitImportOptions {
     auto_local_bookmark: false,
     abandon_unreachable_commits: true,
@@ -5750,6 +5760,85 @@ mod tests {
       !finished_while_held,
       "fetch ran while another op held the lock"
     );
+  }
+
+  // Origin merges `topic` into `main` without squashing and deletes `topic`; returns main's tip.
+  #[cfg(unix)]
+  fn land_and_delete_topic(origin: &TempDir, home_path: &str) -> String {
+    let other = TempDir::new().expect("other");
+    let dir = other.path();
+    git(dir, &["clone", origin.path().to_str().unwrap(), "."]);
+    git(dir, &["config", "user.name", "Other"]);
+    git(dir, &["config", "user.email", "other@example.com"]);
+    git(dir, &["switch", "-c", "topic"]);
+    fs::write(dir.join("topic.txt"), "topic\n").expect("write");
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-m", "topic"]);
+    git(dir, &["push", "origin", "topic"]);
+    jj_git_fetch(home_path).expect("fetch topic");
+    git(dir, &["switch", "main"]);
+    git(dir, &["merge", "--no-ff", "--no-edit", "topic"]);
+    git(dir, &["push", "origin", "main", ":topic"]);
+    git(dir, &["rev-parse", "HEAD"])
+  }
+
+  // Parks `git fetch` once it has pruned `origin/topic` and not yet moved `origin/main`.
+  #[cfg(unix)]
+  fn pause_fetch_after_prune(home: &TempDir) {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = home.path().join(".git/hooks/reference-transaction");
+    fs::create_dir_all(hook.parent().unwrap()).expect("hooks dir");
+    let script = r#"#!/bin/sh
+refs=$(cat)
+[ "$1" = committed ] || exit 0
+case "$refs" in *refs/remotes/origin/topic*) ;; *) exit 0 ;; esac
+git rev-parse -q --verify refs/remotes/origin/topic >/dev/null && exit 0
+touch "$GIT_DIR/pruned"
+i=0
+while [ ! -e "$GIT_DIR/resume" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1)); done
+"#;
+    fs::write(&hook, script).expect("write hook");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod hook");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn import_during_a_fetch_keeps_upstream_commits() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap().to_string();
+    let tip = land_and_delete_topic(&origin, &home_path);
+    pause_fetch_after_prune(&home);
+    let fetch_path = home_path.clone();
+    let fetching = std::thread::spawn(move || jj_git_fetch(&fetch_path).map(drop));
+    let pruned = home.path().join(".git/pruned");
+    while !pruned.exists() {
+      assert!(!fetching.is_finished(), "fetch never pruned topic");
+      std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let imported = import_git_refs(&home_path);
+    fs::write(home.path().join(".git/resume"), "").expect("resume fetch");
+    fetching.join().unwrap().expect("fetch");
+    imported.expect("import");
+
+    // Loading merges the fetch with any operation the import recorded beside it.
+    let loaded = load_workspace_repo(&home_path).expect("load");
+    let main = loaded.repo.view().get_local_bookmark(RefName::new("main"));
+    assert_eq!(main.as_normal().map(|id| id.hex()), Some(tip));
+  }
+
+  #[test]
+  fn import_after_a_fetch_builds_on_its_operation() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    let mut loaded = load_workspace_repo(home_path).expect("load");
+    advance_origin_main(&origin);
+    jj_git_fetch(home_path).expect("fetch");
+    let fetched = current_operation_id(home_path).expect("op id");
+
+    import_remaining_git_refs(&mut loaded).expect("import");
+
+    assert_eq!(current_operation_id(home_path).expect("op id"), fetched);
   }
 
   #[test]
