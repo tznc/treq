@@ -23,8 +23,11 @@ use super::{
   title_bar,
 };
 
+mod sessions;
 #[cfg(test)]
 mod tests;
+
+pub use sessions::SessionItem;
 
 /// How long the pointer rests on an element before its tooltip shows, as in
 /// the React app's `TooltipProvider`.
@@ -60,6 +63,9 @@ pub struct SidebarSnapshot {
   pub bulk_archive: Option<u32>,
   /// The window's repositories: the main one first.
   pub repos: Vec<RepoSection>,
+  /// The agent sessions open in the window.
+  #[serde(default)]
+  pub sessions: Vec<SessionItem>,
   /// The window's saved project name; `None` for an unsaved project.
   #[serde(default)]
   pub project: Option<String>,
@@ -322,6 +328,14 @@ pub enum SidebarAction {
   #[serde(rename_all = "camelCase")]
   ToggleRepo {
     repo_path: String,
+  },
+  /// A click on a session: shows its terminal and where it started.
+  OpenSession {
+    id: i64,
+  },
+  /// A click on a session's fold chevron.
+  ToggleSession {
+    id: i64,
   },
   /// The pointer rests on a workspace row of the active repository: read
   /// ahead what selecting it would show.
@@ -787,6 +801,25 @@ fn icon(path: &'static str, size: f32, color: Hsla) -> gpui::Svg {
     .text_color(color)
 }
 
+/// A section's name, as SESSIONS and WORKSPACES draw it.
+fn section_heading(name: &'static str, palette: &Palette) -> gpui::Div {
+  div()
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_between()
+    .pl_4()
+    .pr_2()
+    .pt_3()
+    .pb_1()
+    .child(
+      ui::text(div(), TextSize::Sm)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(palette.sidebar_foreground.opacity(0.7))
+        .child(name),
+    )
+}
+
 impl Render for Sidebar {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let snapshot = &self.snapshot;
@@ -904,25 +937,13 @@ impl Render for Sidebar {
       );
 
     sidebar
+      .children(self.sessions_section(&palette, cx))
       .when(
         grouped || any_rows || snapshot.repos.iter().any(|r| r.loading),
         |this| this.child(div().mx_2().mt_2().h_px().bg(palette.border)),
       )
       .child(
-        div()
-          .flex()
-          .items_center()
-          .justify_between()
-          .pl_4()
-          .pr_2()
-          .pt_3()
-          .pb_1()
-          .child(
-            ui::text(div(), TextSize::Sm)
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(palette.sidebar_foreground.opacity(0.7))
-              .child("WORKSPACES"),
-          )
+        section_heading("WORKSPACES", &palette)
           .when(snapshot.repos.iter().any(|r| r.active), |this| {
             this.child(self.open_workspaces_button(&palette, cx))
           }),
@@ -1563,9 +1584,22 @@ impl Sidebar {
       }
       Item::Skeleton(_, i) => skeleton_row(i, &palette).into_any_element(),
       Item::Row(_, row) => match repo.workspaces.get(row) {
-        Some(row) => self
-          .workspace_row(row, repo, index, &palette, cx)
-          .into_any_element(),
+        Some(row) => {
+          // Ids are per repository; rows of other repositories get their own keys.
+          let prefix = if repo.active {
+            String::new()
+          } else {
+            format!("repo{index}-")
+          };
+          let indent = if repo.label.is_some() {
+            GROUP_INDENT
+          } else {
+            0.
+          };
+          self
+            .workspace_row(row, repo, &prefix, indent, &palette, cx)
+            .into_any_element()
+        }
         None => div().into_any_element(),
       },
     };
@@ -1621,27 +1655,19 @@ impl Sidebar {
       .into_any_element()
   }
 
+  /// A workspace of `repo`, its keys starting with `prefix` and its content
+  /// `group_indent` px further right than a lone list's.
   fn workspace_row(
     &self,
     row: &SidebarRow,
     repo: &RepoSection,
-    repo_index: usize,
+    prefix: &str,
+    group_indent: f32,
     palette: &Palette,
     cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  ) -> impl IntoElement + use<> {
     let id = row.id;
     let repo_active = repo.active;
-    let group_indent = if repo.label.is_some() {
-      GROUP_INDENT
-    } else {
-      0.
-    };
-    // Ids are per repository; rows of other repositories get their own keys.
-    let prefix = if repo_active {
-      String::new()
-    } else {
-      format!("repo{repo_index}-")
-    };
     let key = SharedString::from(format!("{prefix}workspace:{id}"));
     let selector = format!("{prefix}workspace-{id}");
     let branch_color = match row.pr {
