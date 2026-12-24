@@ -127,7 +127,7 @@ pub struct Command {
   /// Bumped per command, so each runs once.
   pub nonce: u64,
   /// `toggleCollapse`, `toggleMaximize`, `newShell`, `newAgent`,
-  /// `closeWorkspace`, `send`, `openRemote`.
+  /// `closeWorkspace`, `send`, `focusSession`, `openRemote`.
   pub kind: String,
   pub dir: Option<String>,
   pub session_id: Option<i64>,
@@ -2917,6 +2917,13 @@ impl TerminalPane {
       "toggleMaximize" => self.toggle_maximize(cx),
       "newShell" => self.add_shell(command.dir.clone(), window, cx),
       "newAgent" => self.new_agent(cx),
+      "focusSession" => {
+        if let Some(id) = command.session_id.map(agent_column_id) {
+          if self.columns.iter().any(|c| c.id == id) {
+            self.focus_column(&id, window, cx);
+          }
+        }
+      }
       "openRemote" => {
         if let Some(target) = command.remote.clone() {
           self.open_remote(target, window, cx);
