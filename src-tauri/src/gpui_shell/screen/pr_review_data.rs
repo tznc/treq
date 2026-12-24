@@ -50,7 +50,6 @@ pub trait PrReviewHost: ChangesHost {
   /// The login `gh` is signed in as.
   fn current_user(&self) -> Result<String, String>;
   fn pr_threads(&self, full_name: &str, number: u64) -> Result<Vec<GhReviewThread>, String>;
-  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String>;
   fn submit_review(
     &self,
     full_name: &str,
@@ -105,10 +104,6 @@ impl PrReviewHost for Backend {
 
   fn pr_threads(&self, full_name: &str, number: u64) -> Result<Vec<GhReviewThread>, String> {
     core::github_cli::pr_review_threads(full_name, number)
-  }
-
-  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String> {
-    core::github_cli::reply_to_review_thread(thread_id, body)
   }
 
   fn submit_review(
