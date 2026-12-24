@@ -788,13 +788,17 @@ mod tests {
     set(&good).unwrap();
     let misnamed = temp.path().join("node.json");
     write_config(&misnamed);
-    for bad in [
-      misnamed.as_path(),
-      temp.path(),
-      &temp.path().join("none/devcontainer.json"),
-      Path::new("configs/devcontainer.json"),
+    for (bad, reason) in [
+      (misnamed.as_path(), "must be named"),
+      (temp.path(), "must be named"),
+      (
+        &temp.path().join("none/devcontainer.json"),
+        "does not exist",
+      ),
+      (Path::new("configs/devcontainer.json"), "full path"),
     ] {
-      assert!(set(bad).is_err(), "{}", bad.display());
+      let error = set(bad).unwrap_err();
+      assert!(error.contains(reason), "{}: {error}", bad.display());
     }
     let stored = || config_path(&db, CONFIG_PATH_SETTING);
     assert_eq!(stored(), good.to_string_lossy());
