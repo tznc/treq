@@ -101,7 +101,7 @@ pub(crate) fn launch(
     match devcontainer_repo(state, repo_path, working_dir.as_deref()) {
       Some((repo, dir)) => {
         use crate::{core::devcontainer, lock_ext::LockExt};
-        let config = devcontainer::config_for(state.db.lock_or_recover().conn(), &repo);
+        let config = devcontainer::config_for(&state.db.lock_or_recover(), &repo);
         let (program, args) =
           devcontainer::exec_shell_command(&repo, &dir, session_id, config.as_deref());
         Launch {

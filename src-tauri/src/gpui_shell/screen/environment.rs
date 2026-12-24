@@ -96,9 +96,14 @@ pub(crate) fn menu<V: 'static>(
 ) -> ObservedElement<Stateful<Div>> {
   let status = env.status.as_ref();
   let usable = status.is_some_and(|s| s.configured && s.cli_available);
+  // The config path that was set, when its file is gone.
+  let gone = status
+    .filter(|s| !s.configured)
+    .and_then(|s| s.config_path.as_ref())
+    .map(|path| format!("{path} does not exist"));
   let detail = match status {
     None => "Checking…",
-    Some(s) if !s.configured => "No devcontainer.json found",
+    Some(s) if !s.configured => gone.as_deref().unwrap_or("No devcontainer.json found"),
     Some(s) if !s.cli_available => "Install the Dev Containers CLI",
     Some(_) if starting => "Starting…",
     Some(s) if s.running => "Running",
