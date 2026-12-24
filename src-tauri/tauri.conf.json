@@ -824,7 +824,7 @@
               "index": 1,
               "takesValue": true,
               "required": true,
-              "description": "Command action: add, list, resolve, delete"
+              "description": "Command action: add, list, reply, resolve, delete"
             },
             {
               "name": "target-type",
@@ -859,7 +859,7 @@
             {
               "name": "comment",
               "takesValue": true,
-              "description": "Review comment text"
+              "description": "Review comment text, or for reply the drafted reply"
             },
             {
               "name": "suggestion",
@@ -869,7 +869,7 @@
             {
               "name": "comment-id",
               "takesValue": true,
-              "description": "Comment id for resolve and delete"
+              "description": "Comment id for resolve and delete, or for reply the GitHub thread id from list"
             },
             {
               "name": "format",

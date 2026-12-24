@@ -1765,7 +1765,7 @@ mod help_text {
         (args[0].clone(), args[1].clone())
       })
       .collect();
-    for action in ["add", "list", "resolve", "delete"] {
+    for action in ["add", "list", "reply", "resolve", "delete"] {
       actions.push(("agent-review".into(), action.into()));
     }
     for (command, action) in actions {
