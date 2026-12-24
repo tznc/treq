@@ -1981,11 +1981,11 @@ pub fn workspace_status(
   })
 }
 
-#[cfg(test)]
 #[allow(
   clippy::items_after_test_module,
   reason = "moving this module to the end would rewrite half the file"
 )]
+#[cfg(test)]
 mod tests {
   use super::{
     diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
