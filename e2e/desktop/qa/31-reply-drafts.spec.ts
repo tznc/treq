@@ -62,7 +62,7 @@ test("reply-drafts: an agent's draft waits on the thread", async ({ page }) => {
     expectations: [
       "Under octocat's comment, a reply box holds 'Not yet. I added a 10 minute TTL…'",
       "A muted line above it says 'Drafted by an agent. Not posted yet.'",
-      "Discard draft, Cancel, Send reply and Send & resolve sit on one row at the right",
+      "Discard draft, Cancel, Send reply and Send & resolve sit on one row at the right, and only Send & resolve is filled",
     ],
   });
 

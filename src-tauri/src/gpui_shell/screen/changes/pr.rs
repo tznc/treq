@@ -4,7 +4,6 @@
 //! (`github_pr`), and the review threads take replies.
 
 use crate::gpui_shell::native::Toast;
-use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
 use std::{sync::Arc, time::Duration};
@@ -730,6 +729,7 @@ impl ChangesView {
     }
     let reply = reply?;
     let disabled = reply.sending || reply.text.trim().is_empty();
+    let resolvable = drafted && !thread.is_resolved;
     let (send, close, cancel) = (id.clone(), id.clone(), id.clone());
     let (discard, resolve) = (id.clone(), id.clone());
     Some(
@@ -793,37 +793,25 @@ impl ChangesView {
               )
             })
             .child(
-              // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
-              ui::text(div(), TextSize::Xs)
-                .id(SharedString::from(format!("reply-cancel-{id}")))
-                .role(gpui::Role::Button)
-                .aria_label("Cancel")
-                .text_color(muted)
-                .cursor_pointer()
-                .hover(move |s| s.text_color(fg))
-                .child("Cancel")
+              Button::new(SharedString::from(format!("reply-cancel-{id}")), p)
+                .variant(Variant::Ghost)
+                .size(Size::Xs)
+                .label("Cancel")
                 .on_click(cx.listener(move |view, _, _, cx| view.open_reply(&cancel, false, cx))),
             )
-            .child({
-              // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
-              ui::text(div(), TextSize::Xs)
-                .selector(SharedString::from(format!("reply-send-{id}")))
-                .role(gpui::Role::Button)
-                .aria_label("Send reply")
-                .rounded(radius::SM)
-                .bg(p.primary)
-                .text_color(p.primary_foreground)
-                .px_2()
-                .py_1()
-                .when(disabled, |this| this.opacity(0.5))
-                .when(!disabled, |this| {
-                  this
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, _, cx| view.send_reply(&id, false, cx)))
+            .child(
+              Button::new(SharedString::from(format!("reply-send-{id}")), p)
+                .variant(if resolvable {
+                  Variant::Outline
+                } else {
+                  Variant::Default
                 })
-                .child("Send reply")
-            })
-            .when(drafted && !thread.is_resolved, |this| {
+                .size(Size::Xs)
+                .disabled(disabled)
+                .label("Send reply")
+                .on_click(cx.listener(move |view, _, _, cx| view.send_reply(&id, false, cx))),
+            )
+            .when(resolvable, |this| {
               this.child(
                 Button::new(SharedString::from(format!("reply-resolve-{resolve}")), p)
                   .size(Size::Xs)
