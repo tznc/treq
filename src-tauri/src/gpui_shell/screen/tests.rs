@@ -128,6 +128,9 @@ struct FakeHost {
   /// The pull request's review threads and the review agent's comments.
   threads: Vec<crate::github::GhReviewThread>,
   agent: Mutex<Vec<crate::local_db::AgentReviewComment>>,
+  /// The replies agents drafted, and whether posting a reply fails.
+  reply_drafts: Mutex<Vec<crate::local_db::AgentReviewComment>>,
+  fail_reply: bool,
   /// What the PR review reads: the remote's `owner/repo`, the PR's diff and
   /// the signed-in login. Its drafts are `agent`.
   pr_remote: Option<String>,
@@ -1269,7 +1272,20 @@ impl changes_data::ChangesHost for FakeHost {
   fn delete_agent_comment(&self, _: &str, id: &str) -> Result<(), String> {
     self.record(format!("delete agent comment {id}"));
     self.agent.lock().unwrap().retain(|c| c.id != id);
+    self.reply_drafts.lock().unwrap().retain(|c| c.id != id);
     Ok(())
+  }
+
+  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String> {
+    self.record(format!("reply {thread_id} {body}"));
+    if self.fail_reply {
+      return Err("GitHub is down".into());
+    }
+    Ok(())
+  }
+
+  fn reply_drafts(&self, _: &str) -> Result<Vec<crate::local_db::AgentReviewComment>, String> {
+    Ok(self.reply_drafts.lock().unwrap().clone())
   }
 
   fn apply_suggestion(

@@ -38,10 +38,21 @@ pub struct PrTarget {
   pub number: u64,
 }
 
+/// A reply an agent drafted, as last read.
+#[derive(Clone, PartialEq, Eq)]
+struct ReplyDraft {
+  id: String,
+  text: String,
+}
+
 /// A thread's reply box (`ThreadReply`).
 #[derive(Default)]
-struct Reply {
+pub(super) struct Reply {
   open: bool,
+  /// The user opened the box, so its input takes the focus.
+  focus: bool,
+  /// The draft the box was filled from.
+  draft: Option<ReplyDraft>,
   text: String,
   input: Option<(Entity<TextareaState>, Subscription)>,
   sending: bool,
@@ -60,7 +71,6 @@ pub(in crate::gpui_shell::screen) struct PrMode {
   pub drafts: Vec<Draft>,
   /// Drafts whose line hash was written.
   hashed: HashSet<String>,
-  replies: HashMap<String, Reply>,
   poll: Option<Task<()>>,
   /// What `drafts` were last placed from, so a poll that read the same
   /// places nothing.
@@ -105,7 +115,6 @@ impl PrMode {
       rows: Vec::new(),
       drafts: Vec::new(),
       hashed: HashSet::new(),
-      replies: HashMap::new(),
       poll: None,
       placed: None,
       place_gen: 0,
@@ -220,6 +229,7 @@ impl ChangesView {
               view.read_pr_threads(cx);
             }
             view.read_drafts(cx);
+            view.read_reply_drafts(cx);
           })
           .is_ok();
         if !ok {
@@ -504,29 +514,85 @@ impl ChangesView {
 
   // Thread replies.
 
-  fn reply(&mut self, thread: &str) -> Option<&mut Reply> {
-    Some(
-      self
-        .pr
-        .as_mut()?
-        .replies
-        .entry(thread.to_string())
-        .or_default(),
-    )
-  }
-
   fn open_reply(&mut self, thread: &str, open: bool, cx: &mut Context<Self>) {
-    if let Some(reply) = self.reply(thread) {
-      reply.open = open;
-      if !open {
-        reply.input = None;
-      }
+    let reply = self.threads.replies.entry(thread.to_string()).or_default();
+    reply.open = open;
+    reply.focus = open;
+    if !open {
+      reply.input = None;
     }
     cx.notify();
   }
 
-  fn send_reply(&mut self, thread: &str, cx: &mut Context<Self>) {
-    let Some(reply) = self.reply(thread) else {
+  /// Reads the replies agents drafted into the threads' reply boxes.
+  pub(super) fn read_reply_drafts(&mut self, cx: &mut Context<Self>) {
+    self.run_changed(
+      |host, parent| host.reply_drafts(&parent.repo_path),
+      |view, result, _| match result {
+        Ok(rows) => view.set_reply_drafts(rows),
+        Err(err) => {
+          log::warn!("Failed to read drafted replies: {err}");
+          false
+        }
+      },
+      cx,
+    );
+  }
+
+  /// Fills reply boxes from the drafts, never over text the user typed.
+  /// True when a box changed.
+  fn set_reply_drafts(&mut self, rows: Vec<AgentReviewComment>) -> bool {
+    let t = &mut self.threads;
+    let drafts: HashMap<String, ReplyDraft> = rows
+      .into_iter()
+      .filter(|r| !t.handled_drafts.contains(&r.id))
+      .map(|r| {
+        let draft = ReplyDraft {
+          id: r.id,
+          text: r.comment_text,
+        };
+        (r.target_id, draft)
+      })
+      .collect();
+    let mut changed = false;
+    // A draft removed elsewhere takes its box along unless the user edited it.
+    t.replies.retain(|thread, reply| {
+      let Some(old) = &reply.draft else {
+        return true;
+      };
+      if reply.sending || drafts.contains_key(thread) {
+        return true;
+      }
+      changed = true;
+      let edited = reply.text != old.text;
+      reply.draft = None;
+      edited
+    });
+    for (thread, draft) in drafts {
+      let reply = t.replies.entry(thread).or_default();
+      if reply.sending || reply.draft.as_ref() == Some(&draft) {
+        continue;
+      }
+      let untouched = match &reply.draft {
+        Some(old) => reply.text == old.text,
+        // The user is writing their own reply: the draft waits.
+        None if !reply.text.trim().is_empty() => continue,
+        None => true,
+      };
+      if untouched {
+        reply.text.clone_from(&draft.text);
+        reply.input = None;
+        reply.focus = false;
+        reply.open = true;
+      }
+      reply.draft = Some(draft);
+      changed = true;
+    }
+    changed
+  }
+
+  fn send_reply(&mut self, thread: &str, resolve: bool, cx: &mut Context<Self>) {
+    let Some(reply) = self.threads.replies.get_mut(thread) else {
       return;
     };
     let body = reply.text.trim().to_string();
@@ -535,32 +601,59 @@ impl ChangesView {
     }
     reply.sending = true;
     reply.error = None;
+    let draft = reply.draft.as_ref().map(|d| d.id.clone());
     let id = thread.to_string();
-    self.run_pr(
-      move |host, t| {
-        host
-          .reply_thread(&id, &body)
-          .and_then(|()| host.pr_threads(&t.full_name, t.number))
-      },
+    self.run(
       {
-        let id = thread.to_string();
-        move |view, result, _| {
-          let threads = match result {
-            Ok(threads) => {
-              if let Some(reply) = view.reply(&id) {
-                *reply = Reply::default();
-              }
-              threads
-            }
-            Err(err) => {
-              if let Some(reply) = view.reply(&id) {
-                reply.sending = false;
-                reply.error = Some(err);
-              }
-              return;
-            }
-          };
-          view.set_github_threads(threads);
+        let (id, draft) = (id.clone(), draft.clone());
+        move |host, parent| {
+          host.reply_thread(&id, &body)?;
+          // The reply is on GitHub: failing here would invite a second one.
+          if let Some(Err(err)) = draft.map(|d| host.delete_agent_comment(&parent.repo_path, &d)) {
+            log::warn!("Failed to delete a sent draft reply: {err}");
+          }
+          Ok(())
+        }
+      },
+      move |view, result: Result<(), String>, cx| match result {
+        Ok(()) => {
+          view.threads.handled_drafts.extend(draft);
+          view.threads.replies.remove(&id);
+          if resolve {
+            view.resolve_thread(&id, cx);
+          } else if view.pr.is_some() {
+            view.read_pr_threads(cx);
+          } else {
+            view.read_github_threads(cx);
+          }
+        }
+        Err(err) => {
+          if let Some(reply) = view.threads.replies.get_mut(&id) {
+            reply.sending = false;
+            reply.error = Some(err);
+          }
+        }
+      },
+      cx,
+    );
+    cx.notify();
+  }
+
+  fn discard_reply_draft(&mut self, thread: &str, cx: &mut Context<Self>) {
+    let Some(draft) = self.threads.replies.remove(thread).and_then(|r| r.draft) else {
+      return;
+    };
+    self.threads.handled_drafts.insert(draft.id.clone());
+    self.run(
+      move |host, parent| host.delete_agent_comment(&parent.repo_path, &draft.id),
+      |view, result, _| {
+        if let Err(err) = result {
+          super::tell(
+            view.host.as_ref(),
+            Toast::error("Failed to discard draft reply")
+              .description(err)
+              .into(),
+          );
         }
       },
       cx,
@@ -570,10 +663,8 @@ impl ChangesView {
 
   /// Builds the open reply boxes, so render can draw them.
   pub(super) fn ensure_reply_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(pr) = self.pr.as_ref() else {
-      return;
-    };
-    let missing: Vec<(String, String)> = pr
+    let missing: Vec<(String, String)> = self
+      .threads
       .replies
       .iter()
       .filter(|(_, r)| r.open && r.input.is_none())
@@ -590,28 +681,34 @@ impl ChangesView {
       let sub = cx.subscribe(&state, move |view, state, event: &InputEvent, cx| {
         if let InputEvent::Change = event {
           let value = state.read(cx).value().to_string();
-          if let Some(reply) = view.reply(&thread) {
+          if let Some(reply) = view.threads.replies.get_mut(&thread) {
             reply.text = value;
           }
           cx.notify();
         }
       });
-      state.update(cx, |s, cx| s.focus(window, cx));
-      if let Some(reply) = self.reply(&id) {
+      if let Some(reply) = self.threads.replies.get_mut(&id) {
+        if reply.focus {
+          state.update(cx, |s, cx| s.focus(window, cx));
+        }
         reply.input = Some((state, sub));
       }
     }
   }
 
-  /// `ThreadReply`: "Reply", or the box that posts one.
+  /// `ThreadReply`: "Reply", or the box that posts one. A workspace's
+  /// threads have it only for a reply an agent drafted.
   pub(super) fn thread_reply(
     &self,
     thread: &GhReviewThread,
     p: &Palette,
     cx: &mut Context<Self>,
   ) -> Option<AnyElement> {
-    let pr = self.pr.as_ref()?;
-    let reply = pr.replies.get(&thread.id);
+    let reply = self.threads.replies.get(&thread.id);
+    if self.pr.is_none() && reply.is_none() {
+      return None;
+    }
+    let drafted = reply.is_some_and(|r| r.draft.is_some());
     let muted = p.muted_foreground;
     let fg = p.foreground;
     let id = thread.id.clone();
@@ -621,12 +718,12 @@ impl ChangesView {
         ui::text(div(), TextSize::Xs)
           .selector(SharedString::from(format!("reply-{id}")))
           .role(gpui::Role::Button)
-          .aria_label("Reply")
+          .aria_label(if drafted { "Show draft reply" } else { "Reply" })
           .font_family(theme::SANS_FONT)
           .text_color(muted)
           .cursor_pointer()
           .hover(move |s| s.text_color(fg))
-          .child("Reply")
+          .child(if drafted { "Show draft reply" } else { "Reply" })
           .on_click(cx.listener(move |view, _, _, cx| view.open_reply(&id, true, cx)))
           .into_any_element(),
       );
@@ -634,6 +731,7 @@ impl ChangesView {
     let reply = reply?;
     let disabled = reply.sending || reply.text.trim().is_empty();
     let (send, close, cancel) = (id.clone(), id.clone(), id.clone());
+    let (discard, resolve) = (id.clone(), id.clone());
     Some(
       div()
         .selector("github-thread-reply-box")
@@ -651,9 +749,20 @@ impl ChangesView {
               || crate::gpui_shell::keys::held(k.modifiers).control)
           {
             cx.stop_propagation();
-            view.send_reply(&send, cx);
+            view.send_reply(&send, false, cx);
           }
         }))
+        .when(drafted, |this| {
+          this.child(
+            ui::text(div(), TextSize::Sm)
+              .flex()
+              .items_center()
+              .gap_1p5()
+              .text_color(muted)
+              .child(ui::icon(theme::ICON_BOT, 12., muted))
+              .child("Drafted by an agent. Not posted yet."),
+          )
+        })
         .children(
           reply
             .input
@@ -669,7 +778,20 @@ impl ChangesView {
           div()
             .flex()
             .justify_end()
+            .items_center()
             .gap_2()
+            .when(drafted, |this| {
+              this.child(
+                Button::new(SharedString::from(format!("reply-discard-{id}")), p)
+                  .variant(Variant::Ghost)
+                  .size(Size::Xs)
+                  .disabled(reply.sending)
+                  .label("Discard draft")
+                  .on_click(
+                    cx.listener(move |view, _, _, cx| view.discard_reply_draft(&discard, cx)),
+                  ),
+              )
+            })
             .child(
               // Short label (button label). ast-grep-ignore: gpui-text-xs-short-label-only
               ui::text(div(), TextSize::Xs)
@@ -697,9 +819,18 @@ impl ChangesView {
                 .when(!disabled, |this| {
                   this
                     .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, _, cx| view.send_reply(&id, cx)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.send_reply(&id, false, cx)))
                 })
                 .child("Send reply")
+            })
+            .when(drafted && !thread.is_resolved, |this| {
+              this.child(
+                Button::new(SharedString::from(format!("reply-resolve-{resolve}")), p)
+                  .size(Size::Xs)
+                  .disabled(disabled)
+                  .label("Send & resolve")
+                  .on_click(cx.listener(move |view, _, _, cx| view.send_reply(&resolve, true, cx))),
+              )
             }),
         )
         .into_any_element(),
