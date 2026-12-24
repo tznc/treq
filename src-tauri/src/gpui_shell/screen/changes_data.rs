@@ -135,6 +135,10 @@ pub trait ChangesHost: CommitsHost {
   fn react(&self, comment_id: &str, content: &str, on: bool) -> Result<(), String>;
   /// Marks a pull request review thread resolved on GitHub.
   fn resolve_thread(&self, thread_id: &str) -> Result<(), String>;
+  /// Posts a reply to a review thread on GitHub.
+  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String>;
+  /// The replies agents drafted for the repository's review threads.
+  fn reply_drafts(&self, repo_path: &str) -> Result<Vec<AgentReviewComment>, String>;
   /// The review agent's comments on the workspace's diff.
   fn agent_comments(
     &self,
@@ -334,6 +338,14 @@ impl ChangesHost for Backend {
 
   fn resolve_thread(&self, thread_id: &str) -> Result<(), String> {
     crate::core::github_cli::resolve_review_thread(thread_id)
+  }
+
+  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String> {
+    crate::core::github_cli::reply_to_review_thread(thread_id, body)
+  }
+
+  fn reply_drafts(&self, repo_path: &str) -> Result<Vec<AgentReviewComment>, String> {
+    crate::core::reply_drafts::list(&self.state_scope(repo_path))
   }
 
   fn agent_comments(

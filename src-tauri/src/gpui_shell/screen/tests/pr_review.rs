@@ -45,11 +45,6 @@ impl PrReviewHost for FakeHost {
     Ok(self.threads.clone())
   }
 
-  fn reply_thread(&self, thread_id: &str, body: &str) -> Result<(), String> {
-    self.record(format!("reply {thread_id} {body}"));
-    Ok(())
-  }
-
   fn submit_review(
     &self,
     full_name: &str,
@@ -476,6 +471,24 @@ fn pr_review_replies_to_a_thread(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert!(host.writes().contains(&"reply t1 Done".to_string()));
   assert!(!h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+}
+
+#[gpui::test]
+fn pr_review_sends_a_drafted_reply(cx: &mut TestAppContext) {
+  let mut host = pr_host();
+  host.threads = vec![gh_thread("t1", 2, false), gh_thread("t2", 2, false)];
+  let (mut h, host) = workspace_harness(cx, host, pr_route());
+  assert!(!h.shows(gpui::Role::Button, "Discard draft"));
+  let mut draft = draft_row("d1", 0, None);
+  draft.target_type = "github_thread_reply".into();
+  draft.target_id = "t2".into();
+  *host.reply_drafts.lock().unwrap() = vec![draft];
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_secs(3));
+  h.cx.run_until_parked();
+  click_named(&mut h, gpui::Role::Button, "Send reply");
+  assert!(host.writes().contains(&"reply t2 Rename this".to_string()));
 }
 
 #[gpui::test]

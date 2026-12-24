@@ -14,7 +14,7 @@ use gpui::{AnyElement, StrikethroughStyle, StyledText, Task};
 
 use crate::gpui_shell::screen::changes_threads::quoted_text;
 
-use super::*;
+use super::{pr::Reply, *};
 
 /// Comment cards cap their width so lines stay readable on wide screens.
 pub(super) const CARD_MAX_W: f32 = 820.;
@@ -58,6 +58,11 @@ pub(in crate::gpui_shell::screen) struct Threads {
   /// The rows' and the threads' revisions `placed` was derived from.
   placed_for: Option<(u64, u64)>,
   poll: Option<Task<()>>,
+  /// The threads' reply boxes, by thread id.
+  pub(super) replies: HashMap<String, Reply>,
+  /// Drafted replies sent or discarded, which a read already under way may
+  /// still return.
+  pub(super) handled_drafts: HashSet<String>,
   /// The review comment whose reaction picker is open.
   reaction_picker: Option<String>,
   /// The text selected when the pointer was last let go: a press clears
@@ -111,9 +116,13 @@ impl ChangesView {
 
   fn read_threads(&mut self, github: bool, cx: &mut Context<Self>) {
     self.read_agent(cx);
-    if !github {
-      return;
+    self.read_reply_drafts(cx);
+    if github {
+      self.read_github_threads(cx);
     }
+  }
+
+  pub(super) fn read_github_threads(&mut self, cx: &mut Context<Self>) {
     let branch = self
       .parent
       .workspace
@@ -253,7 +262,7 @@ impl ChangesView {
   }
 
   /// Marks a GitHub thread resolved and folds it; undone if GitHub refuses.
-  fn resolve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+  pub(super) fn resolve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
     if !self.set_thread_resolved(id, true) || !self.threads.busy.insert(id.to_string()) {
       return;
     }
