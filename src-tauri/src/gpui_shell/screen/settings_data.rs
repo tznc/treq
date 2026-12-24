@@ -1,10 +1,7 @@
 //! What the settings screen reads from and writes to the backend, with the
 //! defaults React's `SettingsPage` applies to what it reads.
 
-use std::{
-  collections::HashMap,
-  path::{Path, PathBuf},
-};
+use std::collections::HashMap;
 
 use crate::core::{
   agent_modes,
@@ -39,9 +36,8 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn save_setup_script(&self, script: &str, always_run: bool) -> Result<(), String>;
   /// Starts a run; the status reports it as running once this returns.
   fn run_setup_script(&self);
-  /// Opens the application's devcontainer config in the system's editor,
-  /// creating it first if needed.
-  fn edit_app_devcontainer(&self) -> Result<(), String>;
+  /// Sets the path of the application's devcontainer.json; blank clears it.
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String>;
   /// Parses `.treq/config.yaml` and writes what it sets into the repository's
   /// settings, as `load_repo_yaml_config`.
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String>;
@@ -103,24 +99,6 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn notify(&self, event: NativeEvent);
 }
 
-impl Backend {
-  /// Opens the devcontainer config `path` names under the app data directory
-  /// in the system's editor, creating it first if needed.
-  pub(super) fn edit_devcontainer_config(
-    &self,
-    path: impl FnOnce(&Path) -> PathBuf,
-  ) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let path = path(&crate::core::app_data_dir().ok_or("TREQ_APP_DATA_DIR is not set")?);
-    devcontainer::ensure_config(&path)?;
-    self
-      .app()
-      .opener()
-      .open_path(path.to_string_lossy(), None::<&str>)
-      .map_err(|e| format!("Could not open {}: {e}", path.display()))
-  }
-}
-
 impl SettingsHost for Backend {
   fn settings(&self, keys: &[String]) -> Result<Values, String> {
     self.with_db(|db| db.get_settings_batch(keys).map_err(|e| e.to_string()))
@@ -147,8 +125,8 @@ impl SettingsHost for Backend {
     app_setup_script::spawn_run_if_needed(app_setup_script::Trigger::Manual);
   }
 
-  fn edit_app_devcontainer(&self) -> Result<(), String> {
-    self.edit_devcontainer_config(devcontainer::app_config_path)
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.with_db(|db| devcontainer::set_config_path(db, devcontainer::CONFIG_PATH_SETTING, path))
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {
@@ -466,6 +444,8 @@ pub struct AppFields {
   pub conflict_marker_style: String,
   pub notify_agent_finished: bool,
   pub agent_instructions: String,
+  /// The application's devcontainer.json; checked and saved on its own.
+  pub devcontainer_config: String,
   pub profiles: Vec<AgentProfile>,
   /// Each profile agent's default profile name, `""` for its own sign-in.
   pub default_profiles: Vec<(String, String)>,
@@ -492,6 +472,7 @@ pub fn app_keys() -> Vec<String> {
     "conflict_marker_style",
     NOTIFY_AGENT_FINISHED,
     AGENT_INSTRUCTIONS_SETTING,
+    devcontainer::CONFIG_PATH_SETTING,
   ]
   .into_iter()
   .map(str::to_string)
@@ -531,6 +512,7 @@ impl AppFields {
       notify_agent_finished: string(values, NOTIFY_AGENT_FINISHED)
         .is_none_or(|value| value.trim() != "false"),
       agent_instructions: string(values, AGENT_INSTRUCTIONS_SETTING).unwrap_or_default(),
+      devcontainer_config: string(values, devcontainer::CONFIG_PATH_SETTING).unwrap_or_default(),
       profiles: agent_profiles::parse(string(values, agent_profiles::PROFILES_SETTING).as_deref()),
       default_profiles: profile_agents()
         .map(|agent| {
@@ -766,7 +748,8 @@ pub fn save_timing(field: &str) -> Option<SaveTiming> {
     | "repo.reviewPrompt"
     | "repo.agentInstructions"
     | "app.setupScript"
-    | "app.agentInstructions" => Some(SaveTiming::Debounced),
+    | "app.agentInstructions"
+    | "app.devcontainer" => Some(SaveTiming::Debounced),
     "repo.defaultModel"
     | "repo.defaultAgent"
     | "repo.autoPush"

@@ -466,10 +466,10 @@ impl settings_data::SettingsHost for FakeHost {
     self.record("run setup".into());
   }
 
-  fn edit_app_devcontainer(&self) -> Result<(), String> {
-    self.record("edit app devcontainer".into());
-    if self.failing.contains(&"edit_devcontainer") {
-      return Err("no editor".into());
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.record(format!("app devcontainer {path:?}"));
+    if self.failing.contains(&"set_devcontainer") {
+      return Err("no such file".into());
     }
     Ok(())
   }
@@ -3079,14 +3079,14 @@ impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
     Ok(())
   }
 
-  fn project_devcontainer_enabled(&self) -> bool {
-    self.devcontainers
+  fn project_devcontainer(&self) -> Option<String> {
+    self.devcontainers.then(String::new)
   }
 
-  fn edit_project_devcontainer(&self) -> Result<(), String> {
-    self.record("edit project devcontainer".into());
-    if self.failing.contains(&"edit_devcontainer") {
-      return Err("no editor".into());
+  fn set_project_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.record(format!("project devcontainer {path:?}"));
+    if self.failing.contains(&"set_devcontainer") {
+      return Err("no such file".into());
     }
     Ok(())
   }

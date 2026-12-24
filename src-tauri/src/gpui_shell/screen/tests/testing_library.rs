@@ -800,49 +800,96 @@ fn tab_moves_between_the_instructions_and_the_context_paths(cx: &mut TestAppCont
   assert_eq!(writes, ["project context \"ab\" [\"/p.md\"]"]);
 }
 
-const EDIT_DEVCONTAINER: &str = "Edit devcontainer.json";
+fn devcontainer_path() -> gpui_testing_library::ByRole {
+  by::role(Role::TextInput).name("Path to a devcontainer.json")
+}
 
 #[gpui::test]
-fn the_project_dialog_edits_the_project_devcontainer(cx: &mut TestAppContext) {
+fn the_project_dialog_saves_the_devcontainer_path(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost {
     devcontainers: true,
-    failing: vec!["edit_devcontainer"],
     ..FakeHost::default()
   });
   let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
   let screen = h.rendered();
-  let edit = screen.get_by_role(by::role(Role::Button).name(EDIT_DEVCONTAINER));
-  screen.user().click(&edit);
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/configs/devcontainer.json");
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
   h.cx.run_until_parked();
-  assert!(host
-    .calls()
-    .contains(&"edit project devcontainer".to_string()));
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"project devcontainer "/configs/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
+}
+
+/// The dialog stays open with the reason, and nothing else is saved.
+#[gpui::test]
+fn the_project_dialog_keeps_a_refused_devcontainer_path(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    failing: vec!["set_devcontainer"],
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/gone/devcontainer.json");
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
   screen.redraw();
-  expect(screen.get_by_role(by::role(Role::Alert).name("no editor"))).to_be_visible();
+  expect(screen.get_by_role(by::role(Role::Alert).name("no such file"))).to_be_visible();
+  let calls = host.calls();
+  assert!(!calls.iter().any(|c| c.starts_with("project context")));
+}
+
+/// A stored path whose file is gone must not block saving the instructions.
+#[gpui::test]
+fn the_project_dialog_leaves_an_unedited_devcontainer_path_alone(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    failing: vec!["set_devcontainer"],
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(calls.iter().any(|c| c.starts_with("project context")));
+  assert!(!calls.iter().any(|c| c.starts_with("project devcontainer")));
 }
 
 #[gpui::test]
 fn the_project_dialog_hides_the_devcontainer_while_the_preview_is_off(cx: &mut TestAppContext) {
   let mut h = Harness::with_host(cx, project_context_screen(), Arc::new(FakeHost::default()));
-  let edit = by::role(Role::Button).name(EDIT_DEVCONTAINER);
-  assert!(h.rendered().query_by_role(edit).is_none());
+  assert!(h.rendered().query_by_role(devcontainer_path()).is_none());
 }
 
 #[gpui::test]
-fn application_settings_edit_the_application_devcontainer(cx: &mut TestAppContext) {
+fn application_settings_save_the_devcontainer_path_or_say_why_not(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost {
-    failing: vec!["edit_devcontainer"],
+    failing: vec!["set_devcontainer"],
     ..FakeHost::with_settings(&[("feature_preview.devcontainers", "true")])
   });
   let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
   let screen = h.rendered();
   scroll_settings_to_end(&screen);
-  let edit = screen.get_by_role(by::role(Role::Button).name(EDIT_DEVCONTAINER));
-  screen.user().click(&edit);
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/gone/devcontainer.json");
+  h.cx.executor().advance_clock(settings_data::SAVE_DEBOUNCE);
   h.cx.run_until_parked();
-  assert!(host.calls().contains(&"edit app devcontainer".to_string()));
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"app devcontainer "/gone/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
   screen.redraw();
-  expect(screen.get_by_role(by::role(Role::Alert).name("no editor"))).to_be_visible();
+  expect(screen.get_by_role(by::role(Role::Alert).name("Couldn't save: no such file")))
+    .to_be_visible();
 }
 
 #[gpui::test]
@@ -852,8 +899,7 @@ fn application_settings_hide_the_devcontainer_while_the_preview_is_off(cx: &mut 
     "false",
   )]));
   let mut h = Harness::with_host(cx, settings_route("application"), host);
-  let edit = by::role(Role::Button).name(EDIT_DEVCONTAINER);
-  assert!(h.rendered().query_by_role(edit).is_none());
+  assert!(h.rendered().query_by_role(devcontainer_path()).is_none());
 }
 
 /// An OS file drag sends no mouse events, so files dropped right after

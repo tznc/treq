@@ -21,15 +21,17 @@ A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) 
 
 ## Share a devcontainer across repositories
 
-A repository without its own config can use one you keep outside it, so nothing is checked in. Treq uses the first of these that exists:
+A repository without its own config can use one you keep elsewhere, so nothing is checked in to it. Treq stores the path to that file, not a copy. It uses the first of these that is set:
 
 1. The repository's `.devcontainer/devcontainer.json` or `.devcontainer.json`.
-2. The project's config. Open **Project Instructions…** from the project menu of a saved project and select **Edit devcontainer.json**.
-3. The application's config. Open **Settings → Application** and select **Edit devcontainer.json**.
+2. The project's path. Open **Project Instructions…** from the project menu of a saved project and fill in **Devcontainer**.
+3. The application's path. Open **Settings → Application** and fill in **Devcontainer**.
 
-**Edit devcontainer.json** creates a starter file the first time, then opens it in your default editor. The files live in Treq's app data directory, at `projects/<project id>/devcontainer/devcontainer.json` and `devcontainer/devcontainer.json`. They stay on this computer, including for team projects. A `Dockerfile` next to the file can be referenced by relative path.
+The file must be named `devcontainer.json` or `.devcontainer.json`, and the path must be a full one or start with `~/`. If the file is later moved, Treq reports the missing path instead of using the next config.
 
-If a repository is in several projects, Treq uses the most recently opened one that has a config. Each repository still gets its own container. A container that already exists keeps the config it was created with, so remove it with `docker rm -f` to apply a change.
+To keep every config in one place, put them in a private repository, such as `~/configs/node/devcontainer.json`, and add that repository to the project. A `Dockerfile` next to the file can be referenced by relative path. The paths stay on this computer, including for team projects, so each person sets their own.
+
+If a repository is in several projects, Treq uses the most recently opened one that has a path. Each repository still gets its own container. A container that already exists keeps the config it was created with, so remove it with `docker rm -f` to apply a change.
 
 ## Claude Code in the container
 
