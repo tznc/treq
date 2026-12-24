@@ -334,6 +334,7 @@ impl Database {
         last_accessed: row.get(4)?,
         model: row.get(5)?,
         link_url: None,
+        links: Vec::new(),
       })
     })?;
 

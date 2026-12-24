@@ -123,6 +123,11 @@ table review_history
 table schema_migrations
   column applied_at|TEXT|1|CURRENT_TIMESTAMP|0
   column version|INTEGER|0|NULL|1
+table session_workspaces
+  column repo_path|TEXT|1|NULL|2
+  column session_id|INTEGER|1|NULL|1
+  column workspace_id|INTEGER|1|NULL|3
+  fk sessions|session_id|id|NO ACTION|CASCADE
 table sessions
   column created_at|TEXT|1|NULL|0
   column id|INTEGER|0|NULL|1
