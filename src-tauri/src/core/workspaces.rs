@@ -1982,6 +1982,7 @@ pub fn workspace_status(
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
   use super::{
     diff_target_revision, merge_linear_issue_metadata_json, merge_tracker_item_metadata_json,
