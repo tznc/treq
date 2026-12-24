@@ -5925,6 +5925,68 @@ while [ ! -e "$GIT_DIR/resume" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1));
     assert_eq!(git(home.path(), &["rev-parse", "refs/heads/main"]), tip);
   }
 
+  // Rewrites `branch`'s tip as an abandoned ancestor does: same change and patch, new commit.
+  fn rewrite_tip(home: &TempDir, branch: &str) -> String {
+    crate::test_cli::jj(
+      home.path(),
+      &[
+        "metaedit",
+        "--ignore-immutable",
+        "--update-committer-timestamp",
+        branch,
+      ],
+    );
+    git(home.path(), &["rev-parse", branch])
+  }
+
+  #[test]
+  fn fetch_resets_default_branch_holding_only_copies_of_origin_commits() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    let upstream = advance_origin_main(&origin);
+    jj_git_fetch(home_path).expect("fetch");
+    assert_ne!(rewrite_tip(&home, "main"), upstream);
+    let tip = advance_origin_main(&origin);
+
+    jj_git_fetch(home_path).expect("fetch");
+
+    assert!(!jj_is_bookmark_conflicted(home_path, "main"));
+    assert_eq!(git(home.path(), &["rev-parse", "refs/heads/main"]), tip);
+  }
+
+  #[test]
+  fn fetch_keeps_default_branch_whose_copy_was_amended() {
+    let (origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    advance_origin_main(&origin);
+    jj_git_fetch(home_path).expect("fetch");
+    crate::test_cli::jj(home.path(), &["new", "main"]);
+    fs::write(home.path().join("mine.txt"), "mine\n").expect("write");
+    crate::test_cli::jj(home.path(), &["squash", "--ignore-immutable"]);
+    let amended = git(home.path(), &["rev-parse", "main"]);
+
+    jj_git_fetch(home_path).expect("fetch");
+
+    assert_eq!(git(home.path(), &["rev-parse", "main"]), amended);
+  }
+
+  #[test]
+  fn fetch_keeps_a_rewritten_branch_other_than_the_default() {
+    let (_origin, home) = origin_and_home_clone();
+    let home_path = home.path().to_str().unwrap();
+    git(home.path(), &["switch", "-c", "feature"]);
+    fs::write(home.path().join("feature.txt"), "feature\n").expect("write");
+    git(home.path(), &["add", "feature.txt"]);
+    git(home.path(), &["commit", "-m", "feature"]);
+    git(home.path(), &["push", "origin", "feature"]);
+    jj_git_fetch(home_path).expect("fetch");
+    let rewritten = rewrite_tip(&home, "feature");
+
+    jj_git_fetch(home_path).expect("fetch");
+
+    assert_eq!(git(home.path(), &["rev-parse", "feature"]), rewritten);
+  }
+
   #[test]
   fn fetch_keeps_conflicted_trunk_holding_a_local_only_commit() {
     let (origin, home) = origin_and_home_clone();
