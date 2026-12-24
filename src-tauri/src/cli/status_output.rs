@@ -252,7 +252,17 @@ pub(crate) fn format_focused_workspace_status(
     } else {
       conflict_count
     };
-    lines.push(format!("  Conflicts: {n} files"));
+    if status.conflicted_commits.is_empty() {
+      lines.push(format!("  Conflicts: {n} files"));
+    } else {
+      lines.push(format!(
+        "  Conflicts: {conflict_count} files, {} commits",
+        status.conflicted_commits.len()
+      ));
+      for commit in &status.conflicted_commits {
+        lines.push(format!("    {}", commit.label()));
+      }
+    }
     lines.push("  run `treq diff --conflicts` to inspect conflicts".to_string());
   }
   if let Some(merge) = status.target_merge.as_ref().filter(|m| m.behind > 0) {
@@ -277,7 +287,7 @@ pub(crate) fn format_focused_workspace_status(
 
 pub(crate) fn format_workspace_diff_lines(
   diff: &crate::jj::JjRevisionDiff,
-  conflicted_commits: &[(String, String)],
+  conflicted_commits: &[core::ConflictedCommit],
 ) -> Vec<String> {
   let mut lines = Vec::new();
   if diff.conflicted_files.is_empty() && conflicted_commits.is_empty() {
@@ -294,13 +304,8 @@ pub(crate) fn format_workspace_diff_lines(
     }
     if !conflicted_commits.is_empty() {
       lines.push("Conflicted commits:".to_string());
-      for (change_id, description) in conflicted_commits {
-        let subject = description.lines().next().unwrap_or("").trim();
-        if subject.is_empty() {
-          lines.push(format!("  {change_id}"));
-        } else {
-          lines.push(format!("  {change_id} {subject}"));
-        }
+      for commit in conflicted_commits {
+        lines.push(format!("  {}", commit.label()));
       }
     }
   }
@@ -658,6 +663,7 @@ mod tests {
         commits_ahead: commit_count,
       },
       conflicted_files: conflicted_files.into_iter().map(str::to_string).collect(),
+      conflicted_commits: Vec::new(),
       remote_sync: core::RemoteSyncStatus::InSync,
       target: None,
       children: Vec::new(),
@@ -733,6 +739,22 @@ mod tests {
   }
 
   #[test]
+  fn focused_status_lists_conflicted_commits_below_a_clean_tip() {
+    let current = workspace(1, "feat/api", "API", None, Some("main"));
+    let mut status = focused_status(current, true, vec![], 2);
+    status.conflicted_commits = vec![core::ConflictedCommit {
+      change_id: "qpvuntsmwlqt".into(),
+      description: "add api\n\nbody".into(),
+    }];
+
+    let lines = format_focused_workspace_status(&status, &[], 0, "main", None);
+
+    assert!(lines.contains(&"  Conflicts: 0 files, 1 commits".to_string()));
+    assert!(lines.contains(&"    qpvuntsmwlqt add api".to_string()));
+    assert!(lines.contains(&"  run `treq diff --conflicts` to inspect conflicts".to_string()));
+  }
+
+  #[test]
   fn focused_status_omits_diff_hint_when_clean() {
     let current = workspace(1, "feat/api", "API", None, Some("feat/core"));
     let status = focused_status(current, false, vec![], 1);
@@ -770,7 +792,10 @@ mod tests {
 
     let lines = format_workspace_diff_lines(
       &diff,
-      &[("zqkxyz".to_string(), "rebase leftover\nbody".to_string())],
+      &[core::ConflictedCommit {
+        change_id: "zqkxyz".to_string(),
+        description: "rebase leftover\nbody".to_string(),
+      }],
     );
     assert_eq!(
       lines[0..5],
