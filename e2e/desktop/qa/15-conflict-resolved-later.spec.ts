@@ -1,6 +1,6 @@
-// A conflicted commit stops being flagged once a later commit in the stack
-// resolves it: jj keeps the original commit's tree conflicted, so the
-// Commits tab reads whether the conflict still reaches the stack's tip.
+// A conflicted commit stays flagged after a later commit in the stack
+// resolves its files: jj keeps the original commit's tree conflicted, and a
+// push refuses the branch until that commit is resolved too.
 // Commits the resolution to the seed's conflicted workspace, so it runs
 // after the specs that show that conflict.
 import { execFileSync } from "node:child_process";
@@ -26,7 +26,7 @@ export function HomePage() {
 }
 `;
 
-test("conflict resolved later: the original commit loses its badge", async ({ page }) => {
+test("conflict resolved later: the original commit keeps its badge", async ({ page }) => {
   await openWorkspace(page, MARKETING);
   await openTab(page, "Commits");
   await settle(page, 1500);
@@ -45,15 +45,20 @@ test("conflict resolved later: the original commit loses its badge", async ({ pa
 
   await openTab(page, "Code");
   await openTab(page, "Commits");
+  // The tab counts the new commit once the status poll has read it.
+  await expect(
+    page.getByRole("tablist", { name: "Commits 3 Conflicted commits" }),
+  ).toBeVisible({ timeout: 30_000 });
   await settle(page, 2500);
   await capture(page, {
     name: "15-conflict-resolved-later",
     title: "Commits tab after a later commit resolves the conflict",
     expectations: [
-      "'fix: resolve home page conflict' sits on top of the stack",
-      "No commit carries a red Conflict badge",
-      "No '1 conflicted commit' card or Resolve conflicts… button",
+      "Only the original commit carries a red Conflict badge",
+      "The '1 commit has conflicts' card and its Resolve conflicts… button still show",
+      "The workspace keeps its conflict dot in the sidebar",
     ],
   });
-  await expect(page.getByRole("button", { name: "Resolve conflicts…" })).toHaveCount(0);
+  await expect(page.getByText("fix: resolve home page conflict").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resolve conflicts…" })).toBeVisible();
 });

@@ -140,6 +140,9 @@ pub struct WorkspaceStatus {
   #[serde(flatten)]
   pub partial: WorkspacePartialStatus,
   pub conflicted_files: Vec<String>,
+  /// Conflicted commits between the target and the workspace's tip.
+  #[serde(default)]
+  pub conflicted_commits: Vec<super::ConflictedCommit>,
   pub remote_sync: RemoteSyncStatus,
   pub target: Option<local_db::Workspace>,
   pub children: Vec<local_db::Workspace>,
@@ -1626,6 +1629,24 @@ pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarSt
   let persisted = local_db::sync_discovered_workspaces(repo_path, &discovered, &refreshed_at)?;
   drop(repo_mutation_guard);
 
+  let default_branch = default_branch_or_main(repo_path);
+  let targets: Vec<(String, String)> = persisted
+    .iter()
+    .map(|w| {
+      let target = w.target_branch.clone().filter(|t| !t.is_empty());
+      (
+        w.workspace_name.clone(),
+        target.unwrap_or_else(|| default_branch.clone()),
+      )
+    })
+    .collect();
+  // A failed check loses the marks, not the whole sidebar.
+  let conflicted_below_tip = jj::workspaces_with_conflicted_commits(repo_path, &targets)
+    .unwrap_or_else(|error| {
+      tracing::warn!(%error, repo_path, "conflicted commits not checked");
+      HashSet::new()
+    });
+
   persisted
     .into_iter()
     .map(|current| {
@@ -1642,8 +1663,9 @@ pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarSt
         .get(&current.workspace_path)
         .cloned()
         .flatten();
-      // Discovery's flag already covers working-copy conflicts, from the same load.
-      let has_conflicts = discovered_has_conflicts;
+      // Discovery's flag covers the working copy only.
+      let has_conflicts =
+        discovered_has_conflicts || conflicted_below_tip.contains(&current.workspace_name);
       Ok(WorkspaceSidebarStatus {
         current,
         has_conflicts,
@@ -1844,6 +1866,7 @@ pub fn workspace_status(
         commits_ahead: 0,
       },
       conflicted_files,
+      conflicted_commits: Vec::new(),
       remote_sync: rs.remote_sync,
       target: None,
       children: Vec::new(),
@@ -1898,22 +1921,22 @@ pub fn workspace_status(
     .clone()
     .filter(|target| !target.is_empty())
     .unwrap_or_else(resolve_status_default_branch);
-  let commits_ahead_of_target = if ahead_base.is_empty() {
+  let commits_ahead = if ahead_base.is_empty() {
     Vec::new()
   } else {
-    match jj::jj_get_commits_ahead(workspace_path_str, &ahead_base) {
-      Ok(commits_ahead) => commits_ahead
-        .commits
-        .iter()
-        .map(|c| WorkspaceCommit {
-          hash: c.commit_id.clone(),
-          timestamp: c.timestamp.clone(),
-          message: c.description.clone(),
-        })
-        .collect(),
-      Err(_) => Vec::new(),
-    }
+    jj::jj_get_commits_ahead(workspace_path_str, &ahead_base)
+      .map(|ahead| ahead.commits)
+      .unwrap_or_default()
   };
+  let conflicted_commits = super::commits::conflicted(&commits_ahead);
+  let commits_ahead_of_target: Vec<WorkspaceCommit> = commits_ahead
+    .into_iter()
+    .map(|c| WorkspaceCommit {
+      hash: c.commit_id,
+      timestamp: c.timestamp,
+      message: c.description,
+    })
+    .collect();
 
   let has_changes = jj::jj_get_changed_files(workspace_path_str)
     .map(|files| !files.is_empty())
@@ -1929,7 +1952,8 @@ pub fn workspace_status(
   };
   // Tree-id and path checks can disagree (a conflicted tip under an empty child): either counts.
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
-    || !conflicted_files.is_empty();
+    || !conflicted_files.is_empty()
+    || !conflicted_commits.is_empty();
 
   // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
   let target_merge = (!conflict_target.is_empty())
@@ -1971,6 +1995,7 @@ pub fn workspace_status(
       commits_ahead: commits_ahead_count,
     },
     conflicted_files,
+    conflicted_commits,
     remote_sync,
     target,
     children,

@@ -473,3 +473,62 @@ fn start_resolve_handles_divergent_change_id() {
     "list_workspaces must hide resolve workspaces"
   );
 }
+
+/// The reported state: the tip is clean, an older commit is not, so push
+/// refuses the branch. Every reader names that commit, and resolving it in
+/// place clears them all and lets the push through.
+#[test]
+fn a_conflict_below_a_clean_tip_is_reported_until_its_commit_is_resolved() {
+  let repo = TestRepo::with_remote().expect("test repo");
+  let workspace = setup_rebase_conflict(&repo);
+  let path = workspace_full_path(&repo, &workspace);
+  TestRepo::write_workspace_file(&path, "conflict.txt", "workspace version\n").expect("resolve");
+  core::commit_workspace(&repo.repo_path, workspace.id, "resolve later").expect("commit");
+
+  let conflicts_list = || {
+    core::remote::execute_local_request(core::remote::TreqCommandRequest::ListConflicts {
+      repo: repo.repo_path.clone(),
+      workspace: Some(workspace.id.to_string()),
+    })
+    .expect("conflicts list")
+  };
+  let sidebar = || {
+    core::list_workspace_statuses(&repo.repo_path)
+      .expect("sidebar")
+      .into_iter()
+      .find(|s| s.current.id == workspace.id)
+      .expect("workspace")
+      .has_conflicts
+  };
+
+  core::push_workspace_to_remote(&repo.repo_path, Some(workspace.id)).expect_err("push refused");
+  let status = core::workspace_status(&repo.repo_path, Some(workspace.id)).expect("status");
+  assert!(status.conflicted_files.is_empty());
+  assert!(status.partial.has_conflicts);
+  assert_eq!(status.conflicted_commits.len(), 1);
+  let change_id = status.conflicted_commits[0].change_id.clone();
+  assert!(sidebar());
+  assert!(conflicts_list().to_string().contains(&change_id));
+
+  // Rewriting the commit replays the later resolution onto it, which conflicts
+  // once more: the next round names that commit.
+  for description in ["workspace commit", "resolve later"] {
+    let status = core::workspace_status(&repo.repo_path, Some(workspace.id)).expect("status");
+    assert_eq!(status.conflicted_commits.len(), 1);
+    let commit = &status.conflicted_commits[0];
+    assert_eq!(commit.description.trim(), description);
+    core::start_resolve_conflicts(&repo.repo_path, Some(workspace.id), None).expect("start");
+    let files = [("conflict.txt".to_string(), format!("{description}\n"))].into();
+    core::resolve_commit(&repo.repo_path, &commit.change_id, &[], Some(files)).expect("resolve");
+  }
+
+  let status = core::workspace_status(&repo.repo_path, Some(workspace.id)).expect("status");
+  assert!(
+    !status.partial.has_conflicts,
+    "{:?}",
+    status.conflicted_commits
+  );
+  assert!(!sidebar());
+  assert_eq!(conflicts_list(), serde_json::json!([]));
+  core::push_workspace_to_remote(&repo.repo_path, Some(workspace.id)).expect("push");
+}
