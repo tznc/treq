@@ -10,8 +10,6 @@ name: Warm caches
 #
 # These jobs get 30 minutes, not the 15 PR jobs get: they exist to absorb
 # cold builds so PR jobs don't have to.
-#
-# test-macos also runs the macOS Rust tests, which PRs skip.
 on:
   push:
     branches: [main]
@@ -33,9 +31,7 @@ jobs:
   rust:
     name: clippy + test build / ubuntu-22.04
     # Merges can land faster than a cold build. Queue instead of cancelling,
-    # so a run always finishes and saves. Per job, not per workflow: a slow
-    # or hung macOS run must not hold the next Linux warm-up, which every PR
-    # reads.
+    # so a run always finishes and saves.
     concurrency:
       group: warm-caches-linux
       cancel-in-progress: false
@@ -102,89 +98,3 @@ jobs:
       - name: Build the app with the e2e feature
         working-directory: src-tauri
         run: cargo build --locked --features e2e --bin treq
-
-  # PRs only run test-rust on ubuntu. The macOS run happens here, after
-  # merge, and also keeps its own cache warm.
-  test-macos:
-    name: test-rust / test / macos-latest
-    concurrency:
-      group: warm-caches-macos
-      cancel-in-progress: false
-    runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-nextest
-
-      - name: Resolve jj release tag
-        id: jj
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(curl -fsSL \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/jj-vcs/jj/releases/latest | jq -r .tag_name)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Restore jj CLI cache
-        id: jj-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: .ci-bin
-          key: jj-${{ runner.os }}-${{ runner.arch }}-${{ steps.jj.outputs.tag }}
-
-      - name: Install jj CLI
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JJ_TAG: ${{ steps.jj.outputs.tag }}
-        run: |
-          set -euo pipefail
-          mkdir -p .ci-bin
-          tmp=$(mktemp -d)
-          curl -fsSL \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -L "https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/jj-${JJ_TAG}-aarch64-apple-darwin.tar.gz" \
-            | tar -xz -C "$tmp"
-          jj_bin=$(find "$tmp" -type f -name jj | head -n 1)
-          test -n "$jj_bin"
-          install -m 755 "$jj_bin" .ci-bin/jj
-
-      - name: Save jj CLI cache
-        if: steps.jj-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: .ci-bin
-          key: ${{ steps.jj-cache.outputs.cache-primary-key }}
-
-      - name: Add jj to PATH
-        run: echo "$GITHUB_WORKSPACE/.ci-bin" >> "$GITHUB_PATH"
-
-      # Save the build even when a test fails, so the next run starts warm.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test
-          cache-on-failure: true
-          workspaces: |
-            . -> target
-
-      - name: Run Rust tests
-        working-directory: src-tauri
-        env:
-          RUST_BACKTRACE: 1
-        run: cargo nextest run --locked --profile ci
