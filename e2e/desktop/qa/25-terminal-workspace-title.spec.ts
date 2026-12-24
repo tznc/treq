@@ -1,6 +1,7 @@
 // An agent column's workspace chip shows the workspace's title, not its
 // branch, and follows the title when it is edited on the Code tab. A title
-// too long for the chip ends in an ellipsis; hovering shows it whole.
+// takes the header's free space, and ends in an ellipsis once that runs out;
+// hovering shows it whole.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
@@ -49,7 +50,7 @@ test("terminal workspace title: the agent chip names the workspace's title", asy
     clip: { x: 0, y: 560, width: 1400, height: 110 },
     expectations: [
       "The agent header's chip now starts with the workspace title, not feat/empty-event-message",
-      "The long title ends in an ellipsis inside the chip instead of overflowing",
+      "The whole title shows: the header has room for it",
     ],
   });
 
@@ -92,4 +93,30 @@ test("terminal workspace title: a narrow header truncates the chip before its bu
   expect(group && chip).toBeTruthy();
   // The search and close buttons take the header's last ~80px.
   expect(chip!.x + chip!.width).toBeLessThan(group!.x + group!.width - 80);
+});
+
+test("terminal workspace title: a session named after a long prompt", async ({ page }) => {
+  const prompt = "investigate how the current alert manager preset alerts on resource exhaustion";
+  for (const name of ["Claude 1 terminal", "Claude 2 terminal"]) {
+    await page
+      .getByRole("group", { name })
+      .getByRole("button", { name: "Close terminal" })
+      .click();
+    await settle(page, 800);
+  }
+  await page.keyboard.press(`${mod}+i`);
+  await expect(page.getByRole("dialog", { name: "Start a new agent session" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Describe a task…" }).last().fill(prompt);
+  await page.getByRole("button", { name: "Send" }).click();
+  await settle(page, 3000);
+  await capture(page, {
+    name: "25-terminal-workspace-title-prompt",
+    title: "Agent session named after a long prompt",
+    clip: { x: 0, y: 560, width: 1400, height: 110 },
+    expectations: [
+      "The session title shows the whole prompt, not a cut at 47 characters",
+      "The workspace chip beside it is whole",
+    ],
+  });
+  await expect(page.getByRole("group", { name: `${prompt} terminal` })).toBeVisible();
 });

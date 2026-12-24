@@ -2514,6 +2514,60 @@ fn terminal_workspace_label_truncates_before_actions(cx: &mut TestAppContext) {
   );
 }
 
+/// Opens an agent header on `session` and a workspace titled `workspace`.
+fn header_harness(cx: &mut TestAppContext, session: &str, workspace: &str, width: f32) -> Harness {
+  let mut host = terminal_host();
+  host.sessions[0].name = session.into();
+  for w in &mut host.workspaces {
+    w.title = workspace.into();
+  }
+  let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+  h.cx.run_until_parked();
+  h
+}
+
+/// A long workspace label takes the header's free space.
+#[gpui::test]
+fn terminal_workspace_label_fills_a_wide_header(cx: &mut TestAppContext) {
+  let title = "feat(logflare-iac): add resource exhaustion alerts for every production cluster";
+  let mut h = header_harness(cx, "Claude 3", title, 1800.);
+  let label = by_id_prefix(&mut h, "terminal-workspace-label-").bounds();
+  assert!(label.size.width > gpui::px(400.), "{label:?}");
+}
+
+/// A long session title truncates; a short workspace label beside it stays whole.
+#[gpui::test]
+fn terminal_long_title_leaves_a_short_workspace_label_whole(cx: &mut TestAppContext) {
+  let long = "investigate how the current alert manager preset alerts ".repeat(2);
+  let mut h = header_harness(cx, &long, "main", 1800.);
+  let whole = by_id_prefix(&mut h, "terminal-workspace-label-").bounds();
+  h.cx
+    .simulate_resize(gpui::size(gpui::px(700.), gpui::px(800.)));
+  h.cx.run_until_parked();
+  let title = by_id_prefix(&mut h, "terminal-title-").bounds();
+  let label = by_id_prefix(&mut h, "terminal-workspace-label-").bounds();
+  let search = by_id_prefix(&mut h, "terminal-search-").bounds();
+  assert_eq!(label.size.width, whole.size.width);
+  assert!(title.right() <= label.left(), "{title:?} {label:?}");
+  assert!(label.right() <= search.left(), "{label:?} {search:?}");
+}
+
+/// A shell's long workspace label stops before its close button.
+#[gpui::test]
+fn terminal_shell_workspace_label_truncates_before_close(cx: &mut TestAppContext) {
+  let title = "Exclude products without images from rankings and more ".repeat(2);
+  let mut h = header_harness(cx, "Claude 1", &title, 700.);
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  h.cx.run_until_parked();
+  let label = by_id_prefix(&mut h, "terminal-workspace-label-shell").bounds();
+  let close = by_id_prefix(&mut h, "terminal-close-shell").bounds();
+  assert!(label.right() <= close.left(), "{label:?} {close:?}");
+}
+
 /// Whether an element of `role` named `name` is in the tree, shown or not.
 fn shows_hidden(h: &mut Harness, role: gpui::Role, name: &str) -> bool {
   h.rendered()
