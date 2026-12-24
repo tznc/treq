@@ -390,11 +390,12 @@ if (group === "pr" && command === "edit") {
   }
   process.exit(0);
 }
-// `gh pr close`: later calls see the PR closed, as GitHub would.
-if (group === "pr" && command === "close") {
+// `gh pr close` and `gh pr reopen`: later calls see the new state, as GitHub would.
+if (group === "pr" && (command === "close" || command === "reopen")) {
   const number = args[2];
   if (prEditsFile) {
-    const edit = { ...prEdits[number], state: "CLOSED" };
+    const state = command === "close" ? "CLOSED" : "OPEN";
+    const edit = { ...prEdits[number], state };
     writeFileSync(prEditsFile, JSON.stringify({ ...prEdits, [number]: edit }));
   }
   process.exit(0);
