@@ -49,7 +49,7 @@ To use a local build instead, for example a development version with no release 
 
 ## Switch environment
 
-1. Open the repository and find the environment button in the task composer, next to the agent picker. It reads **Local** by default.
+1. Open the repository and find the environment button in the task composer, next to the agent picker. It reads **Local** unless a project or application config applies.
 2. Choose **Devcontainer**. Treq runs `devcontainer up` for the repository and shows a spinner until the container is running. The first start builds the image and can take several minutes.
 3. Start an agent or open a terminal. New sessions in every workspace of the repository now start inside the container.
 
@@ -67,4 +67,4 @@ Because the paths match, Treq passes host paths to the container unchanged. Each
 ## Limitations
 
 - Remote SSH repositories ignore this setting.
-- Treq does not stop the container. Stop it with `docker stop` when you are done.
+- Treq does not stop the container. Stop it with `docker stop` when you are done; the next terminal or agent starts it again.
