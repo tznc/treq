@@ -2737,6 +2737,7 @@ impl TerminalPane {
     }
     let id = id.to_string();
     let tip = format!("terminal-title-tip-{id}");
+    let short = is_short(&text);
     let title = div()
       .selector(SharedString::from(format!("terminal-title-{id}")))
       .role(gpui::Role::Label)
@@ -2760,6 +2761,8 @@ impl TerminalPane {
     self
       .tooltips
       .wrap(tip, Side::Top, rename, title, cx)
+      .min_w_0()
+      .when(short, |d| d.flex_none())
       .into_any_element()
   }
 
@@ -4042,7 +4045,6 @@ impl TerminalPane {
         .selector(SharedString::from(format!("terminal-workspace-label-{id}")))
         .role(gpui::Role::Button)
         .aria_label(format!("Go to {name}"))
-        .max_w(zpx(360.))
         .min_w_0()
         .overflow_hidden()
         .flex()
@@ -4152,6 +4154,7 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
+        let short = is_short(&label_name);
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4223,7 +4226,8 @@ impl TerminalPane {
                   )
                   .min_w_0()
                   .flex()
-                  .overflow_hidden(),
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
               )
               .children(link),
           )
@@ -4351,6 +4355,7 @@ impl TerminalPane {
       }
       Kind::Shell { dir, .. } => {
         let (name, main) = self.label(dir);
+        let short = is_short(&name);
         let close = self.tooltips.wrap(
           format!("terminal-close-tip-{}", column.id),
           Side::Top,
@@ -4379,13 +4384,21 @@ impl TerminalPane {
               .min_w_0()
               .child(ui::icon(theme::ICON_TERMINAL, 12., title_fg))
               .child(self.title(&column.id, column_title(&column.kind), title_fg, cx))
-              .child(self.tooltips.wrap(
-                format!("terminal-workspace-label-tip-{}", column.id),
-                Side::Top,
-                Some(TooltipContent::Text(name.clone().into())),
-                label(name, main, dir.clone(), self.react.clone()),
-                cx,
-              )),
+              .child(
+                self
+                  .tooltips
+                  .wrap(
+                    format!("terminal-workspace-label-tip-{}", column.id),
+                    Side::Top,
+                    Some(TooltipContent::Text(name.clone().into())),
+                    label(name, main, dir.clone(), self.react.clone()),
+                    cx,
+                  )
+                  .min_w_0()
+                  .flex()
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
+              ),
           )
           .child(close)
       }
@@ -4887,6 +4900,11 @@ fn agent_session(
     ));
   }
   None
+}
+
+/// Whether header text is short enough to stay whole while longer text beside it truncates.
+fn is_short(text: &str) -> bool {
+  text.chars().count() <= 16
 }
 
 /// What a column's header calls it: the agent session's name, a shell's

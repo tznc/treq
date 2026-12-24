@@ -93,13 +93,17 @@ pub fn format_prompt_with_issue(text: &str, issue: &IssueAttachment) -> String {
   format!("{trimmed}\n\n{reference}: {}", issue.url)
 }
 
-/// A new session's name from its prompt: at most 50 characters.
+/// Longest name taken from a prompt, in characters. Headers and rows clip it to their width.
+const SESSION_NAME_CHARS: usize = 120;
+
+/// A new session's name from its prompt, on one line.
 pub fn session_name(prompt: &str) -> String {
-  if prompt.chars().count() > 50 {
-    format!("{}...", prompt.chars().take(47).collect::<String>())
-  } else {
-    prompt.to_string()
+  let name = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+  if name.chars().count() <= SESSION_NAME_CHARS {
+    return name;
   }
+  let cut: String = name.chars().take(SESSION_NAME_CHARS - 3).collect();
+  format!("{cut}...")
 }
 
 /// A started session, as React's `SessionCreationInfo`.
