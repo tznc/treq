@@ -522,6 +522,10 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
   block_on(fetch.import_refs())
     .map_err(|e| JjError::IoError(format!("Fetch failed to import refs: {}", e)))?;
   reset_conflicted_bookmarks_origin_contains(tx.repo_mut());
+  if let Ok(branch) = get_default_branch(repo_path) {
+    reset_default_branch_of_copies(tx.repo_mut(), &branch)
+      .warn_on_err("reset default branch to origin");
+  }
   // The fetch can move `main`: without an export, the next git move of it conflicts jj's `main`.
   git::export_refs(tx.repo_mut()).warn_on_err("export refs after fetch");
   if tx.repo().has_changes() {
@@ -613,6 +617,82 @@ pub(super) fn reset_conflicted_bookmarks_origin_contains(repo: &mut MutableRepo)
   for (name, remote) in resets {
     repo.set_local_bookmark_target(&name, RefTarget::normal(remote));
   }
+}
+
+/// Resets the default branch to its `@origin` target when every commit only
+/// the local side has is a rewritten copy of one origin has. A workspace
+/// branch is never reset: rebasing it makes such copies on purpose.
+fn reset_default_branch_of_copies(repo: &mut MutableRepo, branch: &str) -> Result<(), JjError> {
+  let read_error = |e: &dyn std::fmt::Display| {
+    JjError::IoError(format!("Failed to compare '{branch}' with origin: {e}"))
+  };
+  let name = RefName::new(branch);
+  let symbol = RemoteRefSymbol {
+    name,
+    remote: RemoteName::new("origin"),
+  };
+  let Some(remote) = repo
+    .view()
+    .get_remote_bookmark(symbol)
+    .target
+    .as_normal()
+    .cloned()
+  else {
+    return Ok(());
+  };
+  let local = repo.view().get_local_bookmark(name).added_ids().cloned();
+  let local_only: Vec<_> = revset::RevsetExpression::commits(vec![remote.clone()])
+    .range(&revset::RevsetExpression::commits(local.collect()))
+    .evaluate(repo)
+    .map_err(|e| read_error(&e))?
+    .iter()
+    .collect::<Result<_, _>>()
+    .map_err(|e| read_error(&e))?;
+  if local_only.is_empty() {
+    return Ok(());
+  }
+  for id in &local_only {
+    let commit = repo.store().get_commit(id).map_err(|e| read_error(&e))?;
+    if !has_copy_in(repo, &commit, &remote).map_err(|e| read_error(&e))? {
+      return Ok(());
+    }
+  }
+  repo.set_local_bookmark_target(name, RefTarget::normal(remote));
+  Ok(())
+}
+
+/// Whether an ancestor of `tip` is the same change as `commit`, with the same
+/// description and patch.
+fn has_copy_in(
+  repo: &MutableRepo,
+  commit: &Commit,
+  tip: &jj_lib::backend::CommitId,
+) -> Result<bool, Box<dyn std::error::Error>> {
+  let Some(targets) = repo.resolve_change_id(commit.change_id())? else {
+    return Ok(false);
+  };
+  for (_, id) in targets.visible_with_offsets() {
+    if !repo.index().is_ancestor(id, tip)? {
+      continue;
+    }
+    let copy = repo.store().get_commit(id)?;
+    if copy.description() != commit.description() {
+      continue;
+    }
+    // Same patch: the copy's change on top of `commit`'s parents gives `commit`'s tree.
+    let patch = Diff::new(
+      (block_on(copy.parent_tree(repo))?, String::new()),
+      (copy.tree(), String::new()),
+    );
+    let applied = block_on(MergedTree::merge(Merge::from_diffs(
+      (block_on(commit.parent_tree(repo))?, String::new()),
+      vec![patch],
+    )))?;
+    if applied.tree_ids() == commit.tree().tree_ids() {
+      return Ok(true);
+    }
+  }
+  Ok(false)
 }
 
 /// Serializes operations that move bookmarks (fetch, push) across the home
