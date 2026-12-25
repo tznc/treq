@@ -262,8 +262,7 @@ fn landed_commits_revset(
   {
     return None;
   }
-  // Below the squash may be the squash of the branch this one was stacked on.
-  // A rebase merge copies each commit with its message, so there it is one of ours.
+  // Below may be the squash of this branch's base; a rebase merge (same message) copies our own.
   let tip = resolve_commit_by_revision(loaded, squashed_tip).ok()?;
   let base = target
     .parent_ids()
