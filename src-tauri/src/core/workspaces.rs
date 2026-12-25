@@ -4330,6 +4330,7 @@ mod tests {
   use crate::local_db::Workspace;
   use rusqlite::Connection;
   use std::fs;
+  use std::path::Path;
   use std::process::Command;
   use tempfile::TempDir;
 
@@ -5090,6 +5091,59 @@ mod tests {
       Some(vec![".env".to_string(), "config/local.yml".to_string()])
     );
     assert_eq!(super::parse_included_copy_files(None), None);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_keeps_symlinks_inside_directories() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let modules = home.path().join("node_modules");
+    fs::create_dir_all(modules.join(".bin")).unwrap();
+    fs::create_dir_all(modules.join("tsc")).unwrap();
+    fs::write(modules.join("tsc/cli.js"), "cli").unwrap();
+    symlink("../tsc/cli.js", modules.join(".bin/tsc")).unwrap();
+    symlink("tsc", modules.join("tsc-alias")).unwrap();
+    symlink("missing", modules.join("dangling")).unwrap();
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["node_modules".to_string()],
+    )
+    .unwrap();
+
+    let copied = workspace.path().join("node_modules");
+    let target = |link: &str| fs::read_link(copied.join(link)).unwrap();
+    assert_eq!(target(".bin/tsc"), Path::new("../tsc/cli.js"));
+    assert_eq!(target("tsc-alias"), Path::new("tsc"));
+    assert_eq!(target("dangling"), Path::new("missing"));
+    assert_eq!(fs::read_to_string(copied.join(".bin/tsc")).unwrap(), "cli");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_replaces_symlink_already_checked_out() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    for (root, target) in [(&home, "local"), (&workspace, "committed")] {
+      fs::create_dir_all(root.path().join("config")).unwrap();
+      symlink(target, root.path().join("config/current")).unwrap();
+    }
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["config".to_string()],
+    )
+    .unwrap();
+
+    assert_eq!(
+      fs::read_link(workspace.path().join("config/current")).unwrap(),
+      Path::new("local")
+    );
   }
 
   #[test]
