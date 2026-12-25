@@ -1009,6 +1009,14 @@ impl WorkspaceView {
             });
           }
         }
+        "workspace.reopenPr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ReopenPr, cx, move |host| {
+              host.reopen_pr(&repo, number)
+            });
+          }
+        }
         "workspace.viewPrWeb" => {
           if let Some(Some(pr)) = &self.pr.pr {
             self.host.open_url(&pr.url);
@@ -1111,8 +1119,8 @@ impl WorkspaceView {
   }
 
   /// A right-click on the PR pill: its copy-link menu, plus Close pull
-  /// request while the PR is open.
-  fn pr_menu(&self, open: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+  /// request while the PR is open, or Reopen pull request once it is closed.
+  fn pr_menu(&self, state: PrState) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     let (popups, host, dark, sink) = (
       self.popups.clone(),
       self.host.clone(),
@@ -1126,21 +1134,26 @@ impl WorkspaceView {
       };
       let host = host.clone();
       let mut items = popup::copy_link_items(url, move |e| host.notify(e));
-      if open {
+      let action = |label, id: &'static str| {
         let sink = sink.clone();
+        popup::NativeMenuItem::item(label, move |cx| {
+          sink(ScreenAction::Press { id: id.into() }, cx)
+        })
+      };
+      let change = match state {
+        PrState::Open => Some(
+          action("Close pull request", "workspace.closePr")
+            .icon(popup::MenuIcon::PrClosed)
+            .destructive(),
+        ),
+        PrState::Closed => {
+          Some(action("Reopen pull request", "workspace.reopenPr").icon(popup::MenuIcon::Pr))
+        }
+        PrState::Merged => None,
+      };
+      if let Some(change) = change {
         items.push(popup::NativeMenuItem::Separator);
-        items.push(
-          popup::NativeMenuItem::item("Close pull request", move |cx| {
-            sink(
-              ScreenAction::Press {
-                id: "workspace.closePr".into(),
-              },
-              cx,
-            )
-          })
-          .icon(popup::MenuIcon::PrClosed)
-          .destructive(),
-        );
+        items.push(change);
       }
       popups(
         popup::PopupRequest::ShowMenu {
@@ -1595,7 +1608,7 @@ impl WorkspaceView {
       PrState::Closed => ("Closed", theme::ICON_PR_CLOSED, ui::Tone::GitClosed),
       PrState::Merged => ("Merged", theme::ICON_MERGE, ui::Tone::GitMerged),
     };
-    let copy = self.pr_menu(pr.state == PrState::Open);
+    let copy = self.pr_menu(pr.state);
     let pill = ui::SplitButton::new("workspace-view-pr", label, p)
       .pill(tone)
       .icon(icon)

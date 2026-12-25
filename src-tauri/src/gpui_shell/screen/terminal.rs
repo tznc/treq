@@ -3615,8 +3615,8 @@ impl TerminalPane {
         .aria_label(open_name)
         .relative()
         .flex_none()
-        .size_20()
-        .min_w_20()
+        .w_20()
+        .h_12()
         .rounded(radius::MD)
         .border_1()
         .border_color(dark.foreground.opacity(if shown { 0.4 } else { 0.15 }))
@@ -3715,7 +3715,6 @@ impl TerminalPane {
             .relative()
             .px_3()
             .pb_8()
-            .pt_3()
             .occlude()
             .child(
               div()
