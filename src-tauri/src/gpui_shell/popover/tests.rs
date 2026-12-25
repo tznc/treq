@@ -120,6 +120,10 @@ impl crate::gpui_shell::screen::WorkspaceHost for FakeHost {
     unreachable!()
   }
 
+  fn reopen_pr(&self, _: &str, _: u64) -> Outcome {
+    unreachable!()
+  }
+
   fn rebase_home(&self, _: &str, _: &str, _: &str) -> Outcome {
     unreachable!()
   }
