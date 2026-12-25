@@ -424,12 +424,7 @@ impl MachinesHost for Backend {
 
   fn start_dev_container(&self, repo_path: &str) -> Result<(), String> {
     let config = self.with_db(|db| devcontainer::config_for(db, repo_path));
-    let claude_code = self.with_db(|db| {
-      db.get_repo_setting(repo_path, devcontainer::CLAUDE_CODE_SETTING)
-        .ok()
-        .flatten()
-        .is_none_or(|value| value != "false")
-    });
+    let claude_code = self.with_db(|db| devcontainer::installs_claude_code(db, repo_path));
     devcontainer::up(repo_path, config.as_deref(), claude_code).map(|_| ())
   }
 

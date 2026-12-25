@@ -979,7 +979,12 @@ impl code_data::CodeHost for FakeHost {
     self.devcontainers
   }
 
+  fn uses_devcontainer(&self, repo_path: &str) -> bool {
+    self.setting(&format!("{repo_path}:environment")).as_deref() == Some("devcontainer")
+  }
+
   fn devcontainer_status(&self, _: &str) -> crate::core::devcontainer::DevcontainerStatus {
+    self.record("devcontainer status".into());
     crate::core::devcontainer::DevcontainerStatus {
       configured: false,
       config_path: None,
