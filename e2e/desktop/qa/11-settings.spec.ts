@@ -41,6 +41,17 @@ test("settings: repository", async ({ page }) => {
       "A back arrow left of the Settings title; no Save or Close buttons",
     ],
   });
+  const cloned = page.getByRole("textbox", { name: "e.g., node_modules" });
+  await cloned.fill("node_modules\ntarget");
+  await settle(page, 900);
+  await capture(page, {
+    name: "11-settings-cloned-folders",
+    title: "Settings: Cloned folders",
+    expectations: [
+      "Cloned folders sits under Included files and directories, with node_modules and target on two lines",
+      "Its help text says when folders are skipped, and nothing overlaps",
+    ],
+  });
   await scroll(page, 900);
   await capture(page, {
     name: "11-settings-repository-scrolled",

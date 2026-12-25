@@ -13,6 +13,7 @@ use crate::{
   core::{
     agent_command::AGENT_INSTRUCTIONS_SETTING,
     app_setup_script::{self, AppSetupScriptStatus},
+    clone_dirs::CLONED_DIRS_SETTING,
     feature_preview::{self, PreviewFeature},
     skills::{
       self, CustomSkill, CustomizedSkill, InstalledSkill, SkillCatalogEntry, SkillCatalogSkillView,
@@ -563,9 +564,10 @@ pub fn preview_flags(values: &Values) -> Vec<(PreviewFeature, bool)> {
 }
 
 /// The repository settings behind each field, in the order React saves them.
-const REPO_KEYS: [&str; 9] = [
+const REPO_KEYS: [&str; 10] = [
   "branch_name_pattern",
   "included_copy_files",
+  CLONED_DIRS_SETTING,
   "default_model",
   "default_agent",
   "auto_push",
@@ -601,6 +603,7 @@ impl RepositoryFields {
     Self {
       branch_name_pattern: get("branch_name_pattern").unwrap_or_else(|| "treq/{name}".into()),
       included_files: get("included_copy_files").unwrap_or_default(),
+      cloned_dirs: get(CLONED_DIRS_SETTING).unwrap_or_default(),
       default_model: get("default_model").unwrap_or_default(),
       default_agent: get("default_agent").unwrap_or_default(),
       auto_push: get("auto_push").as_deref() == Some("true"),
@@ -615,6 +618,7 @@ impl RepositoryFields {
     let values = [
       self.branch_name_pattern.clone(),
       self.included_files.clone(),
+      self.cloned_dirs.clone(),
       self.default_model.clone(),
       self.default_agent.clone(),
       self.auto_push.to_string(),
@@ -637,6 +641,7 @@ impl RepositoryFields {
     match field {
       "branchNamePattern" => self.branch_name_pattern = text(),
       "includedFiles" => self.included_files = text(),
+      "clonedDirs" => self.cloned_dirs = text(),
       "defaultModel" => self.default_model = text(),
       "defaultAgent" => self.default_agent = text(),
       "autoPush" => self.auto_push = flag(),
@@ -654,6 +659,7 @@ pub fn managed_fields(config: &RepoConfig) -> Vec<String> {
   [
     ("branchNamePattern", config.branch_name_pattern.is_some()),
     ("includedFiles", config.included_copy_files.is_some()),
+    ("clonedDirs", config.cloned_dirs.is_some()),
     ("defaultModel", config.default_model.is_some()),
     ("defaultAgent", config.default_agent.is_some()),
     ("reviewPrompt", config.review_prompt.is_some()),
@@ -734,6 +740,7 @@ pub fn save_timing(field: &str) -> Option<SaveTiming> {
   match field {
     "repo.branchNamePattern"
     | "repo.includedFiles"
+    | "repo.clonedDirs"
     | "repo.reviewPrompt"
     | "repo.agentInstructions"
     | "app.setupScript"
@@ -804,6 +811,7 @@ mod save_timing_tests {
     for field in [
       "repo.branchNamePattern",
       "repo.includedFiles",
+      "repo.clonedDirs",
       "repo.reviewPrompt",
       "app.setupScript",
     ] {

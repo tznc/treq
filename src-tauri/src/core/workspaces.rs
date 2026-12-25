@@ -1048,6 +1048,9 @@ pub fn create_workspace_with_symlinked_dirs(
       }
     }
 
+    // After the copies and symlinks: a path either of them made is not cloned.
+    super::clone_dirs::clone_configured_dirs(Path::new(repo_path), &ws_full);
+
     // Copy .claude/settings.local.json so workspaces inherit local permissions/hooks.
     let claude_src = Path::new(repo_path)
       .join(".claude")
