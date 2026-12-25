@@ -466,6 +466,10 @@ impl settings_data::SettingsHost for FakeHost {
     self.record("run setup".into());
   }
 
+  fn pick_devcontainer(&self) -> Option<String> {
+    Some("/picked/devcontainer.json".into())
+  }
+
   fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
     self.record(format!("app devcontainer {path:?}"));
     if self.failing.contains(&"set_devcontainer") {
@@ -3091,6 +3095,10 @@ impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
 
   fn project_devcontainer(&self) -> Option<String> {
     self.devcontainers.then(String::new)
+  }
+
+  fn pick_project_devcontainer(&self) -> Option<String> {
+    settings_data::SettingsHost::pick_devcontainer(self)
   }
 
   fn set_project_devcontainer(&self, path: &str) -> Result<(), String> {

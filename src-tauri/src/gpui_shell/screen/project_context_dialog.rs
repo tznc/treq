@@ -16,11 +16,13 @@ use tauri_plugin_gpui::gpui::{
 };
 
 use super::{
-  settings::DEVCONTAINER_PLACEHOLDER, workspace_data::WorkspaceHost,
-  workspace_dialog_data::WorkspaceDialogHost, workspace_modal::press, ActionSink,
+  settings::{devcontainer_control, DEVCONTAINER_LABEL, DEVCONTAINER_PLACEHOLDER},
+  workspace_data::WorkspaceHost,
+  workspace_dialog_data::WorkspaceDialogHost,
+  workspace_modal::press,
+  ActionSink,
 };
 use crate::gpui_shell::{
-  form,
   native::{NativeEvent, ToastTone},
   theme,
   ui::{self, Button, TextSize, Variant},
@@ -139,6 +141,27 @@ impl ProjectContextDialog {
           .update_in(cx, |view, window, cx| view.add_paths(files, window, cx))
           .ignore_closed();
       }
+    })
+    .detach();
+  }
+
+  /// "Choose file…": the pick becomes the devcontainer path.
+  fn pick_devcontainer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let host = self.host.clone();
+    cx.spawn_in(window, async move |this, cx| {
+      let picked = cx
+        .background_spawn(async move { host.pick_project_devcontainer() })
+        .await;
+      this
+        .update_in(cx, |view, window, cx| {
+          if let (Some(path), Some((_, typed)), Some(input)) =
+            (picked, &mut view.devcontainer, &view.devcontainer_input)
+          {
+            typed.clone_from(&path);
+            input.update(cx, |input, cx| input.set_value(path, window, cx));
+          }
+        })
+        .ignore_closed();
     })
     .detach();
   }
@@ -351,17 +374,17 @@ impl Render for ProjectContextDialog {
           )
           .when_some(devcontainer, |this, input| {
             this
-              .child(label("Devcontainer"))
-              .child(form::input_field(
+              .child(label(DEVCONTAINER_LABEL))
+              .child(devcontainer_control(
                 "project-context-devcontainer",
                 &input,
-                true,
-                false,
+                &p,
+                cx.listener(|view, _, window, cx| view.pick_devcontainer(window, cx)),
               ))
               .child(
                 ui::text(div(), TextSize::Sm)
                   .text_color(p.muted_foreground)
-                  .child("Used by the project's repositories that have no devcontainer.json of their own."),
+                  .child("Used by the project's repositories that have no devcontainer.json of their own. Not shared with your team."),
               )
           })
           .when(!self.error.is_empty(), |this| {
