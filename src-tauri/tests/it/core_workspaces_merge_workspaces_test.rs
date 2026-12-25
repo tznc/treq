@@ -583,12 +583,19 @@ fn sync_after_remote_merge_moves_target_and_retargets_children() {
 
   assert_eq!(plan.target_branch, main);
   let remaining = treq_lib::core::list_workspaces(&repo.repo_path).expect("list workspaces");
-  assert!(!remaining.iter().any(|w| w.id == parent.id));
+  assert!(
+    remaining.iter().any(|w| w.id == parent.id),
+    "a merged base that still carries a stack stays until archived"
+  );
 
   let child = treq_lib::local_db::get_workspace_by_id(&repo.repo_path, child.id)
     .expect("db")
     .expect("child still exists");
   assert_eq!(child.target_branch.as_deref(), Some(main.as_str()));
+  assert_eq!(
+    treq_lib::core::workspace_stack_parents(&repo.repo_path).expect("stack parents")[&child.id],
+    "feat-gh"
+  );
   let child_path = repo.workspace_full_path(&child);
   assert_eq!(
     commit_descriptions(&child_path, &format!("{main}..feat-gh-child")),

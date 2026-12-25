@@ -12,8 +12,9 @@ const CONSENT_REGIONS = [
 const {CONSENT_STORAGE_KEY} = require('../src/lib/consent');
 
 // GA4 counts a page only after a real interaction (pointer, key, scroll or
-// touch): crawlers that run JavaScript in a normal-looking browser never
-// interact, so they no longer show up as direct single-page sessions.
+// touch) and 2 seconds on the page: crawlers that run JavaScript in a
+// normal-looking browser either never interact or scroll on load and leave, so
+// they no longer show up as direct single-page sessions.
 //
 // Headless and automated browsers run gtag.js like a visitor; GA4's built-in
 // bot filter misses them, so they show up as direct single-page sessions.
@@ -55,12 +56,19 @@ gtag('js', new Date());
 gtag('config', '${trackingID}', {send_page_view: false});
 (function () {
   var types = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-  function engage() {
-    types.forEach(function (t) { window.removeEventListener(t, engage, true); });
-    if (window.treqEngaged) return;
+  var interacted = false;
+  var dwelled = false;
+  function send() {
+    if (!interacted || !dwelled || window.treqEngaged) return;
     window.treqEngaged = true;
     gtag('event', 'page_view', {page_location: window.location.href, page_title: window.document.title});
   }
+  function engage() {
+    types.forEach(function (t) { window.removeEventListener(t, engage, true); });
+    interacted = true;
+    send();
+  }
+  setTimeout(function () { dwelled = true; send(); }, 2000);
   types.forEach(function (t) { window.addEventListener(t, engage, {capture: true, passive: true}); });
 })();
 `,

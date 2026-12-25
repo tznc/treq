@@ -58,6 +58,11 @@
               "description": "Use the branch name as given; by default a new branch gets a random suffix"
             },
             {
+              "name": "before",
+              "takesValue": true,
+              "description": "Insert the new workspace before this workspace in its stack: it takes the workspace's target, and the workspace is rebased onto it"
+            },
+            {
               "name": "repo",
               "short": "r",
               "takesValue": true,
@@ -811,7 +816,7 @@
           ]
         },
         "agent-review": {
-          "description": "Local-only review comments left on a diff, a file, or Linear content",
+          "description": "Review comments on a diff, a file, or Linear content. add writes local-only comments; list also shows a workspace's GitHub PR threads",
           "afterHelp": "Example:\n  treq agent-review add --target-id 1 --file src/main.rs --start-line 3 --side new --comment \"unchecked unwrap\"",
           "args": [
             {

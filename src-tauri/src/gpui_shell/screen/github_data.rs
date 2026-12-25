@@ -146,6 +146,25 @@ pub struct LogLine {
   pub body: String,
 }
 
+/// A job log as its panel shows it, stderr lines marked. Made once when
+/// the log is read: a long log joined again on every frame copied it whole.
+pub fn log_text(lines: &[LogLine]) -> String {
+  if lines.is_empty() {
+    return "(empty)".into();
+  }
+  lines
+    .iter()
+    .map(|l| {
+      if l.stream == "stderr" {
+        format!("[stderr] {}", l.body)
+      } else {
+        l.body.clone()
+      }
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
 /// What the GitHub view asks of the backend; faked in tests. All but
 /// `notify`, `open_url` and `refresh_pr_status` block, so they are called
 /// off the main thread.
@@ -637,6 +656,21 @@ pub const CHECKS_MAX_HEIGHT: f32 = 240.;
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn log_text_marks_stderr_and_says_when_empty() {
+    let line = |stream: &str, body: &str| LogLine {
+      stream: stream.into(),
+      body: body.into(),
+    };
+    let lines = [
+      line("stdout", "ok"),
+      line("stderr", "warn"),
+      line("stdout", ""),
+    ];
+    assert_eq!(log_text(&lines), "ok\n[stderr] warn\n");
+    assert_eq!(log_text(&[]), "(empty)");
+  }
 
   #[test]
   fn keeps_the_first_copy_of_each_number() {

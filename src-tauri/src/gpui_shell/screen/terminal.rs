@@ -365,6 +365,81 @@ pub fn cell_x(x: f32, advance: f32, cell: f32) -> f32 {
   (x / advance + 1e-3).floor() * cell
 }
 
+/// How long a new terminal column takes to slide in, and from how far right.
+/// None in headless tests, which read bounds frame by frame: motion on the
+/// wall clock would make them flaky.
+const ENTER_BASE: Duration = if cfg!(test) {
+  Duration::ZERO
+} else {
+  Duration::from_millis(220)
+};
+const ENTER_SLIDE: f32 = 48.;
+const ENTER_FRAME: Duration = Duration::from_millis(16);
+
+/// How long focus takes to move between columns: the accent bar, header
+/// fill and dimming ease over it. None in headless tests, as [`ENTER_BASE`].
+const FOCUS_BASE: Duration = if cfg!(test) {
+  Duration::ZERO
+} else {
+  Duration::from_millis(150)
+};
+
+#[cfg(test)]
+thread_local! {
+  /// Holds every column this far into its entrance.
+  pub(super) static TEST_ENTER: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+/// A transition's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
+/// recording from a software-rendered screen catches more than one frame.
+fn motion(base: Duration) -> Duration {
+  #[cfg(feature = "e2e")]
+  if let Some(scale) = std::env::var("TREQ_E2E_MOTION_SCALE")
+    .ok()
+    .and_then(|v| v.parse::<f32>().ok())
+  {
+    return base.mul_f32(scale);
+  }
+  base
+}
+
+/// How far into a transition of `length` that started at `at` it is, eased
+/// out (0 to 1), while it runs.
+fn eased(at: Instant, length: Duration) -> Option<f32> {
+  let elapsed = at.elapsed();
+  (elapsed < length).then(|| 1. - (1. - elapsed.as_secs_f32() / length.as_secs_f32()).powi(3))
+}
+
+/// Redraws the pane each frame for `length`, while a transition runs.
+fn redraw_for(length: Duration, cx: &mut Context<TerminalPane>) {
+  if length.is_zero() {
+    return;
+  }
+  cx.spawn(async move |pane, cx| {
+    let start = Instant::now();
+    while start.elapsed() < length + ENTER_FRAME {
+      cx.background_executor().timer(ENTER_FRAME).await;
+      if pane.update(cx, |_, cx| cx.notify()).is_err() {
+        break;
+      }
+    }
+  })
+  .detach();
+}
+
+/// `a` towards `b` by `t`, channel by channel.
+fn mix(a: gpui::Hsla, b: gpui::Hsla, t: f32) -> gpui::Hsla {
+  let (a, b) = (gpui::Rgba::from(a), gpui::Rgba::from(b));
+  let at = |x: f32, y: f32| x + (y - x) * t;
+  gpui::Rgba {
+    r: at(a.r, b.r),
+    g: at(a.g, b.g),
+    b: at(a.b, b.b),
+    a: at(a.a, b.a),
+  }
+  .into()
+}
+
 /// The key context of a focused terminal, which the shell's shortcuts read.
 pub const TERMINAL_CONTEXT: &str = "Terminal";
 
@@ -2101,6 +2176,20 @@ struct Column {
   width: Option<f32>,
   streaming: bool,
   bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+  /// When the user opened it, while it still eases in; `None` for one a
+  /// closed window left running.
+  entered: Option<Instant>,
+}
+
+impl Column {
+  /// How far into its entrance it is, eased (0 to 1), while it eases in.
+  fn enter_progress(&self) -> Option<f32> {
+    #[cfg(test)]
+    if let Some(progress) = TEST_ENTER.get() {
+      return Some(progress);
+    }
+    eased(self.entered?, motion(ENTER_BASE))
+  }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2238,6 +2327,8 @@ pub struct TerminalPane {
   height: f32,
   columns: Vec<Column>,
   active: Option<String>,
+  /// The column focus last left, and when, while focus eases over.
+  focus_from: Option<(String, Instant)>,
   /// The workspace view's bounds, for height drags.
   pub container: Rc<Cell<Option<Bounds<Pixels>>>>,
   row: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -2340,6 +2431,7 @@ impl TerminalPane {
       height: HEIGHT_DEFAULT,
       columns: Vec::new(),
       active: None,
+      focus_from: None,
       container: Rc::default(),
       row: Rc::default(),
       row_scroll: ScrollHandle::new(),
@@ -2655,6 +2747,7 @@ impl TerminalPane {
     }
     let id = id.to_string();
     let tip = format!("terminal-title-tip-{id}");
+    let short = is_short(&text);
     let title = div()
       .selector(SharedString::from(format!("terminal-title-{id}")))
       .role(gpui::Role::Label)
@@ -2678,6 +2771,8 @@ impl TerminalPane {
     self
       .tooltips
       .wrap(tip, Side::Top, rename, title, cx)
+      .min_w_0()
+      .when(short, |d| d.flex_none())
       .into_any_element()
   }
 
@@ -3064,11 +3159,28 @@ impl TerminalPane {
     }
   }
 
+  /// How focused column `id` looks (0 to 1): easing up as it takes focus,
+  /// down as it gives focus up.
+  fn focus_level(&self, id: &str) -> f32 {
+    let active = self.active.as_deref() == Some(id);
+    let progress = self
+      .focus_from
+      .as_ref()
+      .and_then(|(from, at)| Some((from, eased(*at, motion(FOCUS_BASE))?)));
+    match progress {
+      Some(_) | None if active => progress.map_or(1., |(_, t)| t),
+      Some((from, t)) if from == id => 1. - t,
+      _ => 0.,
+    }
+  }
+
   fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
     if self.active.as_deref() == Some(id) {
       return;
     }
-    self.active = Some(id.to_string());
+    let from = self.active.replace(id.to_string());
+    self.focus_from = Some((from.unwrap_or_default(), Instant::now()));
+    redraw_for(motion(FOCUS_BASE), cx);
     if let Some(Kind::Agent { pane_id, .. }) =
       self.columns.iter().find(|c| c.id == id).map(|c| &c.kind)
     {
@@ -3268,7 +3380,9 @@ impl TerminalPane {
       width: None,
       streaming: false,
       bounds: Rc::default(),
+      entered: Some(Instant::now()),
     });
+    redraw_for(motion(ENTER_BASE), cx);
   }
 
   /// Shows the repository's terminals that a closed window left running,
@@ -3295,6 +3409,10 @@ impl TerminalPane {
       }
       shown = Some(column.id.clone());
       self.push_column(column.id, pty, column.kind, column.start, cx);
+      // It was already open: it shows in place.
+      if let Some(last) = self.columns.last_mut() {
+        last.entered = None;
+      }
     }
     if let Some(id) = shown {
       self.collapsed = false;
@@ -3510,8 +3628,8 @@ impl TerminalPane {
         .aria_label(open_name)
         .relative()
         .flex_none()
-        .size_20()
-        .min_w_20()
+        .w_20()
+        .h_12()
         .rounded(radius::MD)
         .border_1()
         .border_color(dark.foreground.opacity(if shown { 0.4 } else { 0.15 }))
@@ -3610,7 +3728,6 @@ impl TerminalPane {
             .relative()
             .px_3()
             .pb_8()
-            .pt_3()
             .occlude()
             .child(
               div()
@@ -3880,6 +3997,13 @@ impl TerminalPane {
   fn header(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
     let column = &self.columns[index];
     let active = self.active.as_deref() == Some(column.id.as_str());
+    // The fill eases between unfocused and focused as focus moves.
+    let level = self.focus_level(&column.id);
+    let fill = |off: gpui::Hsla, on: gpui::Hsla, on_resolved: gpui::Hsla| match level {
+      l if l >= 1. => on,
+      l if l <= 0. => off,
+      l => mix(off, on_resolved, l),
+    };
     let id = column.id.clone();
     // Agent headers, and a selected shell's in dark theme, sit on a dark fill, so text goes light.
     let on_dark = !matches!(column.kind, Kind::Shell { .. }) || (active && self.dark);
@@ -3930,7 +4054,6 @@ impl TerminalPane {
         .selector(SharedString::from(format!("terminal-workspace-label-{id}")))
         .role(gpui::Role::Button)
         .aria_label(format!("Go to {name}"))
-        .max_w(zpx(360.))
         .min_w_0()
         .overflow_hidden()
         .flex()
@@ -4040,6 +4163,7 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
+        let short = is_short(&label_name);
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4080,10 +4204,9 @@ impl TerminalPane {
           cx,
         );
         base
-          .bg(if active {
-            theme::data_color(terminal_emu::DARK.background).blend(p.primary.opacity(0.4))
-          } else {
-            d.accent
+          .bg({
+            let on = theme::data_color(terminal_emu::DARK.background).blend(p.primary.opacity(0.4));
+            fill(d.accent, on, on)
           })
           .child(
             div()
@@ -4112,7 +4235,8 @@ impl TerminalPane {
                   )
                   .min_w_0()
                   .flex()
-                  .overflow_hidden(),
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
               )
               .children(link),
           )
@@ -4240,6 +4364,7 @@ impl TerminalPane {
       }
       Kind::Shell { dir, .. } => {
         let (name, main) = self.label(dir);
+        let short = is_short(&name);
         let close = self.tooltips.wrap(
           format!("terminal-close-tip-{}", column.id),
           Side::Top,
@@ -4255,11 +4380,11 @@ impl TerminalPane {
           cx,
         );
         base
-          .bg(if active {
-            p.primary.opacity(0.2)
-          } else {
-            p.background
-          })
+          .bg(fill(
+            p.background,
+            p.primary.opacity(0.2),
+            p.background.blend(p.primary.opacity(0.2)),
+          ))
           .child(
             div()
               .flex()
@@ -4268,13 +4393,21 @@ impl TerminalPane {
               .min_w_0()
               .child(ui::icon(theme::ICON_TERMINAL, 12., title_fg))
               .child(self.title(&column.id, column_title(&column.kind), title_fg, cx))
-              .child(self.tooltips.wrap(
-                format!("terminal-workspace-label-tip-{}", column.id),
-                Side::Top,
-                Some(TooltipContent::Text(name.clone().into())),
-                label(name, main, dir.clone(), self.react.clone()),
-                cx,
-              )),
+              .child(
+                self
+                  .tooltips
+                  .wrap(
+                    format!("terminal-workspace-label-tip-{}", column.id),
+                    Side::Top,
+                    Some(TooltipContent::Text(name.clone().into())),
+                    label(name, main, dir.clone(), self.react.clone()),
+                    cx,
+                  )
+                  .min_w_0()
+                  .flex()
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
+              ),
           )
           .child(close)
       }
@@ -4282,6 +4415,9 @@ impl TerminalPane {
   }
 
   fn column(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    // A new terminal widens from nothing as its header and body fade and slide in from the right.
+    let enter = self.columns[index].enter_progress();
+    let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
     let min = self.min_width();
@@ -4295,6 +4431,13 @@ impl TerminalPane {
     // Every workspace's terminals show, and other workspaces' dim until hovered or focused.
     let current = self.column_key(column) == self.place.working_directory;
     let dimmed = !current && !active && self.hovered_column.as_deref() != Some(id.as_str());
+    // Another workspace's terminal brightens as it takes focus and dims as it gives it up.
+    let level = self.focus_level(&id);
+    let dim = if !current && self.hovered_column.as_deref() != Some(id.as_str()) {
+      DIMMED_OPACITY + (1. - DIMMED_OPACITY) * level
+    } else {
+      1.
+    };
     let state = format!(
       "terminal-{}-{}",
       if current {
@@ -4343,7 +4486,14 @@ impl TerminalPane {
       .flex_shrink_0()
       .when_some(column.width, |d, w| d.w(zpx(w)))
       .when(column.width.is_none(), |d| d.flex_1())
-      .min_w(zpx(min))
+      // Its share of the row grows from nothing, so the divider beside it glides over.
+      .when_some(enter, |mut d, t| {
+        if column.width.is_none() {
+          d.style().flex_grow = Some(t);
+        }
+        d.min_w(zpx(min * t)).opacity(t)
+      })
+      .when(enter.is_none(), |d| d.min_w(zpx(min)))
       .relative()
       .on_mouse_down(
         MouseButton::Left,
@@ -4376,7 +4526,8 @@ impl TerminalPane {
       }))
       .child(
         header
-          .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+          .when(dim < 1., |d| d.opacity(dim))
+          .when_some(slide, |d, x| d.relative().left(zpx(x)))
           .when(active, |d| {
             d.debug_selector(|| "terminal-column-active".into())
           }),
@@ -4388,11 +4539,12 @@ impl TerminalPane {
         div()
           .selector(state)
           .relative()
+          .when_some(slide, |d, x| d.left(zpx(x)))
           .flex_1()
           .min_h_0()
           .border_r_1()
-          .border_color(p.border.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
-          .bg(bg.opacity(if dimmed { DIMMED_OPACITY } else { 1. }))
+          .border_color(p.border.opacity(dim))
+          .bg(bg.opacity(dim))
           .on_drop(move |drag: &SendAssetDrag, _, cx| {
             on_asset.update(cx, |view, cx| view.insert(&shell_quote(&drag.path), cx));
           })
@@ -4417,7 +4569,7 @@ impl TerminalPane {
           .child(
             div()
               .size_full()
-              .when(dimmed, |d| d.opacity(DIMMED_OPACITY))
+              .when(dim < 1., |d| d.opacity(dim))
               .child(view.cached(gpui::StyleRefinement::default().size_full())),
           )
           .children(previews)
@@ -4759,6 +4911,11 @@ fn agent_session(
   None
 }
 
+/// Whether header text is short enough to stay whole while longer text beside it truncates.
+fn is_short(text: &str) -> bool {
+  text.chars().count() <= 16
+}
+
 /// What a column's header calls it: the agent session's name, a shell's
 /// or a remote session's given name, else "Shell" or the session's label.
 fn column_title(kind: &Kind) -> String {
@@ -4875,6 +5032,10 @@ impl Render for TerminalPane {
       // Columns and dividers alternate in the row.
       if let Some(index) = self.columns.iter().position(|c| c.id == id) {
         self.row_scroll.scroll_to_item(index * 2);
+        // A new column widens from nothing: the row follows it until it is whole.
+        if self.columns[index].enter_progress().is_some() {
+          self.reveal = Some(id);
+        }
       }
     }
     let mut row: Vec<gpui::AnyElement> = Vec::new();

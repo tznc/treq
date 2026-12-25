@@ -1379,6 +1379,38 @@ fn symlink_report_separates_created_links_from_missing_sources() {
   assert_eq!(missing, vec!["target".to_string()]);
 }
 
+#[test]
+fn add_warns_when_the_source_workspace_has_conflicts() {
+  use super::workspace_handlers::conflicted_source_warning;
+  use crate::core::MaybeEmptyParam;
+  use crate::test_repo::TestRepo;
+
+  let repo = TestRepo::new().unwrap();
+  let source = repo.create_workspace_simple("feat/source").unwrap();
+  assert_eq!(
+    conflicted_source_warning(&repo.repo_path, &source.branch_name),
+    None
+  );
+  TestRepo::write_workspace_file(&repo.workspace_full_path(&source), "f.txt", "a\n").unwrap();
+  crate::core::commit_workspace(&repo.repo_path, source.id, "a").unwrap();
+  TestRepo::write_workspace_file(&repo.repo_path, "f.txt", "main\n").unwrap();
+  crate::core::commit_workspace(&repo.repo_path, Option::<i64>::None, "main").unwrap();
+  crate::core::update_workspace_with_title(
+    &repo.repo_path,
+    source.id,
+    MaybeEmptyParam::Some(repo.default_branch().to_string()),
+    MaybeEmptyParam::Omitted,
+    MaybeEmptyParam::Omitted,
+  )
+  .unwrap();
+
+  let warning = conflicted_source_warning(&repo.repo_path, &source.branch_name).unwrap();
+  assert!(
+    warning.contains("feat/source") && warning.contains("f.txt"),
+    "{warning}"
+  );
+}
+
 mod commit_outcomes {
   use super::super::workspace_handlers::commit_workspace_for_cli;
   use crate::test_repo::TestRepo;
@@ -1398,6 +1430,34 @@ mod commit_outcomes {
     TestRepo::write_workspace_file(&repo.workspace_full_path(&ws), "a.txt", "a\n").unwrap();
     let err = commit_workspace_for_cli(&repo.repo_path, &ws, "   ", false).unwrap_err();
     assert!(err.contains("message"), "{err}");
+  }
+
+  #[test]
+  fn reports_conflicts_a_commit_leaves_in_a_stacked_child() {
+    let repo = TestRepo::new().unwrap();
+    let parent = repo.create_workspace_simple("feat/parent").unwrap();
+    let child = crate::core::create_workspace(
+      &repo.repo_path,
+      "feat/child",
+      None,
+      None,
+      Some(&parent.branch_name),
+      None,
+      None,
+    )
+    .unwrap();
+    TestRepo::write_workspace_file(&repo.workspace_full_path(&child), "f.txt", "child\n").unwrap();
+    commit_workspace_for_cli(&repo.repo_path, &child, "child", false).unwrap();
+    TestRepo::write_workspace_file(&repo.workspace_full_path(&parent), "f.txt", "parent\n")
+      .unwrap();
+
+    let lines = commit_workspace_for_cli(&repo.repo_path, &parent, "parent", false).unwrap();
+
+    let output = lines.join("\n");
+    assert!(
+      output.contains("'feat/child'") && output.contains("conflicts") && output.contains("f.txt"),
+      "{output}"
+    );
   }
 
   #[test]

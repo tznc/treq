@@ -63,4 +63,5 @@ Treq starts Cursor Agent as one of its supported agents, in plan or edit mode. E
 - [How to run Cursor agents in parallel](/learn/how-to/cursor-parallel-agents): `/best-of-n`, the Agent Dashboard and usage limits
 - [Codex worktrees](./codex-worktrees.md)
 - [OpenCode worktrees](./opencode-worktrees.md)
+- [Git worktrees in VS Code](./worktrees-in-vscode.md)
 - [Git Worktrees for AI Coding Agents](/learn/git-worktrees-for-ai)

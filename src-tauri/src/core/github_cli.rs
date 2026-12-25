@@ -48,6 +48,12 @@ fn gh() -> Result<(String, String), String> {
   Ok((gh_path()?, get_extended_path()))
 }
 
+/// The [`github::GhRunner`] for the resolved `gh` binary.
+pub fn run(dir: Option<&str>, args: &[&str]) -> Result<std::process::Output, String> {
+  let (gh, path) = gh()?;
+  github::run_gh_in(&gh, &path, dir, args)
+}
+
 /// The repository's GitHub remote, when it has one.
 pub fn remote(repo_path: &str) -> Result<Option<GitRemoteInfo>, String> {
   github::get_git_remote_url_impl(repo_path)

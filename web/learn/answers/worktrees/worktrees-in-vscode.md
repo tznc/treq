@@ -53,6 +53,7 @@ Treq creates its own [workspaces](/docs/concepts/workspaces) under `.treq/worksp
 
 ## Related
 
+- [GitHub Copilot worktrees](./github-copilot-worktrees.md): start Copilot in its own worktree from the CLI, the app or VS Code
 - [Zed worktrees](./zed-worktrees.md)
 - [Cursor worktrees](./cursor-worktrees.md)
 - [What are Git Worktrees?](/learn/concepts/git/git-worktrees)

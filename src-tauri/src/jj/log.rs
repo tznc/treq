@@ -580,8 +580,8 @@ pub fn jj_get_home_repo_diverged_log(
   let branch_revset = format!("({target_sym}..{current_sym}) ~ empty()");
   // Commits target is ahead by
   let target_ahead_revset = format!("({current_sym}..{target_sym}) ~ empty()");
-  // Latest common ancestor (merge base)
-  let merge_base_revset = format!("latest(::{current_sym} & ::{target_sym})");
+  // Merge base: the newest head of the shared history, so `latest` reads only those heads' commits.
+  let merge_base_revset = format!("latest(heads(::{current_sym} & ::{target_sym}))");
 
   let wc_commit_ids: HashSet<_> = loaded
     .repo
@@ -724,7 +724,7 @@ pub fn jj_dry_run_home_repo_rebase(
 
   let current_sym = format_revset_symbol(current_branch);
   let target_sym = format_revset_symbol(target_branch);
-  let merge_base_revset = format!("latest(::{current_sym} & ::{target_sym})");
+  let merge_base_revset = format!("latest(heads(::{current_sym} & ::{target_sym}))");
 
   let merge_base_commit = {
     let revset = evaluate_revset(&loaded, &merge_base_revset)

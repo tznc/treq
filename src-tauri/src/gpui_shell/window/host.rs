@@ -21,7 +21,7 @@ use tauri::Manager;
 use serde_json::Value;
 
 use super::{
-  data::{Flags, Read, RepoRead},
+  data::{Flags, Read, RepoRead, StackLinks},
   remote::{RemoteHost, UserManagedValues},
 };
 use crate::{
@@ -81,6 +81,10 @@ pub trait WindowHost: RemoteHost + Send + Sync {
   /// `None` where there is no such read (a repository over SSH).
   fn listed_workspaces(&self, _repo: &str) -> Option<Vec<Workspace>> {
     None
+  }
+  /// The links that keep stacks whole after their base merged.
+  fn stack_links(&self, _repo: &str) -> StackLinks {
+    StackLinks::default()
   }
   fn sessions(&self, repo: &str) -> Vec<Session>;
   fn branch(&self, repo: &str) -> Option<RepoBranch>;
@@ -206,6 +210,7 @@ pub fn read_repo(host: &dyn WindowHost, repo: &str, read: Read, known: &[i64]) -
     }
     out.workspaces = workspaces;
     out.statuses = statuses;
+    out.stack = Some(host.stack_links(repo));
   }
   if read.sessions {
     out.sessions = Some(host.sessions(repo));
@@ -312,6 +317,16 @@ impl WindowHost for Backend {
       return remote.workspaces();
     }
     core::list_workspaces(repo)
+  }
+
+  fn stack_links(&self, repo: &str) -> StackLinks {
+    if self.remote(repo).is_some() {
+      return StackLinks::default();
+    }
+    StackLinks {
+      parents: core::workspace_stack_parents(repo).unwrap_or_default(),
+      archived: core::archived_stack_parents(repo).unwrap_or_default(),
+    }
   }
 
   fn statuses(&self, repo: &str) -> Result<Vec<WorkspaceSidebarStatus>, String> {

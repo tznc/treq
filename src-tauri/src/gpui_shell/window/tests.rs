@@ -868,6 +868,8 @@ fn a_checkout_outside_treq_relabels_the_home_row(cx: &mut TestAppContext) {
     let _ = tx.unbounded_send(());
   }
   cx.run_until_parked();
+  cx.executor().advance_clock(super::controller::WATCH_QUIET);
+  cx.run_until_parked();
   let repos = window.last().sidebar.unwrap().repos;
   assert_eq!(repos[0].home_ref.as_deref(), Some("pr4232"));
 }
@@ -1140,6 +1142,8 @@ fn edits_on_disk_in_the_selected_checkout_read_the_changes_again(cx: &mut TestAp
   };
   edit(&host, "/repo");
   cx.run_until_parked();
+  cx.executor().advance_clock(super::controller::WATCH_QUIET);
+  cx.run_until_parked();
   assert_eq!(revision(cx), before + 1);
 
   select(&window, cx, 1, false);
@@ -1151,7 +1155,40 @@ fn edits_on_disk_in_the_selected_checkout_read_the_changes_again(cx: &mut TestAp
   );
   edit(&host, "/repo");
   cx.run_until_parked();
+  cx.executor().advance_clock(super::controller::WATCH_QUIET);
+  cx.run_until_parked();
   assert_eq!(revision(cx), before + 1, "the old watch stopped");
+}
+
+/// A build deleting thousands of files sends a change every watcher tick.
+/// Each read snapshots the checkout, so the burst gets one read once it settles.
+#[gpui::test]
+fn a_burst_of_edits_on_disk_reads_the_changes_once_it_settles(cx: &mut TestAppContext) {
+  let host = repo_host();
+  let window = Window::open(cx, host.clone(), Some("/repo"));
+  cx.run_until_parked();
+  let revision = |cx: &mut TestAppContext| {
+    window
+      .controller
+      .read_with(cx, |c, _| c.model().view.changes_revision)
+  };
+  let edit = |host: &FakeHost| {
+    let watches = host.watches.lock().unwrap();
+    let (_, tx) = watches.iter().rev().find(|(p, _)| p == "/repo").unwrap();
+    let _ = tx.unbounded_send(());
+  };
+  let before = revision(cx);
+  let tick = std::time::Duration::from_millis(125);
+  for _ in 0..8 {
+    edit(&host);
+    cx.run_until_parked();
+    cx.executor().advance_clock(tick);
+  }
+  assert_eq!(revision(cx), before, "no read while files keep changing");
+
+  cx.executor().advance_clock(super::controller::WATCH_QUIET);
+  cx.run_until_parked();
+  assert_eq!(revision(cx), before + 1);
 }
 
 #[gpui::test]

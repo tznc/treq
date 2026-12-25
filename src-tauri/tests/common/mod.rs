@@ -972,6 +972,36 @@ impl TestRepo {
     Ok(())
   }
 
+  /// [`Self::commit_file`] made on a machine whose clock read `unix_seconds`.
+  /// Returns the commit's hex id.
+  pub fn commit_file_at(
+    &self,
+    relative_path: &str,
+    content: &str,
+    message: &str,
+    unix_seconds: i64,
+  ) -> Result<String, String> {
+    self.create_file(relative_path, content)?;
+    let repo = gix::open(&self.repo_path).map_err(|e| format!("Failed to open repo: {}", e))?;
+    let tree_id = Self::write_tree_from_dir(&repo, Path::new(&self.repo_path))?;
+    let parents: Vec<gix::ObjectId> = repo
+      .head_id()
+      .map(|id| vec![id.detach()])
+      .unwrap_or_default();
+    let time = format!("{unix_seconds} +0000");
+    let signature = gix::actor::SignatureRef {
+      name: "Test User".into(),
+      email: "test@example.com".into(),
+      time: &time,
+    };
+    let commit_id = repo
+      .commit_as(signature, signature, "HEAD", message, tree_id, parents)
+      .map_err(|e| format!("Failed to create commit: {}", e))?
+      .detach();
+    Self::sync_index_to_tree(&repo, &tree_id)?;
+    Ok(commit_id.to_string())
+  }
+
   /// Write a file in a workspace and create a commit with the given message.
   pub fn commit_workspace_file(
     &self,

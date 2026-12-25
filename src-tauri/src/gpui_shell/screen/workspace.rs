@@ -975,6 +975,10 @@ impl WorkspaceView {
   }
 
   pub(super) fn handle(&mut self, action: ScreenAction, cx: &mut Context<Self>) {
+    // The Checks popover's Fix button.
+    if launches(&action) {
+      return self.launch(action, cx);
+    }
     if self.act(&action, cx) {
       return;
     }
@@ -1002,6 +1006,22 @@ impl WorkspaceView {
             let number = pr.number;
             self.run(Pending::ClosePr, cx, move |host| {
               host.close_pr(&repo, number)
+            });
+          }
+        }
+        "workspace.reopenPr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ReopenPr, cx, move |host| {
+              host.reopen_pr(&repo, number)
+            });
+          }
+        }
+        "workspace.readyPr" => {
+          if let Some(Some(pr)) = &self.pr.pr {
+            let number = pr.number;
+            self.run(Pending::ReadyPr, cx, move |host| {
+              host.ready_pr(&repo, number)
             });
           }
         }
@@ -1107,8 +1127,13 @@ impl WorkspaceView {
   }
 
   /// A right-click on the PR pill: its copy-link menu, plus Close pull
-  /// request while the PR is open.
-  fn pr_menu(&self, open: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+  /// request while the PR is open (after Mark ready for review on a draft), or
+  /// Reopen pull request once it is closed.
+  fn pr_menu(
+    &self,
+    state: PrState,
+    draft: bool,
+  ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     let (popups, host, dark, sink) = (
       self.popups.clone(),
       self.host.clone(),
@@ -1122,21 +1147,30 @@ impl WorkspaceView {
       };
       let host = host.clone();
       let mut items = popup::copy_link_items(url, move |e| host.notify(e));
-      if open {
+      let action = |label, id: &'static str| {
         let sink = sink.clone();
+        popup::NativeMenuItem::item(label, move |cx| {
+          sink(ScreenAction::Press { id: id.into() }, cx)
+        })
+      };
+      let mut changes = Vec::new();
+      if draft {
+        changes
+          .push(action("Mark ready for review", "workspace.readyPr").icon(popup::MenuIcon::Pr));
+      }
+      match state {
+        PrState::Open => changes.push(
+          action("Close pull request", "workspace.closePr")
+            .icon(popup::MenuIcon::PrClosed)
+            .destructive(),
+        ),
+        PrState::Closed => changes
+          .push(action("Reopen pull request", "workspace.reopenPr").icon(popup::MenuIcon::Pr)),
+        PrState::Merged => {}
+      }
+      if !changes.is_empty() {
         items.push(popup::NativeMenuItem::Separator);
-        items.push(
-          popup::NativeMenuItem::item("Close pull request", move |cx| {
-            sink(
-              ScreenAction::Press {
-                id: "workspace.closePr".into(),
-              },
-              cx,
-            )
-          })
-          .icon(popup::MenuIcon::PrClosed)
-          .destructive(),
-        );
+        items.extend(changes);
       }
       popups(
         popup::PopupRequest::ShowMenu {
@@ -1591,7 +1625,7 @@ impl WorkspaceView {
       PrState::Closed => ("Closed", theme::ICON_PR_CLOSED, ui::Tone::GitClosed),
       PrState::Merged => ("Merged", theme::ICON_MERGE, ui::Tone::GitMerged),
     };
-    let copy = self.pr_menu(pr.state == PrState::Open);
+    let copy = self.pr_menu(pr.state, draft);
     let pill = ui::SplitButton::new("workspace-view-pr", label, p)
       .pill(tone)
       .icon(icon)
@@ -1951,6 +1985,7 @@ fn launches(action: &ScreenAction) -> bool {
       | "fileBrowser.review"
       | "changes.agentComment"
       | "logs.sendToAgent"
+      | "workspace.fixChecks"
   ))
 }
 
@@ -2062,6 +2097,13 @@ impl WorkspaceView {
         let prompt = value.as_str().unwrap_or_default().to_string();
         self.start(cx, None, "Failed to send logs to agent", move |_| {
           request("Logs", prompt, "plan", None)
+        });
+      }
+      "workspace.fixChecks" => {
+        let prompt = value.as_str().unwrap_or_default().to_string();
+        let done = ("Agent started", "Fixing the failing checks");
+        self.start(cx, Some(done), "Failed to create agent", move |_| {
+          request("Fix checks", prompt, "acceptEdits", None)
         });
       }
       _ => (self.react)(ScreenAction::Field { field, value }, cx),

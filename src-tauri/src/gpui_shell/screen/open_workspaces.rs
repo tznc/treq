@@ -26,8 +26,8 @@ use gpui_kit::{
   },
 };
 use tauri_plugin_gpui::gpui::{
-  self, anchored, deferred, div, prelude::*, px, Context, Div, Entity, FocusHandle, FontWeight,
-  MouseButton, SharedString, Subscription, Task, Window,
+  self, anchored, deferred, div, prelude::*, px, App, Context, Div, Entity, FocusHandle,
+  FontWeight, KeyDownEvent, MouseButton, SharedString, Subscription, Task, Window,
 };
 
 use super::{
@@ -36,6 +36,7 @@ use super::{
   linear,
   open_workspaces_data::{self as data, Checked, Line, OpenWorkspacesHost, Route, Target},
   plural,
+  rows::Rows,
   workspace_data::WorkspaceHost,
   workspace_dialog_data::{self as dialog_data, WorkspaceDialogHost},
   workspace_modal::{field_hint, field_label, press},
@@ -201,6 +202,12 @@ pub struct OpenWorkspacesDialog {
   pub(super) issue_query: String,
   /// The picked Linear issues, in the order picked.
   pub(super) chosen_issues: Vec<LinearIssue>,
+  /// The Linear tab's rows, indices into `issues.items`, built only while on
+  /// screen.
+  issue_rows: Rows<usize>,
+  /// Each listed issue's tab stop, by id, so Tab can move to a row not
+  /// drawn yet.
+  issue_focus: HashMap<String, FocusHandle>,
   /// The tab the user picked; GitHub's when there is one, until then.
   picked: Option<Integration>,
   /// The popover listing each line and what it opens.
@@ -264,6 +271,8 @@ impl OpenWorkspacesDialog {
       issues: IssueList::default(),
       issue_query: String::new(),
       chosen_issues: Vec::new(),
+      issue_rows: Rows::default(),
+      issue_focus: HashMap::new(),
       picked: None,
       lines_open: false,
       lines_closed: None,
@@ -484,6 +493,8 @@ impl OpenWorkspacesDialog {
           match result {
             Ok((items, viewer)) => {
               view.issues.items = items;
+              // The same rows may stand for other issues now.
+              view.issue_rows.list.remeasure();
               view.issues.viewer = viewer.map(|v| v.id);
             }
             Err(err) => view.issues.error = Some(err),
@@ -679,12 +690,15 @@ impl OpenWorkspacesDialog {
     cx.notify();
   }
 
-  fn toggle_issue(&mut self, issue: &LinearIssue, cx: &mut Context<Self>) {
-    match self.chosen_issues.iter().position(|c| c.id == issue.id) {
+  fn toggle_issue(&mut self, id: &str, cx: &mut Context<Self>) {
+    match self.chosen_issues.iter().position(|c| c.id == id) {
       Some(at) => {
         self.chosen_issues.remove(at);
       }
-      None => self.chosen_issues.push(issue.clone()),
+      None => match self.issues.items.iter().find(|i| i.id == id) {
+        Some(issue) => self.chosen_issues.push(issue.clone()),
+        None => return,
+      },
     }
     self.errors.clear();
     cx.notify();
@@ -1303,9 +1317,10 @@ impl OpenWorkspacesDialog {
   /// The integrations' column: a tab for each, with a search and a list to
   /// pick from.
   fn integrations_column(
-    &self,
+    &mut self,
     fields: (&Entity<InputState>, &Entity<InputState>),
     p: &Palette,
+    window: &Window,
     cx: &mut Context<Self>,
   ) -> Div {
     let current = self.integration();
@@ -1348,7 +1363,7 @@ impl OpenWorkspacesDialog {
       .child(tabs)
       .child(divider)
       .map(|this| match current {
-        Some(Integration::Linear) => this.child(self.issues_pane(fields.1, p, cx)),
+        Some(Integration::Linear) => this.child(self.issues_pane(fields.1, p, window, cx)),
         _ => this.child(self.prs_pane(fields.0, p, cx)),
       })
   }
@@ -1390,12 +1405,20 @@ impl OpenWorkspacesDialog {
   }
 
   /// The Linear tab: a search and the issues to pick from.
-  fn issues_pane(&self, search: &Entity<InputState>, p: &Palette, cx: &mut Context<Self>) -> Div {
-    let (items, mine) = data::issue_list(
+  fn issues_pane(
+    &mut self,
+    search: &Entity<InputState>,
+    p: &Palette,
+    window: &Window,
+    cx: &mut Context<Self>,
+  ) -> Div {
+    let (rows, mine) = data::issue_list(
       &self.issues.items,
       self.issues.viewer.as_deref(),
       &self.issue_query,
     );
+    let empty = rows.is_empty();
+    self.issue_rows.sync(window, rows, |a, b| a == b);
     let heading = if !self.issue_query.trim().is_empty() {
       "Matching issues"
     } else if mine {
@@ -1439,14 +1462,28 @@ impl OpenWorkspacesDialog {
           }),
         )
         .into_any_element()
-    } else if items.is_empty() {
+    } else if empty {
       crate::gpui_shell::ui::EmptyState::new("open-workspaces-no-open-issues", "No open issues", p)
         .message("No open Linear issues match. Type a line on the left to start a new branch.")
         .icon(theme::ICON_LINEAR)
         .into_any_element()
     } else {
       div()
-        .children(items.into_iter().map(|issue| self.issue_row(issue, p, cx)))
+        .size_full()
+        .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+          if let Some(back) = ui::tab_key(&event.keystroke) {
+            if view.step_issue_focus(back, window, cx) {
+              cx.stop_propagation();
+            }
+          }
+        }))
+        .child(
+          gpui::list(
+            self.issue_rows.list.clone(),
+            cx.processor(|view, ix, _, cx| view.issue_list_row(ix, cx)),
+          )
+          .size_full(),
+        )
         .into_any_element()
     };
     pane(
@@ -1588,29 +1625,79 @@ impl OpenWorkspacesDialog {
     }))
   }
 
-  /// A Linear issue with its checkbox.
-  fn issue_row(
-    &self,
-    issue: &LinearIssue,
-    p: &Palette,
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
+  /// The issue on the Linear tab's row `ix`.
+  fn listed_issue(&self, ix: usize) -> Option<&LinearIssue> {
+    self
+      .issue_rows
+      .get(ix)
+      .and_then(|&i| self.issues.items.get(i))
+  }
+
+  /// The Linear tab's row `ix`: an issue with its checkbox.
+  fn issue_list_row(&mut self, ix: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    let p = theme::palette(self.dark);
+    let Some(issue) = self
+      .issue_rows
+      .get(ix)
+      .and_then(|&i| self.issues.items.get(i))
+    else {
+      return div().into_any_element();
+    };
+    let focus = tab_stop(&mut self.issue_focus, &issue.id, cx);
     let checked = self.chosen_issues.iter().any(|c| c.id == issue.id);
-    let issue_for_click = issue.clone();
+    let id = issue.id.clone();
     pick_row(
-      SharedString::from(format!("open-workspaces-issue-{}", issue.id)),
+      SharedString::from(format!("open-workspaces-issue-{id}")),
       format!("{} {}", issue.identifier, issue.title),
       checked,
       self.pending,
-      linear::issue_list_item(issue, p),
-      p,
+      linear::issue_list_item(issue, &p),
+      &p,
     )
+    .focus_handle(focus)
     .on_click(cx.listener(move |view, _, _, cx| {
       if !view.pending {
-        view.toggle_issue(&issue_for_click, cx);
+        view.toggle_issue(&id, cx);
       }
     }))
+    .into_any_element()
   }
+
+  /// Moves the keyboard from the issue it is on to the next one, or the one
+  /// before, drawn or not, and scrolls that into view. False when the
+  /// keyboard is on no issue, or on the last one that way.
+  fn step_issue_focus(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let Some(at) = (0..self.issue_rows.len()).find(|&ix| {
+      self
+        .listed_issue(ix)
+        .and_then(|issue| self.issue_focus.get(&issue.id))
+        .is_some_and(|focus| focus.is_focused(window))
+    }) else {
+      return false;
+    };
+    let next = if back {
+      at.checked_sub(1)
+    } else {
+      Some(at + 1)
+    };
+    let Some((next, id)) = next.and_then(|ix| Some((ix, self.listed_issue(ix)?.id.clone()))) else {
+      return false;
+    };
+    window.focus(&tab_stop(&mut self.issue_focus, &id, cx), cx);
+    self.issue_rows.list.scroll_to_reveal_item(next);
+    cx.notify();
+    true
+  }
+}
+
+/// Issue `id`'s tab stop in `stops`, made the first time it is asked for.
+fn tab_stop(stops: &mut HashMap<String, FocusHandle>, id: &str, cx: &mut App) -> FocusHandle {
+  if let Some(focus) = stops.get(id) {
+    return focus.clone();
+  }
+  let focus = cx.focus_handle().tab_stop(true);
+  stops.insert(id.to_string(), focus.clone());
+  focus
 }
 
 /// A tab's heading, search with an optional filter beside it, and list.
@@ -1966,7 +2053,7 @@ impl Render for OpenWorkspacesDialog {
       .max_h(viewport.height - px(200.))
       .child(column)
       .when(split, |this| {
-        this.child(self.integrations_column((&search, &issue_search), &p, cx))
+        this.child(self.integrations_column((&search, &issue_search), &p, window, cx))
       });
     let can_submit = self.can_submit();
     ui::Dialog::new("open-workspaces-dialog", &p)
