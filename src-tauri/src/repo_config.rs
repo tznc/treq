@@ -8,6 +8,8 @@ pub struct RepoConfig {
   pub default_agent: Option<String>,
   pub target_branch: Option<String>,
   pub included_copy_files: Option<Vec<String>>,
+  /// Ignored folders to clone copy-on-write from the home repo into each new workspace.
+  pub cloned_dirs: Option<Vec<String>>,
   /// Shell command run once in a new workspace right after it's created.
   /// Checks (`.treq/workflows`) are blocked for that workspace until it finishes.
   pub setup_script: Option<String>,
@@ -74,6 +76,14 @@ pub fn sync_to_settings(
   if let Some(ref files) = config.included_copy_files {
     db.set_repo_setting(repo_path, "included_copy_files", &files.join("\n"))
       .map_err(|e| format!("Failed to sync included_copy_files: {e}"))?;
+  }
+  if let Some(ref dirs) = config.cloned_dirs {
+    db.set_repo_setting(
+      repo_path,
+      crate::core::clone_dirs::CLONED_DIRS_SETTING,
+      &dirs.join("\n"),
+    )
+    .map_err(|e| format!("Failed to sync cloned_dirs: {e}"))?;
   }
   Ok(())
 }
@@ -201,6 +211,7 @@ mod tests {
       default_agent: Some("claude".to_string()),
       target_branch: Some("main".to_string()),
       included_copy_files: Some(vec!["a.env".to_string(), "b.env".to_string()]),
+      cloned_dirs: Some(vec!["node_modules".to_string(), "target".to_string()]),
       setup_script: None,
       review_prompt: None,
       review_agent: None,
@@ -226,6 +237,10 @@ mod tests {
       db.get_repo_setting("/repo/a", "included_copy_files")
         .unwrap(),
       Some("a.env\nb.env".to_string())
+    );
+    assert_eq!(
+      db.get_repo_setting("/repo/a", "cloned_dirs").unwrap(),
+      Some("node_modules\ntarget".to_string())
     );
   }
 
@@ -295,14 +310,16 @@ mod proptests {
     (
       (value(), value(), value(), value()),
       proptest::option::of(prop::collection::vec("[ -~]{0,10}", 0..4)),
+      proptest::option::of(prop::collection::vec("[ -~]{0,10}", 0..4)),
       (value(), value(), value(), value()),
     )
-      .prop_map(|((a, b, c, d), files, (e, f, g, h))| RepoConfig {
+      .prop_map(|((a, b, c, d), files, dirs, (e, f, g, h))| RepoConfig {
         branch_name_pattern: a,
         default_model: b,
         default_agent: c,
         target_branch: d,
         included_copy_files: files,
+        cloned_dirs: dirs,
         setup_script: e,
         review_prompt: f,
         review_agent: g,

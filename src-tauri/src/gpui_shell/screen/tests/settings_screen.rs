@@ -2,6 +2,21 @@ use gpui::TestAppContext;
 
 use super::*;
 
+/// Scrolls the tab down by `dy` pixels, or up when negative.
+fn scroll(h: &mut Harness, dy: f32) {
+  let at = h
+    .cx
+    .debug_bounds("settings-scroll")
+    .expect("drawn")
+    .center();
+  h.cx.simulate_event(gpui::ScrollWheelEvent {
+    position: at,
+    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-dy))),
+    ..Default::default()
+  });
+  h.cx.run_until_parked();
+}
+
 #[gpui::test]
 fn settings_saves_the_repository_itself(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost::with_settings(&[(
@@ -19,16 +34,19 @@ fn settings_saves_the_repository_itself(cx: &mut TestAppContext) {
   assert_eq!(repo.model_options[0].label, "Use application default");
 
   // A switch saves as it flips: no Save button, and no toast.
+  // It starts below the fold.
+  scroll(&mut h, 400.);
   h.click("settings-auto-push");
   h.cx.run_until_parked();
   assert_eq!(
     host.writes(),
     [
-      "set repo /repo branch_name_pattern=treq/{name} included_copy_files= default_model= default_agent= auto_push=true review_prompt= review_agent= auto_review_trigger=on-pull agent_instructions=",
+      "set repo /repo branch_name_pattern=treq/{name} included_copy_files= cloned_dirs= default_model= default_agent= auto_push=true review_prompt= review_agent= auto_review_trigger=on-pull agent_instructions=",
       "notify repoSettingsChanged",
     ]
   );
   assert!(h.shows(gpui::Role::Status, "Saved"), "the Saved tick");
+  scroll(&mut h, -400.);
   h.click("settings-tab-application");
   h.click("settings-back");
   // React still owns the tab and closing the page.
@@ -130,6 +148,7 @@ fn settings_disables_what_the_yaml_file_sets(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost {
     config: crate::repo_config::RepoConfig {
       branch_name_pattern: Some("team/{name}".into()),
+      cloned_dirs: Some(vec!["target".into()]),
       review_agent: Some("codex".into()),
       ..Default::default()
     },
@@ -137,7 +156,10 @@ fn settings_disables_what_the_yaml_file_sets(cx: &mut TestAppContext) {
   });
   let mut h = Harness::with_host(cx, settings(), host.clone());
   let repo = drawn_settings(&mut h).repository.expect("repository tab");
-  assert_eq!(repo.managed, ["branchNamePattern", "reviewAgent"]);
+  assert_eq!(
+    repo.managed,
+    ["branchNamePattern", "clonedDirs", "reviewAgent"]
+  );
   assert_eq!(
     repo.yaml_card,
     Some(settings::YamlCard {
