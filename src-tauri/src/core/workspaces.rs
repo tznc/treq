@@ -3555,12 +3555,15 @@ pub fn symlink_included_dirs(
     let abs_source = source
       .canonicalize()
       .map_err(|e| format!("Failed to resolve absolute path for {:?}: {}", source, e))?;
-    create_symlink(&abs_source, &dest)?;
+    create_symlink(&abs_source, &dest, abs_source.is_dir())?;
   }
   Ok(())
 }
 
-fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
+/// `is_dir` picks the link kind on Windows; `source` may be relative to `dest`, so it can't be probed here.
+fn create_symlink(source: &Path, dest: &Path, is_dir: bool) -> Result<(), String> {
+  #[cfg(unix)]
+  let _ = is_dir;
   #[cfg(unix)]
   {
     std::os::unix::fs::symlink(source, dest)
@@ -3568,7 +3571,7 @@ fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
   }
   #[cfg(windows)]
   {
-    let result = if source.is_dir() {
+    let result = if is_dir {
       std::os::windows::fs::symlink_dir(source, dest)
     } else {
       std::os::windows::fs::symlink_file(source, dest)
@@ -3981,7 +3984,20 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
     let src_path = entry.path();
     let dst_path = dst.join(entry.file_name());
-    if src_path.is_dir() {
+    let is_symlink = entry
+      .file_type()
+      .map_err(|e| format!("Failed to read type of {:?}: {}", src_path, e))?
+      .is_symlink();
+    if is_symlink {
+      let target = std::fs::read_link(&src_path)
+        .map_err(|e| format!("Failed to read symlink {:?}: {}", src_path, e))?;
+      // The checkout may already have written this path.
+      if dst_path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&dst_path)
+          .map_err(|e| format!("Failed to replace {:?}: {}", dst_path, e))?;
+      }
+      create_symlink(&target, &dst_path, src_path.is_dir())?;
+    } else if src_path.is_dir() {
       copy_dir_recursive(&src_path, &dst_path)?;
     } else {
       std::fs::copy(&src_path, &dst_path)
