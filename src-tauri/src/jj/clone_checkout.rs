@@ -9,7 +9,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use jj_lib::matchers::EverythingMatcher;
 use jj_lib::protos::local_working_copy::{FileState, TreeState};
 use prost::Message as _;
 
@@ -30,10 +29,15 @@ pub(super) fn check_out_cloning(
   clone: &CloneFile<'_>,
 ) -> Result<(), JjError> {
   let root = workspace.workspace_root().to_path_buf();
-  let donors = donor_files(home, commit).unwrap_or_else(|error| {
-    tracing::warn!(%error, "not cloning files from the home working copy");
-    HashMap::new()
-  });
+  let donors = workspace
+    .working_copy()
+    .sparse_patterns()
+    .map_err(|e| e.to_string())
+    .and_then(|paths| donor_files(home, commit, &PrefixMatcher::new(paths)))
+    .unwrap_or_else(|error| {
+      tracing::warn!(%error, "not cloning files from the home working copy");
+      HashMap::new()
+    });
   if donors.is_empty() {
     return block_on(workspace.check_out(operation, None, commit))
       .map(|_| ())
@@ -51,8 +55,7 @@ pub(super) fn check_out_cloning(
   clone_donors(home, &root, &mut state, &donors, clone);
   fs::write(tree_state_path(&root), state.encode_to_vec()).map_err(|e| checkout_error(&e))?;
 
-  // Loaded again to pick up the records. The snapshot reads what was not
-  // cloned (missing files count as deleted), and the checkout writes those.
+  // Loaded again for the new records: files missing from disk count as deleted, so the checkout writes them.
   let mut workspace = Workspace::load(
     settings,
     &root,
@@ -75,7 +78,12 @@ pub(super) fn check_out_cloning(
 }
 
 /// The home files whose record is settled and whose content `commit` shares.
-fn donor_files(home: &Path, commit: &Commit) -> Result<HashMap<String, FileState>, String> {
+/// Only `wanted` paths are compared, so the result says nothing of the others.
+fn donor_files(
+  home: &Path,
+  commit: &Commit,
+  wanted: &PrefixMatcher,
+) -> Result<HashMap<String, FileState>, String> {
   let (state, saved_at) = read_tree_state(home)?;
   let target = commit.tree();
   // A conflicted file's text depends on its markers, not only on the tree.
@@ -88,7 +96,7 @@ fn donor_files(home: &Path, commit: &Commit) -> Result<HashMap<String, FileState
   let home_tree = MergedTree::resolved(commit.store().clone(), TreeId::new(home_tree.clone()));
   let differing: HashSet<RepoPathBuf> = block_on(
     home_tree
-      .diff_stream(&target, &EverythingMatcher)
+      .diff_stream(&target, wanted)
       .map(|entry| entry.values.map(|_| entry.path))
       .try_collect(),
   )
