@@ -44,12 +44,17 @@ test("settings: repository", async ({ page }) => {
   const cloned = page.getByRole("textbox", { name: "e.g., node_modules" });
   await cloned.fill("node_modules\ntarget");
   await settle(page, 900);
+  const tracked = page.getByRole("switch", { name: "Clone tracked files" });
+  await tracked.click();
+  await expect(tracked).toBeChecked();
+  await settle(page, 300);
   await capture(page, {
     name: "11-settings-cloned-folders",
     title: "Settings: Cloned folders",
     expectations: [
       "Cloned folders sits under Included files and directories, with node_modules and target on two lines",
       "Its help text says when folders are skipped, and nothing overlaps",
+      "The Clone tracked files switch below it is on",
     ],
   });
   await scroll(page, 900);
