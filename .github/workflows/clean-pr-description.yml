@@ -1,7 +1,8 @@
 name: PR Cleanup
 
 on:
-  pull_request_target:
+  # Not pull_request_target: GitHub blocks it on public repositories by default.
+  pull_request:
     types: [opened, edited, synchronize]
 
 permissions:
@@ -13,15 +14,19 @@ jobs:
   check-conventional-title:
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    env:
+      # Forks and Dependabot get a read-only token, so steps that edit the PR skip them.
+      CAN_EDIT: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     steps:
       - name: Remove codex label
-        if: github.event.action == 'opened'
+        if: github.event.action == 'opened' && env.CAN_EDIT == 'true'
         uses: actions-ecosystem/action-remove-labels@2ce5d41b4b6aa8503e285553f75ed56e0a40bae0 # v1.3.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           labels: codex
 
       - name: Remove chatgpt.com link and divider
+        if: env.CAN_EDIT == 'true'
         uses: actions/github-script@v9
         with:
           script: |
