@@ -224,15 +224,15 @@ mod tests {
 
   /// A home repo with `FILES` committed and recorded by jj.
   fn home() -> TestRepo {
-    let repo = TestRepo::new().unwrap();
+    let repo = TestRepo::new().expect("test repo");
     for file in FILES {
       repo
         .create_file(file, &format!("{file} committed"))
-        .unwrap();
+        .expect("set up");
     }
-    TestRepo::run_git(&repo.repo_path, &["add", "."]).unwrap();
-    TestRepo::run_git(&repo.repo_path, &["commit", "-qm", "files"]).unwrap();
-    jj_snapshot_head_operation_id(&repo.repo_path).unwrap();
+    TestRepo::run_git(&repo.repo_path, &["add", "."]).expect("set up");
+    TestRepo::run_git(&repo.repo_path, &["commit", "-qm", "files"]).expect("set up");
+    jj_snapshot_head_operation_id(&repo.repo_path).expect("set up");
     repo
   }
 
@@ -256,8 +256,14 @@ mod tests {
     let home = Path::new(&repo.repo_path);
     let record = |from: &Path, to: &Path| {
       clone(from, to)?;
-      let relative = from.strip_prefix(home).unwrap().to_string_lossy();
-      cloned.lock().unwrap().push(relative.into_owned());
+      let relative = from
+        .strip_prefix(home)
+        .expect("in the home repo")
+        .to_string_lossy();
+      cloned
+        .lock()
+        .expect("not poisoned")
+        .push(relative.into_owned());
       Ok(())
     };
     let name = create_workspace_cloning(
@@ -270,8 +276,8 @@ mod tests {
       sparse,
       Some(&record),
     )
-    .unwrap();
-    let mut cloned = cloned.into_inner().unwrap();
+    .expect("set up");
+    let mut cloned = cloned.into_inner().expect("not poisoned");
     cloned.sort();
     (home.join(".treq/workspaces").join(name), cloned)
   }
@@ -279,11 +285,11 @@ mod tests {
   fn assert_checked_out(workspace: &Path) {
     for file in FILES {
       assert_eq!(
-        std::fs::read_to_string(workspace.join(file)).unwrap(),
+        std::fs::read_to_string(workspace.join(file)).expect("set up"),
         format!("{file} committed")
       );
     }
-    let changed = jj_get_changed_files(&workspace.to_string_lossy()).unwrap();
+    let changed = jj_get_changed_files(&workspace.to_string_lossy()).expect("set up");
     assert!(changed.is_empty(), "{changed:?}");
   }
 

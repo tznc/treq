@@ -13,7 +13,7 @@ fn create_workspace_clones_configured_dirs_where_the_disk_can() {
     .create_file("node_modules/pkg/index.js", "home")
     .expect("create ignored file");
   let app_db = treq_lib::core::resolve_app_db_path(&repo.repo_path);
-  fs::create_dir_all(app_db.parent().expect("app db dir")).expect("create app db dir");
+  TestRepo::ensure_dir(app_db.parent().expect("app db dir")).expect("create app db dir");
   let db = treq_lib::db::Database::new(app_db).expect("open app db");
   db.init().expect("init app db");
   db.set_repo_setting(&repo.repo_path, CLONED_DIRS_SETTING, "node_modules")
@@ -33,7 +33,7 @@ fn create_workspace_clones_configured_dirs_where_the_disk_can() {
     assert!(!cloned.exists(), "no partial clone");
     return;
   }
-  fs::write(cloned.join("pkg/index.js"), "workspace").expect("write to the clone");
+  TestRepo::write_path(cloned.join("pkg/index.js"), "workspace").expect("write to the clone");
   assert_eq!(
     fs::read_to_string(home.join("pkg/index.js")).expect("read home"),
     "home"

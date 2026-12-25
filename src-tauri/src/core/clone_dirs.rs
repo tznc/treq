@@ -52,7 +52,7 @@ fn clone_dirs(
   clone: impl Fn(&Path, &Path) -> io::Result<()>,
 ) {
   for dir in dirs {
-    let Some(relative) = clonable_path(dir) else {
+    let Some(relative) = cloneable_path(dir) else {
       tracing::warn!(dir, "not cloning a path outside the repo's own folders");
       continue;
     };
@@ -70,7 +70,7 @@ fn clone_dirs(
 
 /// `dir` as a path below the repo, or `None` when it leaves the repo or holds
 /// its metadata (`.treq` also holds the workspaces themselves).
-fn clonable_path(dir: &str) -> Option<PathBuf> {
+fn cloneable_path(dir: &str) -> Option<PathBuf> {
   let path = Path::new(dir);
   let first = path.components().next()?;
   let inside = path.components().all(|c| matches!(c, Component::Normal(_)));
@@ -199,9 +199,12 @@ mod tests {
   fn requested(home: &TempDir, workspace: &TempDir, names: &[&str]) -> Vec<PathBuf> {
     let seen = RefCell::new(Vec::new());
     clone_dirs(home.path(), workspace.path(), &dirs(names), |from, to| {
-      let relative = from.strip_prefix(home.path()).unwrap().to_path_buf();
+      let relative = from
+        .strip_prefix(home.path())
+        .expect("in the repo")
+        .to_path_buf();
       assert_eq!(to, workspace.path().join(&relative));
-      assert!(to.parent().unwrap().is_dir(), "parent made first");
+      assert!(to.parent().is_some_and(Path::is_dir), "parent made first");
       seen.borrow_mut().push(relative);
       Ok(())
     });
