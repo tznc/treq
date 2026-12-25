@@ -142,7 +142,7 @@ fn clone_donors(
             continue;
           };
           match clone_donor(home, root, &entry.path, donor, clone) {
-            Ok(true) => entry.state = Some(donor.clone()),
+            Ok(true) => entry.state = Some(*donor),
             Ok(false) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             // The disk can't clone, so the next file would fail too.
@@ -221,7 +221,8 @@ fn checkout_error(error: &dyn std::fmt::Display) -> JjError {
   JjError::GitWorkspaceError(format!("Failed to checkout workspace: {error}"))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
   use super::*;
   use crate::test_repo::TestRepo;

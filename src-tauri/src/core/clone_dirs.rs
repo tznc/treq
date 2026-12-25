@@ -185,7 +185,8 @@ fn fill_file(
   to.set_modified(metadata.modified()?)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
   use super::*;
   use std::cell::RefCell;
