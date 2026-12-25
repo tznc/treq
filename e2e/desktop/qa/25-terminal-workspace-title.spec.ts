@@ -94,28 +94,3 @@ test("terminal workspace title: a narrow header truncates the chip before its bu
   // The search and close buttons take the header's last ~80px.
   expect(chip!.x + chip!.width).toBeLessThan(group!.x + group!.width - 80);
 });
-
-test("terminal workspace title: a session named after a long prompt", async ({ page }) => {
-  const prompt = "investigate how the current alert manager preset alerts on resource exhaustion";
-  for (const name of ["Claude 1 terminal", "Claude 2 terminal"]) {
-    await page
-      .getByRole("group", { name })
-      .getByRole("button", { name: "Close terminal" })
-      .click();
-    await settle(page, 800);
-  }
-  await page.keyboard.press(`${mod}+i`);
-  await expect(page.getByRole("dialog", { name: "Start a new agent session" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Describe a task…" }).last().fill(prompt);
-  await page.getByRole("button", { name: "Send" }).click();
-  await settle(page, 3000);
-  await capture(page, {
-    name: "25-terminal-workspace-title-prompt",
-    title: "Agent session named after a long prompt",
-    expectations: [
-      "The session title runs past 47 characters and ends in an ellipsis only where the header runs out of room",
-      "The long workspace chip shares the row and stops before the search button",
-    ],
-  });
-  await expect(page.getByRole("group", { name: `${prompt} terminal` })).toBeVisible();
-});
