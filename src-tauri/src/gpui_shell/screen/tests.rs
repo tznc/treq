@@ -466,6 +466,14 @@ impl settings_data::SettingsHost for FakeHost {
     self.record("run setup".into());
   }
 
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.record(format!("app devcontainer {path:?}"));
+    if self.failing.contains(&"set_devcontainer") {
+      return Err("no such file".into());
+    }
+    Ok(())
+  }
+
   fn repo_config(&self, repo_path: &str) -> Result<crate::repo_config::RepoConfig, String> {
     self.record(format!("read config {repo_path}"));
     Ok(self.config.clone())
@@ -3072,6 +3080,18 @@ impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
     self.record(format!("project context {prompt:?} {paths:?}"));
     if self.failing.contains(&"set_project_context") {
       return Err("save failed".into());
+    }
+    Ok(())
+  }
+
+  fn project_devcontainer(&self) -> Option<String> {
+    self.devcontainers.then(String::new)
+  }
+
+  fn set_project_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.record(format!("project devcontainer {path:?}"));
+    if self.failing.contains(&"set_devcontainer") {
+      return Err("no such file".into());
     }
     Ok(())
   }

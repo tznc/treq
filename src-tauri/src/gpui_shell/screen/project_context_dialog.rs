@@ -1,23 +1,26 @@
 //! The Project instructions dialog: the prompt every agent in the project's
 //! windows starts with, and the files, folders or URLs they may read
-//! (`core::projects::set_context`).
+//! (`core::projects::set_context`). It also sets the path of the project's
+//! devcontainer.json.
 
 use crate::gpui_shell::ui::zpx;
 use crate::result_ext::ResultExt;
 use std::sync::Arc;
 use treq_ui::SelectorExt as _;
 
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use serde::Deserialize;
 use tauri_plugin_gpui::gpui::{
-  div, prelude::*, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Subscription, Window,
+  div, prelude::*, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Role, Subscription,
+  Window,
 };
 
 use super::{
-  workspace_data::WorkspaceHost, workspace_dialog_data::WorkspaceDialogHost,
-  workspace_modal::press, ActionSink,
+  settings::DEVCONTAINER_PLACEHOLDER, workspace_data::WorkspaceHost,
+  workspace_dialog_data::WorkspaceDialogHost, workspace_modal::press, ActionSink,
 };
 use crate::gpui_shell::{
+  form,
   native::{NativeEvent, ToastTone},
   theme,
   ui::{self, Button, TextSize, Variant},
@@ -64,6 +67,10 @@ pub struct ProjectContextDialog {
   pub(super) paths: String,
   pub(super) pending: bool,
   pub(super) error: String,
+  /// The project's devcontainer.json: as stored, and as typed. `None` while
+  /// the preview is off.
+  devcontainer: Option<(String, String)>,
+  devcontainer_input: Option<Entity<InputState>>,
   pub(super) dismissed: bool,
   _subscriptions: Vec<Subscription>,
 }
@@ -79,6 +86,8 @@ impl ProjectContextDialog {
     Self {
       prompt: route.prompt.clone(),
       paths: route.context_paths.join("\n"),
+      devcontainer: host.project_devcontainer().map(|path| (path.clone(), path)),
+      devcontainer_input: None,
       route,
       host,
       sink,
@@ -145,11 +154,21 @@ impl ProjectContextDialog {
       self.prompt.clone(),
       parse_paths(&self.paths),
     );
+    // Only an edited path is checked: the file may have gone since.
+    let devcontainer = self
+      .devcontainer
+      .as_ref()
+      .and_then(|(stored, typed)| (stored != typed).then(|| typed.clone()));
     cx.spawn(async move |this, cx| {
       let result = cx
         .background_spawn({
           let host = host.clone();
-          async move { host.set_project_context(&prompt, &paths) }
+          async move {
+            if let Some(path) = devcontainer {
+              host.set_project_devcontainer(&path)?;
+            }
+            host.set_project_context(&prompt, &paths)
+          }
         })
         .await;
       this
@@ -231,6 +250,34 @@ impl ProjectContextDialog {
   }
 }
 
+impl ProjectContextDialog {
+  /// The devcontainer path's field, while the preview is on.
+  fn devcontainer_field(
+    &mut self,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Option<Entity<InputState>> {
+    let (stored, _) = self.devcontainer.as_ref()?;
+    if self.devcontainer_input.is_none() {
+      let stored = stored.clone();
+      let input = cx.new(|cx| {
+        InputState::new(window, cx)
+          .placeholder(DEVCONTAINER_PLACEHOLDER)
+          .default_value(stored)
+      });
+      self
+        ._subscriptions
+        .push(cx.subscribe(&input, |view, input, event: &InputEvent, cx| {
+          if let (InputEvent::Change, Some((_, typed))) = (event, &mut view.devcontainer) {
+            *typed = input.read(cx).value().to_string();
+          }
+        }));
+      self.devcontainer_input = Some(input);
+    }
+    self.devcontainer_input.clone()
+  }
+}
+
 impl Render for ProjectContextDialog {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     if self.dismissed {
@@ -238,6 +285,7 @@ impl Render for ProjectContextDialog {
     }
     let p = theme::palette(self.dark);
     let (prompt, paths) = self.fields(window, cx);
+    let devcontainer = self.devcontainer_field(window, cx);
     let pending = self.pending;
     let label = |text: &'static str| {
       ui::text(div(), TextSize::Sm)
@@ -301,11 +349,30 @@ impl Render for ProjectContextDialog {
               .text_color(p.muted_foreground)
               .child("Drop files here, pick them with Add files…, or type a path or URL per line."),
           )
+          .when_some(devcontainer, |this, input| {
+            this
+              .child(label("Devcontainer"))
+              .child(form::input_field(
+                "project-context-devcontainer",
+                &input,
+                true,
+                false,
+              ))
+              .child(
+                ui::text(div(), TextSize::Sm)
+                  .text_color(p.muted_foreground)
+                  .child("Used by the project's repositories that have no devcontainer.json of their own."),
+              )
+          })
           .when(!self.error.is_empty(), |this| {
             this.child(
               ui::text(div(), TextSize::Sm)
+                .selector("project-context-error")
+                .role(Role::Alert)
+                .aria_label(self.error.clone())
                 .text_color(p.destructive)
-                .child(self.error.clone()),
+                .child(self.error.clone())
+                .test_support(),
             )
           }),
       )

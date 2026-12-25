@@ -54,6 +54,15 @@ pub trait WorkspaceDialogHost: ChangesHost {
   fn save_project(&self, _name: &str, _org_id: Option<&str>) -> Result<(), String> {
     Err("Projects are not available here".into())
   }
+  /// The path of this window's saved project's devcontainer.json, blank when
+  /// none is set; `None` while the devcontainers preview is off.
+  fn project_devcontainer(&self) -> Option<String> {
+    None
+  }
+  /// Sets that path; blank clears it.
+  fn set_project_devcontainer(&self, _path: &str) -> Result<(), String> {
+    Err("Projects are not available here".into())
+  }
   /// Closes this window without asking to save again.
   fn close_window(&self) {}
   /// Blocks: whether repository `repo` is still there to read (its folder,
@@ -183,6 +192,22 @@ impl WorkspaceDialogHost for Backend {
     let project = crate::gpui_shell::projects::window_project(self.app(), self.label())
       .ok_or("Save the project first")?;
     self.with_db(|db| crate::core::projects::set_context(db.conn(), &project.id, prompt, paths))
+  }
+
+  fn project_devcontainer(&self) -> Option<String> {
+    use crate::core::devcontainer::{config_path, project_config_key};
+    if !super::code_data::CodeHost::devcontainers_enabled(self) {
+      return None;
+    }
+    let project = crate::gpui_shell::projects::window_project(self.app(), self.label())?;
+    Some(self.with_db(|db| config_path(db, &project_config_key(&project.id))))
+  }
+
+  fn set_project_devcontainer(&self, path: &str) -> Result<(), String> {
+    use crate::core::devcontainer::{project_config_key, set_config_path};
+    let project = crate::gpui_shell::projects::window_project(self.app(), self.label())
+      .ok_or("Save the project first")?;
+    self.with_db(|db| set_config_path(db, &project_config_key(&project.id), path))
   }
 
   fn close_window(&self) {

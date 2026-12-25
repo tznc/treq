@@ -1,6 +1,6 @@
 ---
 sidebar_position: 6
-description: Run Treq agent sessions and terminals inside a repository's devcontainer. Needs Docker and the Dev Containers CLI. Feature Preview.
+description: Run Treq agent sessions and terminals inside a devcontainer, from the repository or shared across a project. Needs Docker and the Dev Containers CLI. Feature Preview.
 ---
 
 # Devcontainer Environments
@@ -18,6 +18,20 @@ A repository with a `.devcontainer/devcontainer.json` (or `.devcontainer.json`) 
 - A running Docker engine (Docker Desktop or equivalent).
 - The Dev Containers CLI on `PATH`: `npm install -g @devcontainers/cli`.
 - Other agent CLIs you want to run (Codex, Cursor (now Grok Build) and so on) installed inside the container, for example with a Dev Container Feature in your `devcontainer.json`.
+
+## Share a devcontainer across repositories
+
+A repository without its own config can use one you keep elsewhere, so nothing is checked in to it. Treq stores the path to that file, not a copy. It uses the first of these that is set:
+
+1. The repository's `.devcontainer/devcontainer.json` or `.devcontainer.json`.
+2. The project's path. Open **Project Instructions…** from the project menu of a saved project and fill in **Devcontainer**.
+3. The application's path. Open **Settings → Application** and fill in **Devcontainer**.
+
+The file must be named `devcontainer.json` or `.devcontainer.json`, and the path must be a full one or start with `~/`. If the file is later moved, Treq reports the missing path instead of using the next config.
+
+To keep every config in one place, put them in a private repository, such as `~/configs/node/devcontainer.json`, and add that repository to the project. A `Dockerfile` next to the file can be referenced by relative path. The paths stay on this computer, including for team projects, so each person sets their own.
+
+If a repository is in several projects, Treq uses the most recently opened one that has a path. Each repository still gets its own container. A container that already exists keeps the config it was created with, so remove it with `docker rm -f` to apply a change.
 
 ## Claude Code in the container
 

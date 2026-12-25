@@ -263,6 +263,8 @@ pub struct Application {
   pub checklist: checklist::Checklist,
   pub setup_script: SetupScript,
   pub agent_instructions: String,
+  /// The application's devcontainer.json; `None` while the preview is off.
+  pub devcontainer: Option<String>,
   pub profiles: Vec<ProfileRow>,
   pub default_profiles: Vec<DefaultProfile>,
   pub profile_agent_options: Vec<SelectOption>,
@@ -1347,6 +1349,11 @@ impl SettingsView {
     // Unedited, the script may be the "" of an unloaded status.
     let script = (self.setup.script.is_some() || self.setup.always_run.is_some())
       .then(|| (self.setup.script(), self.setup.always_run()));
+    // Only an edited path is checked: the file may have gone since.
+    let devcontainer = fields
+      .iter()
+      .any(|field| field == "app.devcontainer")
+      .then(|| app.devcontainer_config.clone());
     self.spawn(
       cx,
       move |host| {
@@ -1355,7 +1362,8 @@ impl SettingsView {
           .and_then(|()| match &script {
             Some((script, always_run)) => host.save_setup_script(script, *always_run),
             None => Ok(()),
-          });
+          })
+          .and_then(|()| devcontainer.map_or(Ok(()), |path| host.set_app_devcontainer(&path)));
         if result.is_ok() {
           host.notify(NativeEvent::SettingsChanged);
         }
@@ -1737,6 +1745,7 @@ impl SettingsView {
           "app.conflictMarkerStyle" => app.conflict_marker_style = text,
           "app.notifyAgentFinished" => app.notify_agent_finished = value.as_bool().unwrap_or(true),
           "app.agentInstructions" => app.agent_instructions = text,
+          "app.devcontainer" => app.devcontainer_config = text,
           "app.newProfileAgent" => self.new_profile.0 = text,
           "app.modeProfile" => self.mode_draft.profile = text,
           "app.modeName" => {
@@ -1941,6 +1950,9 @@ impl SettingsView {
         ]),
         notify_agent_finished: app.notify_agent_finished,
         agent_instructions: app.agent_instructions,
+        devcontainer: self
+          .preview_on(PreviewFeature::Devcontainers)
+          .then_some(app.devcontainer_config),
         profiles: app
           .profiles
           .iter()
@@ -2396,6 +2408,9 @@ fn saved_field_block(
       this.child(help(text.to_string(), p, 4.))
     })
 }
+
+/// Names the field and shows while no devcontainer.json is set.
+pub(super) const DEVCONTAINER_PLACEHOLDER: &str = "Path to a devcontainer.json";
 
 /// A label and help text on the left, a switch on the right.
 fn switch_row(
@@ -2939,6 +2954,15 @@ impl SettingsView {
       window,
       cx,
     );
+    let devcontainer = app.devcontainer.as_ref().map(|path| {
+      self.controls.input(
+        "app.devcontainer",
+        path,
+        DEVCONTAINER_PLACEHOLDER,
+        window,
+        cx,
+      )
+    });
     let script = self.controls.textarea(
       "app.setupScript",
       &app.setup_script.script,
@@ -3139,6 +3163,15 @@ impl SettingsView {
         self.mark_of("app.agentInstructions"),
         p,
       ))
+      .when_some(devcontainer, |this, path| {
+        this.child(saved_field_block(
+          "Devcontainer",
+          form::input_field("settings-devcontainer", &path, true, false),
+          Some("Used by every repository that has no devcontainer.json of its own or from its project."),
+          self.mark_of("app.devcontainer"),
+          p,
+        ))
+      })
   }
 
   fn repository(
