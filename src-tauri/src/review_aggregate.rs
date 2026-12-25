@@ -3,11 +3,11 @@
 //! the branch's GitHub PR — into one normalized list.
 //!
 //! A review agent reads this before it writes anything, so it can skip a
-//! finding somebody has already raised. The GitHub half is best effort: with no
-//! `gh` binary, no GitHub remote, or no open PR, the local comments still list.
+//! finding somebody has already raised. When the GitHub half cannot be read the
+//! local comments still list, next to the reason the threads are missing.
 
-use crate::github::{GhReviewThread, GitRemoteInfo};
-use crate::local_db::{self, AgentReviewComment};
+use crate::github::{GhReviewThread, GhRunner};
+use crate::local_db::{self, AgentReviewComment, Workspace};
 
 /// Source tag on a normalized comment: this tool's review agent.
 pub const SOURCE_LOCAL_AGENT: &str = "local-agent";
@@ -136,46 +136,30 @@ pub fn normalize_github_threads(threads: Vec<GhReviewThread>) -> Vec<NormalizedR
     .collect()
 }
 
-/// Review threads on the GitHub PR for a workspace's branch, or an empty list
-/// when any step of the lookup does not apply — no `gh`, no GitHub remote, no
-/// PR, or a `gh` call that fails. Never returns an error.
-fn github_comments_best_effort(repo_path: &str, workspace_id: i64) -> Vec<NormalizedReviewComment> {
-  let Ok(Some(workspace)) = local_db::get_workspace_by_id(repo_path, workspace_id) else {
-    return Vec::new();
+/// Review threads on the GitHub PR for a workspace's branch; none when the
+/// repository has no GitHub remote or the branch no PR.
+fn github_comments(
+  repo_path: &str,
+  workspace: &Workspace,
+  gh: &GhRunner,
+) -> Result<Vec<NormalizedReviewComment>, String> {
+  let Some(remote) = crate::github::get_git_remote_url_impl(repo_path)? else {
+    return Ok(Vec::new());
   };
-  let Ok(gh) = crate::core::github_cli::gh_path() else {
-    return Vec::new();
+  let Some(pr) = crate::github::pr_info(gh, repo_path, &workspace.branch_name)? else {
+    return Ok(Vec::new());
   };
-  let extended_path = crate::binary_paths::get_extended_path();
-  let dir = &workspace.workspace_path;
+  crate::github::pr_review_threads(gh, &remote.owner, &remote.repo, pr.number)
+    .map(normalize_github_threads)
+}
 
-  let remote: Option<GitRemoteInfo> = crate::github::get_git_remote_url_impl(dir)
-    .ok()
-    .flatten()
-    .or_else(|| {
-      crate::github::get_git_remote_url_impl(repo_path)
-        .ok()
-        .flatten()
-    });
-  let Some(remote) = remote else {
-    return Vec::new();
-  };
-
-  let pr = crate::github::get_pr_info_via_gh_impl(&gh, dir, &workspace.branch_name, &extended_path);
-  let Ok(Some(pr)) = pr else {
-    return Vec::new();
-  };
-
-  match crate::github::gh_list_pr_review_threads_impl(
-    &gh,
-    &remote.owner,
-    &remote.repo,
-    pr.number,
-    &extended_path,
-  ) {
-    Ok(threads) => normalize_github_threads(threads),
-    Err(_) => Vec::new(),
-  }
+/// What [`aggregate_review_comments`] found.
+#[derive(Debug)]
+pub struct AggregatedComments {
+  pub comments: Vec<NormalizedReviewComment>,
+  /// Why the GitHub PR threads are missing from `comments`, when they could
+  /// not be read.
+  pub github_error: Option<String>,
 }
 
 /// Every review comment on one reviewed target, normalized and tagged by
@@ -186,22 +170,49 @@ pub fn aggregate_review_comments(
   repo_path: &str,
   target_type: &str,
   target_id: &str,
-) -> Result<Vec<NormalizedReviewComment>, String> {
-  let agent = local_db::list_agent_review_comments(repo_path, target_type, target_id)?;
-  let mut comments = normalize_agent_comments(agent);
+) -> Result<AggregatedComments, String> {
+  aggregate_with_gh(
+    repo_path,
+    target_type,
+    target_id,
+    &crate::core::github_cli::run,
+  )
+}
 
-  if target_type != TARGET_WORKSPACE_DIFF {
-    return Ok(comments);
-  }
-
-  let Ok(workspace_id) = target_id.trim().parse::<i64>() else {
-    return Ok(comments);
+fn aggregate_with_gh(
+  repo_path: &str,
+  target_type: &str,
+  target_id: &str,
+  gh: &GhRunner,
+) -> Result<AggregatedComments, String> {
+  let list_stored = |id: &str| {
+    local_db::list_agent_review_comments(repo_path, target_type, id).map(normalize_agent_comments)
   };
 
-  if let Some(review) = local_db::get_pending_review(repo_path, workspace_id)? {
+  if target_type != TARGET_WORKSPACE_DIFF {
+    return Ok(AggregatedComments {
+      comments: list_stored(target_id)?,
+      github_error: None,
+    });
+  }
+
+  let workspace = match target_id.trim().parse::<i64>() {
+    Ok(id) => local_db::get_workspace_by_id(repo_path, id)?,
+    Err(_) => None,
+  }
+  .ok_or_else(|| format!("workspace_not_found: workspace {target_id} not found"))?;
+
+  let mut comments = list_stored(&workspace.id.to_string())?;
+  if let Some(review) = local_db::get_pending_review(repo_path, workspace.id)? {
     comments.extend(normalize_human_comments(&review.comments));
   }
-  comments.extend(github_comments_best_effort(repo_path, workspace_id));
+  let github_error = match github_comments(repo_path, &workspace, gh) {
+    Ok(threads) => {
+      comments.extend(threads);
+      None
+    }
+    Err(error) => Some(error),
+  };
 
   comments.sort_by(|a, b| {
     a.file_path
@@ -209,7 +220,10 @@ pub fn aggregate_review_comments(
       .then(a.start_line.cmp(&b.start_line))
       .then(a.source.cmp(&b.source))
   });
-  Ok(comments)
+  Ok(AggregatedComments {
+    comments,
+    github_error,
+  })
 }
 
 #[cfg(test)]
@@ -360,11 +374,90 @@ mod tests {
     assert_eq!(normalized[0].start_line, 0);
   }
 
+  /// A repo with a GitHub remote and one workspace, plus the workspace's id.
+  fn github_repo() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(
+      dir.path().join(".git/config"),
+      "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n",
+    )
+    .unwrap();
+    let id = local_db::add_workspace(
+      dir.path().to_str().unwrap(),
+      "feat".into(),
+      "feat".into(),
+      "feat".into(),
+      None,
+      None,
+      None,
+    )
+    .unwrap();
+    (dir, id.to_string())
+  }
+
   #[test]
-  fn github_lookup_returns_empty_when_the_workspace_is_unknown() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let repo_path = dir.path().to_str().unwrap();
-    // No DB, no git remote, no PR: the lookup must stay silent, not error.
-    assert!(github_comments_best_effort(repo_path, 4242).is_empty());
+  fn lists_the_github_threads_of_a_workspaces_pull_request() {
+    let (dir, id) = github_repo();
+    let repo = dir.path().to_str().unwrap();
+    let gh = |cwd: Option<&str>, args: &[&str]| {
+      let stdout = if args[0] == "pr" {
+        // The stored workspace path is relative, so `gh` must run in the repo.
+        assert_eq!(cwd, Some(repo));
+        r#"{"number":7,"title":"t","state":"OPEN","url":"u","headRefName":"feat","baseRefName":"main"}"#
+      } else {
+        assert!(args.contains(&"number=7"), "{args:?}");
+        r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"T1","isResolved":false,"isOutdated":false,"path":"a.rs","line":3,"diffSide":"RIGHT","comments":{"nodes":[]}}]}}}}}"#
+      };
+      Ok(std::process::Output {
+        status: std::process::ExitStatus::default(),
+        stdout: stdout.into(),
+        stderr: Vec::new(),
+      })
+    };
+
+    let found = aggregate_with_gh(repo, TARGET_WORKSPACE_DIFF, &id, &gh).unwrap();
+
+    assert_eq!(found.github_error, None);
+    assert_eq!(found.comments.len(), 1);
+    assert_eq!(found.comments[0].source, SOURCE_GITHUB);
+    assert_eq!(found.comments[0].id, "T1");
+  }
+
+  #[test]
+  fn keeps_local_comments_and_reports_why_github_threads_are_missing() {
+    let (dir, id) = github_repo();
+    let repo = dir.path().to_str().unwrap();
+    local_db::create_agent_review_comment(
+      repo,
+      TARGET_WORKSPACE_DIFF,
+      &id,
+      "a.rs",
+      None,
+      1,
+      1,
+      None,
+      "body",
+      None,
+      SOURCE_LOCAL_AGENT,
+      None,
+    )
+    .unwrap();
+    let found = aggregate_with_gh(repo, TARGET_WORKSPACE_DIFF, &id, &|_, _| {
+      Err("no gh".into())
+    })
+    .unwrap();
+    assert_eq!(found.comments.len(), 1);
+    assert_eq!(found.github_error.as_deref(), Some("no gh"));
+  }
+
+  #[test]
+  fn an_unknown_workspace_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    for id in ["99999999", "feat"] {
+      let error = aggregate_review_comments(repo, TARGET_WORKSPACE_DIFF, id).unwrap_err();
+      assert!(error.starts_with("workspace_not_found"), "{error}");
+    }
   }
 }

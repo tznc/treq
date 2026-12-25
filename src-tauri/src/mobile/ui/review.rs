@@ -11,7 +11,7 @@ use crate::{
     remote::{ReviewScope, TreqCommandRequest},
     remote_pty::RemoteAgentId,
     review::{
-      commented_text, comments_under, count_label, is_outdated, line_at, parse_suggestion,
+      commented_text, comments_under, count_label, is_outdated, lines_at, parse_suggestion,
       review_markdown, suggestion_block, LineComment, LineRef, Pending, Side, Stored,
     },
   },
@@ -523,6 +523,7 @@ pub fn diff_hunks(
   v_flex()
     .py_1()
     .children(hunks.iter().enumerate().map(|(h, hunk)| {
+      let ats: Vec<(u32, Side)> = lines_at(hunk).collect();
       v_flex()
         .child(
           widgets::mono(hunk.header.clone(), cx)
@@ -533,12 +534,11 @@ pub fn diff_hunks(
           let on = picked.contains(&(h, l));
           let tap = on_tap.clone();
           let outdated = |c: &LineComment| is_outdated(c, Some(hunks));
-          let under: Vec<AnyElement> =
-            comments_under(&comments, path, hunk, line_at(hunk, l), &outdated)
-              .into_iter()
-              .map(|c| comment_card(review, c, false, cx))
-              .collect();
-          let number = line_at(hunk, l).0;
+          let under: Vec<AnyElement> = comments_under(&comments, path, hunk, ats[l], &outdated)
+            .into_iter()
+            .map(|c| comment_card(review, c, false, cx))
+            .collect();
+          let number = ats[l].0;
           v_flex()
             .child(
               h_flex()

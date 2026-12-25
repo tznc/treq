@@ -313,6 +313,18 @@ impl FakeHost {
   fn record(&self, call: String) {
     self.calls.lock().unwrap().push(call);
   }
+
+  /// Whether `call` is recorded within 5s, for a call made on a thread of its own.
+  fn waits_for_call(&self, call: &str) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+      if self.calls().iter().any(|c| c == call) {
+        return true;
+      }
+      std::thread::yield_now();
+    }
+    false
+  }
 }
 
 impl FakeHost {
@@ -649,6 +661,16 @@ impl workspace_data::WorkspaceHost for FakeHost {
   fn close_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
     self.record(format!("close pr {number}"));
     workspace_data::Outcome::ok("Pull request closed", format!("#{number}"))
+  }
+
+  fn reopen_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("reopen pr {number}"));
+    workspace_data::Outcome::ok("Pull request reopened", format!("#{number}"))
+  }
+
+  fn ready_pr(&self, _: &str, number: u64) -> workspace_data::Outcome {
+    self.record(format!("mark pr {number} ready"));
+    workspace_data::Outcome::ok("Pull request ready for review", format!("#{number}"))
   }
 
   fn rebase_home(&self, _: &str, branch: &str, onto: &str) -> workspace_data::Outcome {

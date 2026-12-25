@@ -2067,6 +2067,8 @@ fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
   let mut host = changes_host();
   host.threads = vec![gh_thread("t1", 2, false)];
   let (mut h, _) = workspace_harness(cx, host, changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   save_quote(&mut h);
   let at = a11y_screen(&mut h)
     .get_by_role(by::role(gpui::Role::Button).name("Expand quote"))
@@ -2091,6 +2093,35 @@ fn a_saved_quote_tooltip_says_it_expands(cx: &mut TestAppContext) {
     })
     .collect();
   assert_eq!(shown, vec!["Click to expand quote"]);
+}
+
+fn saved_card_height(h: &mut Harness) -> gpui::Pixels {
+  use gpui_testing_library::prelude::*;
+  let screen = a11y_screen(h);
+  screen
+    .get_by_role(by::role(gpui::Role::Button).name("Edit comment"))
+    .bounds()
+    .size
+    .height
+}
+
+/// A pending review comment folds to its header and opens again, without
+/// opening its edit box.
+#[gpui::test]
+fn a_pending_review_comment_collapses_and_expands(cx: &mut TestAppContext) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  let (mut h, _) = workspace_harness(cx, host, changes_route());
+  save_quote(&mut h);
+  let open = saved_card_height(&mut h);
+  click_button(&mut h, "Collapse comment");
+  assert!(h.shows(gpui::Role::Button, "Expand comment"));
+  assert!(!h.shows(gpui::Role::Button, "Expand quote"));
+  assert!(h.shows(gpui::Role::Label, "Pending review comment"));
+  assert!(saved_card_height(&mut h) < open);
+  click_button(&mut h, "Expand comment");
+  assert!(h.shows(gpui::Role::Button, "Expand quote"));
+  assert_eq!(saved_card_height(&mut h), open);
 }
 
 /// A saved quote reads under the thread it quotes, like a reply.
@@ -2683,7 +2714,11 @@ fn a_committed_file_takes_a_file_comment(cx: &mut TestAppContext) {
   .to_be_visible();
 }
 
-fn drag_mouse(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+pub(super) fn drag_mouse(
+  h: &mut Harness,
+  from: gpui::Point<gpui::Pixels>,
+  to: gpui::Point<gpui::Pixels>,
+) {
   h.cx.simulate_event(gpui::MouseDownEvent {
     position: from,
     button: MouseButton::Left,
@@ -2803,6 +2838,8 @@ fn the_file_list_width_is_saved_and_restored(cx: &mut TestAppContext) {
 fn the_add_comment_tooltip_stays_open_while_hovered(cx: &mut TestAppContext) {
   use crate::gpui_shell::popup::PopupRequest;
   let (mut h, _) = workspace_harness(cx, changes_host(), changes_route());
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h
     .cx
@@ -3094,6 +3131,8 @@ fn changes_tab_previews_a_markdown_diff(cx: &mut TestAppContext) {
 /// The tooltips that showed after resting on the element `id`.
 fn tooltips_on_hover(h: &mut Harness, id: &'static str) -> Vec<String> {
   use crate::gpui_shell::popup::PopupRequest;
+  // Tooltips show only in the active window, as the app's is until the user switches away.
+  h.cx.update(|window, _| window.activate_window());
   h.cx.run_until_parked();
   let at = h.cx.debug_bounds(id).expect(id).center();
   h.cx.simulate_mouse_move(at, None, Modifiers::none());

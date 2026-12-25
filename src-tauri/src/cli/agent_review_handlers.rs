@@ -92,8 +92,8 @@ pub(super) fn strip_suggestion_fence(text: &str) -> String {
 /// `list` is the exception to "local only": it reports everything that already
 /// comments on the target, so an agent can avoid repeating a finding. Its JSON
 /// output is an array of `NormalizedReviewComment` — one object shape for all
-/// three sources, tagged `source: "local-agent" | "local-human" | "github"`,
-/// with `id`, `file_path`, `start_line`, `end_line`, `side`, `body`,
+/// sources, tagged
+/// `source: "local-agent" | "local-human" | "sent-review" | "github"`, with `id`, `file_path`, `start_line`, `end_line`, `side`, `body`,
 /// `suggested_replacement` and `resolved` (null when the source does not track
 /// resolution).
 pub(super) fn handle_agent_review_command(
@@ -162,8 +162,13 @@ pub(super) fn handle_agent_review_command(
       let target_type =
         get_arg_value(matches, "target-type").unwrap_or_else(|| DEFAULT_TARGET_TYPE.to_string());
       let target_id = target_id_arg(matches, &repo_path, &target_type)?;
-      let comments =
-        review_aggregate::aggregate_review_comments(&repo_path, &target_type, &target_id)?;
+      let review_aggregate::AggregatedComments {
+        comments,
+        github_error,
+      } = review_aggregate::aggregate_review_comments(&repo_path, &target_type, &target_id)?;
+      if let Some(error) = github_error {
+        eprintln!("Warning: GitHub PR review threads are not listed: {error}");
+      }
       match format {
         OutputFormat::Json => print_json(&comments),
         OutputFormat::Human => {

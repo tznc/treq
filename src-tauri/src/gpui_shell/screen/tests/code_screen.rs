@@ -930,3 +930,81 @@ fn the_home_code_view_still_draws_the_readme(cx: &mut TestAppContext) {
   let (mut h, _) = workspace_harness(cx, host, home_code_route());
   assert!(h.shows(gpui::Role::Group, "README"));
 }
+
+fn history_width(h: &mut Harness) -> f32 {
+  h.cx.run_until_parked();
+  f32::from(
+    h.cx
+      .debug_bounds("code-history")
+      .expect("history drawn")
+      .size
+      .width,
+  )
+}
+
+fn history_handle(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
+  h.cx
+    .debug_bounds("code-history-resize")
+    .expect("handle drawn")
+    .center()
+}
+
+#[gpui::test]
+fn dragging_the_history_edge_resizes_it_within_bounds(cx: &mut TestAppContext) {
+  use super::changes_screen::drag_mouse;
+  let (mut h, _) = workspace_harness(cx, code_host(), code_route());
+  assert_eq!(history_width(&mut h), 240.);
+  let right = h.cx.debug_bounds("code-history").expect("drawn").right();
+
+  let handle = history_handle(&mut h);
+  drag_mouse(
+    &mut h,
+    handle,
+    gpui::point(right - gpui::px(360.), handle.y),
+  );
+  assert_eq!(history_width(&mut h), 360.);
+
+  let handle = history_handle(&mut h);
+  drag_mouse(&mut h, handle, gpui::point(right - gpui::px(20.), handle.y));
+  assert_eq!(history_width(&mut h), 220.);
+
+  let handle = history_handle(&mut h);
+  h.cx.simulate_event(gpui::MouseDownEvent {
+    position: handle,
+    button: gpui::MouseButton::Left,
+    modifiers: gpui::Modifiers::none(),
+    click_count: 2,
+    first_mouse: false,
+  });
+  h.cx.simulate_event(gpui::MouseUpEvent {
+    position: handle,
+    button: gpui::MouseButton::Left,
+    modifiers: gpui::Modifiers::none(),
+    click_count: 2,
+  });
+  assert_eq!(history_width(&mut h), 240.);
+}
+
+#[gpui::test]
+fn the_history_width_is_saved_and_restored(cx: &mut TestAppContext) {
+  use super::changes_screen::drag_mouse;
+  let (mut h, host) = workspace_harness(cx, code_host(), code_route());
+  let right = h.cx.debug_bounds("code-history").expect("drawn").right();
+  let handle = history_handle(&mut h);
+  drag_mouse(
+    &mut h,
+    handle,
+    gpui::point(right - gpui::px(300.), handle.y),
+  );
+  h.cx.run_until_parked();
+  assert_eq!(host.setting("code_history_width").as_deref(), Some("300"));
+
+  let host = code_host();
+  host
+    .settings
+    .lock()
+    .unwrap()
+    .insert("code_history_width".into(), Some("410".into()));
+  let (mut h, _) = workspace_harness(cx, host, code_route());
+  assert_eq!(history_width(&mut h), 410.);
+}

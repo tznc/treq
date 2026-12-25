@@ -19,6 +19,7 @@ fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
     target: None,
     archiving: false,
     exiting: false,
+    archived: false,
     path: format!("/wt/{title}"),
   }
 }
@@ -71,6 +72,17 @@ fn open_pr_first_keeps_stacks_together_by_root() {
     sorted.iter().map(|r| r.depth).collect::<Vec<_>>(),
     [0, 1, 2, 0, 1, 0]
   );
+}
+
+#[test]
+fn open_pr_first_ranks_a_merged_root_by_the_stack_it_still_carries() {
+  let rows = vec![
+    pr_row(1, 0, Some(PrState::Open)),
+    pr_row(2, 0, Some(PrState::Merged)),
+    pr_row(3, 1, Some(PrState::Open)),
+    pr_row(4, 0, None),
+  ];
+  assert_eq!(ids(&open_pr_first(rows)), [1, 2, 3, 4]);
 }
 
 fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
@@ -144,7 +156,7 @@ impl Harness {
       Rc::new(move |action, _| sent.borrow_mut().push(action))
     };
     let (sidebar, cx) =
-      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink).watch_terminals(cx));
+      cx.add_window_view(|_, cx| Sidebar::new(snapshot, sink, cx).watch_terminals(cx));
     let cx = cx.clone();
     Self { cx, sidebar, sent }
   }
@@ -458,6 +470,20 @@ fn double_click_selects_the_stack(cx: &mut TestAppContext) {
         descendants: true
       },
     ]
+  );
+}
+
+#[gpui::test]
+fn cmd_a_selects_all_once_a_row_focuses_the_sidebar(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, snapshot(vec![row(7, "feat-a", 0)]));
+  h.cx.simulate_keystrokes("secondary-a");
+  assert_eq!(h.sent(), vec![], "the sidebar has no focus yet");
+  let at = h.bounds("workspace-7").expect("drawn").center();
+  h.press(at, MouseButton::Left, Modifiers::none(), 1);
+  h.cx.simulate_keystrokes("secondary-a a secondary-shift-a");
+  assert_eq!(
+    h.sent(),
+    vec![select(7, false, false), SidebarAction::SelectAll]
   );
 }
 
