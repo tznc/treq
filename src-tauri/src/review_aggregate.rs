@@ -6,7 +6,7 @@
 //! finding somebody has already raised. When the GitHub half cannot be read the
 //! local comments still list, next to the reason the threads are missing.
 
-use crate::github::GhReviewThread;
+use crate::github::{GhReviewThread, GhRunner};
 use crate::local_db::{self, AgentReviewComment, Workspace};
 
 /// Source tag on a normalized comment: this tool's review agent.
@@ -141,26 +141,16 @@ pub fn normalize_github_threads(threads: Vec<GhReviewThread>) -> Vec<NormalizedR
 fn github_comments(
   repo_path: &str,
   workspace: &Workspace,
-  gh_path: impl FnOnce() -> Result<String, String>,
+  gh: &GhRunner,
 ) -> Result<Vec<NormalizedReviewComment>, String> {
   let Some(remote) = crate::github::get_git_remote_url_impl(repo_path)? else {
     return Ok(Vec::new());
   };
-  let gh = gh_path()?;
-  let extended_path = crate::binary_paths::get_extended_path();
-  let pr =
-    crate::github::get_pr_info_via_gh_impl(&gh, repo_path, &workspace.branch_name, &extended_path)?;
-  let Some(pr) = pr else {
+  let Some(pr) = crate::github::pr_info(gh, repo_path, &workspace.branch_name)? else {
     return Ok(Vec::new());
   };
-  crate::github::gh_list_pr_review_threads_impl(
-    &gh,
-    &remote.owner,
-    &remote.repo,
-    pr.number,
-    &extended_path,
-  )
-  .map(normalize_github_threads)
+  crate::github::pr_review_threads(gh, &remote.owner, &remote.repo, pr.number)
+    .map(normalize_github_threads)
 }
 
 /// What [`aggregate_review_comments`] found.
@@ -185,7 +175,7 @@ pub fn aggregate_review_comments(
     repo_path,
     target_type,
     target_id,
-    crate::core::github_cli::gh_path,
+    &crate::core::github_cli::run,
   )
 }
 
@@ -193,7 +183,7 @@ fn aggregate_with_gh(
   repo_path: &str,
   target_type: &str,
   target_id: &str,
-  gh_path: impl FnOnce() -> Result<String, String>,
+  gh: &GhRunner,
 ) -> Result<AggregatedComments, String> {
   let list_stored = |id: &str| {
     local_db::list_agent_review_comments(repo_path, target_type, id).map(normalize_agent_comments)
@@ -216,7 +206,7 @@ fn aggregate_with_gh(
   if let Some(review) = local_db::get_pending_review(repo_path, workspace.id)? {
     comments.extend(normalize_human_comments(&review.comments));
   }
-  let github_error = match github_comments(repo_path, &workspace, gh_path) {
+  let github_error = match github_comments(repo_path, &workspace, gh) {
     Ok(threads) => {
       comments.extend(threads);
       None
@@ -406,32 +396,27 @@ mod tests {
     (dir, id.to_string())
   }
 
-  #[cfg(unix)]
   #[test]
   fn lists_the_github_threads_of_a_workspaces_pull_request() {
-    use std::os::unix::fs::PermissionsExt;
     let (dir, id) = github_repo();
-    let gh = dir.path().join("gh");
-    std::fs::write(
-      &gh,
-      r#"#!/bin/sh
-if [ "$1" = pr ]; then
-  echo '{"number":7,"title":"t","state":"OPEN","url":"u","headRefName":"feat","baseRefName":"main"}'
-else
-  echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"T1","isResolved":false,"isOutdated":false,"path":"a.rs","line":3,"diffSide":"RIGHT","comments":{"nodes":[]}}]}}}}}'
-fi
-"#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let repo = dir.path().to_str().unwrap();
+    let gh = |cwd: Option<&str>, args: &[&str]| {
+      let stdout = if args[0] == "pr" {
+        // The stored workspace path is relative, so `gh` must run in the repo.
+        assert_eq!(cwd, Some(repo));
+        r#"{"number":7,"title":"t","state":"OPEN","url":"u","headRefName":"feat","baseRefName":"main"}"#
+      } else {
+        assert!(args.contains(&"number=7"), "{args:?}");
+        r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"T1","isResolved":false,"isOutdated":false,"path":"a.rs","line":3,"diffSide":"RIGHT","comments":{"nodes":[]}}]}}}}}"#
+      };
+      Ok(std::process::Output {
+        status: std::process::ExitStatus::default(),
+        stdout: stdout.into(),
+        stderr: Vec::new(),
+      })
+    };
 
-    let found = aggregate_with_gh(
-      dir.path().to_str().unwrap(),
-      TARGET_WORKSPACE_DIFF,
-      &id,
-      || Ok(gh.to_str().unwrap().to_string()),
-    )
-    .unwrap();
+    let found = aggregate_with_gh(repo, TARGET_WORKSPACE_DIFF, &id, &gh).unwrap();
 
     assert_eq!(found.github_error, None);
     assert_eq!(found.comments.len(), 1);
@@ -458,8 +443,10 @@ fi
       None,
     )
     .unwrap();
-    let found =
-      aggregate_with_gh(repo, TARGET_WORKSPACE_DIFF, &id, || Err("no gh".into())).unwrap();
+    let found = aggregate_with_gh(repo, TARGET_WORKSPACE_DIFF, &id, &|_, _| {
+      Err("no gh".into())
+    })
+    .unwrap();
     assert_eq!(found.comments.len(), 1);
     assert_eq!(found.github_error.as_deref(), Some("no gh"));
   }
