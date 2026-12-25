@@ -2414,6 +2414,8 @@ fn switch_row(
     .gap_4()
     .child(
       div()
+        .flex_1()
+        .min_w_0()
         .child(
           div()
             .flex()

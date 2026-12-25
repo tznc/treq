@@ -43,7 +43,7 @@ test("settings: repository", async ({ page }) => {
   });
   const cloned = page.getByRole("textbox", { name: "e.g., node_modules" });
   await cloned.fill("node_modules\ntarget");
-  await settle(page, 900);
+  await scroll(page, 200);
   const tracked = page.getByRole("switch", { name: "Clone tracked files" });
   await tracked.click();
   await expect(tracked).toBeChecked();
