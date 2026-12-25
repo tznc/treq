@@ -230,6 +230,24 @@ fn workspace_header_pr_menu_closes_the_pr(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn workspace_header_pr_menu_reopens_a_closed_pr(cx: &mut TestAppContext) {
+  let mut host = feature_host();
+  if let Some(Some(pr)) = host.pr.pr.as_mut() {
+    pr.state = "CLOSED".into();
+  }
+  let (mut h, host) = workspace_harness(cx, host, workspace_route());
+  h.right_click("workspace-view-pr");
+  h.pick("Reopen pull request");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty());
+  let writes = host.writes();
+  assert_eq!(
+    writes[..2],
+    ["reopen pr 42", "notify toast Pull request reopened"]
+  );
+}
+
+#[gpui::test]
 fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
   h.click("workspace-sync");

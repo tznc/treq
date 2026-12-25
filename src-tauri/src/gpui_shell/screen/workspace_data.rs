@@ -188,6 +188,8 @@ pub trait WorkspaceHost: ToolsHost + super::launch_data::LaunchHost {
   fn reset_to_remote(&self, repo_path: &str, workspace_id: i64) -> Outcome;
   /// Closes PR `number` of the repository's GitHub remote, unmerged.
   fn close_pr(&self, repo_path: &str, number: u64) -> Outcome;
+  /// Reopens closed PR `number` of the repository's GitHub remote.
+  fn reopen_pr(&self, repo_path: &str, number: u64) -> Outcome;
   fn notify(&self, event: NativeEvent);
 }
 
@@ -410,6 +412,19 @@ impl WorkspaceHost for Backend {
     }
   }
 
+  fn reopen_pr(&self, repo_path: &str, number: u64) -> Outcome {
+    let gh = crate::core::github_cli::remote(repo_path)
+      .and_then(|r| r.ok_or_else(|| "No GitHub remote".to_string()))
+      .and_then(|r| crate::core::github_cli::reopen_pr(&r.full_name, number));
+    match gh {
+      Ok(()) => {
+        crate::pr_status::global().refresh_repo_now(repo_path);
+        Outcome::ok("Pull request reopened", format!("#{number}"))
+      }
+      Err(err) => Outcome::failed("Reopen failed", err),
+    }
+  }
+
   fn notify(&self, event: NativeEvent) {
     Backend::notify(self, event);
   }
@@ -590,6 +605,7 @@ pub enum Pending {
   HomeRebase,
   Reset,
   ClosePr,
+  ReopenPr,
 }
 
 /// The workspace row's `metadata` JSON.
