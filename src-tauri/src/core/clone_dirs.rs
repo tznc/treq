@@ -2,6 +2,8 @@
 //! home repo into a new workspace. The copies share disk blocks until either
 //! side writes to them.
 //!
+//! Also the file clone that `clone_tracked_files` checks workspaces out with.
+//!
 //! A folder that can't be cloned is skipped rather than copied byte by byte:
 //! these folders can be gigabytes.
 
@@ -12,6 +14,26 @@ use std::path::{Component, Path, PathBuf};
 
 /// The repo setting holding the folders, one repo-relative path per line.
 pub const CLONED_DIRS_SETTING: &str = "cloned_dirs";
+/// The repo setting (`"true"` or `"false"`) that clones unchanged tracked files.
+pub const CLONE_TRACKED_FILES_SETTING: &str = "clone_tracked_files";
+
+/// Whether the repo's workspaces clone tracked files from the home repo.
+pub fn clones_tracked_files(repo: &str) -> bool {
+  repo_setting(repo, CLONE_TRACKED_FILES_SETTING).as_deref() == Some("true")
+}
+
+fn repo_setting(repo: &str, key: &str) -> Option<String> {
+  let path = super::resolve_app_db_path(repo);
+  if !path.exists() {
+    return None;
+  }
+  crate::db::Database::new(path)
+    .and_then(|db| db.get_repo_setting(repo, key))
+    .unwrap_or_else(|error| {
+      tracing::warn!(%error, key, "could not read a clone setting");
+      None
+    })
+}
 
 /// Clones the folders the repo's `cloned_dirs` setting names.
 pub fn clone_configured_dirs(repo: &Path, workspace: &Path) {
@@ -19,17 +41,7 @@ pub fn clone_configured_dirs(repo: &Path, workspace: &Path) {
 }
 
 fn configured_dirs(repo: &Path) -> Vec<String> {
-  let repo = repo.to_string_lossy();
-  let path = super::resolve_app_db_path(&repo);
-  if !path.exists() {
-    return Vec::new();
-  }
-  let raw = crate::db::Database::new(path)
-    .and_then(|db| db.get_repo_setting(&repo, CLONED_DIRS_SETTING))
-    .unwrap_or_else(|error| {
-      tracing::warn!(%error, "could not read the folders to clone");
-      None
-    });
+  let raw = repo_setting(&repo.to_string_lossy(), CLONED_DIRS_SETTING);
   super::parse_included_copy_files(raw.as_deref()).unwrap_or_default()
 }
 
@@ -68,6 +80,22 @@ fn cloneable_path(dir: &str) -> Option<PathBuf> {
   (inside && !metadata).then(|| path.components().collect())
 }
 
+/// Clones one file to `dest`, which must not exist, keeping its mode and mtime.
+#[cfg(target_os = "macos")]
+pub fn clone_file(source: &Path, dest: &Path) -> io::Result<()> {
+  clone_dir(source, dest)
+}
+
+#[cfg(target_os = "linux")]
+pub fn clone_file(source: &Path, dest: &Path) -> io::Result<()> {
+  fill_file(source, dest, &reflink)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn clone_file(_source: &Path, _dest: &Path) -> io::Result<()> {
+  Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Clones the folder in one call; APFS shares every file below it.
 #[cfg(target_os = "macos")]
 pub fn clone_dir(source: &Path, dest: &Path) -> io::Result<()> {
@@ -86,14 +114,17 @@ pub fn clone_dir(source: &Path, dest: &Path) -> io::Result<()> {
 /// Clones the folder file by file: Linux has no call for a whole folder.
 #[cfg(target_os = "linux")]
 pub fn clone_dir(source: &Path, dest: &Path) -> io::Result<()> {
+  clone_tree(source, dest, &reflink)
+}
+
+#[cfg(target_os = "linux")]
+fn reflink(from: &File, to: &File) -> io::Result<()> {
   use std::os::fd::AsRawFd;
-  clone_tree(source, dest, &|from, to| {
-    // SAFETY: both descriptors stay open for the call.
-    match unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE as _, from.as_raw_fd()) } {
-      0 => Ok(()),
-      _ => Err(io::Error::last_os_error()),
-    }
-  })
+  // SAFETY: both descriptors stay open for the call.
+  match unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE as _, from.as_raw_fd()) } {
+    0 => Ok(()),
+    _ => Err(io::Error::last_os_error()),
+  }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -133,16 +164,25 @@ fn clone_entries(
       fs::create_dir(&to)?;
       clone_entries(&from, &to, clone_file)?;
     } else if kind.is_file() {
-      let from = File::open(&from)?;
-      let metadata = from.metadata()?;
-      let to = File::create_new(&to)?;
-      clone_file(&from, &to)?;
-      to.set_permissions(metadata.permissions())?;
-      // Build tools compare modification times, so a new one forces a rebuild.
-      to.set_modified(metadata.modified()?)?;
+      fill_file(&from, &to, clone_file)?;
     }
   }
   Ok(())
+}
+
+#[cfg(any(all(test, unix), target_os = "linux"))]
+fn fill_file(
+  source: &Path,
+  dest: &Path,
+  clone_file: &impl Fn(&File, &File) -> io::Result<()>,
+) -> io::Result<()> {
+  let from = File::open(source)?;
+  let metadata = from.metadata()?;
+  let to = File::create_new(dest)?;
+  clone_file(&from, &to)?;
+  to.set_permissions(metadata.permissions())?;
+  // Build tools compare modification times, so a new one forces a rebuild.
+  to.set_modified(metadata.modified()?)
 }
 
 #[cfg(unix)]

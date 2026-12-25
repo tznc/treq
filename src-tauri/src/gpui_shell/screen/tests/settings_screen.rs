@@ -40,7 +40,7 @@ fn settings_saves_the_repository_itself(cx: &mut TestAppContext) {
   assert_eq!(
     host.writes(),
     [
-      "set repo /repo branch_name_pattern=treq/{name} included_copy_files= cloned_dirs= default_model= default_agent= auto_push=true review_prompt= review_agent= auto_review_trigger=on-pull agent_instructions=",
+      "set repo /repo branch_name_pattern=treq/{name} included_copy_files= cloned_dirs= clone_tracked_files=false default_model= default_agent= auto_push=true review_prompt= review_agent= auto_review_trigger=on-pull agent_instructions=",
       "notify repoSettingsChanged",
     ]
   );
