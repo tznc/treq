@@ -1643,6 +1643,15 @@ impl SettingsView {
             (self.react)(ScreenAction::Press { id }, cx);
           }
           "app.setupScript.run" => self.run_setup(cx),
+          "app.devcontainer.pick" => self.spawn(
+            cx,
+            |host| host.pick_devcontainer(),
+            |view, path, cx| {
+              if let Some(path) = path {
+                view.set_field("app.devcontainer".into(), path.into(), cx);
+              }
+            },
+          ),
           "app.addProfile" => self.add_profile(cx),
           "app.saveMode" => self.save_mode(cx),
           "repo.reviewPrompt.tune" => self.tune_review_prompt(cx),
@@ -2411,6 +2420,32 @@ fn saved_field_block(
 
 /// Names the field and shows while no devcontainer.json is set.
 pub(super) const DEVCONTAINER_PLACEHOLDER: &str = "Path to a devcontainer.json";
+pub(super) const DEVCONTAINER_LABEL: &str = "Devcontainer (this computer only)";
+
+/// The path's field, with a button that opens the native file dialog.
+pub(super) fn devcontainer_control(
+  id: &'static str,
+  path: &gpui::Entity<gpui_kit::component::input::InputState>,
+  p: &Palette,
+  on_pick: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+  div()
+    .flex()
+    .items_center()
+    .gap_2()
+    .child(
+      div()
+        .flex_1()
+        .min_w_0()
+        .child(form::input_field(id, path, true, false)),
+    )
+    .child(
+      Button::new(SharedString::from(format!("{id}-pick")), p)
+        .variant(Variant::Outline)
+        .label("Choose file…")
+        .on_click(on_pick),
+    )
+}
 
 /// A label and help text on the left, a switch on the right.
 fn switch_row(
@@ -3165,8 +3200,13 @@ impl SettingsView {
       ))
       .when_some(devcontainer, |this, path| {
         this.child(saved_field_block(
-          "Devcontainer",
-          form::input_field("settings-devcontainer", &path, true, false),
+          DEVCONTAINER_LABEL,
+          devcontainer_control(
+            "settings-devcontainer",
+            &path,
+            p,
+            self.press("app.devcontainer.pick"),
+          ),
           Some("Used by every repository that has no devcontainer.json of its own or from its project."),
           self.mark_of("app.devcontainer"),
           p,

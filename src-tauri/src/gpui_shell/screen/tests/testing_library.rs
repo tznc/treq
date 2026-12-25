@@ -824,6 +824,32 @@ fn the_project_dialog_saves_the_devcontainer_path(cx: &mut TestAppContext) {
   );
 }
 
+/// The pick replaces what was typed, even while the field has focus.
+#[gpui::test]
+fn the_project_dialog_picks_the_devcontainer_file(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/typed");
+  let choose = screen.get_by_role(by::role(Role::Button).name("Choose file…"));
+  screen.user().click(&choose);
+  h.cx.run_until_parked();
+  screen.redraw();
+  expect(screen.get_by_role(devcontainer_path())).to_have_value("/picked/devcontainer.json");
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"project devcontainer "/picked/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
+}
+
 /// The dialog stays open with the reason, and nothing else is saved.
 #[gpui::test]
 fn the_project_dialog_keeps_a_refused_devcontainer_path(cx: &mut TestAppContext) {
@@ -890,6 +916,31 @@ fn application_settings_save_the_devcontainer_path_or_say_why_not(cx: &mut TestA
   screen.redraw();
   expect(screen.get_by_role(by::role(Role::Alert).name("Couldn't save: no such file")))
     .to_be_visible();
+}
+
+#[gpui::test]
+fn application_settings_pick_the_devcontainer_file(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::with_settings(&[(
+    "feature_preview.devcontainers",
+    "true",
+  )]));
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let screen = h.rendered();
+  scroll_settings_to_end(&screen);
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/typed");
+  let choose = screen.get_by_role(by::role(Role::Button).name("Choose file…"));
+  screen.user().click(&choose);
+  h.cx.run_until_parked();
+  screen.redraw();
+  expect(screen.get_by_role(devcontainer_path())).to_have_value("/picked/devcontainer.json");
+  h.cx.executor().advance_clock(settings_data::SAVE_DEBOUNCE);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"app devcontainer "/picked/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
 }
 
 #[gpui::test]

@@ -63,6 +63,10 @@ pub trait WorkspaceDialogHost: ChangesHost {
   fn set_project_devcontainer(&self, _path: &str) -> Result<(), String> {
     Err("Projects are not available here".into())
   }
+  /// Blocks: the native file dialog for that path; `None` when cancelled.
+  fn pick_project_devcontainer(&self) -> Option<String> {
+    None
+  }
   /// Closes this window without asking to save again.
   fn close_window(&self) {}
   /// Blocks: whether repository `repo` is still there to read (its folder,
@@ -208,6 +212,10 @@ impl WorkspaceDialogHost for Backend {
     let project = crate::gpui_shell::projects::window_project(self.app(), self.label())
       .ok_or("Save the project first")?;
     self.with_db(|db| set_config_path(db, &project_config_key(&project.id), path))
+  }
+
+  fn pick_project_devcontainer(&self) -> Option<String> {
+    super::settings_data::SettingsHost::pick_devcontainer(self)
   }
 
   fn close_window(&self) {

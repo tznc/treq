@@ -38,6 +38,8 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn run_setup_script(&self);
   /// Sets the path of the application's devcontainer.json; blank clears it.
   fn set_app_devcontainer(&self, path: &str) -> Result<(), String>;
+  /// The native file dialog for a devcontainer.json; `None` when cancelled.
+  fn pick_devcontainer(&self) -> Option<String>;
   /// Parses `.treq/config.yaml` and writes what it sets into the repository's
   /// settings, as `load_repo_yaml_config`.
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String>;
@@ -127,6 +129,19 @@ impl SettingsHost for Backend {
 
   fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
     self.with_db(|db| devcontainer::set_config_path(db, devcontainer::CONFIG_PATH_SETTING, path))
+  }
+
+  fn pick_devcontainer(&self) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    self
+      .app()
+      .dialog()
+      .file()
+      .set_title("Choose a devcontainer.json")
+      .add_filter("devcontainer.json", &["json"])
+      .blocking_pick_file()
+      .and_then(|file| file.into_path().ok())
+      .map(|path| path.to_string_lossy().into_owned())
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {

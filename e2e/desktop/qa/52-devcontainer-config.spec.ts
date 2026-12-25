@@ -21,6 +21,26 @@ function config(name: string): string {
   return path;
 }
 
+/** Picks `path` in the native file dialog that "Choose file…" opens. */
+async function choose(page: Page, path: string) {
+  await page.getByRole("button", { name: "Choose file…" }).click();
+  const title = "Choose a devcontainer.json";
+  execFileSync("timeout", ["20", "xdotool", "search", "--sync", "--onlyvisible", "--name", title, "windowfocus"]);
+  await settle(page, 1000);
+  // "/" opens the dialog's location box, which drops keys while it opens.
+  execFileSync("xdotool", ["key", "slash"]);
+  await settle(page, 700);
+  execFileSync("xdotool", ["type", "--delay", "20", path.slice(1)]);
+  await settle(page, 500);
+  await capture(page, {
+    name: "52-devcontainer-03-choose-file",
+    title: "The native file dialog",
+    screen: true,
+    expectations: ["The system file dialog is titled 'Choose a devcontainer.json' and holds the typed path"],
+  });
+  execFileSync("xdotool", ["key", "Return"]);
+}
+
 test("devcontainer: application path", async ({ page }) => {
   const path = config("application");
   await ready(page);
@@ -35,11 +55,12 @@ test("devcontainer: application path", async ({ page }) => {
     name: "52-devcontainer-01-application-missing",
     title: "Settings: a devcontainer path that is not there",
     expectations: [
-      "A 'Devcontainer' path field sits last, below Agent instructions",
+      "A 'Devcontainer (this computer only)' path field with 'Choose file…' beside it sits last",
       "A red line under it says it couldn't save because /gone/devcontainer.json does not exist",
     ],
   });
-  await field(page).fill(path);
+  await choose(page, path);
+  await expect(field(page)).toHaveValue(path);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await settle(page, 700);
   await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -60,7 +81,8 @@ test("devcontainer: project path", async ({ page }) => {
     await settle(page, 1200);
   };
   await open();
-  await field(page).fill(path);
+  await choose(page, path);
+  await expect(field(page)).toHaveValue(path);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await open();
@@ -69,8 +91,8 @@ test("devcontainer: project path", async ({ page }) => {
     name: "52-devcontainer-02-project",
     title: "Project instructions: devcontainer path",
     expectations: [
-      "A 'Devcontainer' field below the context files holds the path into the configs repository",
-      "Its help text names the project's repositories without a devcontainer.json",
+      "A 'Devcontainer (this computer only)' field below the context files, with 'Choose file…', holds the path into the configs repository",
+      "Its help text says it is not shared with the team",
     ],
   });
   await page.keyboard.press("Escape");
