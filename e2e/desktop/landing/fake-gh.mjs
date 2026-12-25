@@ -400,6 +400,15 @@ if (group === "pr" && (command === "close" || command === "reopen")) {
   }
   process.exit(0);
 }
+// `gh pr ready`: later calls see the PR out of draft.
+if (group === "pr" && command === "ready") {
+  const number = args[2];
+  if (prEditsFile) {
+    const edit = { ...prEdits[number], isDraft: has("--undo") };
+    writeFileSync(prEditsFile, JSON.stringify({ ...prEdits, [number]: edit }));
+  }
+  process.exit(0);
+}
 if (group === "pr" && command === "view") {
   const key = has("--") ? branch : args[2];
   const pr = prs.find((p) => p.headRefName === key || String(p.number) === key);
