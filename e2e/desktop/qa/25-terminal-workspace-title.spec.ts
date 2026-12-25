@@ -1,6 +1,7 @@
 // An agent column's workspace chip shows the workspace's title, not its
 // branch, and follows the title when it is edited on the Code tab. A title
-// too long for the chip ends in an ellipsis; hovering shows it whole.
+// takes the header's free space, and ends in an ellipsis once that runs out;
+// hovering shows it whole.
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture.ts";
 import { mod, openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts";
@@ -28,16 +29,16 @@ test("terminal workspace title: the agent chip names the workspace's title", asy
 
   // Title the workspace on the Code tab, with the pane collapsed so the
   // title shows; the open agent's chip follows.
-  await page.getByRole("button", { name: "Collapse" }).click();
+  await page.getByRole("button", { name: "Collapse", exact: true }).click();
   await openTab(page, "Code");
   await settle(page, 1500);
   await page.getByRole("button", { name: "Edit workspace title" }).click();
   await settle(page, 400);
   await page.keyboard.press(`${mod}+a`);
   await page.keyboard.type(TITLE);
-  await page.getByRole("button", { name: "Save title" }).click();
+  await page.keyboard.press("Enter");
   await settle(page, 2000);
-  await page.getByRole("button", { name: "Expand" }).click();
+  await page.getByRole("button", { name: "Expand", exact: true }).click();
   await settle(page, 1000);
 
   await expect(
@@ -49,7 +50,7 @@ test("terminal workspace title: the agent chip names the workspace's title", asy
     clip: { x: 0, y: 560, width: 1400, height: 110 },
     expectations: [
       "The agent header's chip now starts with the workspace title, not feat/empty-event-message",
-      "The long title ends in an ellipsis inside the chip instead of overflowing",
+      "The whole title shows: the header has room for it",
     ],
   });
 

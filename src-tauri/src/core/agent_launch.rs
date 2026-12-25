@@ -93,13 +93,17 @@ pub fn format_prompt_with_issue(text: &str, issue: &IssueAttachment) -> String {
   format!("{trimmed}\n\n{reference}: {}", issue.url)
 }
 
-/// A new session's name from its prompt: at most 50 characters.
+/// Longest name taken from a prompt, in characters. Headers and rows clip it to their width.
+const SESSION_NAME_CHARS: usize = 120;
+
+/// A new session's name from its prompt, on one line.
 pub fn session_name(prompt: &str) -> String {
-  if prompt.chars().count() > 50 {
-    format!("{}...", prompt.chars().take(47).collect::<String>())
-  } else {
-    prompt.to_string()
+  let name = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+  if name.chars().count() <= SESSION_NAME_CHARS {
+    return name;
   }
+  let cut: String = name.chars().take(SESSION_NAME_CHARS - 3).collect();
+  format!("{cut}...")
 }
 
 /// A started session, as React's `SessionCreationInfo`.
@@ -1161,7 +1165,7 @@ mod tests {
     assert_eq!(start.workspace_id, Some(1));
     assert_eq!(
       start.session_name,
-      "Address GitHub issue #42: Fix the login bug\n\nht..."
+      "Address GitHub issue #42: Fix the login bug https://github.com/acme/treq/issues/42"
     );
   }
 
@@ -1177,10 +1181,13 @@ mod tests {
   }
 
   #[test]
-  fn session_names_stop_at_fifty_characters() {
+  fn session_names_keep_long_prompts_on_one_line() {
     assert_eq!(session_name("short"), "short");
-    let long = "x".repeat(60);
-    assert_eq!(session_name(&long), format!("{}...", "x".repeat(47)));
+    assert_eq!(session_name("fix this\n\n  and that"), "fix this and that");
+    let fits = "x".repeat(120);
+    assert_eq!(session_name(&fits), fits);
+    let long = "x".repeat(121);
+    assert_eq!(session_name(&long), format!("{}...", "x".repeat(117)));
   }
 
   #[test]
