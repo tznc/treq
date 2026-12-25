@@ -45,7 +45,7 @@ fn create_workspace_clones_configured_dirs_where_the_disk_can() {
 fn create_workspace_clones_tracked_files_when_the_setting_is_on() {
   let repo = TestRepo::new().expect("test repo");
   let app_db = treq_lib::core::resolve_app_db_path(&repo.repo_path);
-  fs::create_dir_all(app_db.parent().expect("app db dir")).expect("create app db dir");
+  TestRepo::ensure_dir(app_db.parent().expect("app db dir")).expect("create app db dir");
   let db = treq_lib::db::Database::new(app_db).expect("open app db");
   db.init().expect("init app db");
   db.set_repo_setting(&repo.repo_path, CLONE_TRACKED_FILES_SETTING, "true")
@@ -81,6 +81,6 @@ fn create_workspace_clones_tracked_files_when_the_setting_is_on() {
   }
   let changed = treq_lib::jj::jj_get_changed_files(&root.to_string_lossy()).expect("changes");
   assert!(changed.is_empty(), "{changed:?}");
-  fs::write(root.join("tracked.txt"), "workspace").expect("write to the workspace");
+  TestRepo::write_path(root.join("tracked.txt"), "workspace").expect("write to the workspace");
   assert_eq!(fs::read_to_string(home).expect("read home"), "committed");
 }
