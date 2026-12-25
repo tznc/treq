@@ -365,6 +365,7 @@ pub struct RepositoryFields {
   pub branch_name_pattern: String,
   pub included_files: String,
   pub cloned_dirs: String,
+  pub clone_tracked_files: bool,
   pub default_model: String,
   pub default_agent: String,
   pub auto_push: bool,
@@ -3316,6 +3317,20 @@ impl SettingsView {
           form::textarea_field(&cloned, true, managed("clonedDirs")),
           Some("Ignored folders each new workspace starts with, sharing disk space with the home repo until a file changes. Skipped on disks that can't clone files (needs APFS, Btrfs or XFS)."),
           self.mark_of("repo.clonedDirs"),
+          p,
+        ))
+        .child(switch_row(
+          "Clone tracked files",
+          "New workspaces share disk space with the home repo for files that are the same in both. Needs APFS, Btrfs or XFS; other disks get a normal checkout.",
+          form::switch(
+            "settings-clone-tracked-files",
+            "Clone tracked files",
+            f.clone_tracked_files,
+            false,
+            p,
+            self.field("repo.cloneTrackedFiles"),
+          ),
+          self.mark_of("repo.cloneTrackedFiles"),
           p,
         ))
         .child(

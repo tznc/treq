@@ -1001,7 +1001,8 @@ pub fn create_workspace_with_symlinked_dirs(
   )
   .map_err(|e| format!("Failed to add workspace to db: {}", e))?;
 
-  let workspace_name = match jj::create_workspace(
+  let clone_tracked = super::clone_dirs::clones_tracked_files(repo_path);
+  let workspace_name = match jj::create_workspace_cloning(
     repo_path,
     &reserved.workspace_name,
     branch_name,
@@ -1009,6 +1010,7 @@ pub fn create_workspace_with_symlinked_dirs(
     resolved_source_branch.as_deref(),
     Some(&effective_target_branch),
     sparse_patterns.as_deref(),
+    clone_tracked.then_some(&super::clone_dirs::clone_file),
   ) {
     Ok(name) => name,
     Err(e) => {
