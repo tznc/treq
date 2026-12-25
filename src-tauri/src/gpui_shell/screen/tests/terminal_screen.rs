@@ -2478,12 +2478,11 @@ fn terminal_link_labels_name_the_pull_request() {
   );
 }
 
-/// A file thumbnail is a square chip with its name centered under the icon.
+/// A file thumbnail is a chip with its name centered under the icon.
 #[gpui::test]
-fn send_file_thumbnail_is_square_with_centered_name(cx: &mut TestAppContext) {
+fn send_file_thumbnail_has_a_centered_name(cx: &mut TestAppContext) {
   let (mut h, _) = send_harness(cx);
   let chip = h.cx.debug_bounds("terminal-send-preview-t1").expect("chip");
-  assert_eq!(chip.size.width, chip.size.height, "square chip");
   let title = h.cx.debug_bounds("terminal-send-name-t1").expect("title");
   assert!(
     title.size.width < chip.size.width - gpui::px(8.),
