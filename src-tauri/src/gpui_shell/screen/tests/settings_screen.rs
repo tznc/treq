@@ -34,7 +34,6 @@ fn settings_saves_the_repository_itself(cx: &mut TestAppContext) {
   assert_eq!(repo.model_options[0].label, "Use application default");
 
   // A switch saves as it flips: no Save button, and no toast.
-  // It starts below the fold.
   scroll(&mut h, 400.);
   h.click("settings-auto-push");
   h.cx.run_until_parked();
