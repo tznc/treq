@@ -12,6 +12,7 @@ pub enum PreviewFeature {
   LinearIntegration,
   Devcontainers,
   CloudSandboxes,
+  LuaHooks,
 }
 
 impl PreviewFeature {
@@ -22,6 +23,7 @@ impl PreviewFeature {
       Self::LinearIntegration => "linearIntegration",
       Self::Devcontainers => "devcontainers",
       Self::CloudSandboxes => "cloudSandboxes",
+      Self::LuaHooks => "luaHooks",
     }
   }
 

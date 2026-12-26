@@ -209,10 +209,17 @@ where
     return USAGE_ERROR_EXIT_CODE;
   };
   // No binary detection: it spawns processes per call. Push and fetch look up `git` when needed.
-  super::handle_cli_command(&subcommand).unwrap_or_else(|| {
+  crate::core::hooks::collect_warnings();
+  let status = super::handle_cli_command(&subcommand).unwrap_or_else(|| {
     eprintln!("Unknown command: {}", subcommand.name);
     USAGE_ERROR_EXIT_CODE
-  })
+  });
+  // After hooks run behind the command, and would die with the process.
+  crate::core::hooks::drain();
+  for warning in crate::core::hooks::take_warnings() {
+    eprintln!("Warning: {warning}");
+  }
+  status
 }
 
 #[cfg(test)]

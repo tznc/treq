@@ -27,6 +27,7 @@ pub mod e2e;
 mod form;
 #[cfg(test)]
 mod fuzz;
+pub mod hooks_notice;
 mod keys;
 pub mod launch;
 mod menus;

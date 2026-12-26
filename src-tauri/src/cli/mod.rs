@@ -938,6 +938,7 @@ pub fn handle_cli_command(subcommand: &SubcommandMatches) -> Option<i32> {
     "resolve" => workspace_handlers::handle_resolve(&subcommand.matches),
     "send" => workspace_handlers::handle_send(&subcommand.matches),
     "notify" => workspace_handlers::handle_notify(&subcommand.matches),
+    "hooks" => hook_handlers::handle_hooks(&subcommand.matches),
     "project" => run_structured(&subcommand.matches, |format| {
       project_handlers::handle_project_command(&subcommand.matches, format)
     }),
@@ -1210,6 +1211,7 @@ pub(super) fn is_supported_cli_command(name: &str) -> bool {
       | "resolve"
       | "send"
       | "notify"
+      | "hooks"
       | "repo"
       | "workspace"
       | "changes"
@@ -1234,7 +1236,7 @@ pub(super) fn parse_agent_mode(mode: &str) -> Result<&'static str, String> {
   }
 }
 
-pub(super) fn parse_agent_mode_or_default(mode: Option<&str>) -> Result<&'static str, String> {
+pub(crate) fn parse_agent_mode_or_default(mode: Option<&str>) -> Result<&'static str, String> {
   match mode {
     Some(value) => parse_agent_mode(value),
     None => Ok("acceptEdits"),
@@ -1249,7 +1251,7 @@ fn get_db_setting(db: &Database, key: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
-pub(super) fn resolve_default_agent(repo_path: &str) -> String {
+pub(crate) fn resolve_default_agent(repo_path: &str) -> String {
   let db_path = core::resolve_app_db_path(repo_path);
   let Ok(db) = Database::new(db_path) else {
     return "claude".to_string();
@@ -1264,7 +1266,7 @@ pub(super) fn resolve_default_agent(repo_path: &str) -> String {
     .unwrap_or_else(|| "claude".to_string())
 }
 
-pub(super) fn dispatch_agent_request(
+pub(crate) fn dispatch_agent_request(
   repo_path: &str,
   branch: &str,
   prompt: &str,
@@ -1361,7 +1363,7 @@ pub(super) fn dispatch_send_request(
 
 /// `Ok(None)` when the app showed the notification, `Ok(Some(reason))` when
 /// it chose not to (for example because a Treq window is focused).
-pub(super) fn dispatch_notify_request(
+pub(crate) fn dispatch_notify_request(
   request: &crate::notify_dispatch::NotifyDispatchRequest,
 ) -> Result<Option<String>, String> {
   let (instance_id, response) = dispatch_to_repo_instance(&request.repo, request)?;
@@ -1376,6 +1378,21 @@ pub(super) fn dispatch_notify_request(
         .unwrap_or_else(|| "unknown dispatch failure".to_string())
     )),
   }
+}
+
+/// Types `text` into the idle agent of the workspace on `branch`, in the
+/// running app. An error when none is idle.
+pub(crate) fn dispatch_agent_type(repo: &str, branch: &str, text: &str) -> Result<(), String> {
+  let request = crate::core::agent_msg::typed::TypeRequest::new(repo, branch, text);
+  let (_, response) = dispatch_to_repo_instance(repo, &request)?;
+  if response.status == "handled" {
+    return Ok(());
+  }
+  Err(
+    response
+      .reason
+      .unwrap_or_else(|| "the app did not type the message".to_string()),
+  )
 }
 
 fn send_json_dispatch_request<T: serde::Serialize>(
@@ -1419,6 +1436,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
 }
 
 pub mod args;
+mod hook_handlers;
 mod project_handlers;
 mod workspace_handlers;
 

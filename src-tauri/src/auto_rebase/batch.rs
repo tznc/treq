@@ -101,6 +101,7 @@ pub fn check_and_rebase_all(
         continue;
       }
 
+      let hook_tip = crate::core::hooks::branch_tip(repo_path, &full_path, &workspace.branch_name);
       match fast_forward_branch_without_commits(
         &full_path,
         &workspace.branch_name,
@@ -116,6 +117,7 @@ pub fn check_and_rebase_all(
           ));
           local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)
             .warn_on_err("update workspace last rebased commit");
+          crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
           continue;
         }
         Err(e) => {
@@ -189,6 +191,7 @@ pub fn check_and_rebase_all(
               e
             );
           }
+          crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
         }
         Err(e) => {
           tracing::warn!(

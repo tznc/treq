@@ -35,6 +35,7 @@ pub mod github_direct;
 pub mod github_http;
 pub mod github_issues;
 pub mod github_user_token;
+pub mod hooks;
 pub mod idempotency_store;
 pub mod linear_review;
 pub mod managed;

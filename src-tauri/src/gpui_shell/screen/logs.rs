@@ -62,6 +62,7 @@ enum Column {
   Source,
   File,
   Outcome,
+  Hook,
 }
 
 impl Column {
@@ -73,6 +74,7 @@ impl Column {
       Column::Source => "Source",
       Column::File => "File",
       Column::Outcome => "Outcome",
+      Column::Hook => "Hook",
     }
   }
 
@@ -82,7 +84,7 @@ impl Column {
       Column::Outcome => 80.,
       Column::File => 197.,
       Column::Job => 96.,
-      Column::Source => 197.,
+      Column::Source | Column::Hook => 197.,
     }
   }
 
@@ -90,7 +92,7 @@ impl Column {
     match self {
       Column::Run => format!("#{}", record.run_id),
       Column::Job | Column::Role | Column::Source | Column::File => record.job_id.clone(),
-      Column::Outcome => record.step_name.clone(),
+      Column::Outcome | Column::Hook => record.step_name.clone(),
     }
   }
 }
@@ -135,6 +137,13 @@ fn feed_spec(source: Source) -> FeedSpec {
       line: "system-log-line",
       columns: &[Column::Source],
       prompt: "the Treq app's system logs",
+    },
+    Source::Hooks => FeedSpec {
+      output: "hook-logs-output",
+      name: "Hook logs",
+      line: "hook-log-line",
+      columns: &[Column::Hook],
+      prompt: "my Lua hook logs",
     },
     Source::Reviews => FeedSpec {
       output: "review-history-output",
@@ -380,7 +389,7 @@ impl LogsView {
           cx,
         );
       }
-      Source::AppSetup | Source::System | Source::Reviews => {
+      Source::AppSetup | Source::System | Source::Reviews | Source::Hooks => {
         self.records = None;
         self.chart = Chart::default();
         let source = self.source;
@@ -388,6 +397,7 @@ impl LogsView {
           move |host, repo| match source {
             Source::System => host.system_logs(&query),
             Source::Reviews => host.review_history(repo, &query),
+            Source::Hooks => host.hook_logs(repo, &query),
             _ => host.app_setup_logs(&query),
           },
           |view, records, _| {
@@ -611,6 +621,7 @@ impl LogsView {
         Source::Agent => "Search this conversation…",
         Source::System => "Search system logs…",
         Source::Reviews => "Search reviews…",
+        Source::Hooks => "Search hook logs…",
         _ => "Search all runs…",
       };
       let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
@@ -827,6 +838,7 @@ impl LogsView {
       Source::System => "system-logs-search",
       Source::AppSetup => "app-setup-logs-search",
       Source::Reviews => "review-history-search",
+      Source::Hooks => "hook-logs-search",
       Source::Checks => "repo-logs-search",
     };
     ui::text(div(), TextSize::Sm)
@@ -1066,6 +1078,10 @@ impl LogsView {
         "No system logs yet",
         "Treq has not written any system logs yet.",
       ),
+      Source::Hooks => (
+        "No hook logs yet",
+        "What the Lua hooks in .treq/hooks do, and why one failed, shows here.",
+      ),
       Source::Reviews => (
         "No code reviews in the last 30 days",
         "Review agent comments and reviews you send to an agent show here.",
@@ -1277,7 +1293,9 @@ impl LogsView {
           )
           .children(spec.columns.iter().map(|c| {
             let color = match c {
-              Column::Job | Column::Role | Column::File => ui::Tone::Primary.text(&p),
+              Column::Job | Column::Role | Column::File | Column::Hook => {
+                ui::Tone::Primary.text(&p)
+              }
               Column::Run | Column::Source | Column::Outcome => p.muted_foreground,
             };
             cell(Some(c.width()))

@@ -29,6 +29,8 @@ pub trait LogsHost: ChangesHost {
   /// The repository's code review history (`core::review_history`).
   fn review_history(&self, repo_path: &str, query: &LogQuery)
     -> Result<Vec<LogRecordView>, String>;
+  /// What the repository's Lua hooks did (`core::hooks`).
+  fn hook_logs(&self, repo_path: &str, query: &LogQuery) -> Result<Vec<LogRecordView>, String>;
   /// `open_system_log_dir`.
   fn open_system_log_dir(&self) -> Result<(), String>;
   fn workflows(&self, repo_path: &str) -> Result<Vec<WorkflowInfo>, String>;
@@ -70,6 +72,11 @@ impl LogsHost for Backend {
   ) -> Result<Vec<LogRecordView>, String> {
     self.local_only(repo_path, "Review history")?;
     crate::core::review_history::log_records(repo_path, query)
+  }
+
+  fn hook_logs(&self, repo_path: &str, query: &LogQuery) -> Result<Vec<LogRecordView>, String> {
+    self.local_only(repo_path, "Hook logs")?;
+    crate::core::hooks::recent_logs(repo_path, query)
   }
 
   fn app_setup_logs(&self, query: &LogQuery) -> Result<Vec<LogRecordView>, String> {
@@ -124,13 +131,15 @@ pub enum Source {
   AppSetup,
   System,
   Reviews,
+  Hooks,
 }
 
 impl Source {
-  pub const ALL: [Source; 5] = [
+  pub const ALL: [Source; 6] = [
     Source::Checks,
     Source::Agent,
     Source::Reviews,
+    Source::Hooks,
     Source::AppSetup,
     Source::System,
   ];
@@ -143,6 +152,7 @@ impl Source {
       "app-setup" => Source::AppSetup,
       "system" => Source::System,
       "reviews" => Source::Reviews,
+      "hooks" => Source::Hooks,
       _ => Source::Checks,
     }
   }
@@ -154,6 +164,7 @@ impl Source {
       Source::AppSetup => "App setup",
       Source::System => "System",
       Source::Reviews => "Reviews",
+      Source::Hooks => "Hooks",
     }
   }
 }

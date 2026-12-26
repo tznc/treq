@@ -174,6 +174,9 @@ gtk = { version = "0.18", optional = true }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # Parses CLI args before Tauri starts (see `cli::args`).
 clap = { version = "4", features = ["string"] }
+# Runs the user's `.treq/hooks/*.lua` (core::hooks). Luau, not Lua 5.4: its
+# interrupt stops a script that catches its own timeout.
+mlua = { version = "0.12.3", features = ["luau", "serde"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
 # GPUI renderer for Tauri windows; the mobile app takes the same source with
 # its `mobile` feature (below).

@@ -44,6 +44,8 @@ struct FakeHost {
   fail_apply: bool,
   /// The tuning agent's proposed review prompt edits.
   prompt_edits: std::sync::Mutex<Vec<crate::local_db::AgentReviewComment>>,
+  /// The repository's one hook, when it has one, and whether it is approved.
+  hook: std::sync::Mutex<Option<(String, bool)>>,
   /// What the folder picker returns, and why starting a dev container fails.
   picked: Option<String>,
   container_error: Option<String>,
@@ -580,6 +582,33 @@ impl settings_data::SettingsHost for FakeHost {
   fn snapshot_review_prompt(&self, repo_path: &str, custom: &str) -> Result<String, String> {
     self.record(format!("snapshot review prompt {repo_path} {custom:?}"));
     Ok(format!("{repo_path}/.treq/review-prompt"))
+  }
+
+  fn repo_hooks(&self, _: &str) -> Result<Option<crate::core::hooks::loader::RepoHooks>, String> {
+    use crate::core::hooks::loader::{RepoHooks, Script};
+    Ok(
+      self
+        .hook
+        .lock()
+        .unwrap()
+        .clone()
+        .map(|(source, approved)| RepoHooks {
+          scripts: vec![Script {
+            name: "guard.lua".into(),
+            source,
+          }],
+          digest: "d1".into(),
+          approved,
+        }),
+    )
+  }
+
+  fn approve_hooks(&self, repo_path: &str, digest: &str) -> Result<(), String> {
+    self.record(format!("approve hooks {repo_path} {digest}"));
+    if let Some(hook) = self.hook.lock().unwrap().as_mut() {
+      hook.1 = true;
+    }
+    Ok(())
   }
 
   fn prompt_edits(&self, _: &str) -> Result<Vec<crate::local_db::AgentReviewComment>, String> {
@@ -1622,6 +1651,15 @@ impl logs_data::LogsHost for FakeHost {
     query: &crate::core::checks_logs::LogQuery,
   ) -> Result<Vec<crate::core::checks_logs::LogRecordView>, String> {
     self.record(format!("read review history {:?}", query.search));
+    Ok(self.logs.clone())
+  }
+
+  fn hook_logs(
+    &self,
+    _: &str,
+    query: &crate::core::checks_logs::LogQuery,
+  ) -> Result<Vec<crate::core::checks_logs::LogRecordView>, String> {
+    self.record(format!("read hook logs {:?}", query.search));
     Ok(self.logs.clone())
   }
 

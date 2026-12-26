@@ -637,3 +637,39 @@ fn settings_closes_on_escape(cx: &mut TestAppContext) {
   h.cx.run_until_parked();
   assert_eq!(h.sent(), vec![press("settings.close")]);
 }
+
+#[gpui::test]
+fn settings_shows_unapproved_hooks_and_approves_them(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let host = Arc::new(FakeHost::default());
+  *host.hook.lock().unwrap() = Some(("treq.on() -- \u{202e}end".into(), false));
+  let mut h = code_review_settings(cx, host.clone());
+  let screen = h.rendered();
+  let code = screen.get_by_role(by::role(Role::Code).name(".treq/hooks/guard.lua"));
+  expect(&code).to_have_value("treq.on() -- \\u{202e}end");
+  let approve = by::role(Role::Button).name("Approve hooks");
+  screen.user().click(&screen.get_by_role(approve.clone()));
+  h.cx.run_until_parked();
+  assert!(host
+    .writes()
+    .contains(&"approve hooks /repo d1".to_string()));
+  let screen = h.rendered();
+  assert!(screen.query_by_role(approve).is_none());
+}
+
+#[gpui::test]
+fn settings_hides_hooks_with_the_preview_off(cx: &mut TestAppContext) {
+  use gpui::Role;
+  use gpui_testing_library::prelude::*;
+  let host = Arc::new(FakeHost::with_settings(&[(
+    "feature_preview.luaHooks",
+    "false",
+  )]));
+  *host.hook.lock().unwrap() = Some(("x".into(), false));
+  let mut h = code_review_settings(cx, host);
+  let screen = h.rendered();
+  assert!(screen
+    .query_by_role(by::role(Role::Button).name("Approve hooks"))
+    .is_none());
+}

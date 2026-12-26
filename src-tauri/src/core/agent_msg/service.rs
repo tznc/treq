@@ -2,10 +2,12 @@
 //! process, the IPC entry point, and the delivery loop.
 
 use super::coordinator::Coordinator;
-use super::hub::{Hub, SessionInfo};
+use super::hub::{Hub, SessionInfo, Terminals};
+use super::idle::Harness;
 use super::network::{DbLedger, InstanceNetwork};
 use super::protocol::{self, Request, Response};
 use super::terminals::{ScreenTracker, Writer};
+use super::typed;
 use crate::agent_dispatch::now_millis;
 use crate::core::remote::TreqCommandRequest;
 use crate::core::remote_control_plane::SshEndpoint;
@@ -225,8 +227,80 @@ pub fn deliver_now(pty_id: &str) {
   });
 }
 
+/// Types a hook's message into an idle agent. It answers before the typing,
+/// which waits longer than the sender does.
+pub fn type_into_idle(request: &typed::TypeRequest) -> Result<(), String> {
+  let pty = typed::idle_agent(hub(), tracker(), &request.repo, &request.branch)
+    .ok_or_else(|| format!("no agent is idle in {}", request.branch))?;
+  let line = typed::keystrokes(&request.text);
+  if line.is_empty() {
+    return Err("the message is empty".to_string());
+  }
+  std::thread::spawn(move || {
+    if let Err(error) = tracker().type_line(&pty, &line) {
+      log::warn!("typing a hook's message into {pty} failed: {error}");
+    }
+  });
+  Ok(())
+}
+
+fn watcher() -> &'static Mutex<typed::Watcher> {
+  static WATCHER: OnceLock<Mutex<typed::Watcher>> = OnceLock::new();
+  WATCHER.get_or_init(Mutex::default)
+}
+
+/// Raises an agent event for the hooks. `branch` is None in the home checkout.
+fn agent_event(repo: &str, branch: Option<&str>, event: &'static str, payload: Value) {
+  let workspace = branch
+    .and_then(|branch| crate::local_db::get_workspace_by_branch(repo, branch).ok())
+    .flatten();
+  match workspace {
+    Some(workspace) => crate::core::hooks::after_workspace(repo, event, workspace.id, payload),
+    None => crate::core::hooks::after(repo, event, payload),
+  }
+}
+
+/// The agent process of a terminal on `branch` ended.
+pub fn agent_exited(repo: &str, branch: Option<&str>) {
+  // The shell's own prompt can read as an idle agent's.
+  let ended: Vec<String> = hub()
+    .sessions()
+    .into_iter()
+    .filter(|s| s.repo == repo && s.workspace.as_deref() == branch)
+    .map(|s| s.pty_id)
+    .collect();
+  watcher()
+    .lock_or_recover()
+    .retain(|pty| !ended.iter().any(|known| known == pty));
+  agent_event(repo, branch, "agent.exited", serde_json::json!({}));
+}
+
+fn watch_agents() {
+  let sessions = hub().sessions();
+  let mut watcher = watcher().lock_or_recover();
+  watcher.retain(|pty| sessions.iter().any(|session| session.pty_id == pty));
+  // A remote agent's repository, and so its hooks, are on its host.
+  for session in sessions.iter().filter(|session| session.ledger.is_none()) {
+    let Some(screen) = Harness::parse(&session.harness)
+      .and_then(|harness| tracker().screen(&session.pty_id, harness))
+    else {
+      continue;
+    };
+    let working = tracker().working(&session.pty_id);
+    if let Some(event) = watcher.observe(&session.pty_id, screen, working) {
+      agent_event(
+        &session.repo,
+        session.workspace.as_deref(),
+        event,
+        serde_json::json!({ "agent": session.harness }),
+      );
+    }
+  }
+}
+
 fn tick(sweep: bool) {
   let now = now_millis();
+  watch_agents();
   let reports = hub().tick(tracker(), now);
   if !reports.is_empty() {
     changed();
