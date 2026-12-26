@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::auto_rebase::{self, WorkspaceBookmarkConflict};
 use crate::auto_review::{self, ReviewTrigger};
+use crate::core::hooks;
 use crate::core::repo::{commit_lock_for_repo, repo_status};
 use crate::jj;
 use crate::local_db;
@@ -599,9 +601,19 @@ pub fn create_new_workspace(
   repo_path: &str,
   branch_name: &str,
   source_branch: Option<&str>,
-  metadata: WorkspaceMetadata,
+  mut metadata: WorkspaceMetadata,
   included_copy_files: Option<Vec<String>>,
 ) -> Result<local_db::Workspace, String> {
+  let mut branch_name = branch_name.to_string();
+  let mut source_branch = source_branch.map(str::to_string);
+  run_creating_hooks(
+    repo_path,
+    &mut branch_name,
+    &mut source_branch,
+    &mut metadata,
+  )?;
+  let branch_name = branch_name.as_str();
+  let source_branch = source_branch.as_deref();
   let branch_name = if metadata.exact_branch {
     branch_name.to_string()
   } else {
@@ -622,8 +634,61 @@ pub fn create_new_workspace(
     .as_deref()
     .map(str::trim)
     .filter(|t| !t.is_empty());
-  local_db::init_new_workspace_state(repo_path, workspace.id, title)?
-    .ok_or_else(|| format!("Workspace not found after creation: {}", workspace.id))
+  let created = local_db::init_new_workspace_state(repo_path, workspace.id, title)?
+    .ok_or_else(|| format!("Workspace not found after creation: {}", workspace.id))?;
+  hooks::after_workspace(repo_path, "workspace.created", created.id, json!({}));
+  Ok(created)
+}
+
+/// Runs the `workspace.creating` hooks and applies what they changed. An
+/// existing branch keeps its name, since the workspace is made to open it.
+fn run_creating_hooks(
+  repo_path: &str,
+  branch: &mut String,
+  source_branch: &mut Option<String>,
+  metadata: &mut WorkspaceMetadata,
+) -> Result<(), String> {
+  if !hooks::active(repo_path) {
+    return Ok(());
+  }
+  let changes = hooks::before(
+    repo_path,
+    "workspace.creating",
+    json!({
+      "branch": branch,
+      "title": metadata.title,
+      "description": metadata.description,
+      "source_branch": source_branch,
+      "sparse": metadata.sparse_patterns.as_deref().unwrap_or_default(),
+      "symlinks": metadata.symlinked_dirs.as_deref().unwrap_or_default(),
+      "issue": hooks::issue_value(metadata),
+    }),
+  )?;
+  let text = |value: serde_json::Value| value.as_str().map(str::to_string);
+  let list = |value: serde_json::Value| -> Option<Vec<String>> {
+    serde_json::from_value(value)
+      .ok()
+      .filter(|list: &Vec<String>| !list.is_empty())
+  };
+  for (field, value) in changes {
+    match field.as_str() {
+      "branch" => {
+        let exists = jj::WorkspaceRepo::load(repo_path)
+          .map_err(|e| format!("Failed to get branches: {e}"))?
+          .is_branch_anywhere(branch);
+        if let (false, Some(name)) = (exists, text(value)) {
+          *branch = name;
+        }
+      }
+      "title" => metadata.title = text(value),
+      "description" => metadata.description = text(value),
+      "source_branch" => *source_branch = text(value).filter(|name| !name.is_empty()),
+      "sparse" => metadata.sparse_patterns = list(value),
+      "symlinks" => metadata.symlinked_dirs = list(value),
+      _ => {}
+    }
+  }
+  Ok(())
 }
 
 /// Open an existing workspace for a pull-request head branch, or create one.
@@ -764,21 +829,34 @@ pub(crate) fn open_or_create_synced(
     None
   };
 
-  let workspace = create_workspace(
+  let mut metadata = WorkspaceMetadata {
+    title: request.title.clone(),
+    description: request.description.clone(),
+    ..Default::default()
+  };
+  // The branch and what it starts from are the pull request's.
+  run_creating_hooks(
+    repo_path,
+    &mut head_branch.to_string(),
+    &mut source_branch.map(str::to_string),
+    &mut metadata,
+  )?;
+  let workspace = create_workspace_with_symlinked_dirs(
     repo_path,
     head_branch,
-    request.description.clone(),
+    metadata.description,
     None,
     source_branch,
     None,
-    None,
+    metadata.sparse_patterns,
+    metadata.symlinked_dirs,
   )?;
 
   // Retargets onto the PR base, not the default branch, so stacked rebases follow its merge base.
   ensure_local_branch(repo_path, base_branch)?;
   apply_workspace_target_branch_after(repo_path, workspace.id, base_branch, RECENT_FETCH)?;
 
-  if let Some(title) = request
+  if let Some(title) = metadata
     .title
     .as_deref()
     .map(str::trim)
@@ -799,33 +877,82 @@ pub(crate) fn open_or_create_synced(
   if let Some(number) = request.pr_number {
     super::pr_sync::record_created(repo_path, &updated, number)?;
   }
+  hooks::after_workspace(repo_path, "workspace.created", updated.id, json!({}));
 
   Ok((updated, true))
 }
 
+/// Records in the workspace's metadata the issue it is for. Best-effort: the
+/// workspace works without it.
+fn record_issue(repo_path: &str, workspace_id: i64, issue: &WorkspaceMetadata) {
+  if let Some(key) = &issue.linear_issue_key {
+    merge_linear_issue_metadata(
+      repo_path,
+      workspace_id,
+      key,
+      issue.linear_issue_url.as_deref().unwrap_or_default(),
+      issue.linear_issue_title.as_deref().unwrap_or_default(),
+    )
+    .warn_on_err("record the workspace's Linear issue");
+  }
+  if let (Some(provider), Some(key)) = (&issue.tracker_provider, &issue.tracker_item_key) {
+    merge_tracker_item_metadata(
+      repo_path,
+      workspace_id,
+      provider,
+      key,
+      issue.tracker_item_url.as_deref().unwrap_or_default(),
+      issue.tracker_item_title.as_deref().unwrap_or_default(),
+    )
+    .warn_on_err("record the workspace's issue");
+  }
+}
+
+/// `issue` holds the issue fields of the metadata the workspace is recorded
+/// with; its other fields are unused.
 pub fn open_or_create_workspace_from_issue(
   repo_path: &str,
   branch_name: &str,
   base_branch: &str,
   title: &str,
   description: Option<&str>,
+  issue: WorkspaceMetadata,
 ) -> Result<(local_db::Workspace, bool), String> {
   sync_workspaces(repo_path)?;
   if let Some(existing) = local_db::get_workspace_by_branch(repo_path, branch_name)
     .map_err(|e| format!("Failed to check existing workspace: {e}"))?
   {
+    record_issue(repo_path, existing.id, &issue);
     return Ok((existing, false));
   }
-  let workspace = create_workspace(
+  let mut branch_name = branch_name.to_string();
+  let mut source_branch = None;
+  let mut metadata = WorkspaceMetadata {
+    title: Some(title.to_string()),
+    description: description.map(str::to_string),
+    ..issue
+  };
+  run_creating_hooks(
     repo_path,
-    branch_name,
-    description.map(str::to_string),
-    None,
-    None,
-    None,
-    None,
+    &mut branch_name,
+    &mut source_branch,
+    &mut metadata,
   )?;
+  let workspace = create_workspace_with_symlinked_dirs(
+    repo_path,
+    &branch_name,
+    metadata.description.clone(),
+    None,
+    source_branch.as_deref(),
+    None,
+    metadata.sparse_patterns.clone(),
+    metadata.symlinked_dirs.clone(),
+  )?;
+  record_issue(repo_path, workspace.id, &metadata);
+  // A hook that stacks the workspace on another branch picked its target too.
+  let base_branch = source_branch.as_deref().unwrap_or(base_branch);
   apply_workspace_target_branch(repo_path, workspace.id, base_branch)?;
+  let title = metadata.title.as_deref().unwrap_or_default();
   if !title.trim().is_empty() {
     local_db::update_workspace_title(repo_path, workspace.id, title.trim())
       .map_err(|e| format!("Failed to set workspace title: {e}"))?;
@@ -833,6 +960,7 @@ pub fn open_or_create_workspace_from_issue(
   let updated = local_db::get_workspace_by_id(repo_path, workspace.id)
     .map_err(|e| format!("Failed to reload workspace: {e}"))?
     .ok_or_else(|| format!("Workspace not found after create: {}", workspace.id))?;
+  hooks::after_workspace(repo_path, "workspace.created", updated.id, json!({}));
   Ok((updated, true))
 }
 
@@ -1341,6 +1469,11 @@ fn forget_workspace_record(
       if let Err(e) = forget_result {
         tracing::warn!("Warning: Failed to forget workspace: {}", e);
       }
+      let hook_payload = json!({ "workspace": hooks::workspace_value(&workspace) });
+      let hook_event = match record {
+        WorkspaceRecordMode::Delete => "workspace.deleted",
+        WorkspaceRecordMode::Archive => "workspace.archived",
+      };
       match record {
         WorkspaceRecordMode::Delete => {
           local_db::delete_workspace(repo_path, *workspace_id)
@@ -1365,11 +1498,9 @@ fn forget_workspace_record(
           }
         }
       }
-      Ok(Some(move_workspace_dir_to_trash(
-        repo_path,
-        &workspace_path,
-        *workspace_id,
-      )))
+      let trashed = move_workspace_dir_to_trash(repo_path, &workspace_path, *workspace_id);
+      hooks::after(repo_path, hook_event, hook_payload);
+      Ok(Some(trashed))
     }
     _ => Err(format!("Workspace not found in database: {}", workspace_id)),
   }
@@ -1451,6 +1582,11 @@ pub fn push_workspace_to_remote(
     (repo_path.to_string(), branch_name, target_branch, false)
   };
 
+  let hook_payload = push_hook_payload(repo_path, workspace_id, &branch_name)?;
+  if let Some(payload) = &hook_payload {
+    hooks::before(repo_path, "push.starting", payload.clone())?;
+  }
+
   // An empty merge tip can't be abandoned under its bookmark: jj would make the bookmark conflict.
   jj::jj_collapse_empty_merge_tip(&push_path, &branch_name)
     .warn_on_err("jj collapse empty merge tip");
@@ -1468,8 +1604,40 @@ pub fn push_workspace_to_remote(
       tracing::warn!(%err, id, "push: sending the title and description to the PR failed");
     }
   }
+  if let Some(payload) = hook_payload {
+    hooks::after(repo_path, "push.finished", payload);
+  }
 
   Ok(result)
+}
+
+/// What the push hooks are given; `None` when no hook could run.
+fn push_hook_payload(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+  branch: &str,
+) -> Result<Option<serde_json::Value>, String> {
+  if !hooks::active(repo_path) {
+    return Ok(None);
+  }
+  let workspace = hook_workspace(repo_path, workspace_id)?;
+  Ok(Some(json!({ "workspace": workspace, "branch": branch })))
+}
+
+/// The `workspace` a hook is given: null for the home checkout.
+pub(super) fn hook_workspace(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+) -> Result<serde_json::Value, String> {
+  let workspace = match workspace_id {
+    Some(id) => local_db::get_workspace_by_id(repo_path, id)?,
+    None => None,
+  };
+  Ok(
+    workspace
+      .as_ref()
+      .map_or(serde_json::Value::Null, hooks::workspace_value),
+  )
 }
 
 /// Capture a token for the working copy's current content, so it can later
@@ -2228,6 +2396,105 @@ pub fn get_merge_landing_plan(
 /// no remaining workspace stacks on.
 /// Children go first: their rebase lifts only their own commits off a parent
 /// that must still be in the database.
+/// The parts of a merge a `workspace.merging` hook can change.
+struct MergeHookFields {
+  message: String,
+  strategy: MergeCommit,
+}
+
+const MERGE_STRATEGIES: [(&str, MergeCommit); 3] = [
+  ("merge", MergeCommit::Merge),
+  ("squash", MergeCommit::SquashAndMerge),
+  ("rebase", MergeCommit::RebaseAndMerge),
+];
+
+fn run_merging_hooks(
+  repo_path: &str,
+  workspace_id: i64,
+  github: bool,
+  merge: &mut MergeHookFields,
+) -> Result<(), String> {
+  if !hooks::active(repo_path) {
+    return Ok(());
+  }
+  let workspace = hook_workspace(repo_path, Some(workspace_id))?;
+  let strategy = MERGE_STRATEGIES
+    .iter()
+    .find(|(_, strategy)| *strategy == merge.strategy)
+    .map(|(name, _)| *name);
+  let payload = json!({
+    "target": workspace["target"],
+    "workspace": workspace,
+    "message": merge.message,
+    "strategy": strategy,
+    "github": github,
+  });
+  let changes = hooks::before(repo_path, "workspace.merging", payload)?;
+  if let Some(message) = changes.get("message").and_then(|m| m.as_str()) {
+    merge.message = message.to_string();
+  }
+  if let Some(name) = changes.get("strategy").and_then(|s| s.as_str()) {
+    merge.strategy = MERGE_STRATEGIES
+      .iter()
+      .find(|(known, _)| *known == name)
+      .map(|(_, strategy)| *strategy)
+      .ok_or_else(|| {
+        format!("A hook set the merge strategy to '{name}'. It can be merge, squash or rebase.")
+      })?;
+  }
+  Ok(())
+}
+
+/// The workspaces `plan` lands, read while their rows exist.
+fn landed_hook_payloads(repo_path: &str, plan: &MergeLandingPlan) -> Vec<serde_json::Value> {
+  if !hooks::active(repo_path) {
+    return Vec::new();
+  }
+  plan
+    .landed_branches
+    .iter()
+    .filter_map(|branch| {
+      local_db::get_workspace_by_branch(repo_path, branch)
+        .ok()
+        .flatten()
+    })
+    .map(|workspace| hooks::workspace_value(&workspace))
+    .collect()
+}
+
+/// Raises `workspace.merged` for each landed workspace. The last one is the
+/// one the user merged, and the children it left behind come with it.
+fn announce_landed(
+  repo_path: &str,
+  plan: &MergeLandingPlan,
+  landed: Vec<serde_json::Value>,
+  github: bool,
+) {
+  for workspace in landed {
+    let children: Vec<serde_json::Value> = plan
+      .retargeted
+      .iter()
+      .filter(|child| workspace["branch"] == child.from_branch)
+      .filter_map(|child| {
+        local_db::get_workspace_by_id(repo_path, child.workspace_id)
+          .ok()
+          .flatten()
+      })
+      .map(|child| hooks::workspace_value(&child))
+      .collect();
+    hooks::after(
+      repo_path,
+      "workspace.merged",
+      json!({
+        "workspace": workspace,
+        "target": plan.target_branch,
+        "github": github,
+        "children": children,
+      }),
+    );
+  }
+}
+
 fn finish_merge_landing(
   repo_path: &str,
   plan: &MergeLandingPlan,
@@ -2304,7 +2571,9 @@ pub fn sync_after_remote_merge(
       .map_err(|e| format!("Failed to update home repo to target branch: {}", e))?;
   }
 
+  let landed = landed_hook_payloads(repo_path, &plan);
   finish_merge_landing(repo_path, &plan, false)?;
+  announce_landed(repo_path, &plan, landed, true);
   Ok(plan)
 }
 
@@ -2325,6 +2594,34 @@ pub fn merge_workspace_on_github(
   subject: Option<&str>,
   body: Option<&str>,
 ) -> Result<MergeLandingPlan, String> {
+  let message = [subject, body]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n\n");
+  let mut merge = MergeHookFields {
+    message: message.clone(),
+    strategy: match method {
+      crate::github::GhMergeMethod::Merge => MergeCommit::Merge,
+      crate::github::GhMergeMethod::Squash => MergeCommit::SquashAndMerge,
+      crate::github::GhMergeMethod::Rebase => MergeCommit::RebaseAndMerge,
+    },
+  };
+  run_merging_hooks(repo_path, workspace_id, true, &mut merge)?;
+  let method = match merge.strategy {
+    MergeCommit::Merge => crate::github::GhMergeMethod::Merge,
+    MergeCommit::SquashAndMerge => crate::github::GhMergeMethod::Squash,
+    MergeCommit::RebaseAndMerge => crate::github::GhMergeMethod::Rebase,
+  };
+  let (subject, body) = if merge.message == message {
+    (subject, body)
+  } else {
+    let (subject, body) = merge
+      .message
+      .split_once('\n')
+      .unwrap_or((&merge.message, ""));
+    (Some(subject), Some(body.trim_start()))
+  };
   crate::github::gh_merge_pr_impl(
     gh_path,
     repo_full_name,
@@ -2385,7 +2682,21 @@ fn merge_workspace_landing(
   options: LocalMergeOptions,
   defer_removal: bool,
 ) -> Result<MergeLandingPlan, String> {
+  let mut merge = MergeHookFields {
+    message: message.to_string(),
+    strategy: merge_strategy,
+  };
+  run_merging_hooks(repo_path, workspace_id, false, &mut merge)?;
+  let (message, merge_strategy) = (merge.message.as_str(), merge.strategy);
   let plan = load_merge_landing_plan(repo_path, workspace_id, options.rollup)?;
+  let push_payload = options
+    .push
+    .then(|| push_hook_payload(repo_path, None, &plan.target_branch))
+    .transpose()?
+    .flatten();
+  if let Some(payload) = &push_payload {
+    hooks::before(repo_path, "push.starting", payload.clone())?;
+  }
   // Deferring the cleanup also defers moving the home checkout.
   let defer_home_edit = defer_removal;
 
@@ -2460,8 +2771,13 @@ fn merge_workspace_landing(
     jj::jj_push_bookmark(repo_path, target_branch)
       .map_err(|e| format!("Merged, but pushing {} failed: {}", target_branch, e))?;
   }
+  if let Some(payload) = push_payload {
+    hooks::after(repo_path, "push.finished", payload);
+  }
 
+  let landed = landed_hook_payloads(repo_path, &plan);
   finish_merge_landing(repo_path, &plan, defer_removal)?;
+  announce_landed(repo_path, &plan, landed, false);
   if home_edit_later {
     edit_home_bookmark_later(repo_path, target_branch);
   }
@@ -2767,6 +3083,7 @@ pub(crate) fn apply_workspace_target_branch_after(
       Ok(Some(_))
     )
   });
+  let hook_tip = hooks::branch_tip(repo_path, workspace_path_str, &workspace.branch_name);
   // Updating onto the same non-workspace target keeps pushed and merged history.
   let rebase_result = if parent_workspace.is_none()
     && workspace
@@ -2794,6 +3111,7 @@ pub(crate) fn apply_workspace_target_branch_after(
     local_db::record_workspaces_rebased(repo_path, &[workspace_id], &target_commit)
       .warn_on_err("record rebased target commit");
   }
+  hooks::rebased(repo_path, workspace_path_str, &workspace, hook_tip);
 
   local_db::update_workspace_target_branch(repo_path, workspace_id, target_branch)
     .map_err(|e| format!("Failed to update target branch: {}", e))?;
@@ -3373,6 +3691,7 @@ pub fn pull_workspace_from_remote(
         full_path_str,
         ReviewTrigger::Pull,
       );
+      hooks::after_moved(repo_path, Some("workspace.pulled"), workspace_id);
     }
 
     return Ok(PullWorkspaceResult {
@@ -3447,6 +3766,7 @@ pub fn pull_workspace_from_remote(
     full_path_str,
     ReviewTrigger::Pull,
   );
+  hooks::after_moved(repo_path, Some("workspace.pulled"), workspace_id);
 
   Ok(PullWorkspaceResult {
     success: true,
@@ -4229,6 +4549,9 @@ fn commit_workspace_locked(
   message: &str,
   require_changes: bool,
 ) -> Result<String, String> {
+  // Ahead of the lock: a hook can read the repository, and must not wait on this commit.
+  let hooked = run_commit_hooks(repo_path, workspace_id, message)?;
+  let message = hooked.as_deref().unwrap_or(message);
   let repo_commit_lock = commit_lock_for_repo(repo_path);
   let _repo_commit_guard = repo_commit_lock.lock_or_recover();
   let workspace_root = resolve_workspace_root(repo_path, workspace_id)?;
@@ -4299,9 +4622,51 @@ fn commit_workspace_locked(
       &workspace_root,
       ReviewTrigger::Commit,
     );
+    hooks::after_workspace(
+      repo_path,
+      "commit.created",
+      id,
+      json!({ "message": message }),
+    );
+    // Committing can settle conflicts, so the next one counts as new.
+    hooks::after_moved(repo_path, None, id);
+  } else {
+    hooks::after(repo_path, "commit.created", json!({ "message": message }));
   }
 
   Ok(result)
+}
+
+/// Runs the `commit.creating` hooks and returns the message when they changed
+/// it. With nothing to commit there is nothing to ask them about.
+pub(super) fn run_commit_hooks(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+  message: &str,
+) -> Result<Option<String>, String> {
+  if !hooks::active(repo_path) {
+    return Ok(None);
+  }
+  let files: Vec<String> =
+    jj::jj_get_changed_files(&resolve_workspace_root(repo_path, workspace_id)?)
+      .map_err(|e| format!("Failed to list changed files: {}", e))?
+      .into_iter()
+      .map(|file| file.path)
+      .collect();
+  if files.is_empty() {
+    return Ok(None);
+  }
+  let payload = json!({
+    "workspace": hook_workspace(repo_path, workspace_id)?,
+    "message": message,
+    "files": files,
+  });
+  let mut changes = hooks::before(repo_path, "commit.creating", payload)?;
+  Ok(
+    changes
+      .remove("message")
+      .and_then(|message| message.as_str().map(str::to_string)),
+  )
 }
 
 /// Resets a workspace's branch to `origin`: fetches, then points the bookmark
@@ -4500,9 +4865,15 @@ mod tests {
   fn sub_issue_workspace_targets_the_parents_branch() {
     let temp = TempDir::new().expect("tempdir");
     let repo_path = init_workspace_creation_repo(&temp);
-    let (parent, _) =
-      super::open_or_create_workspace_from_issue(&repo_path, "eng-1-parent", "main", "P", None)
-        .expect("parent workspace");
+    let (parent, _) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "eng-1-parent",
+      "main",
+      "P",
+      None,
+      WorkspaceMetadata::default(),
+    )
+    .expect("parent workspace");
     super::merge_linear_issue_metadata(&repo_path, parent.id, "ENG-1", "u", "P")
       .expect("link parent");
 
@@ -4511,9 +4882,15 @@ mod tests {
       Some("ENG-1"),
       "main",
     );
-    let (child, created) =
-      super::open_or_create_workspace_from_issue(&repo_path, "eng-2-child", &base, "C", None)
-        .expect("child workspace");
+    let (child, created) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "eng-2-child",
+      &base,
+      "C",
+      None,
+      WorkspaceMetadata::default(),
+    )
+    .expect("child workspace");
 
     assert!(created);
     assert_eq!(child.target_branch.as_deref(), Some("eng-1-parent"));
@@ -5389,14 +5766,26 @@ mod tests {
   fn open_or_create_workspace_from_issue_ignores_archived_workspace() {
     let temp = TempDir::new().expect("tempdir");
     let repo_path = init_workspace_creation_repo(&temp);
-    let (first, _) =
-      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
-        .expect("create issue workspace");
+    let (first, _) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "ty/eng-1",
+      "main",
+      "Issue",
+      None,
+      WorkspaceMetadata::default(),
+    )
+    .expect("create issue workspace");
     super::archive_workspace(&repo_path, &first.id).expect("archive workspace");
 
-    let (workspace, created) =
-      super::open_or_create_workspace_from_issue(&repo_path, "ty/eng-1", "main", "Issue", None)
-        .expect("reopen issue workspace");
+    let (workspace, created) = super::open_or_create_workspace_from_issue(
+      &repo_path,
+      "ty/eng-1",
+      "main",
+      "Issue",
+      None,
+      WorkspaceMetadata::default(),
+    )
+    .expect("reopen issue workspace");
 
     assert!(created);
     assert_ne!(workspace.id, first.id);
@@ -5476,6 +5865,7 @@ mod tests {
       "main",
       "Linear integration should CRUD issues",
       Some("Implement the issue workflow"),
+      WorkspaceMetadata::default(),
     )
     .expect("create Linear issue workspace");
 
@@ -5494,6 +5884,7 @@ mod tests {
       "main",
       "Ignored replacement title",
       None,
+      WorkspaceMetadata::default(),
     )
     .expect("reuse Linear issue workspace");
 

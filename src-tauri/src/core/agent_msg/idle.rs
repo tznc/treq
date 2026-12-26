@@ -94,20 +94,7 @@ pub fn classify(harness: Harness, screen: &vt100::Screen) -> Screen {
     .iter()
     .rposition(|line| !line.text.trim().is_empty())
     .map_or(0, |last| last + 1);
-  let window: Vec<&Line> = lines[..end]
-    .iter()
-    .rev()
-    .filter(|line| !line.text.trim().is_empty())
-    .take(WINDOW)
-    .collect::<Vec<_>>()
-    .into_iter()
-    .rev()
-    .collect();
-  let lower = window
-    .iter()
-    .map(|line| line.text.to_lowercase())
-    .collect::<Vec<_>>()
-    .join("\n");
+  let lower = bottom_text(&lines);
   if BUSY_HINTS.iter().any(|hint| lower.contains(hint)) {
     return Screen::Busy;
   }
@@ -136,6 +123,25 @@ pub fn classify(harness: Harness, screen: &vt100::Screen) -> Screen {
     }
   }
   Screen::IdleEmpty
+}
+
+/// Whether the screen shows a harness's hint that it is working.
+pub fn is_working(screen: &vt100::Screen) -> bool {
+  let lower = bottom_text(&rows(screen));
+  BUSY_HINTS.iter().any(|hint| lower.contains(hint))
+}
+
+/// The last [`WINDOW`] non-blank lines, in lower case.
+fn bottom_text(lines: &[Line]) -> String {
+  let mut window: Vec<String> = lines
+    .iter()
+    .rev()
+    .filter(|line| !line.text.trim().is_empty())
+    .take(WINDOW)
+    .map(|line| line.text.to_lowercase())
+    .collect();
+  window.reverse();
+  window.join("\n")
 }
 
 fn rows(screen: &vt100::Screen) -> Vec<Line> {

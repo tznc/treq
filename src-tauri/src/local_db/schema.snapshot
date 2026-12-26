@@ -65,6 +65,21 @@ table home_file_browser_review
   column id|INTEGER|0|NULL|1
   column summary_text|TEXT|0|NULL|0
   column updated_at|TEXT|1|NULL|0
+table hook_agent_actions
+  column at_ms|INTEGER|1|NULL|0
+  column workspace_id|INTEGER|1|NULL|0
+  fk workspaces|workspace_id|id|NO ACTION|CASCADE
+  index idx_hook_agent_actions_workspace|0|workspace_id,at_ms
+table hook_approval
+  column approved_at|TEXT|1|NULL|0
+  column digest|TEXT|1|NULL|0
+  column id|INTEGER|0|NULL|1
+table hook_conflicts
+  column workspace_id|INTEGER|0|NULL|1
+  fk workspaces|workspace_id|id|NO ACTION|CASCADE
+table hook_store
+  column key|TEXT|0|NULL|1
+  column value|TEXT|1|NULL|0
 table instance_registry
   column endpoint|TEXT|1|NULL|0
   column instance_id|TEXT|1|NULL|1

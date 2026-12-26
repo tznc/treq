@@ -649,7 +649,11 @@ fn workflow_conditions(repo_path: &str, query: &LogQuery) -> Result<Vec<String>,
     .filter(|w| !w.is_empty())
     .collect();
   if filenames.is_empty() {
-    return Ok(vec![]);
+    // Hooks log here too, but are no check.
+    return Ok(vec![format!(
+      "job_id != '{}'",
+      crate::core::hooks::LOG_JOB_ID
+    )]);
   }
   let mut ids = Vec::new();
   for filename in filenames {

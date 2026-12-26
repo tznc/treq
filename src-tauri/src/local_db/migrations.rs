@@ -25,6 +25,8 @@ mod baseline;
 mod child_and_file_search_indexes;
 #[path = "migrations/1796412926_home_file_browser_review.rs"]
 mod home_file_browser_review;
+#[path = "migrations/1798275900_hooks.rs"]
+mod hooks;
 #[path = "migrations/1794873600_session_link.rs"]
 mod session_link;
 #[path = "migrations/1797326887_workspace_stack_parent.rs"]
@@ -71,6 +73,11 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     version: 1_797_326_887,
     transactional: true,
     apply: workspace_stack_parent::apply,
+  },
+  Migration {
+    version: 1_798_275_900,
+    transactional: true,
+    apply: hooks::apply,
   },
 ];
 

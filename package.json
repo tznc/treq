@@ -12,6 +12,7 @@
     "devcontainers": false,
     "linearIntegration": false,
     "cloudSandboxes": false,
+    "luaHooks": false,
     "teams": false
   },
   "env": {

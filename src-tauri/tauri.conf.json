@@ -386,6 +386,39 @@
             }
           ]
         },
+        "hooks": {
+          "description": "List, test and approve this repository's Lua hooks",
+          "afterHelp": "Examples:\n  treq hooks list\n  treq hooks test commit.creating --data '{\"message\":\"fix login\"}'\n  treq hooks approve\n  treq hooks types > treq.d.luau",
+          "subcommands": {
+            "list": {
+              "description": "Show the hooks, the events they handle and whether they are approved"
+            },
+            "test": {
+              "description": "Run the hooks of one event with sample data. Actions are listed, not done",
+              "args": [
+                {
+                  "name": "event",
+                  "index": 1,
+                  "takesValue": true,
+                  "required": true,
+                  "description": "Event to send, such as commit.creating"
+                },
+                {
+                  "name": "data",
+                  "short": "d",
+                  "takesValue": true,
+                  "description": "JSON object of fields to set over the sample"
+                }
+              ]
+            },
+            "approve": {
+              "description": "Review the hooks in .treq/hooks and let them run"
+            },
+            "types": {
+              "description": "Print the Luau type definitions, for your editor"
+            }
+          }
+        },
         "notify": {
           "description": "Show an OS notification for the current workspace while no Treq window is focused",
           "afterHelp": "Examples:\n  treq notify \"Tests pass. Ready for review\"\n  treq notify \"Need input: which API version?\"",

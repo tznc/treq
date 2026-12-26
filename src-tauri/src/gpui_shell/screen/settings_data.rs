@@ -15,6 +15,7 @@ use crate::{
     app_setup_script::{self, AppSetupScriptStatus},
     clone_dirs::CLONED_DIRS_SETTING,
     feature_preview::{self, PreviewFeature},
+    hooks::loader::RepoHooks,
     skills::{
       self, CustomSkill, CustomizedSkill, InstalledSkill, SkillCatalogEntry, SkillCatalogSkillView,
       SkillInstallScope,
@@ -42,6 +43,10 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn repo_settings(&self, repo_path: &str, keys: &[String]) -> Result<Values, String>;
   /// As `set_repo_setting`, for each value.
   fn set_repo_settings(&self, repo_path: &str, values: &[(String, String)]) -> Result<(), String>;
+  /// The repository's Lua hooks; None where they cannot run.
+  fn repo_hooks(&self, repo_path: &str) -> Result<Option<RepoHooks>, String>;
+  /// Lets the hooks the user was shown as `digest` run.
+  fn approve_hooks(&self, repo_path: &str, digest: &str) -> Result<(), String>;
   /// The skill registry, each skill with its install state (`list_skill_catalog`).
   fn skill_catalog(&self, repo_path: Option<&str>) -> Result<Vec<SkillCatalogSkillView>, String>;
   /// The registry as of its last read, if there was one, without the
@@ -127,6 +132,18 @@ impl SettingsHost for Backend {
     let config = repo_config::parse_config(repo_path)?;
     self.with_db(|db| repo_config::sync_to_settings(db, repo_path, &config))?;
     Ok(config)
+  }
+
+  fn repo_hooks(&self, repo_path: &str) -> Result<Option<RepoHooks>, String> {
+    // A remote repository's hooks are on its host.
+    if self.remote_containing(repo_path).is_some() {
+      return Ok(None);
+    }
+    crate::core::hooks::loader::repo_hooks(repo_path).map(Some)
+  }
+
+  fn approve_hooks(&self, repo_path: &str, digest: &str) -> Result<(), String> {
+    crate::core::hooks::loader::approve(repo_path, digest)
   }
 
   fn repo_settings(&self, repo_path: &str, keys: &[String]) -> Result<Values, String> {
@@ -356,7 +373,7 @@ pub fn skill_details(skill: &SkillCatalogEntry) -> Vec<(String, String)> {
 pub const NOTIFY_AGENT_FINISHED: &str = "notify_agent_finished";
 
 /// Each preview feature's title and its page on the website.
-pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 5] = [
+pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 6] = [
   (
     PreviewFeature::SkillsInstallation,
     "Skills installation",
@@ -381,6 +398,11 @@ pub const PREVIEW_FEATURES: [(PreviewFeature, &str, &str); 5] = [
     PreviewFeature::CloudSandboxes,
     "Cloud sandboxes",
     "/docs/how-to/cloud-workspaces",
+  ),
+  (
+    PreviewFeature::LuaHooks,
+    "Lua hooks",
+    "/docs/how-to/lua-hooks",
   ),
 ];
 

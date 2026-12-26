@@ -30,6 +30,17 @@ pub struct PrInfo {
   pub review_decision: Option<String>,
 }
 
+/// The `pr` table a hook sees.
+pub fn pr_value(pr: &PrInfo) -> serde_json::Value {
+  serde_json::json!({
+    "number": pr.number,
+    "title": pr.title,
+    "url": pr.url,
+    "state": pr.state.to_lowercase(),
+    "draft": pr.is_draft,
+  })
+}
+
 /// Parse owner/repo from a GitHub remote URL in SSH or HTTPS form.
 /// Returns None if the URL is not a recognized GitHub remote.
 pub fn parse_github_remote(url: &str) -> Option<GitRemoteInfo> {

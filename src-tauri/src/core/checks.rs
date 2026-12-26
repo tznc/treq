@@ -201,6 +201,17 @@ pub fn run_workflow_job_sync(
   if matches!(&result, Ok(r) if r.success) {
     maybe_autosave_on_pass(repo_path, workspace_path);
   }
+  announce_finished(
+    repo_path,
+    workspace_id,
+    filename,
+    run_id,
+    status,
+    result
+      .as_ref()
+      .map(std::slice::from_ref)
+      .unwrap_or_default(),
+  );
   result
 }
 
@@ -449,16 +460,52 @@ pub fn run_workflow_sync(
   };
   crate::local_db::finish_workflow_run(repo_path, run_id, status)?;
 
-  if let Some(err) = failure {
-    return Err(err);
-  }
-
   // Restore workflow job order; completion order is nondeterministic.
   results.sort_by(|a, b| a.job_id.cmp(&b.job_id));
   if status == "passed" {
     maybe_autosave_on_pass(repo_path, workspace_path);
   }
-  Ok(results)
+  announce_finished(repo_path, workspace_id, filename, run_id, status, &results);
+  match failure {
+    Some(err) => Err(err),
+    None => Ok(results),
+  }
+}
+
+/// How many log lines `check.finished` hands a hook.
+const LOG_TAIL_LINES: usize = 40;
+
+/// Raises `check.finished` for the hooks, with the end of each failed job's
+/// output.
+fn announce_finished(
+  repo_path: &str,
+  workspace_id: i64,
+  filename: &str,
+  run_id: i64,
+  status: &str,
+  jobs: &[JobResult],
+) {
+  if !crate::core::hooks::active(repo_path) {
+    return;
+  }
+  let mut tail = Vec::new();
+  for job in jobs.iter().filter(|job| !job.success) {
+    let query = crate::core::checks_logs::LogQuery::default();
+    match crate::core::checks_logs::query_logs(repo_path, run_id, &job.job_id, &query) {
+      Ok(lines) => tail.extend(lines.into_iter().map(|line| line.body)),
+      Err(error) => tracing::warn!(%error, "reading a check's log for its hooks"),
+    }
+  }
+  let log_tail = tail
+    .split_off(tail.len().saturating_sub(LOG_TAIL_LINES))
+    .join("\n");
+  let payload = serde_json::json!({ "workflow": filename, "status": status, "log_tail": log_tail });
+  // Checks of the home checkout are stored under workspace 0.
+  if workspace_id == 0 {
+    crate::core::hooks::after(repo_path, "check.finished", payload);
+  } else {
+    crate::core::hooks::after_workspace(repo_path, "check.finished", workspace_id, payload);
+  }
 }
 
 /// Snapshot a passing check into an autosave commit when the working copy is dirty.
@@ -545,6 +592,32 @@ fn ensure_setup_script_complete(repo_path: &str, workspace_id: i64) -> Result<()
 pub fn configured_setup_script(repo_path: &str) -> Result<Option<String>, String> {
   let config = crate::repo_config::parse_config(repo_path)?;
   Ok(config.setup_script.filter(|s| !s.trim().is_empty()))
+}
+
+/// Runs the setup script of a workspace just created, when the repo has one,
+/// then raises `workspace.ready` for the hooks.
+pub fn run_new_workspace_setup(
+  workspace: &crate::local_db::Workspace,
+) -> Result<Option<JobResult>, String> {
+  let repo_path = &workspace.repo_path;
+  let result = configured_setup_script(repo_path).and_then(|script| {
+    let path = crate::auto_rebase::get_full_workspace_path(workspace);
+    script
+      .map(|script| run_setup_script_sync(repo_path, workspace.id, &path, &script))
+      .transpose()
+  });
+  let setup = match &result {
+    Ok(None) => "none",
+    Ok(Some(job)) if job.success => "passed",
+    _ => "failed",
+  };
+  crate::core::hooks::after_workspace(
+    repo_path,
+    "workspace.ready",
+    workspace.id,
+    serde_json::json!({ "setup": setup }),
+  );
+  result
 }
 
 /// Runs the repo's configured setup script again in a workspace

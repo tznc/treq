@@ -96,6 +96,13 @@ fn logs_tab_shows_review_history(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn logs_tab_shows_what_the_hooks_did(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, logs_host(), logs_route(Some("hooks")));
+  assert!(h.shows(gpui::Role::List, "Hook logs"));
+  assert!(host.calls().contains(&"read hook logs None".to_string()));
+}
+
+#[gpui::test]
 fn logs_tab_shows_an_agent_chat(cx: &mut TestAppContext) {
   use crate::core::agent_chat::{AgentChat, AgentType, ChatMessage, ChatRole};
   let mut host = logs_host();

@@ -44,6 +44,7 @@ use crate::{
     agent_modes,
     app_setup_script::AppSetupScriptStatus,
     feature_preview::PreviewFeature,
+    hooks::loader::{self, RepoHooks},
     skills::{
       self, CustomSkill, CustomSkillLevel, InstalledSkill, SkillCatalogSkillView, SkillInstallScope,
     },
@@ -351,6 +352,18 @@ pub struct Repository {
   pub agent_options: Vec<SelectOption>,
   pub review_agent_options: Vec<SelectOption>,
   pub trigger_options: Vec<SelectOption>,
+  /// Absent with the preview off, or without hooks.
+  pub hooks: Option<HooksCard>,
+  pub error: Option<String>,
+}
+
+/// The repository's Lua hooks, for the user to review.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HooksCard {
+  /// Each script's file name and source.
+  pub scripts: Vec<(String, String)>,
+  pub approved: bool,
+  pub busy: bool,
   pub error: Option<String>,
 }
 
@@ -544,6 +557,9 @@ struct Repo {
   config_loading: bool,
   saving: bool,
   save_error: Option<String>,
+  /// The hooks in `.treq/hooks`, or why they could not be read.
+  hooks: Option<Result<RepoHooks, String>>,
+  approving_hooks: bool,
   /// The tuning agent's proposed review prompt edits, still open.
   edits: Vec<AgentReviewComment>,
   /// Edits an Apply or Dismiss runs for.
@@ -560,6 +576,8 @@ impl Repo {
       config_loading: true,
       saving: false,
       save_error: None,
+      hooks: None,
+      approving_hooks: false,
       edits: Vec::new(),
       edits_busy: HashSet::new(),
     }
@@ -890,6 +908,51 @@ impl SettingsView {
       },
     );
     self.load_prompt_edits(cx);
+    self.load_hooks(cx);
+  }
+
+  fn load_hooks(&mut self, cx: &mut Context<Self>) {
+    let Some(path) = self.repo.as_ref().map(|repo| repo.path.clone()) else {
+      return;
+    };
+    self.spawn(
+      cx,
+      {
+        let path = path.clone();
+        move |host| host.repo_hooks(&path)
+      },
+      move |view, hooks, _| {
+        if let Some(repo) = view.repo.as_mut().filter(|repo| repo.path == path) {
+          repo.hooks = hooks.transpose();
+          repo.approving_hooks = false;
+        }
+      },
+    );
+  }
+
+  /// Approves the hooks as shown. Hooks that changed since show again, to be
+  /// reviewed again.
+  fn approve_hooks(&mut self, cx: &mut Context<Self>) {
+    let Some(repo) = self.repo.as_mut().filter(|repo| !repo.approving_hooks) else {
+      return;
+    };
+    let Some(Ok(hooks)) = &repo.hooks else {
+      return;
+    };
+    repo.approving_hooks = true;
+    let (path, digest) = (repo.path.clone(), hooks.digest.clone());
+    self.spawn(
+      cx,
+      move |host| host.approve_hooks(&path, &digest),
+      |view, result, cx| {
+        if let Err(err) = result {
+          view.host.notify(NativeEvent::from(
+            Toast::error("Lua hooks").description(err),
+          ));
+        }
+        view.load_hooks(cx);
+      },
+    );
   }
 
   fn load_prompt_edits(&mut self, cx: &mut Context<Self>) {
@@ -1640,6 +1703,7 @@ impl SettingsView {
           "app.saveMode" => self.save_mode(cx),
           "repo.reviewPrompt.tune" => self.tune_review_prompt(cx),
           "repo.promptEdits.dismissAll" => self.dismiss_all_prompt_edits(cx),
+          "repo.hooks.approve" => self.approve_hooks(cx),
           "repo.yaml.reload" => self.load_repo(cx),
           "skills.confirm.install" => self.answer_skill_link(true, cx),
           "skills.confirm.cancel" => self.answer_skill_link(false, cx),
@@ -2089,6 +2153,21 @@ impl SettingsView {
             ("on-rebase", "On rebase"),
             ("on-pull", "On pull from remote"),
           ]),
+          hooks: repo
+            .hooks
+            .as_ref()
+            .filter(|hooks| !matches!(hooks, Ok(hooks) if hooks.scripts.is_empty()))
+            .filter(|_| self.preview_on(PreviewFeature::LuaHooks))
+            .map(|hooks| HooksCard {
+              scripts: hooks
+                .iter()
+                .flat_map(|h| &h.scripts)
+                .map(|s| (s.name.clone(), loader::visible(&s.source)))
+                .collect(),
+              approved: hooks.as_ref().is_ok_and(|h| h.approved),
+              busy: repo.approving_hooks,
+              error: hooks.as_ref().err().cloned(),
+            }),
           error: repo.save_error.clone().or(load_error),
         }
       });
@@ -3441,6 +3520,10 @@ impl SettingsView {
               p,
             )),
         )
+        .when_some(
+          repo.hooks.as_ref().filter(|hooks| hooks.approved),
+          |this, hooks| this.child(self.hooks_card(hooks, p).border_t_1().pt_6()),
+        )
         .when_some(repo.error.clone(), |this, error| {
           this.child(
             ui::text(div(), TextSize::Sm)
@@ -3477,7 +3560,99 @@ impl SettingsView {
       .child(title)
       .children(yaml_card)
       .children(branch)
+      // Hooks waiting for approval come first, where the toast's Review lands.
+      .children(
+        repo
+          .hooks
+          .as_ref()
+          .filter(|hooks| !hooks.approved)
+          .map(|hooks| self.hooks_card(hooks, p).border_b_1().pb_6()),
+      )
       .child(body)
+  }
+
+  /// The hook sources and Approve: the user must see what they let run.
+  fn hooks_card(&self, hooks: &HooksCard, p: &Palette) -> gpui::Div {
+    let status = if hooks.approved {
+      "Approved. A change to any of these files needs your approval again."
+    } else {
+      "New or changed since you last approved them. They do not run until you approve. Read them first: hooks can run commands on your machine."
+    };
+    div()
+      .flex()
+      .flex_col()
+      .gap_4()
+      .border_color(p.border)
+      .child(
+        div()
+          .flex()
+          .items_start()
+          .justify_between()
+          .gap_4()
+          .child(
+            div()
+              .flex_1()
+              .min_w_0()
+              .child(
+                ui::text(div(), TextSize::Sm)
+                  .font_weight(FontWeight::MEDIUM)
+                  .child("Lua hooks"),
+              )
+              .child(match &hooks.error {
+                Some(error) => ui::text(div(), TextSize::Sm)
+                  .text_color(p.destructive)
+                  .child(error.clone()),
+                None => help(status, p, 4.),
+              }),
+          )
+          .when(!hooks.approved && hooks.error.is_none(), |this| {
+            this.child(
+              Button::new("settings-hooks-approve", p)
+                .size(Size::Sm)
+                .disabled(hooks.busy)
+                .label("Approve hooks")
+                .on_click(self.press("repo.hooks.approve")),
+            )
+          }),
+      )
+      .children(hooks.scripts.iter().map(|(name, source)| {
+        div()
+          .flex()
+          .flex_col()
+          .gap_2()
+          .child(
+            ui::text(div(), TextSize::Sm)
+              .text_color(p.muted_foreground)
+              .child(format!(".treq/hooks/{name}")),
+          )
+          .child(
+            ui::text(
+              div()
+                .id(SharedString::from(format!("settings-hook-{name}")))
+                .role(gpui::Role::Code)
+                .aria_label(format!(".treq/hooks/{name}"))
+                .aria_value(source.clone())
+                .max_h(zpx(320.))
+                .overflow_y_scroll()
+                .rounded(radius::MD)
+                .border_1()
+                .border_color(p.border)
+                .bg(p.muted.opacity(0.5))
+                .p_3(),
+              TextSize::Code,
+            )
+            .font_family(theme::MONO_FONT)
+            .children(source.lines().map(|line| {
+              // An empty line would take no height.
+              div().child(if line.is_empty() {
+                " ".to_string()
+              } else {
+                line.to_string()
+              })
+            }))
+            .test_support(),
+          )
+      }))
   }
 
   fn preview(&self, preview: &Preview, p: &Palette) -> impl IntoElement {

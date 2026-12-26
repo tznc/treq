@@ -181,7 +181,7 @@ pub(super) fn handle_workspace_add(matches: &Matches) -> bool {
         }
       }
       println!("  Path: {}", full_path.display());
-      run_setup_script_for_cli(&repo_path, workspace.id, &full_path.to_string_lossy())
+      run_setup_script_for_cli(&workspace)
     }
     Err(e) => {
       super::log_cli_error(&format!("Error creating workspace: {}", e));
@@ -207,22 +207,22 @@ pub(super) fn split_symlinks(
 /// Runs the repo's setup script in the foreground. The app runs it in the
 /// background, but the CLI process exits right after `add`, and checks stay
 /// blocked for a workspace whose setup script never ran.
-fn run_setup_script_for_cli(repo_path: &str, workspace_id: i64, workspace_path: &str) -> bool {
-  let script = match core::configured_setup_script(repo_path) {
-    Ok(Some(script)) => script,
-    Ok(None) => return true,
+fn run_setup_script_for_cli(workspace: &crate::local_db::Workspace) -> bool {
+  match core::configured_setup_script(&workspace.repo_path) {
+    Ok(Some(_)) => println!("Running setup script..."),
+    Ok(None) => {}
     Err(e) => {
       super::log_cli_error(&format!("Error reading setup_script: {}", e));
       return false;
     }
-  };
-  println!("Running setup script...");
-  match core::run_setup_script_sync(repo_path, workspace_id, workspace_path, &script) {
-    Ok(result) if result.success => {
+  }
+  match core::run_new_workspace_setup(workspace) {
+    Ok(None) => true,
+    Ok(Some(result)) if result.success => {
       println!("  Setup script finished");
       true
     }
-    Ok(_) => {
+    Ok(Some(_)) => {
       super::log_cli_error("Setup script failed; see the workspace's Checks logs");
       false
     }

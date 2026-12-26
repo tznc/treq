@@ -783,11 +783,109 @@ pub fn synced_repo(payload: &str) -> Option<String> {
   payload["repo_path"].as_str().map(str::to_string)
 }
 
+/// One branch's pull request as last seen: its number, CI and review states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PrSeen {
+  number: u64,
+  ci: Option<String>,
+  review: Option<String>,
+}
+
+/// Turns polls into `pr.*` events. The first poll to see a branch only sets
+/// its baseline, so opening a repository does not replay what happened before.
+#[derive(Default)]
+struct PrTransitions {
+  /// By repository, then branch. A branch without an open PR holds None.
+  seen: HashMap<String, HashMap<String, Option<PrSeen>>>,
+}
+
+impl PrTransitions {
+  /// The events since the last poll: name, branch and payload.
+  fn observe(
+    &mut self,
+    repo: &str,
+    statuses: &RepoPrCache,
+    ci_statuses: &RepoCiCache,
+  ) -> Vec<(&'static str, String, serde_json::Value)> {
+    let known = self.seen.entry(repo.to_string()).or_default();
+    let mut events = Vec::new();
+    for (branch, pr) in statuses {
+      let first = !known.contains_key(branch);
+      let Some(pr) = pr.as_ref().filter(|pr| pr.state == "OPEN") else {
+        known.insert(branch.clone(), None);
+        continue;
+      };
+      let ci = ci_statuses.get(branch).and_then(Option::as_ref);
+      let last = known
+        .get(branch)
+        .and_then(Option::as_ref)
+        .filter(|last| last.number == pr.number);
+      let now = PrSeen {
+        number: pr.number,
+        // A poll that could not read CI keeps the last state.
+        ci: ci
+          .map(|ci| ci.state.clone())
+          .or_else(|| last.and_then(|last| last.ci.clone())),
+        review: pr.review_decision.as_ref().map(|r| r.to_lowercase()),
+      };
+      let value = crate::github::pr_value(pr);
+      let mut raise = |event, payload| {
+        if !first {
+          events.push((event, branch.clone(), payload));
+        }
+      };
+      if last.is_none() {
+        raise("pr.opened", serde_json::json!({ "pr": value }));
+      }
+      if let (Some(ci), true) = (ci, now.ci != last.and_then(|last| last.ci.clone())) {
+        let failed: Vec<&str> = ci
+          .checks
+          .iter()
+          .filter(|check| check.bucket == "fail")
+          .map(|check| check.name.as_str())
+          .collect();
+        raise(
+          "pr.ci_changed",
+          serde_json::json!({
+            "pr": value,
+            "ci": now.ci,
+            "previous": last.and_then(|last| last.ci.as_ref()),
+            "failed": failed,
+          }),
+        );
+      }
+      let reviewed = last.and_then(|last| last.review.as_ref());
+      if now.review.is_some() && now.review.as_ref() != reviewed {
+        raise(
+          "pr.review_changed",
+          serde_json::json!({ "pr": value, "review": now.review, "previous": reviewed }),
+        );
+      }
+      known.insert(branch.clone(), Some(now));
+    }
+    events
+  }
+}
+
+/// Raises what [`PrTransitions`] found for the hooks.
+fn raise_pr_events(events: Vec<(&'static str, String, serde_json::Value)>, repo_path: &str) {
+  for (event, branch, payload) in events {
+    match crate::local_db::get_workspace_by_branch(repo_path, &branch) {
+      Ok(Some(workspace)) => {
+        crate::core::hooks::after_workspace(repo_path, event, workspace.id, payload);
+      }
+      Ok(None) => {}
+      Err(error) => log::warn!("hooks: finding the workspace of {branch}: {error}"),
+    }
+  }
+}
+
 /// Attach a Tauri event emitter so cache refreshes notify the frontend.
 pub fn set_app_handle(app: tauri::AppHandle) {
   use tauri::Emitter;
   // Listeners re-read the cache, so emit only the repo path, and only when its result changed.
   let last_emitted: Mutex<HashMap<String, u64>> = Mutex::new(HashMap::new());
+  let transitions: Mutex<PrTransitions> = Mutex::default();
   global().set_on_update(Arc::new(move |repo_path, statuses, ci_statuses| {
     // Follow GitHub retargets and merged bases before the UI rereads stacks.
     let stacks_moved = crate::core::pr_stacks::sync_pr_bases(repo_path, statuses);
@@ -796,6 +894,10 @@ pub fn set_app_handle(app: tauri::AppHandle) {
       log::warn!("pr-status: syncing PR text into {repo_path}: {err}");
       Vec::new()
     });
+    let events = transitions
+      .lock_or_recover()
+      .observe(repo_path, statuses, ci_statuses);
+    raise_pr_events(events, repo_path);
     let digest = statuses_digest(statuses, ci_statuses);
     let unchanged = last_emitted
       .lock_or_recover()
@@ -1580,5 +1682,50 @@ esac
         .state,
       "pending"
     );
+  }
+
+  /// The names and the changed values of the events one poll raises.
+  fn observe(seen: &mut PrTransitions, pr: Option<PrInfo>, ci: &str) -> Vec<String> {
+    let statuses = HashMap::from([("feat".to_string(), pr)]);
+    let ci = HashMap::from([("feat".to_string(), Some(sample_ci(ci)))]);
+    seen
+      .observe("/r", &statuses, &ci)
+      .into_iter()
+      .map(|(event, branch, payload)| {
+        assert_eq!(branch, "feat");
+        match event {
+          "pr.ci_changed" => format!("ci {} {}", payload["ci"], payload["failed"]),
+          "pr.review_changed" => format!("review {}", payload["review"]),
+          _ => format!("{event} {}", payload["pr"]["number"]),
+        }
+      })
+      .collect()
+  }
+
+  #[test]
+  fn pr_transitions_start_from_what_the_first_poll_saw() {
+    let seen = &mut PrTransitions::default();
+    let pr = sample_pr(1, "feat");
+    assert!(observe(seen, Some(pr.clone()), "failure").is_empty());
+    assert!(observe(seen, Some(pr), "failure").is_empty());
+  }
+
+  #[test]
+  fn pr_transitions_report_each_change_once() {
+    let seen = &mut PrTransitions::default();
+    let mut pr = sample_pr(1, "feat");
+    assert!(observe(seen, None, "pending").is_empty());
+    assert_eq!(
+      observe(seen, Some(pr.clone()), "pending"),
+      ["pr.opened 1", r#"ci "pending" []"#]
+    );
+    pr.review_decision = Some("CHANGES_REQUESTED".into());
+    assert_eq!(
+      observe(seen, Some(pr.clone()), "failure"),
+      [r#"ci "failure" ["build"]"#, r#"review "changes_requested""#]
+    );
+    assert!(observe(seen, Some(pr.clone()), "failure").is_empty());
+    pr.state = "MERGED".into();
+    assert!(observe(seen, Some(pr), "success").is_empty());
   }
 }

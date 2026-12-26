@@ -18,29 +18,21 @@ pub fn open_or_create_workspace_from_github_issue(
 ) -> Result<(local_db::Workspace, bool), String> {
   let base_branch = crate::core::get_repo_default_branch(repo_path)
     .map_err(|e| format!("Failed to get repo default branch: {e}"))?;
-  let (workspace, created) = crate::core::open_or_create_workspace_from_issue(
+  crate::core::open_or_create_workspace_from_issue(
     repo_path,
     &crate::core::new_workspaces::issue_branch(repo_path, &github_issue_branch_name(number, title)),
     &base_branch,
     title,
     None,
+    crate::core::WorkspaceMetadata {
+      tracker_provider: Some("github".to_string()),
+      tracker_item_key: Some(format!("#{number}")),
+      tracker_item_url: Some(url.to_string()),
+      tracker_item_title: Some(title.to_string()),
+      ..Default::default()
+    },
   )
-  .map_err(|e| format!("Failed to create workspace for GitHub issue #{number}: {e}"))?;
-
-  if let Err(e) = crate::core::merge_tracker_item_metadata(
-    repo_path,
-    workspace.id,
-    "github",
-    &format!("#{number}"),
-    url,
-    title,
-  ) {
-    log::warn!(
-      "Failed to set GitHub issue metadata for workspace {}: {e}",
-      workspace.id
-    );
-  }
-  Ok((workspace, created))
+  .map_err(|e| format!("Failed to create workspace for GitHub issue #{number}: {e}"))
 }
 
 #[cfg(test)]

@@ -284,6 +284,7 @@ pub fn rebase_workspaces_for_target(
       continue;
     }
 
+    let hook_tip = crate::core::hooks::branch_tip(repo_path, &full_path, &workspace.branch_name);
     match fast_forward_branch_without_commits(
       &full_path,
       &workspace.branch_name,
@@ -298,6 +299,7 @@ pub fn rebase_workspaces_for_target(
           workspace.workspace_name, target_branch
         ));
         rebased_ids.push(workspace.id);
+        crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
         continue;
       }
       Err(e) => {
@@ -334,6 +336,7 @@ pub fn rebase_workspaces_for_target(
         // WC placement is handled inside jj_rebase_with_revset; a separate jj_sync_working_copy_if_safe would clobber the fresh WC commit.
 
         rebased_ids.push(workspace.id);
+        crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
       }
       Err(e) => {
         tracing::warn!(
@@ -448,6 +451,7 @@ pub fn rebase_single_workspace(
   resolve_bookmark_conflict_if_needed(&full_path, &workspace.branch_name, conflict_marker_style)
     .map_err(|e| format!("Failed to resolve bookmark conflict: {}", e))?;
 
+  let hook_tip = crate::core::hooks::branch_tip(repo_path, &full_path, &workspace.branch_name);
   if fast_forward_branch_without_commits(
     &full_path,
     &workspace.branch_name,
@@ -455,6 +459,7 @@ pub fn rebase_single_workspace(
     conflict_marker_style,
   )? {
     local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)?;
+    crate::core::hooks::rebased(repo_path, &full_path, &workspace, hook_tip);
     return Ok(Some(AutoRebaseResult {
       target_branch: target_branch.clone(),
       workspaces_rebased: vec![workspace.branch_name],
@@ -517,6 +522,7 @@ pub fn rebase_single_workspace(
   }
 
   local_db::record_workspaces_rebased(repo_path, &[workspace.id], &current_target_commit)?;
+  crate::core::hooks::rebased(repo_path, &full_path, &workspace, hook_tip);
 
   Ok(Some(AutoRebaseResult {
     target_branch,

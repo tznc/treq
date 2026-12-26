@@ -64,26 +64,13 @@ fn index_slot(workspace_path: &str) -> Arc<IndexSlot> {
 /// slowed down. Checks are blocked for the workspace until this finishes —
 /// see `core::checks::ensure_setup_script_complete`.
 pub(crate) fn spawn_setup_script_if_configured(workspace: &Workspace) {
-  let script = match crate::core::configured_setup_script(&workspace.repo_path) {
-    Ok(Some(script)) => script,
-    Ok(None) => return,
-    Err(e) => {
-      log::warn!("Failed to read .treq/config.yaml for setup_script: {}", e);
-      return;
-    }
-  };
-
-  let repo_path = workspace.repo_path.clone();
-  let workspace_id = workspace.id;
-  let workspace_path = crate::auto_rebase::get_full_workspace_path(workspace);
+  let workspace = workspace.clone();
   std::thread::spawn(move || {
-    if let Err(e) =
-      crate::core::run_setup_script_sync(&repo_path, workspace_id, &workspace_path, &script)
-    {
+    if let Err(e) = crate::core::run_new_workspace_setup(&workspace) {
       log::warn!(
         "Setup script failed for workspace {} in {}: {}",
-        workspace_id,
-        repo_path,
+        workspace.id,
+        workspace.repo_path,
         e
       );
     }

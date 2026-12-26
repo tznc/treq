@@ -184,6 +184,9 @@ pub(crate) fn route_notify_dispatch_request(
   use crate::notify_dispatch::{decide, NotifyDecision, NOTIFY_SETTING_KEY};
   use tauri_plugin_notification::{NotificationExt, PermissionState};
 
+  if request.event == crate::notify_dispatch::NotifyEvent::AgentExited {
+    crate::core::agent_msg::service::agent_exited(&request.repo, request.workspace.as_deref());
+  }
   let any_window_focused = app
     .windows()
     .values()
@@ -256,6 +259,12 @@ pub(crate) fn start_agent_ipc_listener(app: AppHandle, listener: std::net::TcpLi
             stream.write_all(json.as_bytes()).best_effort();
           });
           continue;
+        }
+        Ok(crate::send_dispatch::IpcDispatchMessage::AgentType(request)) => {
+          match crate::core::agent_msg::service::type_into_idle(&request) {
+            Ok(()) => agent_dispatch::AgentDispatchResponse::handled(),
+            Err(error) => agent_dispatch::AgentDispatchResponse::error(error),
+          }
         }
         Ok(crate::send_dispatch::IpcDispatchMessage::Agent(request)) => {
           route_agent_dispatch_request(&app, &request)
