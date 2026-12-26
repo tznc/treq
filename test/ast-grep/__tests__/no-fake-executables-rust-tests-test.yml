@@ -1,0 +1,32 @@
+id: no-fake-executables-rust-tests
+valid:
+  - |
+    fn returns_canned_output() {
+      let gh = |_: Option<&str>, _: &[&str]| Ok(output("{}"));
+    }
+  - |
+    fn writes_a_fixture(dir: &Path) {
+      std::fs::write(dir.join(".git/config"), "[remote \"origin\"]").unwrap();
+    }
+  - |
+    fn makes_a_directory_private(dir: &Path) {
+      std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+invalid:
+  - |
+    fn writes_a_script(path: &Path) {
+      std::fs::write(path, "#!/bin/sh\necho hi").unwrap();
+    }
+  - |
+    fn writes_a_raw_string_script(path: &Path) {
+      std::fs::write(path, r#"#!/usr/bin/env bash
+    echo hi"#).unwrap();
+    }
+  - |
+    fn writes_a_script_line_by_line(f: &mut File) {
+      writeln!(f, "#!/bin/sh").unwrap();
+    }
+  - |
+    fn makes_a_file_executable(path: &Path) {
+      fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
