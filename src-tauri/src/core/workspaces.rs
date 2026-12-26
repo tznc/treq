@@ -1472,6 +1472,28 @@ pub fn push_workspace_to_remote(
   Ok(result)
 }
 
+/// Push a workspace whose commits hold jj conflicts as a copy moved back onto
+/// the base its remote branch sits on. GitHub gets clean code and reports the
+/// conflict itself; the local commits keep their live jj conflicts.
+pub fn push_workspace_as_copy(repo_path: &str, workspace_id: i64) -> Result<String, String> {
+  let workspace = local_db::get_workspace_by_id(repo_path, workspace_id)
+    .map_err(|e| format!("Failed to get workspace: {}", e))?
+    .ok_or_else(|| format!("Workspace not found: {}", workspace_id))?;
+  let workspace_dir = Path::new(repo_path)
+    .join(".treq")
+    .join("workspaces")
+    .join(&workspace.workspace_path);
+  let push_path = workspace_dir
+    .to_str()
+    .ok_or("Failed to convert workspace path to string")?;
+  let target_branch = workspace.target_branch.as_deref().unwrap_or("main");
+  match jj::jj_push_copy_on_remote_base(push_path, &workspace.branch_name, target_branch) {
+    Ok(jj::PushCopy::NotNeeded) => push_workspace_to_remote(repo_path, Some(workspace_id)),
+    Ok(jj::PushCopy::UpToDate | jj::PushCopy::Pushed) => Ok(String::new()),
+    Err(e) => Err(format!("Push failed: {e}")),
+  }
+}
+
 /// Capture a token for the working copy's current content, so it can later
 /// be restored with `restore_working_copy_snapshot` — used to undo a discard
 /// (`jj_restore_file`/`jj_restore_all`).
