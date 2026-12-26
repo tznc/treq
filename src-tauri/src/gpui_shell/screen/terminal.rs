@@ -311,6 +311,29 @@ pub fn neighbour(order: &[String], closed: &str) -> Option<String> {
   rest.get(index).or(rest.last()).map(|id| (*id).clone())
 }
 
+/// The directory a column's terminal belongs to: its workspace's, else
+/// its own.
+fn column_key_of(kind: &Kind) -> String {
+  match kind {
+    Kind::Agent {
+      workspace_path,
+      repo_path,
+      ..
+    } => workspace_path.clone().unwrap_or_else(|| repo_path.clone()),
+    Kind::Shell { dir, .. } => dir.clone(),
+    Kind::Remote { target } => target.remote_working_directory.clone(),
+  }
+}
+
+/// Where a column for the workspace `key` joins the row whose columns
+/// belong to `keys`: after that workspace's last terminal, else at the end.
+pub fn join_index(keys: &[String], key: &str) -> usize {
+  keys
+    .iter()
+    .rposition(|k| k == key)
+    .map_or(keys.len(), |i| i + 1)
+}
+
 pub fn agent_column_id(pane_id: i64) -> String {
   format!("agent-{pane_id}")
 }
@@ -2975,15 +2998,7 @@ impl TerminalPane {
   }
 
   fn column_key(&self, column: &Column) -> String {
-    match &column.kind {
-      Kind::Agent {
-        workspace_path,
-        repo_path,
-        ..
-      } => workspace_path.clone().unwrap_or_else(|| repo_path.clone()),
-      Kind::Shell { dir, .. } => dir.clone(),
-      Kind::Remote { target } => target.remote_working_directory.clone(),
-    }
+    column_key_of(&column.kind)
   }
 
   /// Uncollapses the pane and grows it to a readable height.
@@ -3312,13 +3327,8 @@ impl TerminalPane {
     }
     let id = terminal_data::shell_pty_id(&dir, millis);
     let start = Start::Shell { dir: dir.clone() };
-    // It joins its workspace's terminals, else the end of the row.
-    let after = self.columns.iter().rposition(|c| self.column_key(c) == dir);
     let kind = Kind::Shell { dir, title: None };
     self.push_column(id.clone(), id.clone(), kind, start, cx);
-    if let Some(index) = after {
-      self.columns[index + 1..].rotate_right(1);
-    }
     self.publish(cx);
     // The new shell takes focus at the end of the row, scrolled into view.
     self.focus_column(&id, window, cx);
@@ -3373,15 +3383,21 @@ impl TerminalPane {
       self.popups.clone(),
     );
     let view = cx.new(|cx| TerminalView::new(pty, start, host, look, popups, on_event, cx));
-    self.columns.push(Column {
-      id,
-      view,
-      kind,
-      width: None,
-      streaming: false,
-      bounds: Rc::default(),
-      entered: Some(Instant::now()),
-    });
+    // It joins its workspace's terminals, else the end of the row.
+    let keys: Vec<String> = self.columns.iter().map(|c| self.column_key(c)).collect();
+    let index = join_index(&keys, &column_key_of(&kind));
+    self.columns.insert(
+      index,
+      Column {
+        id,
+        view,
+        kind,
+        width: None,
+        streaming: false,
+        bounds: Rc::default(),
+        entered: Some(Instant::now()),
+      },
+    );
     redraw_for(motion(ENTER_BASE), cx);
   }
 
@@ -3408,10 +3424,10 @@ impl TerminalPane {
         continue;
       }
       shown = Some(column.id.clone());
-      self.push_column(column.id, pty, column.kind, column.start, cx);
+      self.push_column(column.id.clone(), pty, column.kind, column.start, cx);
       // It was already open: it shows in place.
-      if let Some(last) = self.columns.last_mut() {
-        last.entered = None;
+      if let Some(added) = self.columns.iter_mut().find(|c| c.id == column.id) {
+        added.entered = None;
       }
     }
     if let Some(id) = shown {
@@ -5267,6 +5283,17 @@ impl Render for TerminalPane {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_new_column_joins_its_workspace_group() {
+    let keys = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // After the last terminal of the same workspace.
+    assert_eq!(join_index(&keys(&["a", "b", "a", "c"]), "a"), 3);
+    assert_eq!(join_index(&keys(&["a", "b"]), "a"), 1);
+    // A new workspace goes at the end of the row.
+    assert_eq!(join_index(&keys(&["a", "b"]), "c"), 2);
+    assert_eq!(join_index(&[], "a"), 0);
+  }
 
   #[test]
   fn shift_click_extends_a_selection() {
