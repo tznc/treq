@@ -42,6 +42,7 @@ mod core_stack_order_test;
 mod core_stash_test;
 mod core_workspaces_archive_workspace_test;
 mod core_workspaces_auto_push_test;
+mod core_workspaces_clone_dirs_test;
 mod core_workspaces_commit_workspace_test;
 mod core_workspaces_default_branch_remote_proptest;
 mod core_workspaces_default_branch_sync_test;
