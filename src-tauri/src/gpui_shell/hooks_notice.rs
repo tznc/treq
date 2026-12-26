@@ -24,9 +24,7 @@ pub fn show(app: &AppHandle, repo: &str) {
     });
     backend.notify(NativeEvent::from(
       Toast::warning("Lua hooks need your approval")
-        .description(
-          "The hooks in .treq/hooks are new or changed. They do not run until you approve them.",
-        )
+        .description("They are new or changed, and do not run until you approve them.")
         .action(ToastAction {
           label: "Review".into(),
           id,

@@ -17,6 +17,18 @@ pub(super) fn handle_hooks(matches: &Matches) -> bool {
   }
 }
 
+/// Runs a CLI command, then waits for the after hooks it set off, which would
+/// die with the process, and prints what the hooks warned about.
+pub fn with_hooks(command: impl FnOnce() -> i32) -> i32 {
+  hooks::collect_warnings();
+  let status = command();
+  hooks::drain();
+  for warning in hooks::take_warnings() {
+    eprintln!("Warning: {warning}");
+  }
+  status
+}
+
 fn run(matches: &Matches) -> Result<(), String> {
   let sub = matches
     .subcommand

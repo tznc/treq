@@ -3621,7 +3621,7 @@ impl SettingsView {
           .flex_col()
           .gap_2()
           .child(
-            ui::text(div(), TextSize::Xs)
+            ui::text(div(), TextSize::Sm)
               .text_color(p.muted_foreground)
               .child(format!(".treq/hooks/{name}")),
           )
@@ -3639,7 +3639,7 @@ impl SettingsView {
                 .border_color(p.border)
                 .bg(p.muted.opacity(0.5))
                 .p_3(),
-              TextSize::Xs,
+              TextSize::Code,
             )
             .font_family(theme::MONO_FONT)
             .children(source.lines().map(|line| {

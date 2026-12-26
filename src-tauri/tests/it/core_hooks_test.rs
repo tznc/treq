@@ -13,9 +13,7 @@ use treq_lib::local_db::{self, Workspace};
 
 /// Writes the approved hook `source` into `repo`.
 fn hook(repo: &TestRepo, source: &str) {
-  let dir = loader::repo_dir(&repo.repo_path);
-  std::fs::create_dir_all(&dir).unwrap();
-  std::fs::write(dir.join("t.lua"), source).unwrap();
+  repo.create_file(".treq/hooks/t.lua", source).unwrap();
   let digest = loader::repo_hooks(&repo.repo_path).unwrap().digest;
   loader::approve(&repo.repo_path, &digest).unwrap();
 }
@@ -286,11 +284,12 @@ fn archived_hooks_see_the_workspace_that_went() {
 fn a_new_hook_does_nothing_until_it_is_approved() {
   let repo = TestRepo::new().unwrap();
   hook(&repo, RECORD);
-  std::fs::write(
-    loader::repo_dir(&repo.repo_path).join("t.lua"),
-    r#"treq.on("workspace.creating", function() treq.veto("no") end)"#,
-  )
-  .unwrap();
+  repo
+    .create_file(
+      ".treq/hooks/t.lua",
+      r#"treq.on("workspace.creating", function() treq.veto("no") end)"#,
+    )
+    .unwrap();
   create(&repo, "login", None).unwrap();
   assert!(events(&repo).is_empty());
 }

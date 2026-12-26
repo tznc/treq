@@ -1436,7 +1436,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
 }
 
 pub mod args;
-mod hook_handlers;
+pub mod hook_handlers;
 mod project_handlers;
 mod workspace_handlers;
 

@@ -310,7 +310,7 @@ impl TreqHost {
     let env: HashMap<String, String> = match options.get("env") {
       None => HashMap::new(),
       Some(env) => serde_json::from_value(env.clone())
-        .map_err(|_| "'env' must be a table of text values".to_string())?,
+        .map_err(|e| format!("'env' must be a table of text values: {e}"))?,
     };
     let id = match options.get("workspace") {
       Some(workspace) => Some(workspace_id(Some(workspace))?),

@@ -48,6 +48,10 @@ pub const ACTIONS: &[&str] = &[
 
 /// Carries out what a script asks for.
 pub trait Host {
+  /// The clock handlers are timed by.
+  fn now(&self) -> Instant {
+    Instant::now()
+  }
   fn call(&self, name: &str, args: &[Value]) -> Result<Value, String>;
   /// A line the script logged, or a handler's outcome, at `level`.
   fn log(&self, level: &str, message: &str);
@@ -80,7 +84,7 @@ struct Shared {
 
 impl Shared {
   fn restart_clock(&self) {
-    self.deadline.set(Instant::now() + TIME_LIMIT);
+    self.deadline.set(self.host.now() + TIME_LIMIT);
     self.timed_out.set(false);
   }
 }
@@ -210,7 +214,7 @@ fn new_vm(shared: &Rc<Shared>) -> mlua::Result<Lua> {
   lua.set_memory_limit(MEMORY_LIMIT)?;
   let shared = shared.clone();
   lua.set_interrupt(move |_| {
-    if Instant::now() < shared.deadline.get() {
+    if shared.host.now() < shared.deadline.get() {
       return Ok(VmState::Continue);
     }
     shared.timed_out.set(true);
@@ -280,11 +284,11 @@ fn call_function(lua: &Lua, shared: &Rc<Shared>, name: &'static str) -> mlua::Re
       .into_iter()
       .map(|arg| from_lua(lua, arg))
       .collect::<mlua::Result<Vec<Value>>>()?;
-    let started = Instant::now();
+    let started = shared.host.now();
     let result = shared.host.call(name, &args);
     shared
       .deadline
-      .set(shared.deadline.get() + started.elapsed());
+      .set(shared.deadline.get() + (shared.host.now() - started));
     to_lua(
       lua,
       &result.map_err(|e| error(format!("treq.{name}: {e}")))?,
@@ -416,9 +420,14 @@ mod tests {
   struct Fake {
     calls: RefCell<Vec<String>>,
     logs: RefCell<Vec<String>>,
+    /// How far a slow call moved the clock.
+    ahead: Cell<Duration>,
   }
 
   impl Host for Fake {
+    fn now(&self) -> Instant {
+      Instant::now() + self.ahead.get()
+    }
     fn call(&self, name: &str, args: &[Value]) -> Result<Value, String> {
       self
         .calls
@@ -429,7 +438,7 @@ mod tests {
         "workspace.children" => Ok(json!([{ "branch": "a" }, { "branch": "b" }])),
         "push" => Err("no remote".into()),
         "exec" => {
-          std::thread::sleep(TIME_LIMIT + Duration::from_millis(50));
+          self.ahead.set(TIME_LIMIT * 2);
           Ok(json!({ "ok": true }))
         }
         _ => Ok(Value::Null),

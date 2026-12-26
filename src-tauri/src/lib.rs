@@ -701,7 +701,7 @@ pub fn run() {
   // CLI invocations never start Tauri: see `cli::args` for why.
   #[cfg(desktop)]
   if is_cli_process(std::env::args_os()) {
-    let code = cli::args::run(std::env::args_os());
+    let code = cli::hook_handlers::with_hooks(|| cli::args::run(std::env::args_os()));
     local_db::close_idle_connections();
     std::process::exit(code);
   }
@@ -1276,7 +1276,7 @@ pub fn run() {
 #[expect(clippy::exit, reason = "the CLI hands its exit code to the shell")]
 pub fn run() {
   telemetry::install_panic_hook();
-  let code = cli::args::run(std::env::args_os());
+  let code = cli::hook_handlers::with_hooks(|| cli::args::run(std::env::args_os()));
   local_db::close_idle_connections();
   std::process::exit(code);
 }

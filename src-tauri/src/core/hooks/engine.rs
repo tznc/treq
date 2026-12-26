@@ -322,7 +322,7 @@ mod tests {
   }
 
   #[test]
-  fn user_hooks_run_before_the_repositorys() {
+  fn user_hooks_run_before_repository_hooks() {
     let f = fixture(&[("a.lua", TAG)]);
     write(
       &loader::user_dir().unwrap(),
