@@ -221,6 +221,58 @@ pub(super) fn resolve_tree_equivalent_workspace_base(
     .map(|commit| commit.id().hex())
 }
 
+/// The revset of the workspace's own commits once all of them are on
+/// `target_revision`, by a merge commit or as a squash whose old tip is
+/// `squashed_tip`. `None` when some are not, or the branch never had any.
+fn landed_commits_revset(
+  loaded: &LoadedWorkspaceRepo,
+  target_revision: &str,
+  squashed_tip: Option<&str>,
+) -> Option<String> {
+  let target = resolve_commit_by_revision(loaded, target_revision).ok()?;
+  let target_id = target.id().hex();
+  let Some(squashed_tip) = squashed_tip else {
+    let tip = resolve_commit_by_revision(loaded, "@-").ok()?;
+    let tip_id = tip.id().hex();
+    // The merge that brought the branch in has the target's side as its first parent.
+    let before_merge = evaluate_revset(
+      loaded,
+      &format!("children({tip_id}) & {tip_id}::{target_id} & merges()"),
+    )
+    .ok()?
+    .iter()
+    .commits(loaded.repo.store())
+    .filter_map(Result::ok)
+    .find_map(|merge| {
+      merge
+        .parent_ids()
+        .first()
+        .filter(|id| *id != tip.id())
+        .cloned()
+    })?;
+    return Some(format!("({}..{tip_id}) ~ empty()", before_merge.hex()));
+  };
+
+  let unlanded = format!("({squashed_tip}..@-) ~ ::{target_id} ~ empty()");
+  if evaluate_revset(loaded, &unlanded)
+    .ok()?
+    .iter()
+    .next()
+    .is_some()
+  {
+    return None;
+  }
+  // Below may be the squash of this branch's base; a rebase merge (same message) copies our own.
+  let tip = resolve_commit_by_revision(loaded, squashed_tip).ok()?;
+  let base = target
+    .parent_ids()
+    .first()
+    .filter(|_| tip.description().trim_end() != target.description().trim_end())
+    .and_then(|below| resolve_tree_equivalent_workspace_base(loaded, &below.hex()))
+    .unwrap_or_else(|| target_id.clone());
+  Some(format!("({base}..@-) ~ ::{target_id} ~ empty()"))
+}
+
 /// Resolve the graph base to use when rebasing a workspace onto `target_revision`.
 /// If a squash commit has the same tree as an ancestor in the workspace's old
 /// lineage, that ancestor is the correct source boundary; commits below it have
@@ -269,13 +321,26 @@ pub fn jj_get_log(
     .flatten();
   let selected_target_ref =
     resolve_local_target_branch_revision(&loaded, workspace_path, target_branch)?;
-  let comparison_base = if is_home_repo.unwrap_or(false) {
-    selected_target_ref.clone()
+  let squashed_tip = if is_home_repo.unwrap_or(false) {
+    None
   } else {
     resolve_tree_equivalent_workspace_base(&loaded, &selected_target_ref)
-      .unwrap_or_else(|| selected_target_ref.clone())
   };
-  let revset_expr = build_jj_get_log_revset(&comparison_base, is_home_repo.unwrap_or(false), limit);
+  let mut revset_expr = build_jj_get_log_revset(
+    squashed_tip.as_deref().unwrap_or(&selected_target_ref),
+    is_home_repo.unwrap_or(false),
+    limit,
+  );
+  if !is_home_repo.unwrap_or(false) {
+    let landed = squashed_tip.is_some()
+      || evaluate_revset(&loaded, &revset_expr).is_ok_and(|own| own.iter().next().is_none());
+    if let Some(landed) = landed
+      .then(|| landed_commits_revset(&loaded, &selected_target_ref, squashed_tip.as_deref()))
+      .flatten()
+    {
+      revset_expr = landed;
+    }
+  }
   let mut last_error = None;
   let mut revset = match evaluate_revset(&loaded, &revset_expr) {
     Ok(evaluated) => Some((revset_expr, evaluated)),
