@@ -1865,7 +1865,7 @@ impl Sidebar {
         this.on_mouse_down(
           MouseButton::Right,
           self.on_menu(
-            if repo_active && row.selected && self.snapshot.bulk_archive.is_some_and(|n| n > 1) {
+            if row.selected && self.snapshot.bulk_archive.is_some_and(|n| n > 1) {
               SidebarAction::WorkspacesMenu
             } else if repo_active {
               SidebarAction::WorkspaceMenu { id }

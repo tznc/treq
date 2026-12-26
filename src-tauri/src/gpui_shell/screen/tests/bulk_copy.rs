@@ -34,8 +34,10 @@ fn pick_and_read_clipboard(
 ) -> Option<String> {
   let host: Arc<FakeHost> = Arc::new(FakeHost::default());
   let items = workspaces_items(
-    &[workspace(4, "feat/a"), workspace(5, "feat/b")],
-    "/r",
+    &[
+      ("/r", workspace(4, "feat/a")),
+      ("/r", workspace(5, "feat/b")),
+    ],
     pr_urls,
     EditorApps::default(),
   );
