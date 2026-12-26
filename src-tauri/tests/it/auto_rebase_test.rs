@@ -541,11 +541,12 @@ fn rebase_still_moves_stack_whose_changes_only_partly_landed() {
   );
 }
 
-/// A pushed branch whose first commit was squash-merged, that then merged the
-/// target, after which the target changed the same file. Rebasing would replay the landed commit and
-/// conflict every descendant; auto-rebase must merge the target instead.
-#[test]
-fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
+/// A pushed branch whose first commit (A) was squash-merged, that then merged
+/// the target (X), after which the target changed A's file. With
+/// `edit_in_merge`, X also carries a change of its own.
+fn pushed_branch_after_squash(
+  edit_in_merge: bool,
+) -> (TestRepo, treq_lib::local_db::Workspace, String, String) {
   let repo = TestRepo::with_remote().unwrap();
   let ws = repo
     .setup_workspace_with_pushed_commit("feat/pushed", "a.txt", "one\n")
@@ -560,12 +561,14 @@ fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
     .remote_commit_file("a.txt", "one\n", "squash of a")
     .unwrap();
   jj::jj_git_fetch(&repo.repo_path).unwrap();
-  // The branch merges main (now holding the squash) and is pushed again.
   TestRepo::run_jj_cli(
     &workspace_path,
     &["new", "feat/pushed", &target, "-m", "merge main"],
   )
   .unwrap();
+  if edit_in_merge {
+    TestRepo::write_workspace_file(&workspace_path, "merge.txt", "made in the merge\n").unwrap();
+  }
   TestRepo::run_jj_cli(
     &workspace_path,
     &["bookmark", "set", "feat/pushed", "-r", "@"],
@@ -577,20 +580,81 @@ fn auto_rebase_merges_target_into_pushed_branch_instead_of_rewriting_it() {
     .remote_commit_file("a.txt", "one\nlater\n", "edit a")
     .unwrap();
   jj::jj_git_fetch(&repo.repo_path).unwrap();
+  (repo, ws, workspace_path, target)
+}
+
+fn assert_no_conflicts(workspace_path: &str, message: &str) {
+  let conflicted =
+    jj::jj_log_revset_commit_ids(workspace_path, "conflicts() & ::feat/pushed").unwrap();
+  assert!(conflicted.is_empty(), "conflicted: {message}");
+}
+
+/// The landed commit and the merge of the target are dropped, and only the
+/// unlanded commit is rebased: history stays linear.
+#[test]
+fn auto_rebase_linearizes_pushed_branch_whose_first_commit_landed() {
+  let (repo, ws, workspace_path, target) = pushed_branch_after_squash(false);
 
   let result =
     treq_lib::core::check_and_rebase_workspaces(&repo.repo_path, Some(ws.id), None, None, "diff")
       .unwrap();
 
   assert!(result.success, "{}", result.message);
-  let conflicted =
-    jj::jj_log_revset_commit_ids(&workspace_path, "conflicts() & ::feat/pushed").unwrap();
-  assert!(conflicted.is_empty(), "conflicted: {}", result.message);
+  assert_no_conflicts(&workspace_path, &result.message);
+  let own =
+    jj::jj_log_revset_commit_ids(&workspace_path, &format!("{target}..feat/pushed")).unwrap();
+  assert_eq!(own.len(), 1, "only B should remain: {}", result.message);
+  assert_eq!(
+    jj::jj_get_commit_id(&workspace_path, "feat/pushed-").unwrap(),
+    jj::jj_get_commit_id(&workspace_path, &target).unwrap(),
+    "B should sit on the target: {}",
+    result.message
+  );
+  assert_eq!(
+    jj::jj_get_commit_id(&workspace_path, "@-").unwrap(),
+    jj::jj_get_commit_id(&workspace_path, "feat/pushed").unwrap(),
+    "the working copy should follow the branch"
+  );
+}
+
+/// A merge with changes of its own cannot be dropped without losing them, so
+/// the target is merged in and the pushed commits are kept.
+#[test]
+fn auto_rebase_merges_target_when_branch_merge_has_its_own_changes() {
+  let (repo, ws, workspace_path, _) = pushed_branch_after_squash(true);
+
+  let result =
+    treq_lib::core::check_and_rebase_workspaces(&repo.repo_path, Some(ws.id), None, None, "diff")
+      .unwrap();
+
+  assert!(result.success, "{}", result.message);
+  assert_no_conflicts(&workspace_path, &result.message);
   let rewritten =
     jj::jj_log_revset_commit_ids(&workspace_path, "feat/pushed@origin ~ ::feat/pushed").unwrap();
   assert!(
     rewritten.is_empty(),
     "pushed history was rewritten: {}",
+    result.message
+  );
+}
+
+/// Updating a workspace onto its target from the workspace keeps the branch
+/// linear the same way.
+#[test]
+fn workspace_update_linearizes_pushed_branch_whose_first_commit_landed() {
+  let (_repo, _ws, workspace_path, target) = pushed_branch_after_squash(false);
+
+  let result = jj::jj_update_workspace_bookmark(&workspace_path, "feat/pushed", &target).unwrap();
+
+  assert!(result.success, "{}", result.message);
+  assert_no_conflicts(&workspace_path, &result.message);
+  let own =
+    jj::jj_log_revset_commit_ids(&workspace_path, &format!("{target}..feat/pushed")).unwrap();
+  assert_eq!(own.len(), 1, "only B should remain: {}", result.message);
+  assert_eq!(
+    jj::jj_get_commit_id(&workspace_path, "feat/pushed-").unwrap(),
+    jj::jj_get_commit_id(&workspace_path, &target).unwrap(),
+    "B should sit on the target: {}",
     result.message
   );
 }

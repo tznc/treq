@@ -402,8 +402,9 @@ fn workspace_bookmark_rebase() {
   assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
 }
 
-/// A workspace that merged its target before gets a merge of the target on
-/// its tip instead of a rebase. Home's HEAD stays on its branch.
+/// A workspace whose earlier merge of the target has changes of its own gets
+/// a merge of the target on its tip instead of a rebase. Home's HEAD stays on
+/// its branch.
 #[test]
 fn workspace_bookmark_update_merges_target() {
   let (repo, _) = home_on_feature();
@@ -413,6 +414,7 @@ fn workspace_bookmark_update_merges_target() {
   let ws_path = repo.workspace_full_path(&ws);
   let f1 = jj::jj_get_commit_id(&ws_path, "feature-").expect("resolve f1");
   TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch", &f1, "-m", "merge f1"]).expect("merge");
+  TestRepo::write_workspace_file(&ws_path, "merge.txt", "made in the merge\n").expect("write");
   TestRepo::run_jj_cli(&ws_path, &["bookmark", "set", "ws-branch", "-r", "@"]).expect("bookmark");
   TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch"]).expect("new");
 
@@ -427,6 +429,32 @@ fn workspace_bookmark_update_merges_target() {
   git(
     &repo,
     &["merge-base", "--is-ancestor", "feature", "ws-branch"],
+  );
+  assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
+}
+
+/// A workspace whose earlier merge of the target is unchanged drops that merge
+/// and rebases onto the target, keeping history linear. Home's HEAD stays on
+/// its branch.
+#[test]
+fn workspace_bookmark_update_drops_target_merge() {
+  let (repo, _) = home_on_feature();
+  let ws = repo
+    .create_workspace_with_commit("ws-branch", "ws.txt", "ws\n", None)
+    .expect("workspace");
+  let ws_path = repo.workspace_full_path(&ws);
+  let f1 = jj::jj_get_commit_id(&ws_path, "feature-").expect("resolve f1");
+  TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch", &f1, "-m", "merge f1"]).expect("merge");
+  TestRepo::run_jj_cli(&ws_path, &["bookmark", "set", "ws-branch", "-r", "@"]).expect("bookmark");
+  TestRepo::run_jj_cli(&ws_path, &["new", "ws-branch"]).expect("new");
+
+  let result =
+    jj::jj_update_workspace_bookmark(&ws_path, "ws-branch", "feature").expect("update workspace");
+
+  assert!(result.message.starts_with("Dropped"), "{}", result.message);
+  assert_eq!(
+    jj::jj_get_commit_id(&ws_path, "ws-branch-").expect("parent"),
+    jj::jj_get_commit_id(&ws_path, "feature").expect("feature"),
   );
   assert!(assert_git_head_follows_wc_parent(&repo, Some("feature")).is_empty());
 }
