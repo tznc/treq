@@ -241,6 +241,7 @@ mod tests {
     let (from, to) = (dir.path().join("from"), dir.path().join("to"));
     fs::create_dir_all(from.join("bin")).unwrap();
     fs::write(from.join("bin/tool"), "tool").unwrap();
+    // A mode to keep, never run. ast-grep-ignore: no-fake-executables-rust-tests
     fs::set_permissions(from.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
     // Cargo rebuilds a target whose files look newer than the last build.
     let built = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
