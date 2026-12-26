@@ -85,9 +85,7 @@ pub fn jj_push_bookmark(workspace_path: &str, branch_name: &str) -> Result<Strin
   }
 
   let repo_lock = repo_op_lock(workspace_path);
-  let _guard = repo_lock
-    .lock()
-    .unwrap_or_else(|poisoned| poisoned.into_inner());
+  let _guard = repo_lock.lock();
   let loaded = load_workspace_repo(workspace_path)?;
   let mut tx = loaded.repo.start_transaction();
   let subprocess_options = git_subprocess_options(&loaded.settings)?;
@@ -493,9 +491,7 @@ fn fetch_remote(repo_path: &str, remote_name: &str) -> Result<String, JjError> {
     return Ok(String::new());
   }
   let repo_lock = repo_op_lock(repo_path);
-  let _guard = repo_lock
-    .lock()
-    .unwrap_or_else(|poisoned| poisoned.into_inner());
+  let _guard = repo_lock.lock();
   let mut loaded = load_workspace_repo(repo_path)?;
   let subprocess_options = git_subprocess_options(&loaded.settings)?;
   let import_options = git::GitImportOptions {
@@ -569,15 +565,50 @@ pub(super) fn reset_conflicted_bookmarks_origin_contains(repo: &mut MutableRepo)
 /// repo and all its workspaces, which share one operation log. Two of them
 /// started from the same operation each move a bookmark, and jj records the
 /// merge as a conflicted bookmark.
-pub(super) fn repo_op_lock(workspace_path: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
+pub(super) fn repo_op_lock(workspace_path: &str) -> RepoOpLock {
   let repo_root =
     derive_repo_path_from_workspace(workspace_path).unwrap_or_else(|| workspace_path.to_string());
-  working_copy_lock(
-    &Path::new(&repo_root)
-      .join(".jj")
-      .join("repo")
-      .to_string_lossy(),
-  )
+  let jj_repo = Path::new(&repo_root).join(".jj").join("repo");
+  RepoOpLock {
+    in_process: working_copy_lock(&jj_repo.to_string_lossy()),
+    file: jj_repo.join("treq-op.lock"),
+  }
+}
+
+/// [`repo_op_lock`]: a mutex for this process and a file lock for the others
+/// (the app, and `treq` commands agents run), so no two of them commit
+/// operations from the same parent. jj reconciles such a fork by rebasing,
+/// which can rewrite commits fetched from the remote.
+pub(super) struct RepoOpLock {
+  in_process: std::sync::Arc<std::sync::Mutex<()>>,
+  file: PathBuf,
+}
+
+pub(super) struct RepoOpGuard<'a> {
+  _file: Option<std::fs::File>,
+  _in_process: std::sync::MutexGuard<'a, ()>,
+}
+
+impl RepoOpLock {
+  pub(super) fn lock(&self) -> RepoOpGuard<'_> {
+    let in_process = self
+      .in_process
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Without the file (no `.jj/repo` yet) only this process is serialized.
+    let file = std::fs::OpenOptions::new()
+      .create(true)
+      .truncate(false)
+      .write(true)
+      .open(&self.file)
+      .and_then(|file| file.lock().map(|()| file))
+      .inspect_err(|error| tracing::debug!(%error, "repo operations lock file"))
+      .ok();
+    RepoOpGuard {
+      _file: file,
+      _in_process: in_process,
+    }
+  }
 }
 
 /// Git subprocess options for jj-lib fetch/push, resolving a compatible Git
