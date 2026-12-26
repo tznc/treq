@@ -1,0 +1,27 @@
+id: no-fake-executables-rust-tests
+language: rust
+severity: error
+message: >
+  Do not write scripts or fake executables in tests. Pass the code under test
+  a function that returns canned output instead, such as `github::GhRunner`.
+files:
+  - "src-tauri/**/*.rs"
+  - "crates/**/*.rs"
+# Files that still do it. Remove each once its tests are converted, and add none.
+ignores:
+  - "src-tauri/src/binary_paths.rs"
+  - "src-tauri/src/commands/github.rs"
+  - "src-tauri/src/core/agent_command.rs"
+  - "src-tauri/src/core/mise.rs"
+  - "src-tauri/src/core/prerequisites.rs"
+  - "src-tauri/src/core/remote_pty.rs"
+  - "src-tauri/src/github.rs"
+  - "src-tauri/src/github_stack.rs"
+  - "src-tauri/src/pr_status.rs"
+rule:
+  any:
+    # A script's first line, in a plain or raw string.
+    - kind: string_content
+      regex: ^\s*#!/
+    # Marks a file as executable.
+    - pattern: $TYPE::from_mode(0o755)

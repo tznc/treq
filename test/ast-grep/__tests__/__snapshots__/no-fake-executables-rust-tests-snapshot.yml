@@ -1,0 +1,41 @@
+id: no-fake-executables-rust-tests
+snapshots:
+  ? |
+    fn makes_a_file_executable(path: &Path) {
+      fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  : labels:
+    - source: fs::Permissions::from_mode(0o755)
+      style: primary
+      start: 70
+      end: 103
+  ? |
+    fn writes_a_raw_string_script(path: &Path) {
+      std::fs::write(path, r#"#!/usr/bin/env bash
+    echo hi"#).unwrap();
+    }
+  : labels:
+    - source: |-
+        #!/usr/bin/env bash
+        echo hi
+      style: primary
+      start: 71
+      end: 98
+  ? |
+    fn writes_a_script(path: &Path) {
+      std::fs::write(path, "#!/bin/sh\necho hi").unwrap();
+    }
+  : labels:
+    - source: '#!/bin/sh'
+      style: primary
+      start: 58
+      end: 67
+  ? |
+    fn writes_a_script_line_by_line(f: &mut File) {
+      writeln!(f, "#!/bin/sh").unwrap();
+    }
+  : labels:
+    - source: '#!/bin/sh'
+      style: primary
+      start: 63
+      end: 72
