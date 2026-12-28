@@ -68,9 +68,10 @@ export async function appReady(page: Page): Promise<void> {
   await expect(homeRow(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** The sidebar's home row, not a session's link to it, which has its name too. */
+/** The sidebar's home row, named by the home branch. A session's link to it
+ * has the same name and is drawn above. */
 export function homeRow(page: Page) {
-  return page.getByTestId("home");
+  return page.getByRole("button", { name: "main", exact: true }).last();
 }
 
 /** Back on the home view, as a click on the home row does. */
