@@ -2702,6 +2702,7 @@ impl CodeView {
       .role(Role::ListItem)
       .label(title.clone())
       .selected(row.current)
+      .muted(true)
       .relative()
       .w_full()
       .gap_3()

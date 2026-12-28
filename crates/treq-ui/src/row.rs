@@ -210,8 +210,8 @@ impl Row {
     self
   }
 
-  /// Fills it with [`Palette::selected_muted`] when selected, for a row
-  /// nested under one that has the selected fill.
+  /// Fills it with [`Palette::selected_muted`] when selected, for a row that
+  /// only marks the current item.
   pub fn muted(mut self, muted: bool) -> Self {
     self.muted = muted;
     self
