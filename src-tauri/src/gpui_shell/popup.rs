@@ -444,6 +444,8 @@ pub enum MenuIcon {
   #[serde(rename = "layers-2")]
   Layers,
   Link,
+  #[serde(rename = "git-pull-request")]
+  Pr,
   #[serde(rename = "git-pull-request-closed")]
   PrClosed,
   Pencil,
@@ -471,6 +473,7 @@ impl MenuIcon {
       MenuIcon::GitBranch => theme::ICON_BRANCH,
       MenuIcon::Layers => theme::ICON_LAYERS,
       MenuIcon::Link => theme::ICON_LINK,
+      MenuIcon::Pr => theme::ICON_PR,
       MenuIcon::PrClosed => theme::ICON_PR_CLOSED,
       MenuIcon::Pencil => theme::ICON_PENCIL,
       MenuIcon::RotateCcw => theme::ICON_ROTATE_CCW,

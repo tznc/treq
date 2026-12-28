@@ -1,4 +1,4 @@
-// `treq send` file thumbnails are square chips with centered names.
+// `treq send` file thumbnails are short, wide chips with centered names.
 import { expect, test } from "@playwright/test";
 import { appBinary } from "../env.ts";
 import { capture } from "./capture.ts";
@@ -6,7 +6,7 @@ import { openTab, openWorkspace, pickFromMenu, row, settle } from "./helpers.ts"
 
 const BRANCH = "feat/keyvalues-cache";
 
-test("send thumbnail: square chip, centered name", async ({ page }) => {
+test("send thumbnail: short chip, centered name", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Commits");
   await row(page, BRANCH).hover();
@@ -20,9 +20,9 @@ test("send thumbnail: square chip, centered name", async ({ page }) => {
   await settle(page, 1500);
   await capture(page, {
     name: "27-send-thumbnail-chips",
-    title: "Attachment chips: square, centered names",
+    title: "Attachment chips: short, centered names",
     expectations: [
-      "Each file chip is square (as wide as it is tall)",
+      "Each file chip is wider than it is tall and sits close under the terminal header",
       "privacy.md and a.txt are centered under their icons",
       "The long name shows its start and ends in an ellipsis inside the chip",
     ],
