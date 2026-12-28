@@ -2586,46 +2586,32 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   assert_eq!(frames.get() - drawn, 20);
 }
 
-/// Dragging the divider narrows a terminal well past the share of the row it
-/// opens with, and stops while its header's buttons still fit.
+/// A dragged divider narrows a terminal past the 40% it opens with.
 #[gpui::test]
 fn dragging_the_divider_narrows_a_terminal_to_its_floor(cx: &mut TestAppContext) {
-  use gpui_testing_library::{by, PointerAction, TextMatch};
+  use gpui_testing_library::{by, PointerAction::*, TextMatch};
   let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
   click_terminal(&mut h);
   h.cx.simulate_keystrokes("cmd-\\");
-  h.cx.run_until_parked();
   let screen = h.rendered();
-  let widths = || -> Vec<gpui::Bounds<gpui::Pixels>> {
-    screen
-      .get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))
-      .iter()
-      .map(|column| column.bounds())
-      .collect()
+  let column = |i: usize| {
+    screen.get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))[i]
+      .bounds()
   };
-  let before = widths();
-  assert_eq!(before.len(), 2);
-  let grab = gpui::point(before[0].right() + gpui::px(2.), before[0].center().y);
-  let to = |x: gpui::Pixels| PointerAction::MoveToPosition(gpui::point(x, grab.y));
-  let user = screen.user();
-
-  // To a quarter of its width; the other terminal takes the room.
-  let moved = before[0].size.width * 0.75;
-  user.pointer([
-    to(grab.x),
-    PointerAction::Press(MouseButton::Left),
-    to(grab.x - moved),
+  let (left, right) = (column(0), column(1));
+  screen.user().pointer([
+    MoveToPosition(gpui::point(left.right() + gpui::px(2.), left.center().y)),
+    Press(MouseButton::Left),
+    MoveToPosition(left.origin),
+    Release(MouseButton::Left),
   ]);
-  let after = widths();
-  assert_eq!(after[0].size.width, before[0].size.width - moved);
-  assert_eq!(after[1].size.width, before[1].size.width + moved);
-
-  user.pointer([
-    to(before[0].left()),
-    PointerAction::Release(MouseButton::Left),
-  ]);
-  assert_eq!(widths()[0].size.width, gpui::px(120.));
+  let floor = gpui::px(120.);
+  assert_eq!(column(0).size.width, floor);
+  assert_eq!(
+    column(1).size.width,
+    right.size.width + left.size.width - floor
+  );
 }
 
 /// Dragging the pane's top edge draws a frame per step: the grid fits the

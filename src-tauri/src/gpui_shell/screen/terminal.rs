@@ -66,10 +66,9 @@ const HEIGHT_MAX: f32 = 60.;
 const DIVIDER_HEIGHT: f32 = 4.;
 /// `h-7`: a column's header.
 const HEADER_HEIGHT: f32 = 28.;
-/// A column the user hasn't resized never gets narrower than this share of
-/// the row (or 300px).
+/// An undragged column never gets narrower than this share of the row (or 300px).
 const MIN_COLUMN_SHARE: f32 = 0.4;
-/// The narrowest a divider drag makes a column: its header's buttons still fit.
+/// A dragged column's minimum: its header's buttons still fit.
 const MIN_DRAGGED_WIDTH: f32 = 120.;
 /// A resized grid reaches the PTY once it stays this long, as VS Code's
 /// terminal debounces: each resize makes the program redraw its screen.
@@ -4423,11 +4422,9 @@ impl TerminalPane {
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
     let column = &self.columns[index];
-    let min = if column.width.is_some() {
-      MIN_DRAGGED_WIDTH
-    } else {
-      self.min_width()
-    };
+    let min = column
+      .width
+      .map_or_else(|| self.min_width(), |_| MIN_DRAGGED_WIDTH);
     let (id, view, bounds) = (
       column.id.clone(),
       column.view.clone(),
