@@ -19,6 +19,7 @@ use super::{
   sidebar, snapshots, tree,
 };
 use crate::{
+  core::agent_launch::pane_session_id,
   gpui_shell::{
     native::{NativeEvent, OpenRequest, ToastTone},
     screen::ScreenAction,

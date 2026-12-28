@@ -44,6 +44,7 @@ test("sidebar sessions: links group under each session", async ({ page }) => {
   });
 
   const [first] = agentTerminals();
+  if (!first) throw new Error("no agent terminal is running");
   const repo = first.env.PWD?.split("/.treq/")[0];
   const link = (...args: string[]) =>
     execFileSync(appBinary, ["agent", "link", ...args], { cwd: repo, env: first.env, encoding: "utf8" });

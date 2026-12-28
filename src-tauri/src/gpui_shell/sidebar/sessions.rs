@@ -10,7 +10,7 @@ pub struct SessionItem {
   /// The session's id in the terminal pane.
   pub id: i64,
   pub name: String,
-  /// It is the active terminal of the workspace on screen.
+  /// It is the active terminal.
   pub selected: bool,
   /// Its agent is streaming output.
   pub streaming: bool,
