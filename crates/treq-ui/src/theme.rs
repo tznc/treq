@@ -598,11 +598,11 @@ impl Palette {
     self.primary.opacity(if self.dark { 0.22 } else { 0.12 })
   }
 
-  /// The selected fill of a row nested under another selected one, which
-  /// keeps [`Palette::selected`]: a grey that also shows on the sidebar,
-  /// where the light `secondary` is the background's own colour.
+  /// The quieter selected fill, for a row that marks the current item where
+  /// another already has [`Palette::selected`]. See-through like it, so it
+  /// shows on any surface and keeps the lines drawn under a row.
   pub fn selected_muted(&self) -> Hsla {
-    self.accent
+    self.foreground.opacity(if self.dark { 0.1 } else { 0.06 })
   }
 
   /// Hover on a segment of a muted track (segmented tabs), where
