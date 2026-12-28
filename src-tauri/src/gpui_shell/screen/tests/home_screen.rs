@@ -248,6 +248,27 @@ fn workspace_header_pr_menu_reopens_a_closed_pr(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn workspace_header_pr_menu_marks_a_draft_ready(cx: &mut TestAppContext) {
+  let mut host = feature_host();
+  if let Some(Some(pr)) = host.pr.pr.as_mut() {
+    pr.is_draft = true;
+  }
+  let (mut h, host) = workspace_harness(cx, host, workspace_route());
+  h.right_click("workspace-view-pr");
+  h.pick("Mark ready for review");
+  h.cx.run_until_parked();
+  assert!(h.sent().is_empty());
+  let writes = host.writes();
+  assert_eq!(
+    writes[..2],
+    [
+      "mark pr 42 ready",
+      "notify toast Pull request ready for review"
+    ]
+  );
+}
+
+#[gpui::test]
 fn workspace_header_syncs_itself(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, feature_host(), workspace_route());
   h.click("workspace-sync");
