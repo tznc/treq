@@ -615,9 +615,11 @@ fn return_focus_on_close(
     }
   });
   let open = open.downgrade();
-  let watch = window.on_focus_out(container, cx, move |_, window, cx| {
+  let watch = window.on_focus_out(container, cx, move |event, window, cx| {
+    // What took focus as the dialog closed (a terminal it started) keeps it.
+    let taken = window.focused(cx).is_some_and(|now| now != event.blurred);
     // Focus left the dialog because it is no longer drawn.
-    if open.upgrade().is_none() {
+    if open.upgrade().is_none() && !taken {
       if let Some(opener) = opener.borrow_mut().take() {
         opener.focus(window, cx);
       }
@@ -1106,6 +1108,24 @@ mod tests {
       });
       draw(cx);
       assert!(input_focused(cx, host));
+    }
+
+    #[gpui::test]
+    fn closing_leaves_focus_with_what_took_it_meanwhile(cx: &mut TestAppContext) {
+      let (mut cx, host) = mount(cx, Kind::Dialog);
+      cx.update(|window, cx| host.read(cx).dialog.clone().focus(window, cx));
+      draw(&mut cx);
+      let taker = cx.update(|window, cx| {
+        host.update(cx, |host, cx| {
+          host.open = false;
+          cx.notify();
+        });
+        let taker = cx.focus_handle();
+        taker.focus(window, cx);
+        taker
+      });
+      draw(&mut cx);
+      assert!(cx.update(|window, _| taker.is_focused(window)));
     }
 
     fn tab_wraps(cx: &mut TestAppContext, kind: Kind) {
