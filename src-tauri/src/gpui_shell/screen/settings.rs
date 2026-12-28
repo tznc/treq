@@ -2411,7 +2411,7 @@ fn saved_field_block(
 }
 
 /// Names the field and shows while no devcontainer.json is set.
-pub(super) const DEVCONTAINER_PLACEHOLDER: &str = "Path to a devcontainer.json";
+const DEVCONTAINER_PLACEHOLDER: &str = "Path to a devcontainer.json";
 
 /// A label and help text on the left, a switch on the right.
 fn switch_row(
@@ -3168,7 +3168,7 @@ impl SettingsView {
         this.child(saved_field_block(
           "Devcontainer",
           form::input_field("settings-devcontainer", &path, true, false),
-          Some("Used by every repository that has no devcontainer.json of its own or from its project."),
+          Some("Used by every repository that has no devcontainer.json of its own."),
           self.mark_of("app.devcontainer"),
           p,
         ))
