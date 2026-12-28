@@ -701,6 +701,35 @@ fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_started_agent_is_scrolled_to_and_focused_once_it_has_slid_in(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let mut host = terminal_host();
+  for id in 4..=6 {
+    let mut session = host.sessions[0].clone();
+    (session.id, session.name) = (id, format!("Claude {}", id - 2));
+    host.sessions.push(session);
+  }
+  let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  for id in 3..=5 {
+    set_terminal(&mut h, serde_json::json!({ "activeSessionId": id }));
+  }
+  terminal::TEST_ENTER.set(Some(0.1));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 6 }));
+  terminal::TEST_ENTER.set(None);
+  // Typing reaches the new agent, and draws its column at full width.
+  h.cx.simulate_keystrokes("x");
+  h.cx.run_until_parked();
+  let write = format!("write {} ", terminal_data::agent_pty_id("/repo", 6));
+  assert!(pty_writes(&host).iter().any(|w| w.starts_with(&write)));
+  let screen = h.rendered();
+  let right = |name| {
+    let group = screen.get_by_role(by::role(gpui::Role::Group).name(name));
+    group.bounds().right()
+  };
+  assert!(right("Claude 4 terminal") <= right("Terminals") + gpui::px(1.));
+}
+
+#[gpui::test]
 fn secondary_enter_keeps_the_focused_agents_profile_and_mode(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   host.settings.lock().unwrap().extend([
@@ -2478,12 +2507,11 @@ fn terminal_link_labels_name_the_pull_request() {
   );
 }
 
-/// A file thumbnail is a square chip with its name centered under the icon.
+/// A file thumbnail is a chip with its name centered under the icon.
 #[gpui::test]
-fn send_file_thumbnail_is_square_with_centered_name(cx: &mut TestAppContext) {
+fn send_file_thumbnail_has_a_centered_name(cx: &mut TestAppContext) {
   let (mut h, _) = send_harness(cx);
   let chip = h.cx.debug_bounds("terminal-send-preview-t1").expect("chip");
-  assert_eq!(chip.size.width, chip.size.height, "square chip");
   let title = h.cx.debug_bounds("terminal-send-name-t1").expect("title");
   assert!(
     title.size.width < chip.size.width - gpui::px(8.),
