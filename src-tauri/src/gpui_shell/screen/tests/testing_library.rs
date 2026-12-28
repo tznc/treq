@@ -805,6 +805,71 @@ fn devcontainer_path() -> gpui_testing_library::ByRole {
 }
 
 #[gpui::test]
+fn the_project_dialog_saves_the_devcontainer_path(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/configs/devcontainer.json");
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"project devcontainer "/configs/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
+}
+
+/// The dialog stays open with the reason, and nothing else is saved.
+#[gpui::test]
+fn the_project_dialog_keeps_a_refused_devcontainer_path(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    failing: vec!["set_devcontainer"],
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/gone/devcontainer.json");
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
+  screen.redraw();
+  expect(screen.get_by_role(by::role(Role::Alert).name("no such file"))).to_be_visible();
+  let calls = host.calls();
+  assert!(!calls.iter().any(|c| c.starts_with("project context")));
+}
+
+/// A stored path whose file is gone must not block saving the instructions.
+#[gpui::test]
+fn the_project_dialog_leaves_an_unedited_devcontainer_path_alone(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    devcontainers: true,
+    failing: vec!["set_devcontainer"],
+    ..FakeHost::default()
+  });
+  let mut h = Harness::with_host(cx, project_context_screen(), host.clone());
+  let screen = h.rendered();
+  let save = screen.get_by_role(by::role(Role::Button).name("Save"));
+  screen.user().click(&save);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(calls.iter().any(|c| c.starts_with("project context")));
+  assert!(!calls.iter().any(|c| c.starts_with("project devcontainer")));
+}
+
+#[gpui::test]
+fn the_project_dialog_hides_the_devcontainer_while_the_preview_is_off(cx: &mut TestAppContext) {
+  let mut h = Harness::with_host(cx, project_context_screen(), Arc::new(FakeHost::default()));
+  assert!(h.rendered().query_by_role(devcontainer_path()).is_none());
+}
+
+#[gpui::test]
 fn application_settings_save_the_devcontainer_path_or_say_why_not(cx: &mut TestAppContext) {
   let host = Arc::new(FakeHost {
     failing: vec!["set_devcontainer"],
