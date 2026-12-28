@@ -5200,6 +5200,8 @@ fn import_remaining_git_refs(loaded: &mut LoadedWorkspaceRepo) -> Result<(), JjE
 
 mod workspaces;
 pub use workspaces::*;
+mod clone_checkout;
+pub use clone_checkout::CloneFile;
 mod files;
 pub use files::*;
 mod stash;

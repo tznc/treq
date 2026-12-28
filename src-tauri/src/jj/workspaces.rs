@@ -232,6 +232,34 @@ pub fn create_workspace(
   target_branch: Option<&str>,
   sparse_patterns: Option<&[String]>,
 ) -> Result<String, JjError> {
+  create_workspace_cloning(
+    repo_path,
+    workspace_name,
+    branch_name,
+    new_branch,
+    source_branch,
+    target_branch,
+    sparse_patterns,
+    None,
+  )
+}
+
+/// [`create_workspace`] that fills in files unchanged in the home working copy
+/// with `clone_file`, when given.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "flat argument list kept to match create_workspace"
+)]
+pub fn create_workspace_cloning(
+  repo_path: &str,
+  workspace_name: &str,
+  branch_name: &str,
+  new_branch: bool,
+  source_branch: Option<&str>,
+  target_branch: Option<&str>,
+  sparse_patterns: Option<&[String]>,
+  clone_file: Option<&CloneFile<'_>>,
+) -> Result<String, JjError> {
   let repo_path_buf = Path::new(repo_path);
 
   // Validate before any side effect; None and empty both mean a full checkout.
@@ -549,8 +577,21 @@ pub fn create_workspace(
   )?;
 
   // The transaction only recorded the new wc commit; check it out so the files on disk match.
-  block_on(new_workspace.check_out(verified_repo.op_id().clone(), None, &new_wc))
-    .map_err(|e| JjError::GitWorkspaceError(format!("Failed to checkout workspace: {}", e)))?;
+  let operation = verified_repo.op_id().clone();
+  match clone_file {
+    Some(clone) => super::clone_checkout::check_out_cloning(
+      new_workspace,
+      &settings,
+      repo_path_buf,
+      operation,
+      &new_wc,
+      clone,
+    )?,
+    None => {
+      block_on(new_workspace.check_out(operation, None, &new_wc))
+        .map_err(|e| JjError::GitWorkspaceError(format!("Failed to checkout workspace: {}", e)))?;
+    }
+  }
 
   Ok(sanitized_name)
 }
