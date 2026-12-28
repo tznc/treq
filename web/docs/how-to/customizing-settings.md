@@ -41,6 +41,8 @@ Common patterns are `feature/{name}`, `dev/{user}`, and `bugfix/{name}-{date}`.
 
 **Cloned folders** gives each new workspace its own copy of ignored folders such as `node_modules/` or `target/`. The copies share disk space with the home working copy until a file changes, and changes in one workspace never reach another. Leave out `.venv/`, which stores absolute paths. Cloning needs APFS, Btrfs or XFS with reflinks. On other disks Treq skips the folder. In `.treq/config.yaml`, the key is `cloned_dirs`.
 
+**Clone tracked files** does the same for the files in your repository. A new workspace shares disk space with the home working copy for each file that is identical in both, and Treq checks the rest out as usual. It is off by default and saves the most in repositories with many or large files.
+
 **Symlink from home repo** is a per-workspace create option under Advanced. Pick heavy directories such as `node_modules/`, `target/`, or `.venv/` so the new workspace links them from the home working copy instead of copying. The dialog suggests root paths from `.gitignore`.
 
 ## Terminal Settings
