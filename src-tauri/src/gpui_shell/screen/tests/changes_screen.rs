@@ -2889,6 +2889,107 @@ fn changes_tab_resolves_a_github_thread(cx: &mut TestAppContext) {
     .is_none());
 }
 
+fn reply_draft(id: &str, text: &str) -> crate::local_db::AgentReviewComment {
+  serde_json::from_value(serde_json::json!({
+    "id": id, "repo_path": "/repo", "target_type": "github_thread_reply", "target_id": "t1",
+    "file_path": "", "hunk_id": null, "start_line": 0, "end_line": 0, "side": null,
+    "comment_text": text, "suggested_replacement": null, "status": "open",
+    "source": "local-agent", "created_at": "", "resolved_at": null
+  }))
+  .expect("reply draft")
+}
+
+/// The Changes tab with thread t1 and a reply an agent drafted for it.
+fn drafted_reply(cx: &mut TestAppContext, fail_reply: bool) -> (Harness, Arc<FakeHost>) {
+  let mut host = changes_host();
+  host.threads = vec![gh_thread("t1", 2, false)];
+  host.fail_reply = fail_reply;
+  *host.reply_drafts.lock().unwrap() = vec![reply_draft("d1", "Fixed")];
+  workspace_harness(cx, host, changes_route())
+}
+
+/// The next poll of the agent's comments and drafts.
+fn poll_agent(h: &mut Harness) {
+  h.cx
+    .executor()
+    .advance_clock(std::time::Duration::from_secs(10));
+  h.cx.run_until_parked();
+}
+
+/// Types at the end of the reply box.
+fn type_reply(h: &mut Harness, text: &str) {
+  use gpui_testing_library::prelude::*;
+  let screen = h.rendered();
+  let input = screen.get_by_role(by::role(gpui::Role::MultilineTextInput).name("Reply on GitHub…"));
+  screen.user().click(&input);
+  screen.user().keyboard(text);
+  h.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn changes_tab_sends_a_drafted_reply_only_when_asked(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, false);
+  assert!(h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+  assert!(host.writes().is_empty(), "{:?}", host.writes());
+  click_named(&mut h, gpui::Role::Button, "Send reply");
+  assert_eq!(host.writes(), ["reply t1 Fixed", "delete agent comment d1"]);
+  assert!(!h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+}
+
+#[gpui::test]
+fn changes_tab_sends_a_drafted_reply_and_resolves_its_thread(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, false);
+  click_named(&mut h, gpui::Role::Button, "Send & resolve");
+  assert_eq!(
+    host.writes(),
+    [
+      "reply t1 Fixed",
+      "delete agent comment d1",
+      "resolve thread t1"
+    ]
+  );
+  assert!(h.shows(gpui::Role::Button, "Show review thread"));
+}
+
+#[gpui::test]
+fn changes_tab_keeps_a_drafted_reply_github_refused(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, true);
+  click_named(&mut h, gpui::Role::Button, "Send & resolve");
+  assert_eq!(host.writes(), ["reply t1 Fixed"]);
+  assert!(h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+}
+
+#[gpui::test]
+fn changes_tab_discards_a_drafted_reply(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, false);
+  click_named(&mut h, gpui::Role::Button, "Discard draft");
+  assert_eq!(host.writes(), ["delete agent comment d1"]);
+  assert!(!h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+}
+
+#[gpui::test]
+fn changes_tab_shows_a_newer_draft_unless_the_user_edited_theirs(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, false);
+  *host.reply_drafts.lock().unwrap() = vec![reply_draft("d2", "Renamed")];
+  poll_agent(&mut h);
+  type_reply(&mut h, " it");
+  *host.reply_drafts.lock().unwrap() = vec![reply_draft("d3", "Other")];
+  poll_agent(&mut h);
+  click_named(&mut h, gpui::Role::Button, "Send reply");
+  assert_eq!(
+    host.writes(),
+    ["reply t1 Renamed it", "delete agent comment d3"]
+  );
+}
+
+#[gpui::test]
+fn changes_tab_drops_a_draft_removed_elsewhere(cx: &mut TestAppContext) {
+  let (mut h, host) = drafted_reply(cx, false);
+  host.reply_drafts.lock().unwrap().clear();
+  poll_agent(&mut h);
+  assert!(!h.shows(gpui::Role::MultilineTextInput, "Reply on GitHub…"));
+}
+
 #[gpui::test]
 fn changes_tab_offers_no_resolve_on_a_resolved_thread(cx: &mut TestAppContext) {
   use gpui::Role;
