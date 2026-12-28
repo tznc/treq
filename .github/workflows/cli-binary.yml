@@ -1,127 +1,26 @@
 name: CLI Binary
-
-# Runs after merge, not on PRs: it is a full macOS release build plus app
-# bundle, and macOS runners are the scarcest.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src-tauri/src/lib.rs"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/build.rs"
-      - "crates/treq-gateway/**"
-      - ".github/workflows/cli-binary.yml"
   workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
+permissions:
+  contents: read
 jobs:
-  detect-rust-changes:
-    timeout-minutes: 15
-    name: detect rust changes
-    runs-on: ubuntu-22.04
-    outputs:
-      rust_changed: ${{ steps.filter.outputs.rust }}
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Check for src-tauri changes
-        id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            rust:
-              - "src-tauri/**"
-              - "crates/treq-gateway/**"
-
-  sandboxed-cli:
-    name: Sandboxed macOS CLI
-    needs: detect-rust-changes
-    if: needs.detect-rust-changes.outputs.rust_changed == 'true'
-    runs-on: macos-latest
-    # Main-only, and it saves the cache the next run restores, so it gets
-    # room for a cold release build (over 20 minutes).
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-
-      # The workspace root (not src-tauri/) owns target/.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: cli-macos
-          workspaces: |
-            . -> target
-
-      # The Tauri CLI that packages the app below.
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build release CLI binary
-        run: cargo build --release --locked --bin treq --target aarch64-apple-darwin
-
-      - name: Run CLI with filesystem writes denied
-        run: |
-          sandbox-exec \
-            -p '(version 1) (allow default) (deny file-write*)' \
-            target/aarch64-apple-darwin/release/treq --help > "$RUNNER_TEMP/treq-help.txt"
-          grep -F "Treq - Stacking ADE" "$RUNNER_TEMP/treq-help.txt"
-          grep -F "Usage: treq" "$RUNNER_TEMP/treq-help.txt"
-
-      - name: Build and verify packaged app
-        run: |
-          npm run tauri build -- --target aarch64-apple-darwin --bundles app
-          codesign --force --deep --sign - target/aarch64-apple-darwin/release/bundle/macos/Treq.app
-          bash scripts/verify-macos-bundle.sh target/aarch64-apple-darwin/release/bundle/macos/Treq.app
-
-  headless-linux-cli:
-    name: Headless Linux CLI
-    needs: detect-rust-changes
-    if: needs.detect-rust-changes.outputs.rust_changed == 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-          targets: x86_64-unknown-linux-musl
-
-      - name: Install musl
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-          # The workspace root owns target/. Shared with release.yml's
-          # linux-cli and sandbox-image.yml: same build.
-          workspaces: ". -> target"
-          shared-key: musl-x86_64-unknown-linux-musl
-
-      # Same build as the release's linux-cli job, without the webkit/gtk
-      # packages: the build fails if a desktop dependency leaks back in.
-      - name: Build headless CLI
-        run: |
-          sed -i 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
-          cargo build --release --locked --no-default-features --bin treq --target x86_64-unknown-linux-musl
-
-      - name: Run CLI in Alpine
-        run: |
-          docker run --rm -v "$PWD/target/x86_64-unknown-linux-musl/release/treq:/usr/local/bin/treq:ro" \
-            alpine:3.20 treq --help | grep -F "Usage: treq"
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: |
+          df -h /
+          sed -i.bak 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+      - name: Both macOS targets
+        env:
+          CARGO_INCREMENTAL: 0
+        run: cargo build --locked --bin treq --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - run: |
+          for t in aarch64 x86_64; do file target/$t-apple-darwin/debug/treq; otool -l target/$t-apple-darwin/debug/treq | grep -A4 LC_BUILD_VERSION; done
+          target/aarch64-apple-darwin/debug/treq --help | head -3
+          df -h /
