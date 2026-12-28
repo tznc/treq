@@ -3089,6 +3089,18 @@ impl workspace_dialog_data::WorkspaceDialogHost for FakeHost {
     Ok(())
   }
 
+  fn project_devcontainer(&self) -> Option<String> {
+    self.devcontainers.then(String::new)
+  }
+
+  fn set_project_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.record(format!("project devcontainer {path:?}"));
+    if self.failing.contains(&"set_devcontainer") {
+      return Err("no such file".into());
+    }
+    Ok(())
+  }
+
   fn repo_exists(&self, repo: &str) -> bool {
     !self.gone.contains(&repo)
   }
