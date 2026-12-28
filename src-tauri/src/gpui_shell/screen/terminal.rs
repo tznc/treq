@@ -66,8 +66,10 @@ const HEIGHT_MAX: f32 = 60.;
 const DIVIDER_HEIGHT: f32 = 4.;
 /// `h-7`: a column's header.
 const HEADER_HEIGHT: f32 = 28.;
-/// A column never gets narrower than this share of the row (or 300px).
+/// An undragged column never gets narrower than this share of the row (or 300px).
 const MIN_COLUMN_SHARE: f32 = 0.4;
+/// A dragged column's minimum: its header's buttons still fit.
+const MIN_DRAGGED_WIDTH: f32 = 120.;
 /// A resized grid reaches the PTY once it stays this long, as VS Code's
 /// terminal debounces: each resize makes the program redraw its screen.
 const PTY_SETTLE: Duration = Duration::from_millis(100);
@@ -3834,7 +3836,6 @@ impl TerminalPane {
         }
       }
       Drag::Divider { left, x: from } => {
-        let min = self.min_width();
         let width = |c: &Column| {
           c.width
             .or_else(|| c.bounds.get().map(|b| f32::from(b.size.width)))
@@ -3845,7 +3846,7 @@ impl TerminalPane {
         ) else {
           return;
         };
-        let (l, r) = resize_pair(l, r, x - from, min);
+        let (l, r) = resize_pair(l, r, x - from, MIN_DRAGGED_WIDTH);
         self.columns[left].width = Some(l);
         self.columns[left + 1].width = Some(r);
         self.drag = Some(Drag::Divider { left, x });
@@ -4441,8 +4442,10 @@ impl TerminalPane {
     let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
-    let min = self.min_width();
     let column = &self.columns[index];
+    let min = column
+      .width
+      .map_or_else(|| self.min_width(), |_| MIN_DRAGGED_WIDTH);
     let (id, view, bounds) = (
       column.id.clone(),
       column.view.clone(),
