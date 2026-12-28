@@ -149,10 +149,8 @@ pub struct SidebarRow {
   pub path: String,
 }
 
-/// Moves stacks whose root has an open or draft PR above the rest, keeping
-/// each stack whole and the order within both groups. A merged root counts
-/// as open while an open PR still stacks on it, so it keeps its place.
-pub fn open_pr_first(rows: Vec<SidebarRow>) -> Vec<SidebarRow> {
+/// `rows` split into stacks, each a root and what stacks on it.
+pub fn stacks(rows: Vec<SidebarRow>) -> Vec<Vec<SidebarRow>> {
   let mut stacks: Vec<Vec<SidebarRow>> = Vec::new();
   for row in rows {
     match stacks.last_mut() {
@@ -160,6 +158,14 @@ pub fn open_pr_first(rows: Vec<SidebarRow>) -> Vec<SidebarRow> {
       _ => stacks.push(vec![row]),
     }
   }
+  stacks
+}
+
+/// Moves stacks whose root has an open or draft PR above the rest, keeping
+/// each stack whole and the order within both groups. A merged root counts
+/// as open while an open PR still stacks on it, so it keeps its place.
+pub fn open_pr_first(rows: Vec<SidebarRow>) -> Vec<SidebarRow> {
+  let mut stacks = stacks(rows);
   let is_open = |r: &SidebarRow| matches!(r.pr, Some(PrState::Open | PrState::Draft));
   let open = |s: &Vec<SidebarRow>| {
     is_open(&s[0]) || (s[0].pr == Some(PrState::Merged) && s.iter().any(is_open))

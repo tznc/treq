@@ -39,7 +39,8 @@ test("sidebar sessions: links group under each session", async ({ page }) => {
     title: "Two agent sessions, each over the workspace it started in",
     expectations: [
       "SESSIONS sits above WORKSPACES with two sessions, the second one selected",
-      "Each session shows its workspace nested under it",
+      "Each session shows its workspace nested under it, the selected one in grey under its blue session",
+      "WORKSPACES drops the second session's workspace but keeps the first's, whose stack is only partly shown",
     ],
   });
 
@@ -59,7 +60,7 @@ test("sidebar sessions: links group under each session", async ({ page }) => {
     expectations: [
       "The first session shows event-bus's two stacked workspaces joined by an elbow, then docs-site's home",
       "Its terminal header shows three workspace chips",
-      "WORKSPACES below still lists every workspace",
+      "WORKSPACES no longer lists the stack that the first session now shows whole",
     ],
   });
 
@@ -68,6 +69,9 @@ test("sidebar sessions: links group under each session", async ({ page }) => {
   await capture(page, {
     name: "39-sessions-folded",
     title: "The first session folded",
-    expectations: ["The first session is one row with a right chevron; the second still shows its workspace"],
+    expectations: [
+      "The first session is one row with a right chevron; the second still shows its workspace",
+      "WORKSPACES lists the first session's stack again",
+    ],
   });
 });
