@@ -27,6 +27,8 @@ A repository without its own config can use one you keep elsewhere, so nothing i
 2. The project's path. Open **Project Instructions…** from the project menu of a saved project and fill in **Devcontainer**.
 3. The application's path. Open **Settings → Application** and fill in **Devcontainer**.
 
+Setting a path makes that devcontainer the default: a repository that uses it runs new terminals and agents there until you pick **Local**. A repository's own config is only used once you pick **Devcontainer**, since it can run commands on your computer.
+
 The file must be named `devcontainer.json` or `.devcontainer.json`, and the path must be a full one or start with `~/`. If the file is later moved, Treq reports the missing path instead of using the next config.
 
 To keep every config in one place, put them in a private repository, such as `~/configs/node/devcontainer.json`, and add that repository to the project. A `Dockerfile` next to the file can be referenced by relative path. The paths stay on this computer, including for team projects, so each person sets their own.
@@ -47,7 +49,7 @@ To use a local build instead, for example a development version with no release 
 
 ## Switch environment
 
-1. Open the repository and find the environment button in the task composer, next to the agent picker. It reads **Local** by default.
+1. Open the repository and find the environment button in the task composer, next to the agent picker. It reads **Local** unless a project or application config applies.
 2. Choose **Devcontainer**. Treq runs `devcontainer up` for the repository and shows a spinner until the container is running. The first start builds the image and can take several minutes.
 3. Start an agent or open a terminal. New sessions in every workspace of the repository now start inside the container.
 
@@ -65,4 +67,4 @@ Because the paths match, Treq passes host paths to the container unchanged. Each
 ## Limitations
 
 - Remote SSH repositories ignore this setting.
-- Treq does not stop the container. Stop it with `docker stop` when you are done.
+- Treq does not stop the container. Stop it with `docker stop` when you are done. The next terminal or agent starts it again.

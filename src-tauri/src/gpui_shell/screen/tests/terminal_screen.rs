@@ -572,6 +572,24 @@ fn terminal_pane_picks_the_environment_new_terminals_run_in(cx: &mut TestAppCont
   );
 }
 
+/// A terminal can start the container, and it can stop behind the app.
+#[gpui::test]
+fn terminal_pane_reads_the_container_again_after_a_start_and_on_open(cx: &mut TestAppContext) {
+  let mut host = terminal_host();
+  host.devcontainers = true;
+  let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  let reads = |host: &FakeHost| {
+    let calls = host.calls();
+    calls.iter().filter(|c| *c == "devcontainer status").count()
+  };
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  h.cx.run_until_parked();
+  let opened = reads(&host);
+  assert!(opened > 1, "{:?}", host.calls());
+  h.click("terminal-environment");
+  assert!(reads(&host) > opened, "{:?}", host.calls());
+}
+
 #[gpui::test]
 fn terminal_pane_opens_and_closes_shells_by_shortcut(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));

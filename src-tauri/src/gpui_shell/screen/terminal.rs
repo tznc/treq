@@ -529,11 +529,18 @@ enum Status {
 /// What a terminal tells its pane.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TermEvent {
+  /// The PTY runs, or failed to start.
+  Launched,
   Focused,
-  Output { from_process: bool },
+  Output {
+    from_process: bool,
+  },
   Idle,
   Close,
-  Toast { title: String, description: String },
+  Toast {
+    title: String,
+    description: String,
+  },
 }
 
 /// `TerminalSearchOverlay`.
@@ -1204,6 +1211,7 @@ impl TerminalView {
           if view.status == Status::Ready {
             view.register_for_messages(cols, rows, cx);
           }
+          (view.on_event)(TermEvent::Launched, cx);
           cx.notify();
         })
         .ignore_closed();
@@ -2485,6 +2493,15 @@ impl TerminalPane {
     cx.notify();
   }
 
+  /// Reads the environment again on the next draw, unless a start is under
+  /// way, whose result will tell.
+  fn reload_environment(&mut self, cx: &mut Context<Self>) {
+    if !self.starting_devcontainer {
+      self.environment_repo = None;
+      cx.notify();
+    }
+  }
+
   /// Reads the repository's environment once the pane opens on it.
   fn load_environment(&mut self, cx: &mut Context<Self>) {
     if self.collapsed {
@@ -3035,6 +3052,7 @@ impl TerminalPane {
     cx: &mut Context<Self>,
   ) {
     match event {
+      TermEvent::Launched => self.reload_environment(cx),
       TermEvent::Focused => self.activate(id, cx),
       TermEvent::Output { from_process: true } => self.set_streaming(id, true, cx),
       TermEvent::Output { .. } => {}
@@ -3893,6 +3911,9 @@ impl TerminalPane {
         )
         .on_click(cx.listener(|pane, _, _, cx| {
           pane.environment_menu = !pane.environment_menu;
+          if pane.environment_menu {
+            pane.reload_environment(cx);
+          }
           cx.notify();
         }));
         let menu = self.environment_menu.then(|| {

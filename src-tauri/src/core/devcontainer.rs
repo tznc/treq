@@ -10,13 +10,15 @@
 //! every path Treq computes on the host is valid inside the container. A PTY
 //! then runs `devcontainer exec` instead of a local shell.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde::Serialize;
 
 use super::{projects, remote::expand_home};
-use crate::db::Database;
+use crate::{db::Database, lock_ext::LockExt};
 
 /// Repo setting that selects where new terminals and agent sessions run.
 pub const ENVIRONMENT_SETTING: &str = "environment";
@@ -110,6 +112,31 @@ pub fn config_for(db: &Database, repo_path: &str) -> Option<PathBuf> {
     .map(|key| config_path(db, &key))
     .find(|path| !path.is_empty())
     .map(|path| expand(&path))
+}
+
+/// Whether `repo_path`'s terminals and agents run in its devcontainer: as
+/// picked, else when its config is one the user set for the project or the
+/// application. A repository's own config can run commands on this machine,
+/// so it is only used once picked.
+pub fn uses_devcontainer(db: &Database, repo_path: &str) -> bool {
+  match db.get_repo_setting(repo_path, ENVIRONMENT_SETTING) {
+    Ok(Some(environment)) => environment == ENVIRONMENT_DEVCONTAINER,
+    Ok(None) => {
+      config_for(db, repo_path).is_some_and(|config| !own_configs(repo_path).contains(&config))
+    }
+    Err(e) => {
+      log::warn!("could not read the environment of {repo_path}: {e}");
+      false
+    }
+  }
+}
+
+/// Whether Treq installs Claude Code in `repo_path`'s container.
+pub fn installs_claude_code(db: &Database, repo_path: &str) -> bool {
+  db.get_repo_setting(repo_path, CLAUDE_CODE_SETTING)
+    .ok()
+    .flatten()
+    .is_none_or(|value| value != "false")
 }
 
 /// Arguments naming a config the Dev Containers CLI would not find by itself.
@@ -309,10 +336,46 @@ pub fn status(repo_path: &str, config: Option<&Path>) -> DevcontainerStatus {
   }
 }
 
+/// Held while `repo_path`'s container starts, so two terminals opened
+/// together start one container.
+fn start_lock(repo_path: &str) -> Arc<Mutex<()>> {
+  static LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
+  LOCKS
+    .lock_or_recover()
+    .entry(repo_path.to_string())
+    .or_default()
+    .clone()
+}
+
+/// Starts `repo_path`'s container unless it runs: a terminal cannot open in
+/// a stopped one. Blocks like [`up`].
+pub fn ensure_running(
+  repo_path: &str,
+  config: Option<&Path>,
+  claude_code: bool,
+) -> Result<(), String> {
+  let lock = start_lock(repo_path);
+  let _starting = lock.lock_or_recover();
+  if is_running(repo_path) {
+    return Ok(());
+  }
+  start(repo_path, config, claude_code).map(drop)
+}
+
 /// Starts Treq's container for `repo_path`, building it first if needed.
 /// With `claude_code`, also installs Claude Code and mounts its config
 /// volume. Blocks until `devcontainer up` exits.
 pub fn up(
+  repo_path: &str,
+  config: Option<&Path>,
+  claude_code: bool,
+) -> Result<DevcontainerStatus, String> {
+  let lock = start_lock(repo_path);
+  let _starting = lock.lock_or_recover();
+  start(repo_path, config, claude_code)
+}
+
+fn start(
   repo_path: &str,
   config: Option<&Path>,
   claude_code: bool,
@@ -769,6 +832,32 @@ mod tests {
     assert_eq!(status.config_path.as_deref(), gone.to_str());
     let error = up(&repo, Some(&gone), false).unwrap_err();
     assert_eq!(error, format!("{} does not exist", gone.display()));
+  }
+
+  /// Setting a path is the choice to use it; a repository's own config can
+  /// run commands on this machine, so that one waits to be picked.
+  #[test]
+  fn a_repo_defaults_to_the_devcontainer_its_user_set() {
+    let (temp, db, repo) = fallback_fixture();
+    let path = repo.to_string_lossy();
+    assert!(!uses_devcontainer(&db, &path));
+    let app = temp.path().join("devcontainer.json");
+    set_config(&db, CONFIG_PATH_SETTING, app);
+    assert!(uses_devcontainer(&db, &path));
+    let choose = |value| db.set_repo_setting(&path, ENVIRONMENT_SETTING, value);
+    choose(ENVIRONMENT_LOCAL).unwrap();
+    assert!(!uses_devcontainer(&db, &path));
+    choose(ENVIRONMENT_DEVCONTAINER).unwrap();
+    assert!(uses_devcontainer(&db, &path));
+  }
+
+  #[test]
+  fn a_repo_with_its_own_config_starts_local() {
+    let (temp, db, repo) = fallback_fixture();
+    let app = temp.path().join("devcontainer.json");
+    set_config(&db, CONFIG_PATH_SETTING, app);
+    write_config(&repo.join(".devcontainer.json"));
+    assert!(!uses_devcontainer(&db, &repo.to_string_lossy()));
   }
 
   #[test]

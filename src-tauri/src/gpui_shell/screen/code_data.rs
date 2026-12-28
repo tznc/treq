@@ -283,6 +283,8 @@ pub trait CodeHost: WorkspaceHost + SettingsHost {
   /// when it is built: a search meanwhile uses the one it has.
   fn warm_file_index(&self, repo_path: &str, workspace_id: Option<i64>, workspace_path: &str);
   fn devcontainers_enabled(&self) -> bool;
+  /// New terminals and agents in the repository run in its devcontainer.
+  fn uses_devcontainer(&self, repo_path: &str) -> bool;
   fn devcontainer_status(&self, repo_path: &str) -> DevcontainerStatus;
   fn devcontainer_up(&self, repo_path: &str) -> Result<DevcontainerStatus, String>;
   fn create_session(
@@ -523,6 +525,10 @@ impl CodeHost for Backend {
     self.with_db(|db| feature_preview::is_enabled(db, PreviewFeature::Devcontainers))
   }
 
+  fn uses_devcontainer(&self, repo_path: &str) -> bool {
+    self.with_db(|db| devcontainer::uses_devcontainer(db, repo_path))
+  }
+
   fn devcontainer_status(&self, repo_path: &str) -> DevcontainerStatus {
     let config = self.with_db(|db| devcontainer::config_for(db, repo_path));
     devcontainer::status(repo_path, config.as_deref())
@@ -530,12 +536,7 @@ impl CodeHost for Backend {
 
   fn devcontainer_up(&self, repo_path: &str) -> Result<DevcontainerStatus, String> {
     let config = self.with_db(|db| devcontainer::config_for(db, repo_path));
-    let claude_code = self.with_db(|db| {
-      db.get_repo_setting(repo_path, devcontainer::CLAUDE_CODE_SETTING)
-        .ok()
-        .flatten()
-        .is_none_or(|value| value != "false")
-    });
+    let claude_code = self.with_db(|db| devcontainer::installs_claude_code(db, repo_path));
     devcontainer::up(repo_path, config.as_deref(), claude_code)
   }
 
@@ -599,10 +600,7 @@ impl CodeHost for Backend {
 pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
   let keys = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
   let repo = host
-    .repo_settings(
-      repo_path,
-      &keys(&["default_agent", NEW_WORKSPACE_SETTING, ENVIRONMENT_SETTING]),
-    )
+    .repo_settings(repo_path, &keys(&["default_agent", NEW_WORKSPACE_SETTING]))
     .unwrap_or_default();
   let app = host
     .settings(&keys(&[
@@ -616,7 +614,7 @@ pub fn task_settings(host: &dyn CodeHost, repo_path: &str) -> TaskSettings {
     |values: &HashMap<String, Option<String>>, key: &str| values.get(key).cloned().flatten();
   let repo_agent = Agent::parse(get(&repo, "default_agent").as_deref());
   let environment = host.devcontainers_enabled().then(|| Environment {
-    devcontainer: get(&repo, ENVIRONMENT_SETTING).as_deref() == Some("devcontainer"),
+    devcontainer: host.uses_devcontainer(repo_path),
     status: None,
   });
   TaskSettings {
