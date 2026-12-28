@@ -11,6 +11,7 @@ unmaintained = "workspace"
 ignore = [
   { id = "RUSTSEC-2023-0071", reason = "rsa Marvin attack: no fixed release; pulled in by russh" },
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained: no replacement release; pulled in by jj-lib and gpui" },
+  { id = "RUSTSEC-2026-0724", reason = "zbus: fixed by the 5.19.1 backport, which the advisory does not list as patched yet" },
 ]
 
 [licenses]
