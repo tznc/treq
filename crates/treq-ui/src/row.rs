@@ -525,7 +525,7 @@ mod tests {
       assert_eq!(off.fill(), None);
       let muted = Row::new("c", &p).selected(true).muted(true);
       assert_eq!(muted.fill(), Some(p.selected_muted()));
-      assert_ne!(p.selected_muted(), p.sidebar);
+      assert!(p.selected_muted().a < 1., "a line under the row shows");
       assert_eq!(on.title_color(), p.foreground);
       assert_eq!(on.title_color(), off.title_color());
     }
