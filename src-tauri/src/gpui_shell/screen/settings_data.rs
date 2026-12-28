@@ -13,7 +13,7 @@ use crate::{
   core::{
     agent_command::AGENT_INSTRUCTIONS_SETTING,
     app_setup_script::{self, AppSetupScriptStatus},
-    clone_dirs::CLONED_DIRS_SETTING,
+    clone_dirs::{CLONED_DIRS_SETTING, CLONE_TRACKED_FILES_SETTING},
     feature_preview::{self, PreviewFeature},
     skills::{
       self, CustomSkill, CustomizedSkill, InstalledSkill, SkillCatalogEntry, SkillCatalogSkillView,
@@ -564,10 +564,11 @@ pub fn preview_flags(values: &Values) -> Vec<(PreviewFeature, bool)> {
 }
 
 /// The repository settings behind each field, in the order React saves them.
-const REPO_KEYS: [&str; 10] = [
+const REPO_KEYS: [&str; 11] = [
   "branch_name_pattern",
   "included_copy_files",
   CLONED_DIRS_SETTING,
+  CLONE_TRACKED_FILES_SETTING,
   "default_model",
   "default_agent",
   "auto_push",
@@ -604,6 +605,7 @@ impl RepositoryFields {
       branch_name_pattern: get("branch_name_pattern").unwrap_or_else(|| "treq/{name}".into()),
       included_files: get("included_copy_files").unwrap_or_default(),
       cloned_dirs: get(CLONED_DIRS_SETTING).unwrap_or_default(),
+      clone_tracked_files: get(CLONE_TRACKED_FILES_SETTING).as_deref() == Some("true"),
       default_model: get("default_model").unwrap_or_default(),
       default_agent: get("default_agent").unwrap_or_default(),
       auto_push: get("auto_push").as_deref() == Some("true"),
@@ -619,6 +621,7 @@ impl RepositoryFields {
       self.branch_name_pattern.clone(),
       self.included_files.clone(),
       self.cloned_dirs.clone(),
+      self.clone_tracked_files.to_string(),
       self.default_model.clone(),
       self.default_agent.clone(),
       self.auto_push.to_string(),
@@ -642,6 +645,7 @@ impl RepositoryFields {
       "branchNamePattern" => self.branch_name_pattern = text(),
       "includedFiles" => self.included_files = text(),
       "clonedDirs" => self.cloned_dirs = text(),
+      "cloneTrackedFiles" => self.clone_tracked_files = flag(),
       "defaultModel" => self.default_model = text(),
       "defaultAgent" => self.default_agent = text(),
       "autoPush" => self.auto_push = flag(),
@@ -748,6 +752,7 @@ pub fn save_timing(field: &str) -> Option<SaveTiming> {
     "repo.defaultModel"
     | "repo.defaultAgent"
     | "repo.autoPush"
+    | "repo.cloneTrackedFiles"
     | "repo.reviewAgent"
     | "repo.autoReviewTrigger"
     | "app.fontSize"
@@ -821,6 +826,7 @@ mod save_timing_tests {
       "repo.defaultModel",
       "repo.defaultAgent",
       "repo.autoPush",
+      "repo.cloneTrackedFiles",
       "repo.reviewAgent",
       "repo.autoReviewTrigger",
       "app.fontSize",
