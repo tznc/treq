@@ -149,14 +149,6 @@ impl Data {
     self.repos.get(path).is_some_and(|r| r.workspaces.is_some())
   }
 
-  pub fn sessions(&self, path: &str) -> &[Session] {
-    self
-      .repos
-      .get(path)
-      .map(|r| r.sessions.as_slice())
-      .unwrap_or_default()
-  }
-
   /// The main repository's supporting repositories.
   pub fn supporting(&self) -> &[SupportingRepo] {
     &self.supporting

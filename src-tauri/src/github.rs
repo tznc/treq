@@ -435,14 +435,31 @@ fn wait_with_deadline(
   })
 }
 
+/// Runs `gh` with the given arguments, in the given directory when there is
+/// one. A test passes a function that returns canned output.
+pub type GhRunner<'a> = dyn Fn(Option<&str>, &[&str]) -> Result<std::process::Output, String> + 'a;
+
+/// The [`GhRunner`] for real calls: starts the binary at `gh_path`.
+pub fn run_gh_in(
+  gh_path: &str,
+  extended_path: &str,
+  dir: Option<&str>,
+  args: &[&str],
+) -> Result<std::process::Output, String> {
+  let mut cmd = std::process::Command::new(gh_path);
+  cmd.args(args).env("PATH", extended_path);
+  if let Some(dir) = dir {
+    cmd.current_dir(dir);
+  }
+  spawn_with_etxtbsy_retry(cmd)
+}
+
 fn run_gh(
   gh_path: &str,
   args: &[&str],
   extended_path: &str,
 ) -> Result<std::process::Output, String> {
-  let mut cmd = std::process::Command::new(gh_path);
-  cmd.args(args).env("PATH", extended_path);
-  spawn_with_etxtbsy_retry(cmd)
+  run_gh_in(gh_path, extended_path, None, args)
 }
 
 /// Run `gh` with `stdin` piped in. Used for `--body-file -` so a body is
@@ -1852,6 +1869,19 @@ pub fn get_pr_info_via_gh_impl(
   branch_name: &str,
   extended_path: &str,
 ) -> Result<Option<PrInfo>, String> {
+  pr_info(
+    &|dir, args| run_gh_in(gh_path, extended_path, dir, args),
+    repo_path,
+    branch_name,
+  )
+}
+
+/// The pull request of `branch_name` in the checkout at `repo_path`.
+pub fn pr_info(
+  gh: &GhRunner,
+  repo_path: &str,
+  branch_name: &str,
+) -> Result<Option<PrInfo>, String> {
   #[derive(serde::Deserialize)]
   #[serde(rename_all = "camelCase")]
   struct GhPrView {
@@ -1870,20 +1900,18 @@ pub fn get_pr_info_via_gh_impl(
     review_decision: Option<String>,
   }
 
-  let mut cmd = std::process::Command::new(gh_path);
-  cmd
+  let output = gh(
+    Some(repo_path),
     // `--` keeps a branch name that starts with `-` from being read as a flag.
-    .args([
+    &[
       "pr",
       "view",
       "--json",
       "number,title,state,url,headRefName,baseRefName,mergeStateStatus,isDraft,body,reviewDecision",
       "--",
       branch_name,
-    ])
-    .current_dir(repo_path)
-    .env("PATH", extended_path);
-  let output = spawn_with_etxtbsy_retry(cmd)?;
+    ],
+  )?;
 
   if !output.status.success() {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2365,6 +2393,21 @@ pub fn gh_list_pr_review_threads_impl(
   pr_number: u64,
   extended_path: &str,
 ) -> Result<Vec<GhReviewThread>, String> {
+  pr_review_threads(
+    &|dir, args| run_gh_in(gh_path, extended_path, dir, args),
+    owner,
+    repo,
+    pr_number,
+  )
+}
+
+/// [`gh_list_pr_review_threads_impl`] through any [`GhRunner`].
+pub fn pr_review_threads(
+  gh: &GhRunner,
+  owner: &str,
+  repo: &str,
+  pr_number: u64,
+) -> Result<Vec<GhReviewThread>, String> {
   let number = pr_number.to_string();
   let mut threads: Vec<GhReviewThread> = Vec::new();
   let mut after: Option<String> = None;
@@ -2393,7 +2436,7 @@ pub fn gh_list_pr_review_threads_impl(
       args.push(after_arg);
     }
 
-    let out = run_gh(gh_path, &args, extended_path)?;
+    let out = gh(None, &args)?;
     let bytes = check_gh_output(out)?;
     let parsed: GqlResponse = serde_json::from_slice(&bytes)
       .map_err(|e| format!("Failed to parse gh graphql output: {e}"))?;
