@@ -119,11 +119,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: "macos-latest" # for Arm based macs (M1 and above).
+          - platform: "macos-26" # for Arm based macs (M1 and above).
             target: "aarch64-apple-darwin"
             args: "--target aarch64-apple-darwin"
             app_bundle: "target/aarch64-apple-darwin/release/bundle/macos/Treq.app"
-          - platform: "macos-latest" # for Intel based macs.
+          - platform: "macos-26" # for Intel based macs.
             target: "x86_64-apple-darwin"
             args: "--target x86_64-apple-darwin"
             app_bundle: "target/x86_64-apple-darwin/release/bundle/macos/Treq.app"
@@ -254,7 +254,7 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: microsoft
           java-version: "17"
 
       - name: Setup Android SDK
