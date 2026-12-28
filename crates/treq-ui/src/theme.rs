@@ -598,6 +598,13 @@ impl Palette {
     self.primary.opacity(if self.dark { 0.22 } else { 0.12 })
   }
 
+  /// The selected fill of a row nested under another selected one, which
+  /// keeps [`Palette::selected`]: a grey that also shows on the sidebar,
+  /// where the light `secondary` is the background's own colour.
+  pub fn selected_muted(&self) -> Hsla {
+    self.accent
+  }
+
   /// Hover on a segment of a muted track (segmented tabs), where
   /// [`Palette::hover`] can equal the track's own fill.
   pub fn segment_hover(&self) -> Hsla {

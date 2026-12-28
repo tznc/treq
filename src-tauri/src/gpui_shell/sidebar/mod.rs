@@ -455,6 +455,16 @@ impl Item {
   }
 }
 
+/// Where a workspace row is drawn.
+struct RowPlace<'a> {
+  /// What its keys start with, unique to the list it is in.
+  prefix: &'a str,
+  /// Pixels its content sits further right than a lone list's.
+  indent: f32,
+  /// It is under a session, whose own row has the selected fill.
+  nested: bool,
+}
+
 /// What the workspace list shows of `snapshot`.
 fn items(snapshot: &SidebarSnapshot) -> Vec<Item> {
   let mut items = Vec::new();
@@ -1597,7 +1607,17 @@ impl Sidebar {
             0.
           };
           self
-            .workspace_row(row, repo, &prefix, indent, &palette, cx)
+            .workspace_row(
+              row,
+              repo,
+              RowPlace {
+                prefix: &prefix,
+                indent,
+                nested: false,
+              },
+              &palette,
+              cx,
+            )
             .into_any_element()
         }
         None => div().into_any_element(),
@@ -1655,17 +1675,20 @@ impl Sidebar {
       .into_any_element()
   }
 
-  /// A workspace of `repo`, its keys starting with `prefix` and its content
-  /// `group_indent` px further right than a lone list's.
+  /// A workspace of `repo`, drawn at `place`.
   fn workspace_row(
     &self,
     row: &SidebarRow,
     repo: &RepoSection,
-    prefix: &str,
-    group_indent: f32,
+    place: RowPlace,
     palette: &Palette,
     cx: &mut Context<Self>,
   ) -> impl IntoElement + use<> {
+    let RowPlace {
+      prefix,
+      indent: group_indent,
+      nested,
+    } = place;
     let id = row.id;
     let repo_active = repo.active;
     let key = SharedString::from(format!("{prefix}workspace:{id}"));
@@ -1785,6 +1808,7 @@ impl Sidebar {
       .label(label.clone())
       .density(ui::RowDensity::Compact)
       .selected(row.selected)
+      .muted(nested)
       .interactive(!inert)
       .relative()
       .gap_1p5()

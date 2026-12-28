@@ -68,6 +68,7 @@ pub struct Row {
   trailing: Vec<AnyElement>,
   actions: Option<(AnyElement, f32)>,
   selected: bool,
+  muted: bool,
   disabled: bool,
   interactive: bool,
   centered: bool,
@@ -95,6 +96,7 @@ impl Row {
       trailing: Vec::new(),
       actions: None,
       selected: false,
+      muted: false,
       disabled: false,
       interactive: true,
       centered: false,
@@ -208,6 +210,13 @@ impl Row {
     self
   }
 
+  /// Fills it with [`Palette::selected_muted`] when selected, for a row
+  /// nested under one that has the selected fill.
+  pub fn muted(mut self, muted: bool) -> Self {
+    self.muted = muted;
+    self
+  }
+
   pub fn disabled(mut self, disabled: bool) -> Self {
     self.disabled = disabled;
     self
@@ -248,9 +257,13 @@ impl Row {
     self.label.clone().or_else(|| self.title.clone())
   }
 
-  /// The row's fill at rest: [`Palette::selected`] when selected.
+  /// The row's fill at rest when selected: [`Palette::selected`], or
+  /// [`Palette::selected_muted`] on a muted row.
   pub fn fill(&self) -> Option<Hsla> {
-    self.selected.then(|| self.palette.selected())
+    self.selected.then(|| match self.muted {
+      true => self.palette.selected_muted(),
+      false => self.palette.selected(),
+    })
   }
 
   /// The title's colour, the same selected or not.
@@ -510,6 +523,9 @@ mod tests {
       let off = Row::new("b", &p);
       assert_eq!(on.fill(), Some(p.selected()));
       assert_eq!(off.fill(), None);
+      let muted = Row::new("c", &p).selected(true).muted(true);
+      assert_eq!(muted.fill(), Some(p.selected_muted()));
+      assert_ne!(p.selected_muted(), p.sidebar);
       assert_eq!(on.title_color(), p.foreground);
       assert_eq!(on.title_color(), off.title_color());
     }
