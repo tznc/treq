@@ -40,7 +40,7 @@ pub fn linked_rows(rows: &[SidebarRow], ids: &[i64]) -> Vec<SidebarRow> {
 
 /// How far a session's workspaces sit right of the WORKSPACES list's: their
 /// icons start under the session's name.
-const SESSION_INDENT: f32 = 22.;
+const SESSION_INDENT: f32 = 16.;
 
 impl Sidebar {
   /// The section, or `None` with no session open.
@@ -93,19 +93,19 @@ impl Sidebar {
       session.collapsed,
       palette,
     )
+    .open_icon(theme::ICON_BOT)
     .on_toggle(self.on_action(SidebarAction::ToggleSession { id }));
     let header = ui::Row::new(format!("session-{id}"), palette)
       .role(Role::Button)
       .label(session.name.clone())
       .density(ui::RowDensity::Compact)
       .selected(session.selected)
-      .gap_1p5()
+      .gap_1()
       .pl_1()
       .pr_2()
       .rounded_md()
       .text_color(palette.sidebar_foreground)
       .leading(fold)
-      .child(icon(theme::ICON_BOT, 14., palette.muted_foreground))
       .child(
         div()
           .flex_1()
