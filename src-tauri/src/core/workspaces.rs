@@ -1048,6 +1048,9 @@ pub fn create_workspace_with_symlinked_dirs(
       }
     }
 
+    // After the copies and symlinks: a path either of them made is not cloned.
+    super::clone_dirs::clone_configured_dirs(Path::new(repo_path), &ws_full);
+
     // Copy .claude/settings.local.json so workspaces inherit local permissions/hooks.
     let claude_src = Path::new(repo_path)
       .join(".claude")
@@ -3555,12 +3558,15 @@ pub fn symlink_included_dirs(
     let abs_source = source
       .canonicalize()
       .map_err(|e| format!("Failed to resolve absolute path for {:?}: {}", source, e))?;
-    create_symlink(&abs_source, &dest)?;
+    create_symlink(&abs_source, &dest, abs_source.is_dir())?;
   }
   Ok(())
 }
 
-fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
+/// `is_dir` picks the link kind on Windows; `source` may be relative to `dest`, so it can't be probed here.
+fn create_symlink(source: &Path, dest: &Path, is_dir: bool) -> Result<(), String> {
+  #[cfg(unix)]
+  let _ = is_dir;
   #[cfg(unix)]
   {
     std::os::unix::fs::symlink(source, dest)
@@ -3568,7 +3574,7 @@ fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
   }
   #[cfg(windows)]
   {
-    let result = if source.is_dir() {
+    let result = if is_dir {
       std::os::windows::fs::symlink_dir(source, dest)
     } else {
       std::os::windows::fs::symlink_file(source, dest)
@@ -3981,7 +3987,20 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
     let src_path = entry.path();
     let dst_path = dst.join(entry.file_name());
-    if src_path.is_dir() {
+    let is_symlink = entry
+      .file_type()
+      .map_err(|e| format!("Failed to read type of {:?}: {}", src_path, e))?
+      .is_symlink();
+    if is_symlink {
+      let target = std::fs::read_link(&src_path)
+        .map_err(|e| format!("Failed to read symlink {:?}: {}", src_path, e))?;
+      // The checkout may already have written this path.
+      if dst_path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&dst_path)
+          .map_err(|e| format!("Failed to replace {:?}: {}", dst_path, e))?;
+      }
+      create_symlink(&target, &dst_path, src_path.is_dir())?;
+    } else if src_path.is_dir() {
       copy_dir_recursive(&src_path, &dst_path)?;
     } else {
       std::fs::copy(&src_path, &dst_path)
@@ -4330,6 +4349,7 @@ mod tests {
   use crate::local_db::Workspace;
   use rusqlite::Connection;
   use std::fs;
+  use std::path::Path;
   use std::process::Command;
   use tempfile::TempDir;
 
@@ -5090,6 +5110,59 @@ mod tests {
       Some(vec![".env".to_string(), "config/local.yml".to_string()])
     );
     assert_eq!(super::parse_included_copy_files(None), None);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_keeps_symlinks_inside_directories() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let modules = home.path().join("node_modules");
+    fs::create_dir_all(modules.join(".bin")).unwrap();
+    fs::create_dir_all(modules.join("tsc")).unwrap();
+    fs::write(modules.join("tsc/cli.js"), "cli").unwrap();
+    symlink("../tsc/cli.js", modules.join(".bin/tsc")).unwrap();
+    symlink("tsc", modules.join("tsc-alias")).unwrap();
+    symlink("missing", modules.join("dangling")).unwrap();
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["node_modules".to_string()],
+    )
+    .unwrap();
+
+    let copied = workspace.path().join("node_modules");
+    let target = |link: &str| fs::read_link(copied.join(link)).unwrap();
+    assert_eq!(target(".bin/tsc"), Path::new("../tsc/cli.js"));
+    assert_eq!(target("tsc-alias"), Path::new("tsc"));
+    assert_eq!(target("dangling"), Path::new("missing"));
+    assert_eq!(fs::read_to_string(copied.join(".bin/tsc")).unwrap(), "cli");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_replaces_symlink_already_checked_out() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    for (root, target) in [(&home, "local"), (&workspace, "committed")] {
+      fs::create_dir_all(root.path().join("config")).unwrap();
+      symlink(target, root.path().join("config/current")).unwrap();
+    }
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["config".to_string()],
+    )
+    .unwrap();
+
+    assert_eq!(
+      fs::read_link(workspace.path().join("config/current")).unwrap(),
+      Path::new("local")
+    );
   }
 
   #[test]
