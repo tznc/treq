@@ -2604,6 +2604,34 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   assert_eq!(frames.get() - drawn, 20);
 }
 
+/// A dragged divider narrows a terminal past the 40% it opens with.
+#[gpui::test]
+fn dragging_the_divider_narrows_a_terminal_to_its_floor(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, PointerAction::*, TextMatch};
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  let screen = h.rendered();
+  let column = |i: usize| {
+    screen.get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))[i]
+      .bounds()
+  };
+  let (left, right) = (column(0), column(1));
+  screen.user().pointer([
+    MoveToPosition(gpui::point(left.right() + gpui::px(2.), left.center().y)),
+    Press(MouseButton::Left),
+    MoveToPosition(left.origin),
+    Release(MouseButton::Left),
+  ]);
+  let floor = gpui::px(120.);
+  assert_eq!(column(0).size.width, floor);
+  assert_eq!(
+    column(1).size.width,
+    right.size.width + left.size.width - floor
+  );
+}
+
 /// Dragging the pane's top edge draws a frame per step: the grid fits the
 /// new height in the frame the edge moves.
 #[gpui::test]
