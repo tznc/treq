@@ -148,7 +148,17 @@ impl Sidebar {
       .iter()
       .map(|row| {
         self
-          .workspace_row(row, group, &prefix, SESSION_INDENT, palette, cx)
+          .workspace_row(
+            row,
+            group,
+            RowPlace {
+              prefix: &prefix,
+              indent: SESSION_INDENT,
+              nested: true,
+            },
+            palette,
+            cx,
+          )
           .into_any_element()
       })
       .collect();
@@ -172,6 +182,7 @@ impl Sidebar {
             .label(home.clone())
             .density(ui::RowDensity::Compact)
             .selected(group.home_selected)
+            .muted(true)
             .gap_1p5()
             .pl(left)
             .pr_2()
