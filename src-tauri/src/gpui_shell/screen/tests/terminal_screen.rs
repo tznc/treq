@@ -1,6 +1,7 @@
 use gpui::{Modifiers, MouseButton, TestAppContext};
 
 use super::*;
+use crate::local_db::SessionLink;
 
 #[gpui::test]
 fn terminal_pane_hides_its_chip_without_terminals(cx: &mut TestAppContext) {
@@ -2456,13 +2457,6 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
   );
 }
 
-fn session_link(repo: &str, workspace_id: Option<i64>) -> crate::local_db::SessionLink {
-  crate::local_db::SessionLink {
-    repo_path: repo.into(),
-    workspace_id,
-  }
-}
-
 /// The navigation sent by clicking the header chip named `name`.
 fn click_chip(h: &mut Harness, name: &str) -> Option<serde_json::Value> {
   use gpui_testing_library::prelude::*;
@@ -2476,7 +2470,7 @@ fn click_chip(h: &mut Harness, name: &str) -> Option<serde_json::Value> {
 }
 
 /// Every workspace and home a session linked itself to gets a chip, which
-/// navigates there.
+/// navigates there; an issue is neither.
 #[gpui::test]
 fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
   let mut host = terminal_host();
@@ -2485,9 +2479,12 @@ fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
   other.workspace_path = "/repo/.treq/workspaces/logout".into();
   host.workspaces.push(other);
   host.sessions[0].links = vec![
-    session_link("/repo", Some(8)),
-    session_link("/src/lib", None),
-    session_link("/repo", Some(99)),
+    SessionLink::LinearIssue {
+      key: "ENG-12".into(),
+    },
+    SessionLink::place("/repo", Some(8)),
+    SessionLink::place("/src/lib", None),
+    SessionLink::place("/repo", Some(99)),
   ];
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
@@ -2506,7 +2503,7 @@ fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
 fn terminal_agent_header_counts_links_past_the_first_two(cx: &mut TestAppContext) {
   let mut host = terminal_host();
   host.sessions[0].links = ["/src/a", "/src/b", "/src/c", "/src/d"]
-    .map(|repo| session_link(repo, None))
+    .map(|repo| SessionLink::place(repo, None))
     .to_vec();
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
