@@ -2,32 +2,11 @@
 // to the authenticated user, exchanges the authorization code for an access token,
 // queries Linear for the workspace name, stores the token, and consumes the intent.
 
-import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { fetchWithTimeout } from "../_shared/http/fetch-with-timeout.ts";
+import { json } from "../_shared/http/json.ts";
+import { sha256Hex } from "../_shared/intent-state.ts";
+import { postOnly, requireUser, serviceClient } from "../_shared/http/request.ts";
 import { errorMessage } from "../_shared/error-message.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(input),
-  );
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 async function getWorkspaceInfo(
   accessToken: string,
@@ -59,29 +38,10 @@ async function getWorkspaceInfo(
   };
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders, status: 204 });
-  }
-  if (req.method !== "POST") {
-    return json({ error: "Method not allowed" }, 405);
-  }
-
-  const authHeader = req.headers.get("authorization") ?? "";
-  const userToken = authHeader.replace(/^Bearer\s+/i, "");
-  if (!userToken) return json({ error: "Unauthorized" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseUser = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    { global: { headers: { Authorization: `Bearer ${userToken}` } } },
-  );
-  const {
-    data: { user },
-    error: authError,
-  } = await supabaseUser.auth.getUser();
-  if (authError || !user) return json({ error: "Unauthorized" }, 401);
+Deno.serve(postOnly(async (req) => {
+  const auth = await requireUser(req);
+  if (auth instanceof Response) return auth;
+  const { user } = auth;
 
   let body: { code?: string; state?: string };
   try {
@@ -96,10 +56,7 @@ Deno.serve(async (req) => {
     return json({ error: "Missing code or state" }, 400);
   }
 
-  const supabase = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  );
+  const supabase = serviceClient();
 
   const stateHash = await sha256Hex(state);
   const { data: intent, error: intentError } = await supabase
@@ -212,4 +169,4 @@ Deno.serve(async (req) => {
     ok: true,
     workspace_name: workspaceInfo.name,
   });
-});
+}));

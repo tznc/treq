@@ -6,51 +6,20 @@
 // Env: WEB_URL for invite links (default https://treq.dev), and
 // STRIPE_SECRET_KEY to keep Team's billed seats equal to its member count.
 
-import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
 import {
   syncTeamSeats,
   teamSeatsStoreFor,
 } from "../_shared/billing/team-seats.ts";
 import { handleOrganizationsRequest } from "./lib.ts";
+import { json } from "../_shared/http/json.ts";
+import { postOnly, requireUser, serviceClient } from "../_shared/http/request.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders, status: 204 });
-  }
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
-  const userToken = (req.headers.get("authorization") ?? "").replace(
-    /^Bearer\s+/i,
-    "",
-  );
-  if (!userToken) return json({ error: "Unauthorized" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseUser = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    { global: { headers: { Authorization: `Bearer ${userToken}` } } },
-  );
-  const {
-    data: { user },
-    error: authError,
-  } = await supabaseUser.auth.getUser();
-  if (authError || !user) return json({ error: "Unauthorized" }, 401);
+Deno.serve(postOnly(async (req) => {
+  const auth = await requireUser(req);
+  if (auth instanceof Response) return auth;
+  const { user } = auth;
 
   let body: unknown;
   try {
@@ -60,10 +29,7 @@ Deno.serve(async (req) => {
   }
 
   const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-  const service = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  );
+  const service = serviceClient();
 
   try {
     const result = await handleOrganizationsRequest(body, {
@@ -89,4 +55,4 @@ Deno.serve(async (req) => {
     );
     return json({ error: "Organization request failed" }, 500);
   }
-});
+}));

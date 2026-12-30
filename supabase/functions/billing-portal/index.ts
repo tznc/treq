@@ -4,52 +4,20 @@
 // Env: STRIPE_SECRET_KEY, and WEB_URL for the return URL (default
 // https://treq.dev).
 
-import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import {
   billingStoreFor,
   organizationBillingFor,
 } from "../_shared/billing/store.ts";
 import { createStripeClient } from "../_shared/billing/stripe-api.ts";
-import { jsonBodyOrNull } from "../_shared/http/json.ts";
+import { json, jsonBodyOrNull } from "../_shared/http/json.ts";
+import { postOnly, requireUser, serviceClient } from "../_shared/http/request.ts";
 import { createPortal } from "./lib.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders, status: 204 });
-  }
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
-  const userToken = (req.headers.get("authorization") ?? "").replace(
-    /^Bearer\s+/i,
-    "",
-  );
-  if (!userToken) return json({ error: "Unauthorized" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseUser = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    { global: { headers: { Authorization: `Bearer ${userToken}` } } },
-  );
-  const {
-    data: { user },
-    error: authError,
-  } = await supabaseUser.auth.getUser();
-  if (authError || !user) return json({ error: "Unauthorized" }, 401);
+Deno.serve(postOnly(async (req) => {
+  const auth = await requireUser(req);
+  if (auth instanceof Response) return auth;
+  const { user } = auth;
 
   const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
   if (!stripeKey) {
@@ -62,10 +30,7 @@ Deno.serve(async (req) => {
     organization_id?: unknown;
   } | null;
 
-  const service = createClient(
-    supabaseUrl,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  );
+  const service = serviceClient();
 
   try {
     const result = await createPortal({
@@ -83,4 +48,4 @@ Deno.serve(async (req) => {
     );
     return json({ error: "Billing portal failed" }, 500);
   }
-});
+}));

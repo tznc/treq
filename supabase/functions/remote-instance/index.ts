@@ -28,7 +28,6 @@
 // secrets and never returned to the client. The request logic lives in
 // lib.ts.
 
-import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { userHasCloud } from "../_shared/billing/entitlement.ts";
 import { spendStatusFor } from "../_shared/billing/spend-cap.ts";
 import { correlationIdFromRequest } from "../_shared/remote/correlation.ts";
@@ -36,31 +35,15 @@ import { providerFor } from "../_shared/remote/provider-registry.ts";
 import { placementProviders, supabaseByosStore } from "../_shared/remote/byos.ts";
 import { rpc } from "../_shared/remote/db.ts";
 import { isProviderStubEnabled } from "../_shared/remote/local-provider.ts";
-import { corsHeaders, json } from "../_shared/http/json.ts";
+import { json } from "../_shared/http/json.ts";
+import { postOnly, requireUser, serviceClient } from "../_shared/http/request.ts";
 import { handleRemoteInstanceAction } from "./lib.ts";
 import type { CloudContext } from "../_shared/remote/instance-actions.ts";
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS")
-    return new Response(null, { headers: corsHeaders, status: 204 });
-  if (req.method !== "POST") return json({ error: "Method not allowed", code: "method_not_allowed" }, 405);
-
-  const authHeader = req.headers.get("authorization") ?? "";
-  const userToken = authHeader.replace(/^Bearer\s+/i, "");
-  if (!userToken) return json({ error: "Unauthorized", code: "unauthorized" }, 401);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-  const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-
-  const supabaseUser = createClient(supabaseUrl, supabaseAnonKey, {
-    global: { headers: { Authorization: `Bearer ${userToken}` } },
-  });
-  const {
-    data: { user },
-    error: authError,
-  } = await supabaseUser.auth.getUser();
-  if (authError || !user) return json({ error: "Unauthorized", code: "unauthorized" }, 401);
+Deno.serve(postOnly(async (req) => {
+  const auth = await requireUser(req);
+  if (auth instanceof Response) return auth;
+  const { user, userClient } = auth;
 
   let body: unknown;
   try {
@@ -69,7 +52,7 @@ Deno.serve(async (req) => {
     return json({ error: "Invalid JSON", code: "invalid_json" }, 400);
   }
 
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
+  const supabase = serviceClient();
   const stub = isProviderStubEnabled();
   return await handleRemoteInstanceAction(body, {
     supabase,
@@ -82,8 +65,8 @@ Deno.serve(async (req) => {
     provider: placementProviders(supabase),
     byos: {
       canByos: async () => (await rpc(supabase, "can_byos", { p_user_id: user.id })) === true,
-      store: supabaseByosStore(supabase, supabaseUser, user.id),
+      store: supabaseByosStore(supabase, userClient, user.id),
       build: (kind, credential) => providerFor(kind, undefined, credential),
     },
   });
-});
+}));
