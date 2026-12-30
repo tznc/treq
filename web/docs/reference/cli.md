@@ -136,15 +136,17 @@ treq agent start <branch> <prompt> [-r <repo>] [-m <edit|plan>]
 
 ### `treq agent link`
 
-Link the agent session in this terminal to other workspaces and home repositories it works on. The session's terminal header shows each link. Run it from a terminal Treq started for an agent.
+Link the agent session in this terminal to the other workspaces, home repositories and issues it works on. The session's terminal header and sidebar entry list the links. Run it from a terminal Treq started for an agent.
 
 ```bash
-treq agent link [<workspace>...] [-r <repo>]
-treq agent unlink <workspace>... [-r <repo>]
+treq agent link [<workspace>...] [-r <repo>] [--linear-issue <key>] [--github-issue <issue>]
+treq agent unlink [<workspace>...] [-r <repo>] [--linear-issue <key>] [--github-issue <issue>]
 ```
 
-- `workspace`: workspace branch name, or `.` for the home repository. With none, the command lists what the session works on.
+- `workspace`: workspace branch name, or `.` for the home repository. With no workspace and no issue, the command lists what the session works on.
 - `-r, --repo`: the [supporting repository](#supporting-repositories) the workspaces are in.
+- `--linear-issue`: a Linear issue key, such as `ENG-12`. Repeat it for more.
+- `--github-issue`: a GitHub issue, as `owner/repo#12` or a number in the repository. Repeat it for more.
 
 The workspace the session started in is always linked, and `unlink` cannot remove it.
 

@@ -240,7 +240,7 @@
               ]
             },
             "link": {
-              "description": "Link the agent session in this terminal to the workspaces it works on",
+              "description": "Link the agent session in this terminal to the workspaces and issues it works on",
               "args": [
                 {
                   "name": "workspaces",
@@ -248,6 +248,18 @@
                   "takesValue": true,
                   "multiple": true,
                   "description": "Workspace branch names, or . for the home repository; none lists the links"
+                },
+                {
+                  "name": "linear-issue",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "Linear issue key, such as ENG-12; repeatable"
+                },
+                {
+                  "name": "github-issue",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "GitHub issue: a number in this repository, or owner/repo#number; repeatable"
                 },
                 {
                   "name": "repo",
@@ -266,6 +278,18 @@
                   "takesValue": true,
                   "multiple": true,
                   "description": "Workspace branch names, or . for the home repository"
+                },
+                {
+                  "name": "linear-issue",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "Linear issue key, such as ENG-12; repeatable"
+                },
+                {
+                  "name": "github-issue",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "GitHub issue: a number in this repository, or owner/repo#number; repeatable"
                 },
                 {
                   "name": "repo",
