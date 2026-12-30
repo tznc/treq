@@ -80,7 +80,7 @@ at production (`*.supabase.co`).
 
 If a flow needs a signed-in user, use **email/password only** via
 `createTestUser` / `signInWithEmailPassword` in `scripts/service-qa/seed.ts`
-(public `signUp` + `signInWithPassword`). Do not use OAuth. service-qa overrides
+(Admin API `createUser` with `email_confirm: true` + `signInWithPassword`). Do not use OAuth. service-qa overrides
 `package.json` → `featureFlags.emailSignup` to `true` in
 `scripts/service-qa/features.ts` so this path stays available even when the
 shipped product flag is off. Do not hard-code production user IDs or paste live
@@ -112,11 +112,12 @@ Optional secrets for flows that need them (OAuth, GitHub App):
 - `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_WEBHOOK_SECRET`
   for GitHub App / webhook specs
 
-Email confirmations are **off** locally (`[auth.email] enable_confirmations =
-false`), so password signup works without Inbucket. service-qa **overrides**
-`featureFlags.emailSignup` to `true` in `scripts/service-qa/features.ts` and
-creates users only via Auth email/password (`signUp` / `signInWithPassword`) —
-never OAuth.
+Email confirmations are **on** locally (`[auth.email] enable_confirmations =
+true`), so a public `signUp` leaves the user unconfirmed. service-qa
+**overrides** `featureFlags.emailSignup` to `true` in
+`scripts/service-qa/features.ts` and creates confirmed email/password users with
+the Admin API (`createUser` with `email_confirm: true`, then
+`signInWithPassword`) — never OAuth.
 
 `public.subscriptions` and `has_pro` read `billing_subscriptions`, which only
 the `stripe-webhook` function writes (`025_billing_entitlement.sql`). To make a

@@ -5,7 +5,7 @@
 // first delete is refused by the real delete-account Edge Function; once
 // the organization is deleted, the second one deletes the account and the
 // app signs out. Skipped when the local stack is not running.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -17,6 +17,7 @@ import { settle } from "./helpers.ts";
 
 const appPort = port + 6;
 const SUPABASE = "http://127.0.0.1:54321";
+const DB = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 // The local stack's publishable key, as package.json's dev env has it.
 const ANON = "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH";
 
@@ -106,7 +107,12 @@ test("account: delete refused while last owner, then deleted and signed out", as
   const password = `Pw-${randomBytes(9).toString("base64url")}!a1`;
   const signup = await auth("signup", { email, password });
   expect(signup.status).toBe(200);
-  const session = (await signup.json()) as Session;
+  // Email confirmations are on: confirm the address as its emailed link would.
+  const confirm = `update auth.users set email_confirmed_at = now() where email = '${email}'`;
+  execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-c", confirm]);
+  const token = await auth("token?grant_type=password", { email, password });
+  expect(token.status).toBe(200);
+  const session = (await token.json()) as Session;
   const created = await organizations(session, { action: "create", name: "Acme QA" });
   const orgId = (created.organization as { id: string }).id;
 
