@@ -14,6 +14,7 @@ use crate::{
     agent_command::AGENT_INSTRUCTIONS_SETTING,
     app_setup_script::{self, AppSetupScriptStatus},
     clone_dirs::{CLONED_DIRS_SETTING, CLONE_TRACKED_FILES_SETTING},
+    devcontainer,
     feature_preview::{self, PreviewFeature},
     skills::{
       self, CustomSkill, CustomizedSkill, InstalledSkill, SkillCatalogEntry, SkillCatalogSkillView,
@@ -36,6 +37,8 @@ pub trait SettingsHost: ToolsHost + AccountHost {
   fn save_setup_script(&self, script: &str, always_run: bool) -> Result<(), String>;
   /// Starts a run; the status reports it as running once this returns.
   fn run_setup_script(&self);
+  /// Sets the path of the application's devcontainer.json; blank clears it.
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String>;
   /// Parses `.treq/config.yaml` and writes what it sets into the repository's
   /// settings, as `load_repo_yaml_config`.
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String>;
@@ -121,6 +124,10 @@ impl SettingsHost for Backend {
 
   fn run_setup_script(&self) {
     app_setup_script::spawn_run_if_needed(app_setup_script::Trigger::Manual);
+  }
+
+  fn set_app_devcontainer(&self, path: &str) -> Result<(), String> {
+    self.with_db(|db| devcontainer::set_config_path(db, devcontainer::CONFIG_PATH_SETTING, path))
   }
 
   fn repo_config(&self, repo_path: &str) -> Result<RepoConfig, String> {
@@ -438,6 +445,8 @@ pub struct AppFields {
   pub conflict_marker_style: String,
   pub notify_agent_finished: bool,
   pub agent_instructions: String,
+  /// The application's devcontainer.json; checked and saved on its own.
+  pub devcontainer_config: String,
   pub profiles: Vec<AgentProfile>,
   /// Each profile agent's default profile name, `""` for its own sign-in.
   pub default_profiles: Vec<(String, String)>,
@@ -464,6 +473,7 @@ pub fn app_keys() -> Vec<String> {
     "conflict_marker_style",
     NOTIFY_AGENT_FINISHED,
     AGENT_INSTRUCTIONS_SETTING,
+    devcontainer::CONFIG_PATH_SETTING,
   ]
   .into_iter()
   .map(str::to_string)
@@ -503,6 +513,7 @@ impl AppFields {
       notify_agent_finished: string(values, NOTIFY_AGENT_FINISHED)
         .is_none_or(|value| value.trim() != "false"),
       agent_instructions: string(values, AGENT_INSTRUCTIONS_SETTING).unwrap_or_default(),
+      devcontainer_config: string(values, devcontainer::CONFIG_PATH_SETTING).unwrap_or_default(),
       profiles: agent_profiles::parse(string(values, agent_profiles::PROFILES_SETTING).as_deref()),
       default_profiles: profile_agents()
         .map(|agent| {
@@ -748,7 +759,8 @@ pub fn save_timing(field: &str) -> Option<SaveTiming> {
     | "repo.reviewPrompt"
     | "repo.agentInstructions"
     | "app.setupScript"
-    | "app.agentInstructions" => Some(SaveTiming::Debounced),
+    | "app.agentInstructions"
+    | "app.devcontainer" => Some(SaveTiming::Debounced),
     "repo.defaultModel"
     | "repo.defaultAgent"
     | "repo.autoPush"

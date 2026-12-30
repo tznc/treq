@@ -10,6 +10,16 @@ use super::*;
 
 // agent-notification-setting.test.tsx
 
+/// Scrolls the Application tab to its end.
+fn scroll_settings_to_end(screen: &gpui_testing_library::Screen) {
+  let page = screen.get_by_role(by::role(Role::ComboBox).name("Theme"));
+  screen.fire_event().scroll(
+    &page,
+    gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-20000.))),
+  );
+  screen.redraw();
+}
+
 /// The toggle sits below the setup checklist, so scroll the page to it.
 fn notify_toggle(screen: &gpui_testing_library::Screen) -> gpui_testing_library::Node {
   let name = "Notify when an agent finishes";
@@ -788,6 +798,43 @@ fn tab_moves_between_the_instructions_and_the_context_paths(cx: &mut TestAppCont
     .filter(|w| w.starts_with("project context "))
     .collect();
   assert_eq!(writes, ["project context \"ab\" [\"/p.md\"]"]);
+}
+
+fn devcontainer_path() -> gpui_testing_library::ByRole {
+  by::role(Role::TextInput).name("Path to a devcontainer.json")
+}
+
+#[gpui::test]
+fn application_settings_save_the_devcontainer_path_or_say_why_not(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost {
+    failing: vec!["set_devcontainer"],
+    ..FakeHost::with_settings(&[("feature_preview.devcontainers", "true")])
+  });
+  let mut h = Harness::with_host(cx, settings_route("application"), host.clone());
+  let screen = h.rendered();
+  scroll_settings_to_end(&screen);
+  let path = screen.get_by_role(devcontainer_path());
+  screen.user().type_text(&path, "/gone/devcontainer.json");
+  h.cx.executor().advance_clock(settings_data::SAVE_DEBOUNCE);
+  h.cx.run_until_parked();
+  let calls = host.calls();
+  assert!(
+    calls.contains(&r#"app devcontainer "/gone/devcontainer.json""#.to_string()),
+    "{calls:?}"
+  );
+  screen.redraw();
+  expect(screen.get_by_role(by::role(Role::Alert).name("Couldn't save: no such file")))
+    .to_be_visible();
+}
+
+#[gpui::test]
+fn application_settings_hide_the_devcontainer_while_the_preview_is_off(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::with_settings(&[(
+    "feature_preview.devcontainers",
+    "false",
+  )]));
+  let mut h = Harness::with_host(cx, settings_route("application"), host);
+  assert!(h.rendered().query_by_role(devcontainer_path()).is_none());
 }
 
 /// An OS file drag sends no mouse events, so files dropped right after
