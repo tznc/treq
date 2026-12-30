@@ -3,9 +3,9 @@ name: Coverage
 # Line and region coverage of the Rust tests (cargo-llvm-cov over the same
 # nextest run test-rust does). Runs nightly on main, not per merge or on
 # PRs: the instrumented build is a second full build (~20 runner-minutes),
-# and the report only needs to be a day fresh. The lcov and HTML reports are uploaded as an artifact, and the
-# per-file table goes to the run summary. Run it locally with
-# scripts/coverage.sh.
+# and the report only needs to be a day fresh. The lcov report is uploaded as an artifact, and the
+# per-file table goes to the run summary. Run scripts/coverage.sh locally for
+# the HTML report.
 on:
   schedule:
     - cron: "23 1 * * *" # 01:23 UTC daily, off the hour to avoid schedule delays
@@ -121,7 +121,6 @@ jobs:
         run: |
           mkdir -p ../coverage
           cargo llvm-cov report --lcov --output-path ../coverage/lcov.info
-          cargo llvm-cov report --html --output-dir ../coverage
           cargo llvm-cov report --summary-only > ../coverage/summary.txt
           {
             echo "## Rust coverage"

@@ -17,7 +17,7 @@ Unit tests live inline in a `#[cfg(test)] mod tests` next to the code. Integrati
 
 ## Coverage
 
-`scripts/coverage.sh` runs the tests under cargo-llvm-cov and writes an HTML report to `coverage/html/` (pass a nextest filter to cover one area). The Coverage workflow runs the same nightly on main and uploads the report as the `rust-coverage` artifact.
+`scripts/coverage.sh` runs the tests under cargo-llvm-cov and writes an HTML report to `coverage/html/` (pass a nextest filter to cover one area). The Coverage workflow runs the same nightly on main and uploads the lcov report as the `rust-coverage` artifact.
 
 ## Benchmarks
 
