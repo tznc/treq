@@ -24,6 +24,7 @@ pub struct Database {
 impl Database {
   pub fn new(db_path: PathBuf) -> Result<Self> {
     let conn = Connection::open(&db_path)?;
+    keep_private(&db_path);
     // Shared by many handles: as in `local_db`, WAL and busy_timeout avoid "database is locked".
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // Crash-safe under WAL; avoids an fsync per commit.
@@ -419,9 +420,47 @@ impl Database {
   }
 }
 
+/// The database holds tokens and keys: only this user may read it. SQLite
+/// gives its WAL and shared-memory files the same mode.
+fn keep_private(path: &std::path::Path) {
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(meta) = std::fs::metadata(path) else {
+      return;
+    };
+    if meta.permissions().mode() & 0o077 != 0 {
+      if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+        log::warn!("could not make {} private: {e}", path.display());
+      }
+    }
+  }
+  #[cfg(not(unix))]
+  let _ = path;
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(unix)]
+  #[test]
+  fn keeps_the_database_readable_by_the_user_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    let path = temp.path().join("treq.db");
+    Database::new(path.clone())
+      .expect("open")
+      .init()
+      .expect("init");
+    let mode =
+      |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&path), 0o600, "a new database");
+    // One an older build left readable to others is tightened on open.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    Database::new(path.clone()).expect("reopen");
+    assert_eq!(mode(&path), 0o600, "an existing database");
+  }
 
   #[test]
   fn a_write_waits_for_another_handles_transaction() {

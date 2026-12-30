@@ -57,7 +57,7 @@ pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
 }
 
 pub fn init(log_dir: &Path) -> Result<TelemetryGuards, Box<dyn std::error::Error>> {
-  std::fs::create_dir_all(log_dir)?;
+  crate::core::create_private_dir(log_dir)?;
   // Walks the whole log directory; nothing waits on it.
   let log_dir_owned = log_dir.to_path_buf();
   std::thread::spawn(move || cleanup_old_logs(&log_dir_owned, MAX_AGE));
