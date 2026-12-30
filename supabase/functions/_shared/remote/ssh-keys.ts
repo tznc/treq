@@ -1,7 +1,7 @@
 // OpenSSH public-key line parsing and fingerprinting, per the PRD's "Client
 // key policy": Treq only ever stores and reasons about public material.
 
-import { base64Decode, sshFingerprintSha256, SshReader } from "./ssh-wire.ts";
+import { base64Decode, base64Encode, sshFingerprintSha256, SshReader } from "./ssh-wire.ts";
 
 export type SupportedKeyAlgorithm = "ssh-ed25519";
 
@@ -20,7 +20,7 @@ export class UnsupportedKeyError extends Error {}
 // Parses a single "authorized_keys"-format line: "<algorithm> <base64> [comment]".
 export async function parseOpenSshPublicKey(line: string): Promise<ParsedPublicKey> {
   const [algorithm, encoded, ...commentParts] = line.trim().split(/\s+/);
-  if (encoded === undefined) {
+  if (encoded === undefined || !/^[A-Za-z0-9@._-]+$/.test(algorithm ?? "")) {
     throw new UnsupportedKeyError("public key must be in 'algorithm base64 [comment]' format");
   }
   let blob: Uint8Array;
@@ -48,6 +48,12 @@ export async function parseOpenSshPublicKey(line: string): Promise<ParsedPublicK
     comment: commentParts.length > 0 ? commentParts.join(" ") : null,
     fingerprintSha256,
   };
+}
+
+// The key as an authorized_keys line rebuilt from the parsed fields,
+// `<algorithm> <base64>`: no comment, so nothing the user typed beyond the key.
+export function authorizedKeyLine(parsed: ParsedPublicKey): string {
+  return `${parsed.algorithm} ${base64Encode(parsed.blob)}`;
 }
 
 // Extracts the raw 32-byte ed25519 public key from a parsed ssh-ed25519 key
