@@ -121,6 +121,15 @@ pub fn locate(remote: &str, saved: &[String]) -> Option<Target> {
   })
 }
 
+/// The cloud workspace and GitHub repository (`owner/name`) to register
+/// project repo `remote` under on the machine `instance_id` names, so the
+/// workspace's sandboxes get GitHub tokens for it. `None` on the user's own
+/// host, which has no `instance_id`, and off GitHub.
+pub fn cloud_repository(instance_id: Option<&str>, remote: &str) -> Option<(String, String)> {
+  let github = crate::github::parse_github_remote(&crate::core::projects::clone_url(remote))?;
+  Some((instance_id?.to_string(), github.full_name))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -234,6 +243,21 @@ mod tests {
         url: "https://github.com/acme/api.git".into(),
         destination: "~/.treq/repos/github.com/acme/api".into(),
       })
+    );
+  }
+
+  #[test]
+  fn registers_github_projects_only_on_the_cloud_workspace() {
+    let registered = Some(("inst-1".to_string(), "acme/web".to_string()));
+    assert_eq!(cloud_repository(Some("inst-1"), "acme/web"), registered);
+    assert_eq!(
+      cloud_repository(Some("inst-1"), "git@github.com:acme/web.git"),
+      registered
+    );
+    assert_eq!(cloud_repository(None, "acme/web"), None);
+    assert_eq!(
+      cloud_repository(Some("inst-1"), "https://gitlab.com/acme/web.git"),
+      None
     );
   }
 }

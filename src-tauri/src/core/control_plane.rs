@@ -434,6 +434,27 @@ pub async fn delete(
   .await
 }
 
+/// Records the GitHub repository `full_name` (`owner/name`) the user cloned
+/// or opened at `remote_path` on their cloud workspace. Once a workspace has
+/// any, its sandboxes get GitHub tokens only for those.
+pub async fn register_repository(
+  supabase: &Supabase,
+  instance_id: &str,
+  remote_path: &str,
+  full_name: &str,
+) -> Result<Value, ApiError> {
+  instance(
+    supabase,
+    "register_repository",
+    json!({
+      "instance_id": instance_id,
+      "remote_path": remote_path,
+      "remote_url": format!("https://github.com/{full_name}.git"),
+    }),
+  )
+  .await
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ClientKey {
   pub id: String,
@@ -610,6 +631,27 @@ mod tests {
         json!({"action": "kill_process", "instance_id": "i1", "pid": 500}),
       ]
     );
+  }
+
+  #[tokio::test]
+  async fn register_repository_sends_the_github_url_of_the_path() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+      .and(path("/functions/v1/remote-instance"))
+      .and(body_json(json!({
+        "action": "register_repository",
+        "instance_id": "i1",
+        "remote_path": "/home/treq/app",
+        "remote_url": "https://github.com/acme/app.git",
+      })))
+      .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+      .expect(1)
+      .mount(&server)
+      .await;
+    let (supabase, _) = client(&server.uri());
+    register_repository(&supabase, "i1", "/home/treq/app", "acme/app")
+      .await
+      .unwrap();
   }
 
   #[tokio::test]

@@ -615,10 +615,44 @@ pub trait RemoteHost: Send + Sync {
   /// The endpoint `id` names (a saved SSH host, or the cloud workspace
   /// while it runs) and its generation.
   fn machine_endpoint(&self, id: &str) -> Option<(SshEndpoint, u64)>;
+  /// Records the GitHub repository `full_name` at `path` on cloud workspace
+  /// `instance_id` (`register_repository`), so its sandboxes get GitHub
+  /// tokens for it.
+  fn register_cloud_repository(
+    &self,
+    instance_id: &str,
+    path: &str,
+    full_name: &str,
+  ) -> Result<(), String>;
   /// Starts a cloud workspace action; it reports through the account.
   fn cloud_action(&self, action: CloudAction);
   /// `remote_repo::set_window` for this window.
   fn show_remote(&self, repository: Option<RemoteRepository>);
+}
+
+/// Registers the GitHub repository at `path` on the cloud workspace, so its
+/// sandboxes get GitHub tokens for it. A user's own host has none. Best
+/// effort: a failure, as from a server without the action, is only logged.
+pub fn register_on_cloud(host: &dyn RemoteHost, endpoint: &SshEndpoint, path: &str) {
+  let Some(instance_id) = &endpoint.instance_id else {
+    return;
+  };
+  let remote = host
+    .remote_read(
+      endpoint,
+      TreqCommandRequest::GitRemoteInfo {
+        repo: path.to_string(),
+      },
+    )
+    .and_then(parse::<Option<crate::github::GitRemoteInfo>>);
+  let result = match remote {
+    Ok(Some(github)) => host.register_cloud_repository(instance_id, path, &github.full_name),
+    Ok(None) => Ok(()),
+    Err(error) => Err(error),
+  };
+  if let Err(error) = result {
+    log::warn!("could not register {path} with the cloud workspace: {error}");
+  }
 }
 
 fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
