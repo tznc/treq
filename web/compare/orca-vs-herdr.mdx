@@ -1,14 +1,14 @@
 ---
 sidebar_position: 32
-title: Orca vs Herdr Compared (2026)
-description: Orca vs Herdr. A worktree desktop app and a terminal runtime for coding agents, compared on isolation, review, remote machines and phone apps.
+title: "Orca vs Herdr (2026): Which to Pick for Coding Agents"
+description: "Orca vs Herdr: pick Orca for a worktree and a diff per agent, or Herdr for terminals that keep running and show which agent needs you. Both are free."
 ---
 
 # Orca vs Herdr
 
-_Orca gives each agent its own worktree and a diff to review. Herdr keeps every agent's terminal alive and tells you which one needs you._
+_Pick Orca if you want a worktree and a diff for every agent. Pick Herdr if you want agent terminals that keep running and tell you which one needs you._
 
-Orca and Herdr both run many coding agents at once, and both are free and open source. They start from different problems. Orca, built by Stably AI, is a desktop app that isolates each agent's code in its own [git worktree](/learn/concepts/git/git-worktrees). Herdr calls itself "the runtime your coding agents live on." It manages agent terminals and their state, not their files. Every fact below was checked on each project's own site or repository as of December 4, 2026.
+Orca and Herdr both run many coding agents at once, and both are free and open source. They start from different problems. Orca, built by Stably AI, is a desktop app that isolates each agent's code in its own [git worktree](/learn/concepts/git/git-worktrees). Herdr calls itself "the runtime your coding agents live on." It manages agent terminals and their state, and leaves reviewing the code to you. Every fact below was checked on each project's own site or repository as of December 22, 2026.
 
 ## At a Glance
 
@@ -17,8 +17,8 @@ Orca and Herdr both run many coding agents at once, and both are free and open s
 | Form | Desktop app with a mobile companion | Native app and terminal interface, backed by a local server |
 | Desktop platforms | macOS, Windows and Linux | macOS on Apple silicon, Linux, and Windows |
 | Phone apps | iOS and Android | iPhone, iPad and Android |
-| Agents | 27 listed, plus any CLI agent | Any terminal agent |
-| Code isolation | One git worktree per agent | None. Agents share whatever directory you start them in |
+| Agents | Any CLI agent, with a preconfigured list | Any terminal agent |
+| Code isolation | One git worktree per task, by default | Optional. You create a worktree from the sidebar or the CLI |
 | Agent status | Mobile alerts when an agent needs input | Working, done or waiting on you, through the OSC 7501 protocol |
 | Review | Inline diff comments sent back to the agent | An agent can hand a review to a helper agent. No diff view |
 | Remote machines | Remote servers, SSH hosts and cloud VMs | Any machine reachable over SSH, including Tailscale |
@@ -41,13 +41,13 @@ Orca also takes work from outside the app. Its bots accept jobs from Slack, Line
 
 Herdr owns the session side. Agents run in herdr-core, a small server on your machine, so closing or updating the app leaves their terminals running. Its sidebar shows which agent is working, done or waiting, for any agent that speaks the OSC 7501 status protocol. Agents can also start and steer helper agents, and a helper's report returns to the agent that asked.
 
-Herdr does not create worktrees and has no diff view. If two Herdr agents work on one repository, give each its own worktree first. Herdr's layouts, keys and themes are plain files that your agent can edit.
+Herdr can create git worktrees, but it does not do so for each agent. Choose `New worktree` on a repository in the terminal app, or run `herdr worktree create --branch <name>`. In the desktop app, ask your agent to open one. Two agents started in the same folder still share its files. Herdr's docs describe no diff view. Herdr's layouts, keys and themes are plain files that your agent can edit.
 
 ## Who Should Choose Which
 
 Choose **Orca** if you:
 
-- Want each agent's file changes kept apart without setting up worktrees yourself.
+- Want each agent's file changes kept apart without asking for a worktree each time.
 - Review agent work as a diff before it ships.
 - Assign work from Slack, Linear or GitHub.
 
@@ -57,18 +57,32 @@ Choose **Herdr** if you:
 - Run agents across many SSH machines and need to see which are blocked.
 - Want terminals that survive a closed app or a dropped connection.
 
-You can also run both. Herdr does not care which directory an agent runs in, so it can host agents inside worktrees that another tool made.
+You can also run both. `Open worktree...` in Herdr lists the worktrees a repository already has, so it can host agents inside worktrees that another tool made.
+
+## Orca vs Herdr vs T3 Code
+
+T3 Code sits between the two. Like Orca, it shows you a diff and opens the pull request. Like Herdr, it leaves isolation to you: pick **New worktree** for each thread that edits code. It replaces the agent's terminal interface with its own chat, which works on desktop, web and phone.
+
+| | Orca | Herdr | T3 Code |
+| --- | --- | --- | --- |
+| You work in | An IDE with terminals or chat | The agent's own terminal | A chat window |
+| Worktree per agent | By default | When you ask | When you ask |
+| Diff review | Yes | No | Yes |
+| License | MIT | Apache 2.0 | MIT |
+
+[Treq vs T3 Code](./treq-vs-t3-code.mdx) covers T3 Code in more detail.
 
 ## Stacking Agent Work
 
-Neither tool documents rebasing one agent's branch when the branch it builds on changes. [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Herdr](./treq-vs-herdr.mdx) cover how [Treq](/) stacks dependent workspaces and rebases them for you.
+Orca can add a new pull request to a GitHub stack and merge the stack. Neither tool documents rebasing one agent's local branch when the branch it builds on changes. [Treq vs Orca](./treq-vs-orca.mdx) and [Treq vs Herdr](./treq-vs-herdr.mdx) cover how [Treq](/) stacks dependent workspaces and rebases them for you.
 
 ## Sources
 
-Checked December 4, 2026:
+Checked December 22, 2026:
 
-- Orca: [home page](https://www.orca.dev)
-- Herdr: [home page](https://herdr.dev), [repository](https://github.com/ogulcancelik/herdr)
+- Orca: [home page](https://www.orca.dev), [worktrees](https://orca.dev/docs/model/worktrees), [GitHub reviews](https://orca.dev/docs/review/github)
+- Herdr: [home page](https://herdr.dev), [worktree settings](https://herdr.dev/docs/configuration/), [CLI reference](https://herdr.dev/docs/cli-reference/)
+- T3 Code: [repository](https://github.com/pingdotgg/t3code), [threads](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md)
 
 ## Next Steps
 

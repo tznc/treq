@@ -17,7 +17,7 @@ People search for "Conductor for Windows" or "Herdr for Windows" because the too
 | Treq | Yes, x64 installer | macOS, Linux | Yes, one workspace per agent |
 | Orca | Yes | macOS, Linux | Yes, one git worktree per agent |
 | emdash Classic | Yes, `.msi` or portable `.exe` | macOS, Linux | Yes, one git worktree and branch per agent |
-| Herdr | Yes, x86_64, generally available | macOS on Apple silicon, Linux | No, it runs agent terminals without worktrees |
+| Herdr | Yes, x86_64, generally available | macOS on Apple silicon, Linux | Optional, a git worktree when you ask for one |
 | Claude Desktop | Yes, x64 and ARM64 | macOS, Linux in beta | Optional git worktree per session |
 | Conductor | No | macOS only | Yes, one workspace per task |
 | Paradev, formerly Superset | No | macOS, Linux AppImage | Yes, one git worktree per task |
@@ -36,7 +36,7 @@ Herdr runs natively on Windows. Its docs say native Windows support "is generall
 powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
 ```
 
-On Windows, Herdr runs agents in ConPTY panes with PowerShell or `cmd.exe`, keeps sessions running, and can attach to Linux, macOS or Windows machines with `herdr --remote` through the Windows OpenSSH client. Some features differ from macOS and Linux. `herdr terminal attach` and live server handoff are not supported, plugin support is a preview, and fewer agent integrations exist. Herdr does not give each agent its own worktree, so pair it with your own isolation. See [Herdr Alternatives](./herdr-alternatives.mdx).
+On Windows, Herdr runs agents in ConPTY panes with PowerShell or `cmd.exe`, keeps sessions running, and can attach to Linux, macOS or Windows machines with `herdr --remote` through the Windows OpenSSH client. Some features differ from macOS and Linux. `herdr terminal attach` and live server handoff are not supported, plugin support is a preview, and fewer agent integrations exist. Herdr does not give each agent its own worktree, so create one with `herdr worktree create` before you start a second agent. See [Herdr Alternatives](./herdr-alternatives.mdx).
 
 ## Treq on Windows
 
@@ -57,7 +57,7 @@ On Windows, Herdr runs agents in ConPTY panes with PowerShell or `cmd.exe`, keep
 ## Choose
 
 - **You came from Conductor.** Treq, Orca or emdash Classic.
-- **You came from Herdr.** Keep Herdr, which now runs on Windows, and add worktrees yourself, or move to Orca for worktrees and phone alerts in one app.
+- **You came from Herdr.** Keep Herdr, which now runs on Windows, and create a worktree per agent, or move to Orca for worktrees and phone alerts in one app.
 - **Agent tasks depend on each other.** Treq, which stacks dependent workspaces and rebases them.
 - **You only use Claude Code.** Claude Desktop with **Worktree** on.
 
