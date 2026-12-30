@@ -1,0 +1,130 @@
+---
+sidebar_position: 36
+title: Best Code Review Skills for Claude Code and Codex (2026)
+sidebar_label: Best Code Review Skills
+description: "The best code review skills for Claude Code and Codex compared: what each one checks, how it reports, and how to install or write your own."
+---
+
+import DefinitionCard from "@site/src/components/DefinitionCard";
+
+# Best Code Review Skills for Claude Code and Codex (2026)
+
+_A code review skill gives your coding agent a fixed review procedure. The skills differ in what they check, whether they use subagents and how they report._
+
+Start with the reviewer your agent already has. Claude Code ships `/code-review` and Codex CLI ships `/review`, and neither needs an install. Add Matt Pocock's `code-review` when you want the diff checked against the issue it implements. Add Sentry's `find-bugs` when security is the main risk.
+
+<DefinitionCard
+  term="Code Review Skill"
+  definition="A SKILL.md file that tells a coding agent how to review a diff: what to read, what to check, and how to report findings."
+/>
+
+A **code review skill** runs inside your own agent session, on your machine, before or after you open a pull request. Hosted reviewers such as CodeRabbit run on the pull request instead, and [Best AI Code Review Tools](./best-ai-code-review-tools.mdx) covers those. The order below comes from reading each skill's `SKILL.md` on December 22, 2026. It is not a benchmark.
+
+## The Skills Compared
+
+| Rank | Skill | What it checks | How it reports | Best for |
+| --- | --- | --- | --- | --- |
+| 1 | Built-in `/code-review` or `/review` | Correctness bugs in the current diff | Findings in the session. Claude Code can also fix or comment | Everyone, as the first pass |
+| 2 | Matt Pocock `code-review` | Repo standards and the original spec | Two separate reports, one per axis | Work that starts from an issue or spec |
+| 3 | Sentry `find-bugs` | Attack surface and an 11-item security checklist | File, line, severity, evidence and fix | Code that handles user input or auth |
+| 4 | Addy Osmani `code-review-and-quality` | Correctness, readability, architecture, security, performance | Comments labeled by severity | A full pre-merge review |
+| 5 | Ponytail `ponytail-review` | Bugs, risk, scale, missing tests, speed, excess code | Must fix, should fix, nice to have | Diffs with more code than the task needs |
+| 6 | gstack `/review` | Critical issues, then exploratory tests | Fixes small issues, asks about the rest | Teams that already use gstack |
+| 7 | Superpowers review pair | Work against its plan, then the feedback itself | Critical, important and minor issues | Agents that review between tasks |
+| 8 | Caveman `caveman-review` | Whatever the agent finds | One line per finding | Short comments to paste into a PR |
+
+## 1. The Built-In Reviewer
+
+Claude Code's `/code-review` checks your branch and uncommitted changes for correctness bugs. In a terminal session it runs as a background subagent with its own context window. Pass a pull request number, a branch or a path to review something else. Add `--fix` to apply the findings or `--comment` to post them on the pull request. It follows the rules in `CLAUDE.md` and `REVIEW.md`. [How to Review Code with Claude Code](/learn/how-to/claude-code-review) runs it on a pull request step by step.
+
+In Codex CLI, `/review` reviews your working tree. OpenAI's docs say it focuses on behavior changes and missing tests. Set `review_model` in `config.toml` to review with a different model from the one that wrote the code.
+
+## 2. Matt Pocock's code-review
+
+[This skill](/skills/mattpocock/engineering/code-review) asks for a fixed point such as `main`, then reviews everything since. One subagent checks the diff against your documented coding standards plus a list of 12 code smells from Martin Fowler's _Refactoring_. A second subagent checks the diff against the issue or spec it came from. The two reports stay separate, so clean code that builds the wrong thing still fails. Run `/setup-matt-pocock-skills` once first, because the skill reads your issue tracker setup from it.
+
+```bash
+npx skills add mattpocock/skills --skill code-review
+```
+
+## 3. Sentry's find-bugs
+
+[find-bugs](/skills/sentry/find-bugs) maps the attack surface of each changed file: user inputs, database queries, auth checks and external calls. It then applies a checklist that covers injection, access control, race conditions and more. Before it reports, it looks for evidence that each issue is real and lists what it could not verify. It makes no changes. Sentry's own [code-review](/skills/sentry/code-review) skill is shorter and carries Django and React examples.
+
+```bash
+npx skills add getsentry/skills --skill find-bugs
+```
+
+## 4. Addy Osmani's code-review-and-quality
+
+[This skill](/skills/addyosmani/code-review-and-quality) reviews a change on five axes: correctness, readability, architecture, security and performance. It reads the tests first, then breaks one new condition on purpose to see whether a test fails. Each comment carries a label such as `Critical`, `Nit` or `FYI`, so the author knows what blocks the merge. Its `SKILL.md` runs past 20,000 characters, so it uses more context than the shorter skills here.
+
+```bash
+npx skills add addyosmani/agent-skills --skill code-review-and-quality
+```
+
+## 5. ponytail-review
+
+[ponytail-review](/skills/ponytail/ponytail-review) reads the callers of every changed function, not only the diff. A finding needs a concrete case: this input leads to this wrong result. It also hunts for code that should not exist, such as a helper the repo already has or an abstraction with one implementation. Findings are numbered, so you can reply "fix 2 and 5".
+
+```bash
+npx skills add DietrichGebert/ponytail --skill ponytail-review
+```
+
+## 6. gstack /review
+
+[gstack's review](/skills/gstack/review) checks for critical issues, runs exploratory tests on the change, then sorts each finding into fix now or ask first. It runs as one pass by default. Pass `--army` to run specialist subagents in parallel. The skill calls scripts from the wider gstack install, so follow the [gstack setup](https://github.com/garrytan/gstack#install) instead of copying the one folder.
+
+## 7. The Superpowers Review Pair
+
+Superpowers splits review into two skills. [requesting-code-review](/skills/superpowers/requesting-code-review) sends a fresh subagent the diff and the plan, without your session history. [receiving-code-review](/skills/superpowers/receiving-code-review) controls the other side. The agent must verify each comment against the code before it acts, and push back when a comment is wrong. Install the second one even if you use a different reviewer.
+
+```bash
+npx skills add obra/superpowers --skill requesting-code-review
+npx skills add obra/superpowers --skill receiving-code-review
+```
+
+## 8. caveman-review
+
+[caveman-review](/skills/caveman/caveman-review) changes the format, not the method. Each finding is one line with a location, a problem and a fix. It switches back to full paragraphs for security findings and design disagreements.
+
+```bash
+npx skills add JuliusBrussee/caveman --skill caveman-review
+```
+
+## What Happens When Two Skills Are Named code-review?
+
+In Claude Code, a personal or project skill named `code-review` replaces the bundled `/code-review`. Both the Matt Pocock and the Sentry skill use that name. After you install one, `/code-review` runs it, and flags such as `--fix` belong to the bundled version. Rename the skill's folder and its `name` field if you want to keep both. Codex does not merge skills that share a name, so both can appear in its skill selector.
+
+## How to Write Your Own Code Review Skill
+
+Write your own when your review rules are specific to your repository. Save this file as `.claude/skills/review-diff/SKILL.md` for Claude Code, or `.agents/skills/review-diff/SKILL.md` for Codex:
+
+```markdown
+---
+name: review-diff
+description: Reviews the current branch against main for bugs, missing tests and broken repo rules. Use when asked to review a diff, a branch or a pull request.
+---
+
+1. Run `git diff main...HEAD` and read every changed file in full.
+2. Read the callers of each changed function.
+3. Check for wrong results, unhandled errors and new logic without a test.
+4. Check the diff against CONTRIBUTING.md.
+5. Drop any finding you cannot tie to a concrete input or line.
+
+Report each finding as file and line, problem, evidence and fix.
+Do not edit files. If you find nothing, say so.
+```
+
+The `description` decides when the agent picks the skill, so name the requests that should trigger it. Step 5 matters most, because false findings teach you to skip the report. For rules every agent should follow while writing code, use `AGENTS.md` or `CLAUDE.md` instead.
+
+## Where Treq Fits
+
+Treq is a desktop app that runs coding agents in isolated [workspaces](/docs/concepts/workspaces). You can [install skills from its library](/docs/how-to/installing-skills) when **Skills installation** is on under Settings → Feature Preview, and Treq copies them into each new workspace for Claude Code, Codex and Cursor Agent. Run the review skill in the workspace terminal, then read the diff yourself in the Changes tab and send inline comments back to the agent.
+
+## Next Steps
+
+- [What is AI Code Review?](/learn/concepts/ai-engineering/ai-code-review): what model-based review catches and what it misses
+- [How to Use Claude Code Subagents](/learn/how-to/claude-code-subagents): define a read-only reviewer that cannot edit files
+- [How to Review AI-Generated PRs](/learn/how-to/review-ai-generated-prs): the checks to keep for yourself
+- [Agent Skills Library](/skills): browse skills for other tasks

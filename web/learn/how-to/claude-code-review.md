@@ -20,7 +20,7 @@ As of November 2026, Claude Code documents two separate review paths. These feat
 | `/code-review` command | Your terminal, in a Claude Code session | The branch's commits ahead of upstream plus uncommitted changes, or a file, branch, PR number, or ref range you name |
 | Managed Code Review | Anthropic's service, through the Claude GitHub App | Pull requests on GitHub, with comments posted inline on the PR |
 
-The managed service is a research preview for Team and Enterprise plans. To run the review in your own CI, use the Claude Code GitHub Actions integration instead. Both paths read a `CLAUDE.md` or `REVIEW.md` file in the repository, so write your review rules there once.
+The managed service is a research preview for Team and Enterprise plans. To run the review in your own CI, use the Claude Code GitHub Actions integration instead. Both paths read a `CLAUDE.md` or `REVIEW.md` file in the repository, so write your review rules there once. [Installable review skills](/compare/best-code-review-skills) can replace the built-in command.
 
 ## Review in a separate worktree
 
