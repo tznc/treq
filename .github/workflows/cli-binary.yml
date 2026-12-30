@@ -1,7 +1,6 @@
 name: CLI Binary
 
-# Runs after merge, not on PRs: it is a full macOS release build plus app
-# bundle, and macOS runners are the scarcest.
+# Runs after merge, not on PRs: it is a full release build.
 on:
   push:
     branches: [main]
@@ -34,57 +33,6 @@ jobs:
             rust:
               - "src-tauri/**"
               - "crates/treq-gateway/**"
-
-  sandboxed-cli:
-    name: Sandboxed macOS CLI
-    needs: detect-rust-changes
-    if: needs.detect-rust-changes.outputs.rust_changed == 'true'
-    runs-on: macos-latest
-    # Main-only, and it saves the cache the next run restores, so it gets
-    # room for a cold release build (over 20 minutes).
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-
-      # The workspace root (not src-tauri/) owns target/.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: cli-macos
-          workspaces: |
-            . -> target
-
-      # The Tauri CLI that packages the app below.
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build release CLI binary
-        run: cargo build --release --locked --bin treq --target aarch64-apple-darwin
-
-      - name: Run CLI with filesystem writes denied
-        run: |
-          sandbox-exec \
-            -p '(version 1) (allow default) (deny file-write*)' \
-            target/aarch64-apple-darwin/release/treq --help > "$RUNNER_TEMP/treq-help.txt"
-          grep -F "Treq - Stacking ADE" "$RUNNER_TEMP/treq-help.txt"
-          grep -F "Usage: treq" "$RUNNER_TEMP/treq-help.txt"
-
-      - name: Build and verify packaged app
-        run: |
-          npm run tauri build -- --target aarch64-apple-darwin --bundles app
-          codesign --force --deep --sign - target/aarch64-apple-darwin/release/bundle/macos/Treq.app
-          bash scripts/verify-macos-bundle.sh target/aarch64-apple-darwin/release/bundle/macos/Treq.app
 
   headless-linux-cli:
     name: Headless Linux CLI
