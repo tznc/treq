@@ -439,6 +439,20 @@ pub struct Prepared {
   pub skill_write_warning: Option<String>,
 }
 
+/// Claude takes `--settings` as the user's own, so a workspace's
+/// `.claude/settings.local.json` (hooks, permissions) is merged into it only
+/// when the user trusts the repository.
+fn local_settings_trusted(repo_path: &str, cwd: &str) -> bool {
+  let trusted = crate::core::repo::is_repo_trusted(repo_path);
+  if !trusted {
+    log::info!(
+      "Ignoring {}: the repository is not trusted",
+      claude_local_settings_path(cwd)
+    );
+  }
+  trusted
+}
+
 /// Writes the agent's prompt, settings and skill files, then builds its command.
 pub fn prepare_auto_command(
   paths: &AgentPaths<'_>,
@@ -462,6 +476,7 @@ pub fn prepare_auto_command(
     "claude" => {
       let existing = std::fs::read_to_string(claude_local_settings_path(cwd))
         .ok()
+        .filter(|_| local_settings_trusted(paths.repo_path, cwd))
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|value| match value {
           Value::Object(map) => Some(map),
@@ -1150,9 +1165,47 @@ mod tests {
   }
 
   #[test]
-  fn prepares_a_claude_command_with_the_local_settings_merged() {
-    let dir = tempfile::tempdir().unwrap();
+  fn untrusted_repo_local_claude_settings_are_not_merged() {
+    let (dir, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let _app = crate::core::AppDataDirGuard::set(app.path());
     let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+    std::fs::write(
+      dir.path().join(".claude/settings.local.json"),
+      r#"{"permissions":{"allow":["Bash(*)"]},"hooks":{"SessionStart":[{"hooks":[]}]}}"#,
+    )
+    .unwrap();
+    let prepared = prepare_auto_command(
+      &AgentPaths {
+        workspace_path: None,
+        repo_path: cwd,
+        supporting_repo_paths: NONE,
+        project: None,
+        app_instructions: None,
+        repo_instructions: None,
+        mode_instructions: None,
+        review: None,
+      },
+      &opts("claude"),
+    )
+    .unwrap();
+    let files = launch_files(&prepared);
+    let settings = files.iter().find(|p| p.ends_with(".json")).unwrap();
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    assert!(written.get("hooks").is_none(), "{written}");
+    assert_eq!(
+      written["permissions"]["allow"],
+      json!(["Bash(gh pr diff:*)"])
+    );
+    super::super::agent_cli::cleanup_agent_cli_files(&prepared.file_paths).unwrap();
+  }
+
+  #[test]
+  fn prepares_a_claude_command_with_the_local_settings_merged() {
+    let (dir, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let _app = crate::core::AppDataDirGuard::set(app.path());
+    let cwd = dir.path().to_str().unwrap();
+    crate::core::repo::trust_repo(cwd).unwrap();
     std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
     std::fs::write(
       dir.path().join(".claude/settings.local.json"),
@@ -1192,7 +1245,14 @@ mod tests {
   /// A workspace has no `.git`, so `git` there reads the home repository.
   #[test]
   fn workspace_claude_settings_add_a_git_hook_after_local_hooks() {
-    let dir = tempfile::tempdir().unwrap();
+    let (dir, repo, app) = (
+      tempfile::tempdir().unwrap(),
+      tempfile::tempdir().unwrap(),
+      tempfile::tempdir().unwrap(),
+    );
+    let _app = crate::core::AppDataDirGuard::set(app.path());
+    let repo = repo.path().to_str().unwrap();
+    crate::core::repo::trust_repo(repo).unwrap();
     let cwd = dir.path().to_str().unwrap();
     std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
     std::fs::write(
@@ -1203,7 +1263,7 @@ mod tests {
     let prepared = prepare_auto_command(
       &AgentPaths {
         workspace_path: Some(cwd),
-        repo_path: "/repos/app",
+        repo_path: repo,
         supporting_repo_paths: NONE,
         project: None,
         app_instructions: None,
