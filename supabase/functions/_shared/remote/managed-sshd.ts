@@ -11,6 +11,7 @@ import { parseOpenSshPublicKey } from "./ssh-keys.ts";
 import type { ManagedComputeProvider } from "./provider.ts";
 import {
   installCaTrustCommand,
+  installPrincipalsCommand,
   installSshdCommand,
   MANAGED_SSHD_LAUNCHER,
   MANAGED_SSHD_SERVICE_NAME,
@@ -42,13 +43,14 @@ async function execOrThrow(
   return result.stdout;
 }
 
-// Installs sshd, trusts the CA, and (re)starts the sshd service. Order
-// matters: the launcher points sshd at the CA file, so the CA must be on
-// disk before the service restarts.
+// Installs sshd, trusts the CA, limits certificates to `principal` (the
+// instance id) when given, and (re)starts the sshd service. Order matters:
+// the launcher reads the CA and principals files when sshd starts.
 export async function provisionManagedSshd(
   provider: ManagedComputeProvider,
   providerId: string,
   caPublicKeyLine: string,
+  principal?: string,
 ): Promise<void> {
   await execOrThrow(
     provider,
@@ -63,6 +65,9 @@ export async function provisionManagedSshd(
     installCaTrustCommand(caPublicKeyLine),
     "ca trust install",
   );
+  if (principal) {
+    await execOrThrow(provider, providerId, installPrincipalsCommand(principal), "ssh principals install");
+  }
   await provider.ensureService(providerId, MANAGED_SSHD_SERVICE_NAME, {
     cmd: MANAGED_SSHD_LAUNCHER,
     args: [],

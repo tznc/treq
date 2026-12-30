@@ -260,7 +260,7 @@ export async function establishSshTrust(
   if (p.stub) return await recordStubHostKey(supabase, p);
   try {
     const trust = await caTrust();
-    await provisionManagedSshd(provider, p.providerResourceId, trust.lines);
+    await provisionManagedSshd(provider, p.providerResourceId, trust.lines, p.instanceId);
     await recordAuditEvent(supabase, {
       ownerUserId: p.ownerUserId,
       instanceId: p.instanceId,
@@ -314,10 +314,10 @@ export function supabaseMachineSetup(
   opts: { stub: boolean; correlationId: string; providers: (kind: PlacementRow["provider_kind"], placementId?: string | null) => ManagedComputeProvider },
 ): MachineSetup {
   return {
-    async bootstrap(provider, providerResourceId, placementId) {
+    async bootstrap(provider, providerResourceId, placementId, instanceId) {
       if (opts.stub) return;
       await runBootManifest(provider, providerResourceId);
-      await provisionManagedSshd(provider, providerResourceId, (await caTrust()).lines);
+      await provisionManagedSshd(provider, providerResourceId, (await caTrust()).lines, instanceId);
       if (placementId) {
         await provisionPlacementServices(
           supabasePlacementSecrets(supabase),

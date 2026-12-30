@@ -33,12 +33,21 @@ export class SshWriter {
   }
 
   // Encodes a list of strings as one SSH "string" field: NUL-joined entries
-  // wrapped in an outer length-prefixed string, per PROTOCOL.certkeys'
-  // "valid principals" / extensions encoding.
+  // wrapped in an outer length-prefixed string. Used for the KEXINIT lists
+  // in ssh-keyscan.ts, which only ever hold one name.
   writeNameList(names: string[]): this {
     const joined = names.join("\0");
     this.writeString(joined);
     return this;
+  }
+
+  // PROTOCOL.certkeys' "valid principals": each entry a length-prefixed
+  // string, all packed inside one outer string. OpenSSH refuses any other
+  // packing as an invalid certificate.
+  writeStringList(entries: string[]): this {
+    const inner = new SshWriter();
+    for (const entry of entries) inner.writeString(entry);
+    return this.writeString(inner.toBytes());
   }
 
   // Positive mpint per RFC 4251: a leading 0x00 byte is prepended when the

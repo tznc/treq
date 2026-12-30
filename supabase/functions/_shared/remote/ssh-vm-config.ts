@@ -48,6 +48,12 @@ export const MANAGED_SSHD_SERVICE_NAME = "treq-sshd";
 export const MANAGED_SSHD_LAUNCHER = "/usr/local/bin/treq-sshd";
 const MANAGED_SSH_USER = "treq";
 
+// The certificate principals sshd accepts for `treq`: the instance id, so a
+// certificate issued for one instance opens no other. Written at provision
+// (installPrincipalsCommand); a machine without it accepts any certificate
+// naming `treq`, as machines set up before this did.
+export const SSH_PRINCIPALS_FILE = "/etc/treq/ssh_principals";
+
 // Idempotent sshd install for a managed machine: installs openssh-server
 // when absent, creates the login user, generates any missing host keys, and
 // writes the launcher script the provider's service runs. The launcher passes every
@@ -80,7 +86,9 @@ $SUDO tee "${MANAGED_SSHD_LAUNCHER}" >/dev/null <<'TREQ_SSHD_LAUNCHER_EOF'
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
 $SUDO mkdir -p /run/sshd
-exec $SUDO /usr/sbin/sshd -D -e \
+PRINCIPALS=""
+if [ -s ${SSH_PRINCIPALS_FILE} ]; then PRINCIPALS="-o AuthorizedPrincipalsFile=${SSH_PRINCIPALS_FILE}"; fi
+exec $SUDO /usr/sbin/sshd -D -e $PRINCIPALS \
   -o ListenAddress=127.0.0.1 \
   -o Port=${MANAGED_SSHD_PORT} \
   -o PasswordAuthentication=no \
@@ -93,6 +101,22 @@ $SUDO chmod 755 "${MANAGED_SSHD_LAUNCHER}"
 echo "treq: sshd installed"
 `;
   return ["/bin/sh", "-c", script];
+}
+
+// Writes the one principal sshd accepts (SSH_PRINCIPALS_FILE), root-owned,
+// passed as an argument rather than in the script.
+export function installPrincipalsCommand(principal: string): string[] {
+  if (!/^[A-Za-z0-9._-]+$/.test(principal)) throw new Error("invalid SSH principal");
+  const script = `#!/bin/sh
+set -eu
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; fi
+$SUDO mkdir -p /etc/treq
+printf '%s\\n' "$1" | $SUDO tee ${SSH_PRINCIPALS_FILE} >/dev/null
+$SUDO chmod 644 ${SSH_PRINCIPALS_FILE}
+echo "treq: SSH principals installed"
+`;
+  return ["/bin/sh", "-c", script, "treq-ssh-principals", principal];
 }
 
 // The gateway (`treq gateway`, from crates/treq-gateway): the relay reaches

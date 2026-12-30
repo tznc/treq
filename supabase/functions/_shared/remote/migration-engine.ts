@@ -184,7 +184,7 @@ export interface MigrationStore {
 /** Machine setup shared with `ensure` (see machine-setup.ts). */
 export interface MachineSetup {
   /** sshd, our host key and CA trust, services. Throws on failure. */
-  bootstrap(provider: SandboxProvider, providerResourceId: string, placementId?: string): Promise<void>;
+  bootstrap(provider: SandboxProvider, providerResourceId: string, placementId?: string, instanceId?: string): Promise<void>;
   /** Runs once the target is active: records its host key on the endpoint. Idempotent. */
   afterCutover(migration: MigrationRow, target: PlacementRow): Promise<void>;
   /** Restarts sshd and the gateway after a wake (`reensureServicesAfterWake`). */
@@ -407,7 +407,7 @@ export async function stepMigration(deps: EngineDeps, migrationId: string): Prom
           if (abandoned) return abandoned;
         }
         if (target.state !== "bootstrapping") await store.setPlacementState(target.id, "bootstrapping");
-        await deps.setup.bootstrap(provider, resourceId, target.id);
+        await deps.setup.bootstrap(provider, resourceId, target.id, target.instance_id);
         return await advance("target_bootstrapped", { target_placement_id: target.id, provider_resource_id: resourceId });
       }
 
