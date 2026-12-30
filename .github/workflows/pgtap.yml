@@ -16,6 +16,9 @@ on:
       - ".github/workflows/pgtap.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test-db:
     name: supabase test db

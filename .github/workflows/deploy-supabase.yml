@@ -30,6 +30,8 @@ permissions:
 jobs:
   deploy:
     name: db push + functions deploy
+    # Deploys to production: main only, even when dispatched by hand.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: prod

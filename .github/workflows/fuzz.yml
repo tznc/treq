@@ -19,6 +19,9 @@ on:
       - ".github/workflows/fuzz.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   fuzz:
     name: fuzz / ${{ matrix.target }}

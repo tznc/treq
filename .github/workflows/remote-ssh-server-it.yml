@@ -36,6 +36,9 @@ on:
       - ".github/workflows/remote-ssh-server-it.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   remote-ssh-server-it:
     name: Real sshd integration
