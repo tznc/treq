@@ -1,7 +1,6 @@
 //! The test binary's counting allocator: wraps the system one and counts
-//! allocations, bytes allocated and live bytes, for the allocation
-//! benchmarks in the desktop (`gpui_shell`) and mobile (`mobile`) tests.
-//! A binary can register only one global allocator, so both share this one.
+//! allocations, bytes allocated and live bytes, for the mobile (`mobile`)
+//! allocation benchmarks.
 
 use std::{
   alloc::{GlobalAlloc, Layout, System},
