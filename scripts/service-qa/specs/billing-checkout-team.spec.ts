@@ -19,14 +19,19 @@ import type {
   StripeClient,
   StripeParams,
 } from "../../../supabase/functions/_shared/billing/stripe-api";
+import { signStripePayload } from "../../../supabase/functions/_shared/billing/stripe-signature";
 import { createCheckout } from "../../../supabase/functions/billing-checkout/lib";
 import { createPortal } from "../../../supabase/functions/billing-portal/lib";
 import { handleOrganizationsRequest } from "../../../supabase/functions/organizations/lib";
+import {
+  handleStripeWebhook,
+  teamSeatsFor,
+} from "../../../supabase/functions/stripe-webhook/lib";
 import { clearBilling } from "../billing";
 import { getServiceClient } from "../clients";
 import { recordOutcome } from "../record";
 import { createTestUser, deleteTestUser, type TestUser } from "../seed";
-import { postStripeEvent } from "../stripe";
+import { postStripeEvent, SERVICE_QA_STRIPE_WEBHOOK_SECRET } from "../stripe";
 
 const WEB_URL = "http://localhost:3001";
 
@@ -281,5 +286,178 @@ it("sells Team to an organization's owner and gives every member Pro", async () 
     }
     await deleteTestUser(admin, owner.user.id);
     await deleteTestUser(admin, member.user.id);
+  }
+}, 120_000);
+
+it("bills members who joined while Team checkout was open", async () => {
+  const admin = getServiceClient();
+  const owner = await createTestUser();
+  const late = await createTestUser();
+  const customerId = `cus_sqa${randomBytes(8).toString("hex")}`;
+  const subscriptionId = `sub_sqa${randomBytes(8).toString("hex")}`;
+  const eventIds: string[] = [];
+  let orgId: string | null = null;
+
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await admin.rpc(fn, args);
+    return { data, error };
+  };
+  // Stripe as the seat sync sees it: the quantity checkout froze at 1.
+  const seatCalls: StripeCall[] = [];
+  let stripeDown = false;
+  const seatStripe = {
+    request: async (method: string, path: string, params?: StripeParams) => {
+      seatCalls.push({ method, path, params });
+      if (stripeDown) throw new Error("Stripe answered 503");
+      if (method === "GET" && path === `/v1/subscriptions/${subscriptionId}`) {
+        return {
+          items: {
+            data: [
+              {
+                id: "si_sqa_team",
+                quantity: 1,
+                price: { lookup_key: "treq_team_monthly" },
+              },
+            ],
+          },
+        };
+      }
+      if (path === "/v1/subscription_items/si_sqa_team") return {};
+      throw new Error(`unexpected Stripe call ${method} ${path}`);
+    },
+  } as StripeClient;
+  const seats = teamSeatsFor(admin, seatStripe);
+  // The webhook in this process, with the seat sync stripe-webhook's
+  // index.ts wires in when STRIPE_SECRET_KEY is set.
+  const webhook = async (evt: ReturnType<typeof event>) => {
+    eventIds.push(evt.id);
+    const body = JSON.stringify(evt);
+    const signature = await signStripePayload(
+      body,
+      SERVICE_QA_STRIPE_WEBHOOK_SECRET,
+      Math.floor(Date.now() / 1000),
+    );
+    const result = await handleStripeWebhook(
+      { method: "POST", body, signature },
+      {
+        secret: SERVICE_QA_STRIPE_WEBHOOK_SECRET,
+        rpc,
+        teamSeats: seats,
+        log: () => {},
+      },
+    );
+    return { status: result.status, body: JSON.parse(result.body) };
+  };
+
+  try {
+    const created = await handleOrganizationsRequest(
+      { action: "create", name: "Late Seats Co" },
+      { userId: owner.user.id, rpc, webUrl: WEB_URL },
+    );
+    orgId = (created.body.organization as { id: string }).id;
+
+    const checkout = stubStripe(customerId);
+    const opened = await createCheckout(
+      { plan: "team", organization_id: orgId },
+      {
+        user: { id: owner.user.id, email: owner.email },
+        store: billingStoreFor(admin, owner.user.id),
+        organizations: organizationBillingFor(admin, owner.user.id),
+        stripe: checkout.stripe,
+        webUrl: WEB_URL,
+      },
+    );
+    expect(opened.status).toBe(200);
+    expect(
+      checkout.calls.find(
+        (c) => c.method === "POST" && c.path === "/v1/checkout/sessions",
+      )?.params,
+    ).toMatchObject({ "line_items[0][quantity]": 1 });
+
+    // ── A member joins before the owner pays ─────────────────────────────
+    const invited = await handleOrganizationsRequest(
+      { action: "invite", organization_id: orgId, email: "late@example.com" },
+      { userId: owner.user.id, rpc, webUrl: WEB_URL },
+    );
+    const token = new URLSearchParams(
+      new URL(String(invited.body.accept_url)).hash.slice(1),
+    ).get("invite");
+    const joined = await handleOrganizationsRequest(
+      { action: "accept", token },
+      { userId: late.user.id, rpc, webUrl: WEB_URL, syncSeats: seats.sync },
+    );
+    expect(joined.status).toBe(200);
+    expect(seatCalls).toEqual([]);
+
+    // ── Payment: the webhook bills the member who joined meanwhile ───────
+    const completed = await webhook(
+      event("checkout.session.completed", {
+        id: "cs_sqa_team",
+        object: "checkout.session",
+        mode: "subscription",
+        customer: customerId,
+        subscription: subscriptionId,
+        client_reference_id: orgId,
+        metadata: { owner_type: "organization", owner_id: orgId },
+      }),
+    );
+    expect(completed).toEqual({
+      status: 200,
+      body: { received: true, result: "applied" },
+    });
+    const subscribed = event("customer.subscription.created", {
+      id: subscriptionId,
+      object: "subscription",
+      customer: customerId,
+      status: "active",
+      cancel_at_period_end: false,
+      trial_end: null,
+      items: {
+        data: [
+          {
+            current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
+            price: { id: "price_sqa_team", lookup_key: "treq_team_monthly" },
+          },
+        ],
+      },
+    });
+    stripeDown = true;
+    const failed = await webhook(subscribed);
+    expect(failed).toEqual({
+      status: 500,
+      body: { error: "Seat sync failed" },
+    });
+    stripeDown = false;
+    const retried = await webhook(subscribed);
+    expect(retried).toEqual({
+      status: 200,
+      body: { received: true, result: "duplicate" },
+    });
+    expect(seatCalls.at(-1)).toEqual({
+      method: "POST",
+      path: "/v1/subscription_items/si_sqa_team",
+      params: { quantity: 2, proration_behavior: "create_prorations" },
+    });
+
+    await recordOutcome("billing-checkout-team-03-late-seats", {
+      expectations: [
+        "Team checkout opened with 1 member sets quantity 1; a member who joins before payment finds no subscription to update.",
+        "When Stripe fails during the seat sync, customer.subscription.created answers 500 so Stripe retries it.",
+        "The retry replays as 'duplicate' and sets the Team item's quantity to 2, the member count.",
+      ],
+      details: { failed, retried, seatCalls },
+    });
+  } finally {
+    await admin.from("billing_events").delete().in("stripe_event_id", eventIds);
+    if (orgId) {
+      await admin
+        .from("billing_subscriptions")
+        .delete()
+        .eq("stripe_customer_id", customerId);
+      await clearBilling(admin, [orgId]);
+      await admin.from("organizations").delete().eq("id", orgId);
+    }
+    await deleteTestUser(admin, owner.user.id);
+    await deleteTestUser(admin, late.user.id);
   }
 }, 120_000);
