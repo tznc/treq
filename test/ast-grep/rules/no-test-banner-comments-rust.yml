@@ -1,6 +1,6 @@
 id: no-test-banner-comments-rust
 language: rust
-severity: warning
+severity: error
 message: >
   Do not use banner-style separator comments in Rust files. Use descriptive
   test function names instead of `===`, `---`, or `###` section dividers.
