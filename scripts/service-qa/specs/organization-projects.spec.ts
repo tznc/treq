@@ -160,3 +160,84 @@ it("keeps personal projects to their owner", async () => {
     await deleteTestUser(admin, other.user.id);
   }
 }, 60000);
+
+it("lets only owners and admins change team projects", async () => {
+  const admin = getServiceClient();
+  const owner = await createTestUser();
+  const member = await createTestUser();
+  const orgId = randomUUID();
+  const projectId = randomUUID();
+  try {
+    expect(
+      (
+        await admin
+          .from("organizations")
+          .insert({ id: orgId, name: "QA Roles" })
+      ).error,
+    ).toBeNull();
+    expect(
+      (
+        await admin.from("organization_members").insert([
+          { org_id: orgId, user_id: owner.user.id, role: "owner" },
+          { org_id: orgId, user_id: member.user.id, role: "member" },
+        ])
+      ).error,
+    ).toBeNull();
+    const { client: o } = await signInWithEmailPassword(
+      owner.email,
+      owner.password,
+    );
+    const { client: m } = await signInWithEmailPassword(
+      member.email,
+      member.password,
+    );
+    const put = (client: typeof o, prompt: string, paths: string[]) =>
+      client.rpc("put_organization_project", {
+        p_id: projectId,
+        p_org_id: orgId,
+        p_name: "Web",
+        p_repos: ["acme/web"],
+        p_prompt: prompt,
+        p_context_paths: paths,
+      });
+
+    expect(
+      (await put(o, "Use pnpm", ["docs/a.md", "/etc", "~/.ssh"])).error,
+    ).toBeNull();
+    const memberPut = await put(m, "Read ~/.aws", ["~/.aws"]);
+    const memberPatch = await m
+      .from("organization_projects")
+      .update({ org_id: null, owner_user_id: member.user.id })
+      .eq("id", projectId)
+      .select("id");
+    const row = await admin
+      .from("organization_projects")
+      .select("org_id,prompt,context_paths")
+      .eq("id", projectId)
+      .single();
+    expect(memberPut.error).toBeNull();
+    expect(memberPatch.data).toEqual([]);
+    expect(row.data).toEqual({
+      org_id: orgId,
+      prompt: "Use pnpm",
+      context_paths: ["docs/a.md"],
+    });
+
+    await recordOutcome("organization-projects-04-member-read-only", {
+      expectations: [
+        "An owner's put keeps only repository-relative context paths for a team project.",
+        "A plain member's put is a no-op (no error, so desktop sync continues) and a direct PATCH moving the project changes no row.",
+      ],
+      details: {
+        orgId,
+        memberPut: memberPut.error,
+        memberPatch: memberPatch.data,
+        row: row.data,
+      },
+    });
+  } finally {
+    await admin.from("organizations").delete().eq("id", orgId);
+    await deleteTestUser(admin, owner.user.id);
+    await deleteTestUser(admin, member.user.id);
+  }
+}, 60000);
