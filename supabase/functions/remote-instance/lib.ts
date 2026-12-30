@@ -17,6 +17,8 @@ import { cancelDepsFor, cancelParkedMigration } from "../_shared/remote/migratio
 import { handleProcessAction } from "../_shared/remote/process-actions.ts";
 import { logWithCorrelation } from "../_shared/remote/correlation.ts";
 import { rpc } from "../_shared/remote/db.ts";
+import { handleRegisterRepository, supabaseRepositoryStore } from "../_shared/remote/repository-registration.ts";
+import { getInstanceForOwner } from "../_shared/remote/instance-store.ts";
 import { json } from "../_shared/http/json.ts";
 import {
   BYOS_DISABLED,
@@ -67,6 +69,11 @@ const ACTIONS: Record<string, Handler> = {
   wake: handleWake,
   reprovision: handleReprovision,
   delete: handleDelete,
+  register_repository: (body, deps) =>
+    handleRegisterRepository(body, {
+      instance: () => getInstanceForOwner(deps.supabase, deps.ownerUserId),
+      save: supabaseRepositoryStore(deps.supabase, deps.ownerUserId),
+    }),
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -2,10 +2,15 @@
 // act as treq[bot], so an agent cannot approve its owner's pull requests)
 // for the repositories a sandbox works on, one token per installation. A
 // repository is included only when the owner's own GitHub account can push
-// to it, checked with the owner's user token. Kept free of Deno and
-// Supabase imports for the unit tests.
+// to it, checked with the owner's user token, and, once the owner has
+// registered repositories for the sandbox's instance (`remote_repositories`),
+// only when it is one of them. Kept free of Deno and Supabase imports for
+// the unit tests.
 
+import { PRO_REQUIRED_MESSAGES, proRequired } from "../_shared/billing/entitlement.ts";
 import type { Result } from "./lib.ts";
+
+export { githubRepository } from "../_shared/remote/repository-registration.ts";
 
 export const MAX_REPOSITORIES = 50;
 
@@ -37,6 +42,13 @@ export interface GitHubTokenDeps {
   userToken(): Promise<string | null>;
   appJwt(): Promise<string>;
   fetch: typeof fetch;
+  /** has_cloud for the owner: Pro, or a Team cloud seat, and not lapsed. */
+  hasCloud(): Promise<boolean>;
+  /**
+   * Lowercase `owner/name` of the repositories registered for the sandbox's
+   * instance, or null while registration is not enforced for it.
+   */
+  registeredRepositories(): Promise<ReadonlySet<string> | null>;
 }
 
 type RepoError = { repository: string; code: string; error: string };
@@ -69,6 +81,21 @@ export async function sandboxGithubTokens(
     };
   }
 
+  if (!(await deps.hasCloud())) return proRequired(PRO_REQUIRED_MESSAGES.cloudWorkspace);
+
+  const errors: RepoError[] = [];
+  const registered = await deps.registeredRepositories();
+  const wanted = [...new Set(repositories as string[])].filter((repository) => {
+    if (!registered || registered.has(repository.toLowerCase())) return true;
+    errors.push({
+      repository,
+      code: "repository_not_registered",
+      error: "This repository is not registered with this cloud workspace",
+    });
+    return false;
+  });
+  if (wanted.length === 0) return { status: 403, body: { tokens: [], errors } };
+
   const userToken = await deps.userToken();
   if (!userToken) {
     return {
@@ -80,9 +107,8 @@ export async function sandboxGithubTokens(
     };
   }
 
-  const errors: RepoError[] = [];
   const byInstallation = new Map<number, string[]>();
-  for (const repository of new Set(repositories as string[])) {
+  for (const repository of wanted) {
     const installation = await deps.installationFor(repository);
     if (installation === null) {
       errors.push({
