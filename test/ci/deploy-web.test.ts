@@ -20,4 +20,10 @@ describe("deploy-web landing-screenshots", () => {
       step("Render the demo video"),
     );
   });
+
+  it("compresses the screenshots after staging them, before the upload", () => {
+    const compress = step("Compress landing screenshots");
+    expect(compress).toBeGreaterThan(step("Stage landing screenshots"));
+    expect(compress).toBeLessThan(step("Upload landing screenshots"));
+  });
 });
