@@ -339,7 +339,7 @@ impl WindowHost for Backend {
       |workspace| {
         let has_conflicts = remote
           .status(Some(workspace.id))
-          .is_ok_and(|s| !s.conflicted_files.is_empty());
+          .is_ok_and(|s| s.partial.has_conflicts);
         WorkspaceSidebarStatus {
           current: workspace,
           has_conflicts,

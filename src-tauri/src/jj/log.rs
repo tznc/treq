@@ -3,17 +3,66 @@ use super::*;
 /// Build the revset string for jj_get_log based on context
 pub(super) fn build_jj_get_log_revset(
   target_ref: &str,
+  comparison_base: &str,
   is_home_repo: bool,
-  _limit: Option<usize>,
 ) -> String {
-  let target_ref = format_revset_symbol(target_ref);
   if is_home_repo {
+    let target_ref = format_revset_symbol(target_ref);
     // Walk full branch history in topological order; we cap after `iter()` because `latest(S, n)` is timestamp-based and breaks merge order.
     format!("::{}", target_ref)
   } else {
-    // Match jj_get_commits_ahead: ancestors up to @- (exclude WC tip), drop empty commits.
-    format!("({}..@-) ~ empty()", target_ref)
+    commits_ahead_revset(target_ref, comparison_base)
   }
+}
+
+/// The workspace's commits up to @- (without the working copy), less empty
+/// ones. Conflicted commits always count, because push refuses them: jj calls
+/// a merge that only holds its automatic conflicts empty, and one below a
+/// tree-equivalent `comparison_base` is still pushed.
+fn commits_ahead_revset(target_ref: &str, comparison_base: &str) -> String {
+  let target_ref = format_revset_symbol(target_ref);
+  let comparison_base = format_revset_symbol(comparison_base);
+  format!("(({comparison_base}..@-) ~ empty()) | (({target_ref}..@-) & conflicts())")
+}
+
+/// Names of the `workspaces` (jj workspace name, target branch) with a
+/// conflicted commit between their target and their working copy.
+pub fn workspaces_with_conflicted_commits(
+  repo_path: &str,
+  workspaces: &[(String, String)],
+) -> Result<HashSet<String>, JjError> {
+  let mut conflicted = HashSet::new();
+  if workspaces.is_empty() {
+    return Ok(conflicted);
+  }
+  let loaded = load_workspace_repo(repo_path)?;
+  for (workspace_name, target_branch) in workspaces {
+    let Some(wc_commit_id) = loaded
+      .repo
+      .view()
+      .get_wc_commit_id(jj_lib::ref_name::WorkspaceName::new(workspace_name))
+    else {
+      continue;
+    };
+    // A missing target leaves nothing to compare with; the other workspaces still count.
+    let Ok(target_ref) = resolve_local_target_branch_revision(&loaded, repo_path, target_branch)
+    else {
+      continue;
+    };
+    let revset = format!(
+      "({}..{}-) & conflicts()",
+      format_revset_symbol(&target_ref),
+      wc_commit_id.hex()
+    );
+    let found = evaluate_revset(&loaded, &revset)?.iter().next().transpose();
+    if found
+      .map_err(|e| JjError::IoError(format!("Failed to find conflicted commits: {e}")))?
+      .is_some()
+    {
+      conflicted.insert(workspace_name.clone());
+    }
+  }
+  Ok(conflicted)
 }
 
 pub(super) fn build_home_repo_fallback_revset(limit: Option<usize>) -> String {
@@ -275,7 +324,11 @@ pub fn jj_get_log(
     resolve_tree_equivalent_workspace_base(&loaded, &selected_target_ref)
       .unwrap_or_else(|| selected_target_ref.clone())
   };
-  let revset_expr = build_jj_get_log_revset(&comparison_base, is_home_repo.unwrap_or(false), limit);
+  let revset_expr = build_jj_get_log_revset(
+    &selected_target_ref,
+    &comparison_base,
+    is_home_repo.unwrap_or(false),
+  );
   let mut last_error = None;
   let mut revset = match evaluate_revset(&loaded, &revset_expr) {
     Ok(evaluated) => Some((revset_expr, evaluated)),
@@ -357,15 +410,7 @@ pub fn jj_get_log(
       .collect::<Result<Vec<_>, _>>()
       .map_err(|e| JjError::IoError(format!("Failed to iterate revset '{}': {}", revset_expr, e)))?
   };
-  let resolved_later = conflicts_resolved_by_descendants(
-    &loaded.repo,
-    &commits,
-    get_workspace_wc_commit(&loaded)?.as_ref(),
-    wc_tree_override
-      .as_ref()
-      .map(|(commit_id, tree)| (commit_id, tree)),
-  );
-  let mut commits = build_log_commits(
+  let commits = build_log_commits(
     &cache_repo_path,
     &loaded.repo,
     commits,
@@ -375,11 +420,6 @@ pub fn jj_get_log(
       .map(|(commit_id, tree)| (commit_id, tree)),
     &is_immutable,
   );
-  for commit in &mut commits {
-    if resolved_later.contains(&commit.commit_id) {
-      commit.has_conflicts = false;
-    }
-  }
   let tentative_working_copy =
     if is_home || snapshot_is_empty(&loaded, workspace_path, wc_tree_override.as_ref())? {
       None
@@ -510,7 +550,7 @@ pub(super) fn commits_ahead_in(
     resolve_local_target_branch_revision(loaded, workspace_path, target_branch)?;
   let comparison_base = resolve_tree_equivalent_workspace_base(loaded, &selected_target_ref)
     .unwrap_or_else(|| selected_target_ref.clone());
-  let revset_expr = format!("({}..@-) ~ empty()", format_revset_symbol(&comparison_base));
+  let revset_expr = commits_ahead_revset(&selected_target_ref, &comparison_base);
   let revset = evaluate_revset(loaded, &revset_expr).map_err(|e| {
     JjError::IoError(format!(
       "Failed to evaluate commits-ahead revset '{}': {}",

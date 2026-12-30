@@ -577,7 +577,7 @@ fn test_resolve_and_commit_clears_merge_conflict_from_status() {
 }
 
 #[test]
-fn test_resolve_and_commit_clears_rebase_conflict_from_status() {
+fn resolving_a_rebase_conflict_in_a_later_commit_keeps_the_commit_flagged() {
   let repo = TestRepo::new().expect("Failed to create test repo");
   let default_branch = repo.default_branch();
 
@@ -643,9 +643,10 @@ fn test_resolve_and_commit_clears_rebase_conflict_from_status() {
   let after = treq_lib::core::workspace_status(&repo.repo_path, Some(workspace.id))
     .expect("workspace_status after resolve commit");
   assert!(
-    !after.partial.has_conflicts,
-    "has_conflicts must clear after rebase resolve+commit"
+    after.partial.has_conflicts,
+    "push still refuses the conflicted commit below the resolution"
   );
+  assert_eq!(after.conflicted_commits.len(), 1);
   assert!(
     after.conflicted_files.is_empty(),
     "conflicted_files must clear after rebase resolve+commit, got {:?}",
@@ -659,8 +660,8 @@ fn test_resolve_and_commit_clears_rebase_conflict_from_status() {
     .find(|s| s.current.id == workspace.id)
     .expect("workspace should appear in sidebar statuses");
   assert!(
-    !sidebar_status.has_conflicts,
-    "sidebar has_conflicts must clear after rebase resolve+commit"
+    sidebar_status.has_conflicts,
+    "the sidebar must agree with workspace_status"
   );
 }
 

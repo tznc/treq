@@ -459,15 +459,7 @@ pub(super) fn handle_workspace_diff(matches: &Matches) -> bool {
   };
 
   let conflicted_commits =
-    match core::list_commits(&repo_path, Some(workspace.id), false, None, Some(50)) {
-      Ok(log) => log
-        .commits
-        .into_iter()
-        .filter(|commit| commit.has_conflicts && !commit.is_working_copy)
-        .map(|commit| (commit.change_id, commit.description))
-        .collect::<Vec<_>>(),
-      Err(_) => Vec::new(),
-    };
+    core::list_conflicted_commits(&repo_path, Some(workspace.id)).unwrap_or_default();
 
   if conflicts_only {
     for line in format_workspace_diff_lines(&diff, &conflicted_commits) {
