@@ -74,6 +74,22 @@ fn stdin_fifo_path(repo_path: &str, workspace: &str) -> PathBuf {
   agents_dir(repo_path).join(format!("{workspace}.stdin"))
 }
 
+/// Refuses a workspace name that would lead out of `.treq/agents` once it
+/// names a file there: empty, `..`, a path separator, a drive prefix or a
+/// control character.
+fn check_workspace(workspace: &str) -> Result<(), String> {
+  if workspace.is_empty()
+    || workspace.contains("..")
+    || workspace.contains(['/', '\\', ':'])
+    || workspace.chars().any(char::is_control)
+  {
+    return Err(format!(
+      "invalid_arguments: invalid workspace name {workspace:?}"
+    ));
+  }
+  Ok(())
+}
+
 fn read_record(repo_path: &str, workspace: &str) -> Option<AgentRecord> {
   let contents = fs::read_to_string(record_path(repo_path, workspace)).ok()?;
   serde_json::from_str(&contents).ok()
@@ -192,6 +208,7 @@ pub fn start_agent(
   agent: &str,
   prompt: &str,
 ) -> Result<AgentRecord, String> {
+  check_workspace(workspace)?;
   if let Some(existing) = read_record(repo_path, workspace) {
     if process_is_recorded(existing.pid, existing.pid_start.as_deref()) {
       return Err(format!(
@@ -219,9 +236,7 @@ pub fn start_agent(
   let fifo_path = stdin_fifo_path(repo_path, workspace);
   let (agent_stdin, keeper) = setup_agent_stdin(&fifo_path)?;
 
-  let child = Command::new(&binary)
-    .current_dir(workspace_path)
-    .arg(prompt)
+  let child = agent_command(&binary, workspace_path, prompt)
     .stdin(Stdio::from(agent_stdin))
     .stdout(Stdio::from(log_file))
     .stderr(Stdio::from(log_file_err))
@@ -251,6 +266,14 @@ pub fn start_agent(
   };
   write_record(repo_path, &record)?;
   Ok(record)
+}
+
+/// The agent's command line: the prompt after `--`, so a prompt that starts
+/// with `-` is never read as a flag (as `agent_command::append_agent_prompt`).
+fn agent_command(binary: &str, workspace_path: &str, prompt: &str) -> Command {
+  let mut command = Command::new(binary);
+  command.current_dir(workspace_path).arg("--").arg(prompt);
+  command
 }
 
 fn resolve_agent_binary(agent: &str) -> Option<String> {
@@ -332,6 +355,7 @@ extern "C" {
 /// supervisor created at start. Distinguishes a missing record from a
 /// recorded-but-stopped process.
 pub fn send_agent_input(repo_path: &str, workspace: &str, input: &str) -> Result<String, String> {
+  check_workspace(workspace)?;
   match read_record(repo_path, workspace) {
     None => Err(format!(
       "agent_not_found: No agent record for workspace '{workspace}'"
@@ -362,6 +386,7 @@ pub fn send_agent_input(repo_path: &str, workspace: &str, input: &str) -> Result
 }
 
 pub fn agent_status(repo_path: &str, workspace: &str) -> Result<AgentStatusResult, String> {
+  check_workspace(workspace)?;
   match read_record(repo_path, workspace) {
     Some(record) if process_is_recorded(record.pid, record.pid_start.as_deref()) => {
       Ok(AgentStatusResult {
@@ -397,6 +422,7 @@ pub fn agent_status(repo_path: &str, workspace: &str) -> Result<AgentStatusResul
 }
 
 pub fn stop_agent(repo_path: &str, workspace: &str) -> Result<AgentStatusResult, String> {
+  check_workspace(workspace)?;
   let Some(record) = read_record(repo_path, workspace) else {
     return Ok(AgentStatusResult {
       workspace: workspace.to_string(),
@@ -429,6 +455,7 @@ pub fn stop_agent(repo_path: &str, workspace: &str) -> Result<AgentStatusResult,
 /// agent process cannot blow the exec channel's output limit.
 pub fn agent_logs(repo_path: &str, workspace: &str) -> Result<String, String> {
   const MAX_TAIL_BYTES: u64 = 200 * 1024;
+  check_workspace(workspace)?;
   let path = log_path(repo_path, workspace);
   let Ok(mut file) = fs::File::open(&path) else {
     return Ok(String::new());
@@ -480,6 +507,32 @@ mod tests {
     // A second status call after stop finds nothing running.
     let status_after = agent_status(repo, "demo").unwrap();
     assert!(!status_after.running);
+  }
+
+  #[test]
+  fn a_prompt_that_looks_like_a_flag_is_passed_after_double_dash() {
+    let command = agent_command("claude", "/ws", "--dangerously-skip-permissions");
+    let args: Vec<&std::ffi::OsStr> = command.get_args().collect();
+    assert_eq!(args, ["--", "--dangerously-skip-permissions"]);
+  }
+
+  #[test]
+  fn refuses_workspace_names_that_leave_the_agents_dir() {
+    let dir = temp_repo();
+    let repo = dir.path().to_str().unwrap();
+    for workspace in ["../x", "a/b", "a\\b", "..", "x\n", "", "C:x"] {
+      let refused = |result: Result<String, String>| {
+        assert!(
+          result.is_err_and(|e| e.starts_with("invalid_arguments")),
+          "{workspace:?}"
+        )
+      };
+      refused(agent_status(repo, workspace).map(|s| s.workspace));
+      refused(stop_agent(repo, workspace).map(|s| s.workspace));
+      refused(agent_logs(repo, workspace));
+      refused(send_agent_input(repo, workspace, "x"));
+      refused(start_agent(repo, workspace, repo, "claude", "hi").map(|r| r.workspace));
+    }
   }
 
   #[test]
