@@ -12,16 +12,22 @@ defaults:
     working-directory: web
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
 
 jobs:
+  # Fetches and parses third-party skill repos, so it gets a read-only token
+  # and keeps it out of .git/config. Only the lock leaves this job.
   update-catalog:
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -45,8 +51,39 @@ jobs:
           args: --update
           upload: "true"
 
+      - name: Upload lock
+        uses: actions/upload-artifact@v7
+        with:
+          name: skills-lock
+          path: web/skills.lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token and runs no third-party code: it checks the lock's
+  # shape (source id -> 40-hex commit and star count) and pushes it.
+  push-lock:
+    needs: update-catalog
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download lock
+        uses: actions/download-artifact@v8
+        with:
+          name: skills-lock
+          path: ${{ runner.temp }}/skills-lock
+
       - name: Commit and push lock
         run: |
+          lock="$RUNNER_TEMP/skills-lock/skills.lock.json"
+          jq -e 'type == "object" and all(.[]; type == "object"
+            and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.stars == null or (.stars | type) == "number"))' "$lock" > /dev/null
+          cp "$lock" skills.lock.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add skills.lock.json
