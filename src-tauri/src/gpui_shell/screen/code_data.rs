@@ -524,17 +524,19 @@ impl CodeHost for Backend {
   }
 
   fn devcontainer_status(&self, repo_path: &str) -> DevcontainerStatus {
-    devcontainer::status(repo_path)
+    let config = self.with_db(|db| devcontainer::config_for(db, repo_path));
+    devcontainer::status(repo_path, config.as_deref())
   }
 
   fn devcontainer_up(&self, repo_path: &str) -> Result<DevcontainerStatus, String> {
+    let config = self.with_db(|db| devcontainer::config_for(db, repo_path));
     let claude_code = self.with_db(|db| {
       db.get_repo_setting(repo_path, devcontainer::CLAUDE_CODE_SETTING)
         .ok()
         .flatten()
         .is_none_or(|value| value != "false")
     });
-    devcontainer::up(repo_path, claude_code)
+    devcontainer::up(repo_path, config.as_deref(), claude_code)
   }
 
   fn create_session(

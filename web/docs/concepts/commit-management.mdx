@@ -45,7 +45,7 @@ Treq can show the diff for one commit instead of the cumulative workspace change
 
 Selecting a commit changes the visible diff in the review interface. Comments attach to files and line ranges in that view.
 
-Conflict state belongs to the workspace, not a single commit. A commit view can explain where a conflicting change came from, while the workspace diff shows the conflict that must be resolved.
+A commit keeps its conflict until that commit itself is resolved, even when a later commit already fixes the file. Treq marks the workspace and the commit as conflicted until then, because a push refuses any conflicted commit. The workspace diff shows only the conflicts still in the files.
 
 ## Resolve commit conflicts inplace
 

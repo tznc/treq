@@ -701,6 +701,35 @@ fn secondary_enter_starts_a_fresh_agent_like_the_focused_one(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_started_agent_is_scrolled_to_and_focused_once_it_has_slid_in(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, prelude::*};
+  let mut host = terminal_host();
+  for id in 4..=6 {
+    let mut session = host.sessions[0].clone();
+    (session.id, session.name) = (id, format!("Claude {}", id - 2));
+    host.sessions.push(session);
+  }
+  let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  for id in 3..=5 {
+    set_terminal(&mut h, serde_json::json!({ "activeSessionId": id }));
+  }
+  terminal::TEST_ENTER.set(Some(0.1));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 6 }));
+  terminal::TEST_ENTER.set(None);
+  // Typing reaches the new agent, and draws its column at full width.
+  h.cx.simulate_keystrokes("x");
+  h.cx.run_until_parked();
+  let write = format!("write {} ", terminal_data::agent_pty_id("/repo", 6));
+  assert!(pty_writes(&host).iter().any(|w| w.starts_with(&write)));
+  let screen = h.rendered();
+  let right = |name| {
+    let group = screen.get_by_role(by::role(gpui::Role::Group).name(name));
+    group.bounds().right()
+  };
+  assert!(right("Claude 4 terminal") <= right("Terminals") + gpui::px(1.));
+}
+
+#[gpui::test]
 fn secondary_enter_keeps_the_focused_agents_profile_and_mode(cx: &mut TestAppContext) {
   let (mut h, host) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   host.settings.lock().unwrap().extend([
@@ -2555,6 +2584,34 @@ fn terminal_divider_drag_fits_the_grids_in_one_frame(cx: &mut TestAppContext) {
   let narrowed = h.cx.debug_bounds(selector).expect("left terminal");
   assert_eq!(narrowed.size.width, left.size.width - gpui::px(60.));
   assert_eq!(frames.get() - drawn, 20);
+}
+
+/// A dragged divider narrows a terminal past the 40% it opens with.
+#[gpui::test]
+fn dragging_the_divider_narrows_a_terminal_to_its_floor(cx: &mut TestAppContext) {
+  use gpui_testing_library::{by, PointerAction::*, TextMatch};
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  click_terminal(&mut h);
+  h.cx.simulate_keystrokes("cmd-\\");
+  let screen = h.rendered();
+  let column = |i: usize| {
+    screen.get_all_by_role(by::role(gpui::Role::Group).name(TextMatch::regex(" terminal$")))[i]
+      .bounds()
+  };
+  let (left, right) = (column(0), column(1));
+  screen.user().pointer([
+    MoveToPosition(gpui::point(left.right() + gpui::px(2.), left.center().y)),
+    Press(MouseButton::Left),
+    MoveToPosition(left.origin),
+    Release(MouseButton::Left),
+  ]);
+  let floor = gpui::px(120.);
+  assert_eq!(column(0).size.width, floor);
+  assert_eq!(
+    column(1).size.width,
+    right.size.width + left.size.width - floor
+  );
 }
 
 /// Dragging the pane's top edge draws a frame per step: the grid fits the

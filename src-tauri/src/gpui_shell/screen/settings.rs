@@ -364,6 +364,8 @@ pub struct YamlCard {
 pub struct RepositoryFields {
   pub branch_name_pattern: String,
   pub included_files: String,
+  pub cloned_dirs: String,
+  pub clone_tracked_files: bool,
   pub default_model: String,
   pub default_agent: String,
   pub auto_push: bool,
@@ -2412,6 +2414,8 @@ fn switch_row(
     .gap_4()
     .child(
       div()
+        .flex_1()
+        .min_w_0()
         .child(
           div()
             .flex()
@@ -3240,6 +3244,14 @@ impl SettingsView {
         window,
         cx,
       );
+      let cloned = self.controls.textarea(
+        "repo.clonedDirs",
+        &f.cloned_dirs,
+        "e.g., node_modules\ntarget",
+        2,
+        window,
+        cx,
+      );
       let model = self.controls.select(
         "repo.defaultModel",
         &repo.model_options,
@@ -3298,8 +3310,29 @@ impl SettingsView {
         .child(saved_field_block(
           "Included files and directories",
           form::textarea_field(&included, true, managed("includedFiles")),
-          Some("Paths to copy into each new workspace (e.g. .env). For heavy dirs like node_modules, use Symlink from home repo under Advanced when creating a workspace."),
+          Some("Paths to copy into each new workspace (e.g. .env). For heavy folders like node_modules, use Cloned folders."),
           self.mark_of("repo.includedFiles"),
+          p,
+        ))
+        .child(saved_field_block(
+          "Cloned folders",
+          form::textarea_field(&cloned, true, managed("clonedDirs")),
+          Some("Ignored folders each new workspace starts with, sharing disk space with the home repo until a file changes. Skipped on disks that can't clone files (needs APFS, Btrfs or XFS)."),
+          self.mark_of("repo.clonedDirs"),
+          p,
+        ))
+        .child(switch_row(
+          "Clone tracked files",
+          "New workspaces share disk space with the home repo for files that are the same in both. Needs APFS, Btrfs or XFS; other disks get a normal checkout.",
+          form::switch(
+            "settings-clone-tracked-files",
+            "Clone tracked files",
+            f.clone_tracked_files,
+            false,
+            p,
+            self.field("repo.cloneTrackedFiles"),
+          ),
+          self.mark_of("repo.cloneTrackedFiles"),
           p,
         ))
         .child(

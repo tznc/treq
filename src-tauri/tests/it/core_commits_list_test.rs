@@ -1232,7 +1232,7 @@ fn conflict_flags(repo: &TestRepo, workspace_id: i64) -> Vec<(String, bool)> {
 }
 
 #[test]
-fn list_commits_clears_conflict_resolved_by_a_later_commit() {
+fn list_commits_keeps_conflict_resolved_only_by_a_later_commit() {
   let repo = TestRepo::new().expect("Failed to create test repo");
   let (workspace, workspace_path) = setup_conflicted_workspace_commit(&repo);
   assert_eq!(
@@ -1249,9 +1249,50 @@ fn list_commits_clears_conflict_resolved_by_a_later_commit() {
     conflict_flags(&repo, workspace.id),
     vec![
       ("resolve conflict".to_string(), false),
-      ("conflicting commit".to_string(), false),
+      ("conflicting commit".to_string(), true),
     ]
   );
+}
+
+/// jj calls a merge empty when it only holds the automatic merge of its
+/// parents, conflicts included. Push still refuses it, so the list shows it.
+#[test]
+fn list_commits_shows_a_conflicted_merge_jj_calls_empty() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let workspace = repo
+    .create_workspace_with_commit("feat/conflicted-merge", "conflict.txt", "workspace\n", None)
+    .expect("create workspace");
+  let workspace_path = repo.workspace_full_path(&workspace);
+  repo
+    .commit_file("conflict.txt", "main\n", "main commit")
+    .expect("commit main");
+  TestRepo::jj_new(
+    &workspace_path,
+    &["feat/conflicted-merge", repo.default_branch()],
+  )
+  .expect("merge main");
+  TestRepo::run_jj_cli(&workspace_path, &["describe", "-m", "merge main"]).expect("describe");
+  TestRepo::jj_set_bookmark(&workspace_path, "feat/conflicted-merge", "@").expect("move bookmark");
+  TestRepo::jj_new(&workspace_path, &["@"]).expect("new working copy");
+  TestRepo::write_workspace_file(&workspace_path, "conflict.txt", "resolved\n").expect("resolve");
+  // Treq's own commit would fold the resolution into the empty merge.
+  TestRepo::run_jj_cli(&workspace_path, &["commit", "-m", "resolve conflict"])
+    .expect("commit resolution");
+  TestRepo::jj_set_bookmark(&workspace_path, "feat/conflicted-merge", "@-").expect("move bookmark");
+
+  let flags = conflict_flags(&repo, workspace.id);
+  assert_eq!(flags.len(), 3, "{flags:?}");
+  assert_eq!(
+    flags.iter().filter(|(_, conflicted)| *conflicted).count(),
+    1
+  );
+  let status =
+    treq_lib::core::workspace_status(&repo.repo_path, Some(workspace.id)).expect("status");
+  assert_eq!(status.partial.commits_ahead, 3);
+  assert_eq!(status.conflicted_commits.len(), 1);
+  assert!(status.conflicted_commits[0]
+    .description
+    .contains("merge main"));
 }
 
 #[test]

@@ -416,8 +416,14 @@ fn execute(request: &TreqCommandRequest) -> Result<serde_json::Value, String> {
     TreqCommandRequest::ListConflicts { repo, workspace } => {
       let id = workspace_id(workspace.as_ref())?;
       let workspace_path = resolve_workspace_path(repo, id)?;
-      let files = crate::jj::get_conflicted_files(&workspace_path, None)
+      let mut files = crate::jj::get_conflicted_files(&workspace_path, None)
         .map_err(|error| format!("jj_command_failed: {error}"))?;
+      // Phones read a list of strings, so commits follow the paths as text.
+      files.extend(
+        crate::core::commits::list_conflicted_commits(repo, id)?
+          .iter()
+          .map(|commit| format!("commit {}", commit.label())),
+      );
       serde_json::to_value(files).map_err(|error| error.to_string())
     }
     TreqCommandRequest::WorkspaceChangeMarker { repo, workspace } => {

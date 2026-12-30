@@ -140,6 +140,9 @@ pub struct WorkspaceStatus {
   #[serde(flatten)]
   pub partial: WorkspacePartialStatus,
   pub conflicted_files: Vec<String>,
+  /// Conflicted commits between the target and the workspace's tip.
+  #[serde(default)]
+  pub conflicted_commits: Vec<super::ConflictedCommit>,
   pub remote_sync: RemoteSyncStatus,
   pub target: Option<local_db::Workspace>,
   pub children: Vec<local_db::Workspace>,
@@ -648,6 +651,7 @@ pub fn open_or_create_workspace_from_pr(
     title: title.map(str::to_string),
     description: description.map(str::to_string),
     pr_number,
+    fork: None,
   };
   request.validate()?;
 
@@ -681,6 +685,25 @@ pub struct BranchWorkspaceRequest {
   /// The pull request the branch is the head of; the new workspace's title
   /// and description then follow it (`pr_sync`).
   pub pr_number: Option<u64>,
+  /// The fork the branch is fetched from, for a fork's pull request.
+  pub fork: Option<ForkHead>,
+}
+
+/// A fork's pull request head: the remote its branch is fetched from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForkHead {
+  /// The remote's name: the fork owner's login, lowercased.
+  pub remote: String,
+  pub url: String,
+}
+
+impl ForkHead {
+  pub fn new(owner: &str, name: &str) -> Self {
+    Self {
+      remote: owner.to_lowercase(),
+      url: format!("https://github.com/{owner}/{name}.git"),
+    }
+  }
 }
 
 impl BranchWorkspaceRequest {
@@ -749,6 +772,10 @@ pub(crate) fn open_or_create_synced(
     return Ok((existing, false));
   }
 
+  if let Some(fork) = &request.fork {
+    jj::jj_fetch_fork_branch(repo_path, &fork.remote, &fork.url, head_branch)
+      .map_err(|e| format!("Failed to fetch '{head_branch}' from {}: {e}", fork.url))?;
+  }
   let remote_ref = format!("{head_branch}@origin");
   let branch_status = jj::check_branch_exists(repo_path, head_branch)
     .map_err(|e| format!("Failed to check PR head branch '{head_branch}': {e}"))?;
@@ -1001,7 +1028,8 @@ pub fn create_workspace_with_symlinked_dirs(
   )
   .map_err(|e| format!("Failed to add workspace to db: {}", e))?;
 
-  let workspace_name = match jj::create_workspace(
+  let clone_tracked = super::clone_dirs::clones_tracked_files(repo_path);
+  let workspace_name = match jj::create_workspace_cloning(
     repo_path,
     &reserved.workspace_name,
     branch_name,
@@ -1009,6 +1037,7 @@ pub fn create_workspace_with_symlinked_dirs(
     resolved_source_branch.as_deref(),
     Some(&effective_target_branch),
     sparse_patterns.as_deref(),
+    clone_tracked.then_some(&super::clone_dirs::clone_file),
   ) {
     Ok(name) => name,
     Err(e) => {
@@ -1047,6 +1076,9 @@ pub fn create_workspace_with_symlinked_dirs(
         symlink_included_dirs(repo_path, ws_full.to_str().unwrap_or_default(), patterns)?;
       }
     }
+
+    // After the copies and symlinks: a path either of them made is not cloned.
+    super::clone_dirs::clone_configured_dirs(Path::new(repo_path), &ws_full);
 
     // Copy .claude/settings.local.json so workspaces inherit local permissions/hooks.
     let claude_src = Path::new(repo_path)
@@ -1626,6 +1658,24 @@ pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarSt
   let persisted = local_db::sync_discovered_workspaces(repo_path, &discovered, &refreshed_at)?;
   drop(repo_mutation_guard);
 
+  let default_branch = default_branch_or_main(repo_path);
+  let targets: Vec<(String, String)> = persisted
+    .iter()
+    .map(|w| {
+      let target = w.target_branch.clone().filter(|t| !t.is_empty());
+      (
+        w.workspace_name.clone(),
+        target.unwrap_or_else(|| default_branch.clone()),
+      )
+    })
+    .collect();
+  // A failed check loses the marks, not the whole sidebar.
+  let conflicted_below_tip = jj::workspaces_with_conflicted_commits(repo_path, &targets)
+    .unwrap_or_else(|error| {
+      tracing::warn!(%error, repo_path, "conflicted commits not checked");
+      HashSet::new()
+    });
+
   persisted
     .into_iter()
     .map(|current| {
@@ -1642,8 +1692,9 @@ pub fn list_workspace_statuses(repo_path: &str) -> Result<Vec<WorkspaceSidebarSt
         .get(&current.workspace_path)
         .cloned()
         .flatten();
-      // Discovery's flag already covers working-copy conflicts, from the same load.
-      let has_conflicts = discovered_has_conflicts;
+      // Discovery's flag covers the working copy only.
+      let has_conflicts =
+        discovered_has_conflicts || conflicted_below_tip.contains(&current.workspace_name);
       Ok(WorkspaceSidebarStatus {
         current,
         has_conflicts,
@@ -1844,6 +1895,7 @@ pub fn workspace_status(
         commits_ahead: 0,
       },
       conflicted_files,
+      conflicted_commits: Vec::new(),
       remote_sync: rs.remote_sync,
       target: None,
       children: Vec::new(),
@@ -1898,22 +1950,22 @@ pub fn workspace_status(
     .clone()
     .filter(|target| !target.is_empty())
     .unwrap_or_else(resolve_status_default_branch);
-  let commits_ahead_of_target = if ahead_base.is_empty() {
+  let commits_ahead = if ahead_base.is_empty() {
     Vec::new()
   } else {
-    match jj::jj_get_commits_ahead(workspace_path_str, &ahead_base) {
-      Ok(commits_ahead) => commits_ahead
-        .commits
-        .iter()
-        .map(|c| WorkspaceCommit {
-          hash: c.commit_id.clone(),
-          timestamp: c.timestamp.clone(),
-          message: c.description.clone(),
-        })
-        .collect(),
-      Err(_) => Vec::new(),
-    }
+    jj::jj_get_commits_ahead(workspace_path_str, &ahead_base)
+      .map(|ahead| ahead.commits)
+      .unwrap_or_default()
   };
+  let conflicted_commits = super::commits::conflicted(&commits_ahead);
+  let commits_ahead_of_target: Vec<WorkspaceCommit> = commits_ahead
+    .into_iter()
+    .map(|c| WorkspaceCommit {
+      hash: c.commit_id,
+      timestamp: c.timestamp,
+      message: c.description,
+    })
+    .collect();
 
   let has_changes = jj::jj_get_changed_files(workspace_path_str)
     .map(|files| !files.is_empty())
@@ -1929,7 +1981,8 @@ pub fn workspace_status(
   };
   // Tree-id and path checks can disagree (a conflicted tip under an empty child): either counts.
   let has_conflicts = jj::workspace_has_unresolved_conflicts(workspace_path_str).unwrap_or(false)
-    || !conflicted_files.is_empty();
+    || !conflicted_files.is_empty()
+    || !conflicted_commits.is_empty();
 
   // GitHub test-merges against the target tip; jj only sees conflicts once a rebase writes them.
   let target_merge = (!conflict_target.is_empty())
@@ -1971,6 +2024,7 @@ pub fn workspace_status(
       commits_ahead: commits_ahead_count,
     },
     conflicted_files,
+    conflicted_commits,
     remote_sync,
     target,
     children,
@@ -3555,12 +3609,15 @@ pub fn symlink_included_dirs(
     let abs_source = source
       .canonicalize()
       .map_err(|e| format!("Failed to resolve absolute path for {:?}: {}", source, e))?;
-    create_symlink(&abs_source, &dest)?;
+    create_symlink(&abs_source, &dest, abs_source.is_dir())?;
   }
   Ok(())
 }
 
-fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
+/// `is_dir` picks the link kind on Windows; `source` may be relative to `dest`, so it can't be probed here.
+fn create_symlink(source: &Path, dest: &Path, is_dir: bool) -> Result<(), String> {
+  #[cfg(unix)]
+  let _ = is_dir;
   #[cfg(unix)]
   {
     std::os::unix::fs::symlink(source, dest)
@@ -3568,7 +3625,7 @@ fn create_symlink(source: &Path, dest: &Path) -> Result<(), String> {
   }
   #[cfg(windows)]
   {
-    let result = if source.is_dir() {
+    let result = if is_dir {
       std::os::windows::fs::symlink_dir(source, dest)
     } else {
       std::os::windows::fs::symlink_file(source, dest)
@@ -3981,7 +4038,20 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
     let src_path = entry.path();
     let dst_path = dst.join(entry.file_name());
-    if src_path.is_dir() {
+    let is_symlink = entry
+      .file_type()
+      .map_err(|e| format!("Failed to read type of {:?}: {}", src_path, e))?
+      .is_symlink();
+    if is_symlink {
+      let target = std::fs::read_link(&src_path)
+        .map_err(|e| format!("Failed to read symlink {:?}: {}", src_path, e))?;
+      // The checkout may already have written this path.
+      if dst_path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&dst_path)
+          .map_err(|e| format!("Failed to replace {:?}: {}", dst_path, e))?;
+      }
+      create_symlink(&target, &dst_path, src_path.is_dir())?;
+    } else if src_path.is_dir() {
       copy_dir_recursive(&src_path, &dst_path)?;
     } else {
       std::fs::copy(&src_path, &dst_path)
@@ -4330,6 +4400,7 @@ mod tests {
   use crate::local_db::Workspace;
   use rusqlite::Connection;
   use std::fs;
+  use std::path::Path;
   use std::process::Command;
   use tempfile::TempDir;
 
@@ -5092,6 +5163,59 @@ mod tests {
     assert_eq!(super::parse_included_copy_files(None), None);
   }
 
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_keeps_symlinks_inside_directories() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let modules = home.path().join("node_modules");
+    fs::create_dir_all(modules.join(".bin")).unwrap();
+    fs::create_dir_all(modules.join("tsc")).unwrap();
+    fs::write(modules.join("tsc/cli.js"), "cli").unwrap();
+    symlink("../tsc/cli.js", modules.join(".bin/tsc")).unwrap();
+    symlink("tsc", modules.join("tsc-alias")).unwrap();
+    symlink("missing", modules.join("dangling")).unwrap();
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["node_modules".to_string()],
+    )
+    .unwrap();
+
+    let copied = workspace.path().join("node_modules");
+    let target = |link: &str| fs::read_link(copied.join(link)).unwrap();
+    assert_eq!(target(".bin/tsc"), Path::new("../tsc/cli.js"));
+    assert_eq!(target("tsc-alias"), Path::new("tsc"));
+    assert_eq!(target("dangling"), Path::new("missing"));
+    assert_eq!(fs::read_to_string(copied.join(".bin/tsc")).unwrap(), "cli");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn copy_included_files_replaces_symlink_already_checked_out() {
+    use std::os::unix::fs::symlink;
+    let home = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    for (root, target) in [(&home, "local"), (&workspace, "committed")] {
+      fs::create_dir_all(root.path().join("config")).unwrap();
+      symlink(target, root.path().join("config/current")).unwrap();
+    }
+
+    super::copy_included_files(
+      home.path().to_str().unwrap(),
+      workspace.path().to_str().unwrap(),
+      &["config".to_string()],
+    )
+    .unwrap();
+
+    assert_eq!(
+      fs::read_link(workspace.path().join("config/current")).unwrap(),
+      Path::new("local")
+    );
+  }
+
   #[test]
   fn create_workspace_reuses_branch_name_after_archive() {
     let temp = TempDir::new().expect("tempdir");
@@ -5291,6 +5415,7 @@ mod tests {
       title: title.map(str::to_string),
       description: None,
       pr_number: None,
+      fork: None,
     };
 
     let results = super::open_or_create_workspaces(

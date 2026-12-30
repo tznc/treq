@@ -66,8 +66,10 @@ const HEIGHT_MAX: f32 = 60.;
 const DIVIDER_HEIGHT: f32 = 4.;
 /// `h-7`: a column's header.
 const HEADER_HEIGHT: f32 = 28.;
-/// A column never gets narrower than this share of the row (or 300px).
+/// An undragged column never gets narrower than this share of the row (or 300px).
 const MIN_COLUMN_SHARE: f32 = 0.4;
+/// A dragged column's minimum: its header's buttons still fit.
+const MIN_DRAGGED_WIDTH: f32 = 120.;
 /// A resized grid reaches the PTY once it stays this long, as VS Code's
 /// terminal debounces: each resize makes the program redraw its screen.
 const PTY_SETTLE: Duration = Duration::from_millis(100);
@@ -383,6 +385,12 @@ const FOCUS_BASE: Duration = if cfg!(test) {
 } else {
   Duration::from_millis(150)
 };
+
+#[cfg(test)]
+thread_local! {
+  /// Holds every column this far into its entrance.
+  pub(super) static TEST_ENTER: Cell<Option<f32>> = const { Cell::new(None) };
+}
 
 /// A transition's length. QA builds slow it by `TREQ_E2E_MOTION_SCALE`, so a
 /// recording from a software-rendered screen catches more than one frame.
@@ -2178,6 +2186,10 @@ struct Column {
 impl Column {
   /// How far into its entrance it is, eased (0 to 1), while it eases in.
   fn enter_progress(&self) -> Option<f32> {
+    #[cfg(test)]
+    if let Some(progress) = TEST_ENTER.get() {
+      return Some(progress);
+    }
     eased(self.entered?, motion(ENTER_BASE))
   }
 }
@@ -2737,6 +2749,7 @@ impl TerminalPane {
     }
     let id = id.to_string();
     let tip = format!("terminal-title-tip-{id}");
+    let short = is_short(&text);
     let title = div()
       .selector(SharedString::from(format!("terminal-title-{id}")))
       .role(gpui::Role::Label)
@@ -2760,6 +2773,8 @@ impl TerminalPane {
     self
       .tooltips
       .wrap(tip, Side::Top, rename, title, cx)
+      .min_w_0()
+      .when(short, |d| d.flex_none())
       .into_any_element()
   }
 
@@ -3803,7 +3818,6 @@ impl TerminalPane {
         }
       }
       Drag::Divider { left, x: from } => {
-        let min = self.min_width();
         let width = |c: &Column| {
           c.width
             .or_else(|| c.bounds.get().map(|b| f32::from(b.size.width)))
@@ -3814,7 +3828,7 @@ impl TerminalPane {
         ) else {
           return;
         };
-        let (l, r) = resize_pair(l, r, x - from, min);
+        let (l, r) = resize_pair(l, r, x - from, MIN_DRAGGED_WIDTH);
         self.columns[left].width = Some(l);
         self.columns[left + 1].width = Some(r);
         self.drag = Some(Drag::Divider { left, x });
@@ -4041,7 +4055,6 @@ impl TerminalPane {
         .selector(SharedString::from(format!("terminal-workspace-label-{id}")))
         .role(gpui::Role::Button)
         .aria_label(format!("Go to {name}"))
-        .max_w(zpx(360.))
         .min_w_0()
         .overflow_hidden()
         .flex()
@@ -4151,6 +4164,7 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
+        let short = is_short(&label_name);
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4222,7 +4236,8 @@ impl TerminalPane {
                   )
                   .min_w_0()
                   .flex()
-                  .overflow_hidden(),
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
               )
               .children(link),
           )
@@ -4350,6 +4365,7 @@ impl TerminalPane {
       }
       Kind::Shell { dir, .. } => {
         let (name, main) = self.label(dir);
+        let short = is_short(&name);
         let close = self.tooltips.wrap(
           format!("terminal-close-tip-{}", column.id),
           Side::Top,
@@ -4378,13 +4394,21 @@ impl TerminalPane {
               .min_w_0()
               .child(ui::icon(theme::ICON_TERMINAL, 12., title_fg))
               .child(self.title(&column.id, column_title(&column.kind), title_fg, cx))
-              .child(self.tooltips.wrap(
-                format!("terminal-workspace-label-tip-{}", column.id),
-                Side::Top,
-                Some(TooltipContent::Text(name.clone().into())),
-                label(name, main, dir.clone(), self.react.clone()),
-                cx,
-              )),
+              .child(
+                self
+                  .tooltips
+                  .wrap(
+                    format!("terminal-workspace-label-tip-{}", column.id),
+                    Side::Top,
+                    Some(TooltipContent::Text(name.clone().into())),
+                    label(name, main, dir.clone(), self.react.clone()),
+                    cx,
+                  )
+                  .min_w_0()
+                  .flex()
+                  .overflow_hidden()
+                  .when(short, |d| d.flex_none()),
+              ),
           )
           .child(close)
       }
@@ -4397,8 +4421,10 @@ impl TerminalPane {
     let slide = enter.map(|t| ENTER_SLIDE * (1. - t));
     let header = self.header(index, p, cx);
     let remote = matches!(self.columns[index].kind, Kind::Remote { .. });
-    let min = self.min_width();
     let column = &self.columns[index];
+    let min = column
+      .width
+      .map_or_else(|| self.min_width(), |_| MIN_DRAGGED_WIDTH);
     let (id, view, bounds) = (
       column.id.clone(),
       column.view.clone(),
@@ -4888,6 +4914,11 @@ fn agent_session(
   None
 }
 
+/// Whether header text is short enough to stay whole while longer text beside it truncates.
+fn is_short(text: &str) -> bool {
+  text.chars().count() <= 16
+}
+
 /// What a column's header calls it: the agent session's name, a shell's
 /// or a remote session's given name, else "Shell" or the session's label.
 fn column_title(kind: &Kind) -> String {
@@ -5004,6 +5035,10 @@ impl Render for TerminalPane {
       // Columns and dividers alternate in the row.
       if let Some(index) = self.columns.iter().position(|c| c.id == id) {
         self.row_scroll.scroll_to_item(index * 2);
+        // A new column widens from nothing: the row follows it until it is whole.
+        if self.columns[index].enter_progress().is_some() {
+          self.reveal = Some(id);
+        }
       }
     }
     let mut row: Vec<gpui::AnyElement> = Vec::new();

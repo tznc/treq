@@ -509,7 +509,27 @@ jobs:
     needs: [detect-changes, verify, test-desktop-e2e, cargo-deny, clippy, test-rust]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
+    permissions:
+      pull-requests: read
     steps:
       - name: Fail if any job failed or was cancelled
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1
+
+      # Reads the title as it is now, so after a rename re-running this job is
+      # enough. A merge group names its PR only in its ref: .../pr-<number>-<sha>.
+      - name: Check the PR title is a conventional commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ -z $PR ]]; then
+            [[ $GITHUB_REF =~ /pr-([0-9]+)-[0-9a-f]+$ ]] || { echo "::error::No PR number in $GITHUB_REF"; exit 1; }
+            PR=${BASH_REMATCH[1]}
+          fi
+          title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)
+          conventional='^[a-z]+(\([^)]+\))?!?:[[:space:]].+'
+          if [[ ! $title =~ $conventional ]]; then
+            echo "::error::PR title must look like \"type(scope): summary\", got \"$title\". Rename the PR, then re-run this job."
+            exit 1
+          fi

@@ -1,8 +1,50 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::jj;
 use crate::local_db;
+
+/// A commit whose own tree holds conflicts. Push refuses it even when a later
+/// commit or the working copy resolves them.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct ConflictedCommit {
+  pub change_id: String,
+  pub description: String,
+}
+
+impl ConflictedCommit {
+  /// The change id, then the description's first line.
+  pub fn label(&self) -> String {
+    let subject = self.description.lines().next().unwrap_or("").trim();
+    format!("{} {subject}", self.change_id)
+      .trim_end()
+      .to_string()
+  }
+}
+
+/// The conflicted commits among `commits`, without working copies and commits
+/// only the target has.
+pub(super) fn conflicted(commits: &[jj::JjLogCommit]) -> Vec<ConflictedCommit> {
+  commits
+    .iter()
+    .filter(|c| c.has_conflicts && !c.is_working_copy && !c.on_target_only)
+    .map(|c| ConflictedCommit {
+      change_id: c.change_id.clone(),
+      description: c.description.clone(),
+    })
+    .collect()
+}
+
+/// The conflicted commits of a workspace, or of the home repo when
+/// `workspace_id` is `None`.
+pub fn list_conflicted_commits(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+) -> Result<Vec<ConflictedCommit>, String> {
+  list_commits(repo_path, workspace_id, false, None, Some(50)).map(|log| conflicted(&log.commits))
+}
 
 fn append_target_branch_commits(
   result: &mut jj::JjLogResult,
