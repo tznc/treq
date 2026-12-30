@@ -161,13 +161,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: landing-screenshots
     if: always() && needs.landing-screenshots.result != 'failure' && needs.landing-screenshots.result != 'cancelled'
+    # Runs the repo's (or the PR's) code and dependencies, so it holds no
+    # deploy secret: the deploy job publishes what it uploads.
     defaults:
       run:
         shell: bash
         working-directory: web
-    environment:
-      name: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'production' || 'preview' }}
-      url: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'https://treq.dev' || format('https://preview-{0}.treq-9zy.pages.dev', github.event.pull_request.number) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -175,6 +174,7 @@ jobs:
           # A release event checks out the tag; deploy main instead so an older
           # tag never rolls the site back.
           ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
+          persist-credentials: false
           # Learn and Compare pages show and publish each file's git dates; a
           # shallow clone would date every page to the latest commit. Blobless
           # keeps the full history small.
@@ -245,9 +245,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # The nightly run keeps a fresh artifact on main (30-day retention).
+        # Only runs of this repo's main: a fork's branch can be named main too.
         run: |
-          run_id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy-web.yml \
-            --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-web.yml/runs?branch=main&status=success&per_page=20" -q '
+            [.workflow_runs[] | select(.head_branch == "main" and .head_repository.id == .repository.id)][0].id // empty')
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
       # A missing artifact leaves the PNGs absent, and the build below fails
       # in assert-landing-screenshots.
@@ -266,6 +267,31 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SKIP_LANDING_SCREENSHOTS: "1"
         run: bash scripts/ci-deploy-web-build.sh /tmp/landing-screenshots
+      - name: Upload site
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: web/build
+          if-no-files-found: error
+          retention-days: 1
+
+  # Publishes the built site. It runs no repo code, so PR code and npm
+  # dependencies never share a job with the Cloudflare token.
+  deploy:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    needs: build
+    # PR runs skip landing-screenshots, which the default success() also checks.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    environment:
+      name: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'production' || 'preview' }}
+      url: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'https://treq.dev' || format('https://preview-{0}.treq-9zy.pages.dev', github.event.pull_request.number) }}
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: web/build
       - name: Publish to Production
         if: github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
@@ -275,17 +301,6 @@ jobs:
           command: pages deploy build --project-name=treq --branch=main
           workingDirectory: web
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-      # Tells Bing and the other IndexNow engines which pages this push
-      # changed. Best effort: a failure never fails the deploy.
-      - name: Submit changed pages to IndexNow
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [[ "$BEFORE" =~ ^0+$ ]]; then echo "No previous commit"; exit 0; fi
-          git fetch --no-tags --depth=1 origin "$BEFORE"
-          node scripts/indexnow.js "$BEFORE" "$GITHUB_SHA"
       - name: Publish Preview
         if: github.event_name == 'pull_request'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
@@ -296,17 +311,54 @@ jobs:
           workingDirectory: web
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 
+  # Tells Bing and the other IndexNow engines which pages this push changed,
+  # once they are live. Best effort: a failure never fails the deploy.
+  indexnow:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: npm
+          cache-dependency-path: 'web/package-lock.json'
+      - name: Install dependencies
+        run: npm ci
+      - name: Download site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: web/build
+      - name: Submit changed pages to IndexNow
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then echo "No previous commit"; exit 0; fi
+          git fetch --no-tags --depth=1 origin "$BEFORE"
+          node scripts/indexnow.js "$BEFORE" "$GITHUB_SHA"
+
   lighthouse:
     timeout-minutes: 15
     runs-on: ubuntu-latest
-    needs: build
-    if: github.event_name == 'pull_request'
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: ${{ github.workspace }}
     steps:
       - name: Install lighthouse
-        run: npm install -g lighthouse
+        run: npm install -g lighthouse@13.8.0
       - name: Run Lighthouse against preview site
         run: |
           lighthouse "https://preview-${{ github.event.pull_request.number }}.treq-9zy.pages.dev" \
