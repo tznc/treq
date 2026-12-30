@@ -1468,3 +1468,87 @@ fn commits_ahead_handles_target_bookmark_conflicted_with_deletion() {
     .expect("commits ahead must not fail on a conflicted target");
   assert!(!ahead.commits.is_empty());
 }
+
+/// A file's diff read alone matches its hunks in the whole commit's diff,
+/// for modified, added, deleted and renamed files.
+#[test]
+fn commit_file_diff_matches_commit_diff_for_each_file() {
+  let repo = TestRepo::new().expect("Failed to create test repo");
+  let text = |seed: usize| {
+    (0..20)
+      .map(|line| format!("line {line} of {seed}\n"))
+      .collect::<String>()
+  };
+  for index in 0..5 {
+    repo
+      .create_file(&format!("file_{index}.txt"), &text(index))
+      .expect("Failed to write file");
+  }
+  repo
+    .create_file("delete_me.txt", "gone\n")
+    .expect("Failed to write file");
+  repo
+    .commit_file("rename_me.txt", &text(99), "base")
+    .expect("Failed to commit base");
+  let workspace = repo
+    .create_workspace_simple("feat/commit-file-diff")
+    .expect("Failed to create workspace");
+  let dir = repo.workspace_full_path(&workspace);
+  let dir = std::path::Path::new(&dir);
+  for index in 0..5 {
+    let edited = text(index).replace("line 7 of", "edited line 7 of");
+    std::fs::write(dir.join(format!("file_{index}.txt")), edited).expect("Failed to edit");
+  }
+  std::fs::remove_file(dir.join("delete_me.txt")).expect("Failed to remove");
+  std::fs::remove_file(dir.join("rename_me.txt")).expect("Failed to remove");
+  std::fs::write(
+    dir.join("renamed.txt"),
+    text(99).replace("line 3 of", "edited line 3 of"),
+  )
+  .expect("Failed to write renamed file");
+  std::fs::write(dir.join("added.txt"), "added\n").expect("Failed to add");
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Many files")
+    .expect("Failed to commit");
+  let log = treq_lib::core::list_commits(&repo.repo_path, Some(workspace.id), false, None, None)
+    .expect("Failed to list commits");
+  let commit = log
+    .commits
+    .iter()
+    .find(|commit| commit.description == "Many files")
+    .expect("Should find the commit");
+
+  let whole = treq_lib::core::get_commit_diff_with_conflict_style(
+    &repo.repo_path,
+    Some(workspace.id),
+    &commit.change_id,
+    "git",
+  )
+  .expect("Failed to get commit diff");
+  let renamed = whole
+    .committed_files
+    .iter()
+    .find(|file| file.path == "renamed.txt")
+    .expect("renamed.txt is listed");
+  assert_eq!(renamed.status, "R");
+  assert_eq!(whole.hunks_by_file.len(), 8);
+  for file in &whole.hunks_by_file {
+    let alone = treq_lib::core::get_commit_file_diff_with_conflict_style(
+      &repo.repo_path,
+      Some(workspace.id),
+      &commit.change_id,
+      &file.path,
+      "git",
+    )
+    .expect("Failed to get file diff");
+    assert_eq!(alone.hunks, file.hunks, "{}", file.path);
+  }
+  let missing = treq_lib::core::get_commit_file_diff_with_conflict_style(
+    &repo.repo_path,
+    Some(workspace.id),
+    &commit.change_id,
+    "not/in/commit.txt",
+    "git",
+  )
+  .expect("Failed to get file diff");
+  assert!(missing.hunks.is_empty());
+}

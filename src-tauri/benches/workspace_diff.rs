@@ -277,5 +277,100 @@ fn bench_file_hunks_batch(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_workspace_diff, bench_file_hunks_batch);
+/// A commit that edits 10 lines in each of 300 files of 200 lines and
+/// rewrites (or adds) `large.txt`, 600 lines whose diff the Commits tab
+/// defers until it opens. Returns the commit's change id.
+fn setup_wide_commit(large_in_base: bool) -> (TestRepo, i64, String) {
+  let repo = TestRepo::new().expect("failed to init test repo");
+  let text = |edited: usize| {
+    (0..200)
+      .map(|line| {
+        let value = if line % 20 == 0 { edited } else { 0 };
+        format!("pub const L{line}: usize = {value};\n")
+      })
+      .collect::<String>()
+  };
+  let large = |version: usize| -> String {
+    (0..600)
+      .map(|line| format!("large line {line} v{version}\n"))
+      .collect()
+  };
+  for index in 0..300 {
+    repo
+      .create_file(
+        &format!("src/module_{}/file_{index}.rs", index % 20),
+        &text(0),
+      )
+      .expect("failed to write tracked file");
+  }
+  if large_in_base {
+    repo
+      .create_file("large.txt", &large(0))
+      .expect("failed to write large file");
+  }
+  repo
+    .commit_file("README.md", "bench\n", "track 300 files")
+    .expect("failed to commit tracked files");
+  let workspace = treq_lib::core::create_workspace(
+    &repo.repo_path,
+    "feat-bench-wide-commit",
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+  .expect("failed to create workspace");
+  for index in 0..300 {
+    write_workspace_file(
+      &repo,
+      &workspace,
+      &format!("src/module_{}/file_{index}.rs", index % 20),
+      &text(1),
+    );
+  }
+  write_workspace_file(&repo, &workspace, "large.txt", &large(1));
+  treq_lib::core::commit_workspace(&repo.repo_path, workspace.id, "Wide")
+    .expect("failed to commit wide change");
+  init_bench_app_db(&repo);
+  let log = treq_lib::core::list_commits(&repo.repo_path, Some(workspace.id), false, None, None)
+    .expect("list_commits failed");
+  let change_id = log
+    .commits
+    .iter()
+    .find(|commit| commit.description == "Wide")
+    .expect("the wide commit")
+    .change_id
+    .clone();
+  (repo, workspace.id, change_id)
+}
+
+/// Opening the deferred file of a commit that touches 301 files.
+fn bench_commit_file_diff(c: &mut Criterion) {
+  let mut group = c.benchmark_group("commit_file_diff");
+  group.sample_size(20);
+  for (name, large_in_base) in [("modified", true), ("added", false)] {
+    group.bench_function(format!("1_of_301_files_{name}"), |b| {
+      let (repo, workspace_id, change_id) = setup_wide_commit(large_in_base);
+      b.iter(|| {
+        treq_lib::core::get_commit_file_diff_with_conflict_style(
+          &repo.repo_path,
+          Some(workspace_id),
+          &change_id,
+          "large.txt",
+          "git",
+        )
+        .expect("get_commit_file_diff failed")
+      });
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(
+  benches,
+  bench_workspace_diff,
+  bench_file_hunks_batch,
+  bench_commit_file_diff
+);
 criterion_main!(benches);
