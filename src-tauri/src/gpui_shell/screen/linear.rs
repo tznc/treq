@@ -2428,16 +2428,13 @@ impl LinearView {
         .gap_1()
         .mt_1p5()
         .flex_wrap()
-        .children(issue.labels.iter().take(2).map(|label| {
-          // Short label (tag). ast-grep-ignore: gpui-text-xs-short-label-only
-          ui::text(div(), TextSize::Xs)
-            .px_1()
-            .py_0p5()
-            .rounded(radius::SM)
-            .bg(p.muted)
-            .text_color(p.muted_foreground)
-            .child(label.clone())
-        }))
+        .children(
+          issue
+            .labels
+            .iter()
+            .take(2)
+            .map(|label| ui::Badge::new(label.clone(), p)),
+        )
         .when(issue.labels.len() > 2, |this| {
           this.child(
             // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
@@ -2636,16 +2633,7 @@ impl LinearView {
                   .items_center()
                   .gap_2()
                   .mt_1()
-                  .child(
-                    // Short label (pill). ast-grep-ignore: gpui-text-xs-short-label-only
-                    ui::text(div(), TextSize::Xs)
-                      .px_1p5()
-                      .py_0p5()
-                      .rounded_full()
-                      .bg(p.muted)
-                      .text_color(p.muted_foreground)
-                      .child(capitalize(&project.state)),
-                  )
+                  .child(ui::Badge::new(capitalize(&project.state), p))
                   .child(
                     // Short label (percentage). ast-grep-ignore: gpui-text-xs-short-label-only
                     ui::text(div(), TextSize::Xs)

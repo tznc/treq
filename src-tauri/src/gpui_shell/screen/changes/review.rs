@@ -1620,18 +1620,11 @@ impl ChangesView {
                 })),
             )
             .child(
-              // Short label (status pill). ast-grep-ignore: gpui-text-xs-short-label-only
-              ui::text(div(), TextSize::Xs)
+              div()
                 .selector("pending-comment-label")
                 .role(gpui::Role::Label)
                 .aria_label(label)
-                .px_1p5()
-                .py_0p5()
-                .rounded(radius::SM)
-                .bg(Tone::GitMerged.color(p).opacity(0.1))
-                .text_color(Tone::GitMerged.text(p))
-                .font_weight(FontWeight::MEDIUM)
-                .child(label)
+                .child(ui::Badge::new(label, p).tone(Tone::GitMerged))
                 .test_support(),
             ),
         )
@@ -2071,17 +2064,7 @@ impl ChangesView {
                   .flex()
                   .items_center()
                   .gap_2()
-                  .child(
-                    // Short label (badge). ast-grep-ignore: gpui-text-xs-short-label-only
-                    ui::text(div(), TextSize::Xs)
-                      .px_1p5()
-                      .py_0p5()
-                      .rounded(radius::SM)
-                      .bg(tone.tint(p))
-                      .text_color(tone.text(p))
-                      .font_weight(FontWeight::MEDIUM)
-                      .child("Outdated"),
-                  )
+                  .child(ui::Badge::new("Outdated", p).tone(tone))
                   .child(
                     // Short label (status label). ast-grep-ignore: gpui-text-xs-short-label-only
                     ui::text(div(), TextSize::Xs)

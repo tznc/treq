@@ -3833,18 +3833,11 @@ impl ChangesView {
           "Base" => Tone::Warning,
           _ => Tone::DiffAdded,
         };
-        // Short label (badge). ast-grep-ignore: gpui-text-xs-short-label-only
-        ui::text(div(), TextSize::Xs)
+        div()
           .selector(format!("conflict-label-{label}"))
           .mr_2()
-          .px_1p5()
-          .py_0p5()
-          .rounded(radius::SM)
           .font_family(theme::SANS_FONT)
-          .font_weight(FontWeight::MEDIUM)
-          .bg(tone.tint(p))
-          .text_color(tone.text(p))
-          .child(label)
+          .child(ui::Badge::new(label, p).tone(tone))
       });
       let line_id = format!("conflict-line-{}-{i}-{side:?}", conflict.id);
       pre = pre.child(
