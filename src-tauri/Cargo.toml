@@ -367,3 +367,7 @@ harness = false
 [[bench]]
 name = "checks_latest_run"
 harness = false
+
+[[bench]]
+name = "log_timeseries"
+harness = false

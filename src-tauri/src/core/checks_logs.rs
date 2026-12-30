@@ -781,50 +781,91 @@ pub struct LogBucket {
   pub count: i64,
 }
 
+/// [`query_log_timeseries`]'s buckets, each `bucket_seconds` wide.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct LogTimeseries {
+  pub bucket_seconds: i64,
+  pub buckets: Vec<LogBucket>,
+}
+
 /// Count records per time bucket and severity, for the chart above the feed.
 ///
-/// The bucket width is caller-supplied because the useful resolution depends on
-/// how much history is on screen.
+/// Buckets are the fewest whole seconds wide that cover the records in at
+/// most `max_buckets` of them, the first starting at the first record's
+/// second. Rows are counted here: a SQL `GROUP BY` sorts every row first.
 pub fn query_log_timeseries(
   repo_path: &str,
   query: &LogQuery,
-  bucket_seconds: i64,
-) -> Result<Vec<LogBucket>, String> {
+  max_buckets: i64,
+) -> Result<LogTimeseries, String> {
   if !has_any_logs(repo_path) {
-    return Ok(vec![]);
+    return Ok(LogTimeseries::default());
   }
   let conn = connect_with_logs_view(repo_path)?;
-  let width = bucket_seconds.clamp(1, 86_400);
-
-  // Epoch seconds are non-negative, so integer division acts as floor().
   let sql = format!(
-    "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',
-                (unixepoch(timestamp) / {w}) * {w}, 'unixepoch') AS bucket,
-                severity_text AS severity_text,
-                count(*) AS n
-         FROM logs_raw {}
-         GROUP BY bucket, severity_text
-         ORDER BY bucket, severity_text",
-    build_where_clause(query, &workflow_conditions(repo_path, query)?),
-    w = width
+    "SELECT unixepoch(timestamp), severity_text FROM logs_raw {}",
+    build_where_clause(query, &workflow_conditions(repo_path, query)?)
   );
-
   let mut stmt = conn
     .prepare(&sql)
     .map_err(|e| format!("Failed to prepare timeseries query: {}", e))?;
-  let rows = stmt
-    .query_map([], |row| {
-      Ok(LogBucket {
-        bucket: row.get(0)?,
-        severity_text: row.get(1)?,
-        count: row.get(2)?,
-      })
-    })
+  let mut rows = stmt
+    .query([])
     .map_err(|e| format!("Failed to query timeseries: {}", e))?;
 
-  rows
-    .collect::<rusqlite::Result<Vec<_>>>()
-    .map_err(|e| format!("Failed to read timeseries rows: {}", e))
+  // (second, severity, records). Rows come mostly in time order, so a run of
+  // one second and severity takes one entry.
+  let read_err = |e: rusqlite::Error| format!("Failed to read timeseries rows: {}", e);
+  let mut severities: Vec<String> = Vec::new();
+  let mut runs: Vec<(i64, usize, i64)> = Vec::new();
+  while let Some(row) = rows.next().map_err(read_err)? {
+    let at: i64 = row.get(0).map_err(read_err)?;
+    let severity = row
+      .get_ref(1)
+      .and_then(|value| Ok(value.as_str()?))
+      .map_err(read_err)?;
+    let severity = match severities.iter().position(|s| s == severity) {
+      Some(index) => index,
+      None => {
+        severities.push(severity.to_string());
+        severities.len() - 1
+      }
+    };
+    match runs.last_mut() {
+      Some((last_at, last_severity, n)) if *last_at == at && *last_severity == severity => *n += 1,
+      _ => runs.push((at, severity, 1)),
+    }
+  }
+
+  let (Some(first), Some(last)) = (
+    runs.iter().map(|r| r.0).min(),
+    runs.iter().map(|r| r.0).max(),
+  ) else {
+    return Ok(LogTimeseries::default());
+  };
+  // ceil(seconds / max_buckets), without overflow for a huge `max_buckets`.
+  let width = 1 + (last - first) / max_buckets.max(1);
+  let mut counts: std::collections::BTreeMap<(i64, &str), i64> = Default::default();
+  for (at, severity, n) in runs {
+    *counts
+      .entry(((at - first) / width, severities[severity].as_str()))
+      .or_default() += n;
+  }
+  let buckets = counts
+    .into_iter()
+    .map(|((slot, severity_text), count)| LogBucket {
+      bucket: chrono::DateTime::from_timestamp(first + slot * width, 0)
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string(),
+      severity_text: severity_text.to_string(),
+      count,
+    })
+    .collect();
+  Ok(LogTimeseries {
+    bucket_seconds: width,
+    buckets,
+  })
 }
 
 // ── Logs explorer ────────────────────────────────────────────────────────────
@@ -956,6 +997,9 @@ mod tests {
 
   /// Fixed epoch base so bucketing assertions stay deterministic.
   const BASE_NANOS: u64 = 1_785_000_000_000_000_000;
+
+  /// The Logs tab's chart width, in buckets.
+  const MAX_BUCKETS: i64 = 200;
 
   fn sample_line(step_index: i64, level: &str, message: &str) -> LogLine {
     sample_line_at(
@@ -1347,8 +1391,9 @@ mod tests {
       workflows: Some(vec!["ci.yaml".to_string()]),
       ..Default::default()
     };
-    let total: i64 = query_log_timeseries(&repo, &query, 1)
+    let total: i64 = query_log_timeseries(&repo, &query, MAX_BUCKETS)
       .unwrap()
+      .buckets
       .iter()
       .map(|b| b.count)
       .sum();
@@ -1499,7 +1544,9 @@ mod tests {
       .unwrap();
     writer.flush().unwrap();
 
-    let buckets = query_log_timeseries(&repo, &LogQuery::default(), 1).unwrap();
+    let buckets = query_log_timeseries(&repo, &LogQuery::default(), MAX_BUCKETS)
+      .unwrap()
+      .buckets;
     let errors: i64 = buckets
       .iter()
       .filter(|b| b.severity_text == "ERROR")
@@ -1530,17 +1577,106 @@ mod tests {
       .unwrap();
     writer.flush().unwrap();
 
-    let buckets = query_log_timeseries(&repo, &LogQuery::default(), 1).unwrap();
+    let buckets = query_log_timeseries(&repo, &LogQuery::default(), MAX_BUCKETS)
+      .unwrap()
+      .buckets;
     assert_eq!(buckets.len(), 1);
     assert_eq!(buckets[0].count, 2);
+  }
+
+  /// Lines at these milliseconds past `BASE_NANOS` (17:20:00Z), by level.
+  fn write_timeseries_fixture(repo: &str, lines: &[(u64, &str)]) {
+    let writer = LogWriter::create(repo, 1, "build").unwrap();
+    for (ms, level) in lines {
+      writer
+        .write_line(&sample_line_at(BASE_NANOS + ms * 1_000_000, 0, level, "x"))
+        .unwrap();
+    }
+    writer.flush().unwrap();
+  }
+
+  fn log_bucket(bucket: &str, severity_text: &str, count: i64) -> LogBucket {
+    LogBucket {
+      bucket: bucket.into(),
+      severity_text: severity_text.into(),
+      count,
+    }
+  }
+
+  #[test]
+  fn timeseries_counts_each_second_for_a_short_range() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    write_timeseries_fixture(
+      &repo,
+      &[
+        (0, "info"),
+        (300, "error"),
+        (999, "info"),
+        (1_000, "warning"),
+        (4_500, "error"),
+        (4_900, "error"),
+      ],
+    );
+
+    let series = query_log_timeseries(&repo, &LogQuery::default(), MAX_BUCKETS).unwrap();
+    assert_eq!(
+      series,
+      LogTimeseries {
+        bucket_seconds: 1,
+        buckets: vec![
+          log_bucket("2026-07-25T17:20:00Z", "ERROR", 1),
+          log_bucket("2026-07-25T17:20:00Z", "INFO", 2),
+          log_bucket("2026-07-25T17:20:01Z", "WARN", 1),
+          log_bucket("2026-07-25T17:20:04Z", "ERROR", 2),
+        ],
+      }
+    );
+  }
+
+  #[test]
+  fn timeseries_merges_a_long_range_into_max_buckets() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    // Seconds 1 to 10: four buckets of three seconds, from the first line's
+    // second rather than a multiple of three.
+    write_timeseries_fixture(
+      &repo,
+      &[
+        (1_000, "info"),
+        (3_999, "error"),
+        (4_000, "info"),
+        (7_100, "info"),
+        (10_900, "warning"),
+      ],
+    );
+
+    let series = query_log_timeseries(&repo, &LogQuery::default(), 4).unwrap();
+    assert_eq!(
+      series,
+      LogTimeseries {
+        bucket_seconds: 3,
+        buckets: vec![
+          log_bucket("2026-07-25T17:20:01Z", "ERROR", 1),
+          log_bucket("2026-07-25T17:20:01Z", "INFO", 1),
+          log_bucket("2026-07-25T17:20:04Z", "INFO", 1),
+          log_bucket("2026-07-25T17:20:07Z", "INFO", 1),
+          log_bucket("2026-07-25T17:20:10Z", "WARN", 1),
+        ],
+      }
+    );
   }
 
   #[test]
   fn test_timeseries_empty_without_runs() {
     let dir = TempDir::new().unwrap();
-    let buckets =
-      query_log_timeseries(&dir.path().to_string_lossy(), &LogQuery::default(), 1).unwrap();
-    assert!(buckets.is_empty());
+    let series = query_log_timeseries(
+      &dir.path().to_string_lossy(),
+      &LogQuery::default(),
+      MAX_BUCKETS,
+    )
+    .unwrap();
+    assert!(series.buckets.is_empty());
   }
 
   #[test]

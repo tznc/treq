@@ -9,7 +9,7 @@ use crate::{
   core::{
     agent_chat::{AgentChat, AgentChatSummary, ChatRole},
     checks::WorkflowInfo,
-    checks_logs::{LogBucket, LogQuery, LogRecordView, SqlResult},
+    checks_logs::{LogBucket, LogQuery, LogRecordView, LogTimeseries, SqlResult},
   },
   gpui_shell::native::Backend,
 };
@@ -20,8 +20,8 @@ const SQL_MAX_ROWS: i64 = 500;
 pub trait LogsHost: ChangesHost {
   /// `get_repo_logs`: the repository's check logs.
   fn repo_logs(&self, repo_path: &str, query: &LogQuery) -> Result<Vec<LogRecordView>, String>;
-  /// `get_log_timeseries` in one-second buckets.
-  fn log_timeseries(&self, repo_path: &str, query: &LogQuery) -> Result<Vec<LogBucket>, String>;
+  /// `query_log_timeseries` in at most [`MAX_COLUMNS`] buckets.
+  fn log_timeseries(&self, repo_path: &str, query: &LogQuery) -> Result<LogTimeseries, String>;
   /// `get_app_setup_logs`.
   fn app_setup_logs(&self, query: &LogQuery) -> Result<Vec<LogRecordView>, String>;
   /// `get_system_logs`: the app's own log files.
@@ -58,9 +58,9 @@ impl LogsHost for Backend {
     crate::core::checks_logs::query_repo_logs(repo_path, query)
   }
 
-  fn log_timeseries(&self, repo_path: &str, query: &LogQuery) -> Result<Vec<LogBucket>, String> {
+  fn log_timeseries(&self, repo_path: &str, query: &LogQuery) -> Result<LogTimeseries, String> {
     self.local_only(repo_path, "Checks and logs")?;
-    crate::core::checks_logs::query_log_timeseries(repo_path, query, 1)
+    crate::core::checks_logs::query_log_timeseries(repo_path, query, MAX_COLUMNS)
   }
 
   fn review_history(
@@ -440,16 +440,17 @@ pub struct Chart {
   pub counts: Vec<[i64; 3]>,
 }
 
-/// The chart of `buckets`: one column per second up to [`MAX_COLUMNS`]; a
-/// longer range has its seconds merged into that many columns, each
+/// The chart of `timeseries`: one column per bucket up to [`MAX_COLUMNS`]; a
+/// longer range has its buckets merged into that many columns, each
 /// labelled by its first second.
-pub fn chart(buckets: &[LogBucket]) -> Chart {
+pub fn chart(timeseries: &LogTimeseries) -> Chart {
   let parse = |b: &LogBucket| {
     chrono::DateTime::parse_from_rfc3339(&b.bucket)
       .ok()
-      .map(|d| d.timestamp_millis())
+      .map(|d| d.timestamp())
   };
-  let points: Vec<(i64, usize, i64)> = buckets
+  let points: Vec<(i64, usize, i64)> = timeseries
+    .buckets
     .iter()
     .filter_map(|b| {
       let series = SERIES.iter().position(|(s, _)| *s == b.severity_text)?;
@@ -462,17 +463,18 @@ pub fn chart(buckets: &[LogBucket]) -> Chart {
   ) else {
     return Chart::default();
   };
-  let seconds = (last - first) / 1000 + 1;
-  // Seconds per column, whole seconds.
-  let width = (seconds + MAX_COLUMNS - 1) / MAX_COLUMNS;
-  let columns = ((seconds + width - 1) / width) as usize;
+  let step = timeseries.bucket_seconds.max(1);
+  let slots = (last - first) / step + 1;
+  // Seconds per column, whole buckets.
+  let width = step * ((slots + MAX_COLUMNS - 1) / MAX_COLUMNS);
+  let columns = ((last - first) / width + 1) as usize;
   let mut counts = vec![[0; 3]; columns];
   for (at, series, count) in points {
-    counts[((at - first) / 1000 / width) as usize][series] += count;
+    counts[((at - first) / width) as usize][series] += count;
   }
   let labels = (0..columns as i64)
     .map(|i| {
-      chrono::DateTime::from_timestamp_millis(first + i * width * 1000)
+      chrono::DateTime::from_timestamp(first + i * width, 0)
         .map(|d| d.format("%H:%M:%S").to_string())
         .unwrap_or_default()
     })
@@ -610,15 +612,35 @@ mod tests {
     assert!(find_matches(&records, "  ").is_empty());
   }
 
+  fn seconds(buckets: Vec<LogBucket>) -> LogTimeseries {
+    LogTimeseries {
+      bucket_seconds: 1,
+      buckets,
+    }
+  }
+
   #[test]
   fn charts_quiet_seconds_as_empty_slots() {
-    let chart = chart(&[
+    let chart = chart(&seconds(vec![
       bucket("2026-10-19T10:00:03Z", "ERROR", 2),
       bucket("2026-10-19T10:00:01Z", "INFO", 5),
       bucket("2026-10-19T10:00:01Z", "WARN", 1),
-    ]);
+    ]));
     assert_eq!(chart.labels, vec!["10:00:01", "10:00:02", "10:00:03"]);
     assert_eq!(chart.counts, vec![[5, 1, 0], [0, 0, 0], [0, 0, 2]]);
+  }
+
+  #[test]
+  fn charts_one_column_per_wider_bucket() {
+    let chart = chart(&LogTimeseries {
+      bucket_seconds: 3,
+      buckets: vec![
+        bucket("2026-10-19T10:00:07Z", "ERROR", 2),
+        bucket("2026-10-19T10:00:01Z", "INFO", 5),
+      ],
+    });
+    assert_eq!(chart.labels, vec!["10:00:01", "10:00:04", "10:00:07"]);
+    assert_eq!(chart.counts, vec![[5, 0, 0], [0, 0, 0], [0, 0, 2]]);
   }
 
   #[test]
@@ -630,7 +652,7 @@ mod tests {
         bucket(&at.format("%Y-%m-%dT%H:%M:%SZ").to_string(), "INFO", 2)
       })
       .collect();
-    let chart = chart(&buckets);
+    let chart = chart(&seconds(buckets));
     assert!(chart.labels.len() <= 200 && chart.labels.len() > 100);
     assert_eq!(chart.labels.len(), chart.counts.len());
     // Merging loses no records.
