@@ -106,7 +106,6 @@ const sidebars: SidebarsConfig = {
           items: [
             'workflows/git/human-in-the-loop-review',
             'workflows/git/parallel-development',
-            'workflows/git/stacked-pr',
           ],
         },
         {
