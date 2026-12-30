@@ -1462,7 +1462,7 @@ fn hunk_line(line: &str, p: &Palette) -> impl IntoElement {
   };
   // An empty line still takes its height, as in a `<pre>`.
   let text = if line.is_empty() { " " } else { line };
-  ui::text(div(), TextSize::Code)
+  ui::text(div(), TextSize::CodeLine)
     .font_family(theme::MONO_FONT)
     .whitespace_nowrap()
     .overflow_hidden()

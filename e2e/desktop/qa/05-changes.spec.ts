@@ -109,7 +109,7 @@ test("changes: diff, inline comment add/edit, review bar", async ({ page }) => {
       "A resolved GitHub review thread is folded on its line",
     ],
   });
-  await commentOnLine(page, 364, "Prefer a typed guard over typeof here", "05-changes-comment-input");
+  await commentOnLine(page, 324, "Prefer a typed guard over typeof here", "05-changes-comment-input");
   await settle(page, 800);
   await capture(page, {
     name: "05-changes-comment-added",
@@ -121,7 +121,7 @@ test("changes: diff, inline comment add/edit, review bar", async ({ page }) => {
   });
   // Clicking a comment's body edits it.
   await page.getByTestId(/^comment-/).first().click().catch(async () => {
-    await page.mouse.click(800, 416);
+    await page.mouse.click(800, 372);
   });
   await settle(page, 800);
   const edit = page.getByRole("button", { name: "Save" });

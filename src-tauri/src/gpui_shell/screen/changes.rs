@@ -4010,7 +4010,7 @@ fn context_row(
 ) -> impl IntoElement {
   let number = |n: i64| if n > 0 { n.to_string() } else { String::new() };
   let border = p.border.opacity(0.4);
-  div()
+  ui::text(div(), TextSize::CodeLine)
     .flex()
     // Darker than the hunk's own lines: these were read in by an expander.
     .bg(p.inset)
@@ -4042,7 +4042,6 @@ fn context_row(
         .flex_1()
         .min_w_0()
         .px_2()
-        .py_0p5()
         .text_color(p.muted_foreground)
         .child(highlight::styled(
           if line.is_empty() { " " } else { line },

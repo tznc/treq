@@ -68,9 +68,8 @@ use crate::{
 
 /// How long edits wait before the review is written (`useDebounce(…, 500)`).
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// `TextSize::Code`'s size and line height.
+/// `TextSize::Code`'s size.
 const CODE_FONT: f32 = 12.;
-const LINE_HEIGHT: f32 = 18.;
 const TREE_WIDTH: f32 = 288.;
 const MIN_TREE_WIDTH: f32 = 160.;
 const MAX_TREE_WIDTH: f32 = 600.;
@@ -1299,7 +1298,7 @@ impl Findable for FileBrowserView {
     let Some(&(line, _)) = self.matches.get(self.search.current) else {
       return;
     };
-    let half = (f32::from(self.list.viewport_bounds().size.height) / LINE_HEIGHT / 2.) as usize;
+    let half = (f32::from(self.list.viewport_bounds().size.height) / ui::CODE_LINE / 2.) as usize;
     self.list.scroll_to(ListOffset {
       item_ix: line.saturating_sub(half),
       offset_in_item: px(0.),
@@ -1926,15 +1925,14 @@ impl FileBrowserView {
     let bg = line_fill(selected, has_comment, added, &p);
     let selecting = self.selecting;
     let accent = p.primary;
-    // Code line: its parent sets the mono font. ast-grep-ignore: gpui-sans-text-min-size
-    let line = ui::text(div(), TextSize::Code)
+    let line = ui::text(div(), TextSize::CodeLine)
       .selector(SharedString::from(format!("code-line-{n}")))
       .group("code-line")
       .relative()
       .flex()
       .items_start()
       // Not clipped: text selection auto-scrolls against the row's clip, which must be the code view.
-      .min_h(zpx(18.))
+      .min_h(zpx(ui::CODE_LINE))
       .when_some(bg, |this, bg| this.bg(bg))
       .on_mouse_move(cx.listener(move |view, _, _, cx| view.drag_line(n, cx)))
       .when(added, |this| {
@@ -2005,7 +2003,7 @@ impl FileBrowserView {
                   .role(gpui::Role::Button)
                   .aria_label("Add comment")
                   .flex_none()
-                  .size_5()
+                  .size(zpx(ui::CODE_LINE))
                   .flex()
                   .items_center()
                   .justify_center()

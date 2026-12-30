@@ -11,9 +11,9 @@ test.describe.configure({ mode: "serial" });
 // alerting.ts's first removed line's y. The drag spans removed, added and the
 // trailing context line.
 const X = Number(process.env.QA_GUTTER_X ?? 600);
-const TOP = Number(process.env.QA_GUTTER_Y ?? 245);
+const TOP = Number(process.env.QA_GUTTER_Y ?? 234);
 const ROWS = 8;
-const ROW = 24;
+const ROW = 18;
 
 async function changes(page: Page): Promise<void> {
   await openWorkspace(page, "feat/alerting-logs");
