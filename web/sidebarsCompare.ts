@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'orca-vs-superset',
         'orca-vs-herdr',
+        'paseo-vs-orca-vs-herdr',
         'conductor-vs-superset',
         'vibe-kanban-vs-claude-squad',
         'graphite-vs-gitbutler',
