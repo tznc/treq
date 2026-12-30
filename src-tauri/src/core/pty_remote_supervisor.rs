@@ -75,15 +75,19 @@ impl PtyBackend {
 
 /// Whether tmux is installed, for [`PtyBackend::Tmux`].
 pub fn tmux_available() -> bool {
-  // Each remote attach is a new process, so skip `detect_binary`'s login shell when PATH has tmux.
-  #[cfg(unix)]
-  if std::env::var_os("PATH")
+  tmux_on(std::env::var_os("PATH"))
+}
+
+/// Whether `tmux` is on `path`. Every `tmux` here runs as plain `tmux`,
+/// found on the inherited PATH, so that PATH is the one to search. The
+/// login shell's PATH ([`crate::binary_paths::detect_binary`]) is not asked:
+/// each remote request is a new `treq` process, so on a host without tmux
+/// every one (the window's 10 s workspace poll among them) started a login
+/// shell, only to name a tmux these calls could not run.
+fn tmux_on(path: Option<std::ffi::OsString>) -> bool {
+  path
     .and_then(|path| crate::binary_paths::detect_binary_in("tmux", path))
     .is_some()
-  {
-    return true;
-  }
-  crate::binary_paths::detect_binary("tmux").is_some()
 }
 
 /// One VM-local persistent PTY session's identity. The session name is
@@ -1086,6 +1090,23 @@ mod daemon {
 mod tests {
   use super::*;
   use crate::core::remote_pty::RemoteAgentId;
+
+  /// Every `tmux` here runs as plain `tmux`, found on the inherited PATH, so
+  /// that PATH alone decides; no login shell is started to look further.
+  #[cfg(unix)]
+  #[test]
+  fn finds_tmux_only_on_the_path_it_runs_with() {
+    use std::os::unix::fs::PermissionsExt;
+    let with = tempfile::tempdir().unwrap();
+    let tmux = with.path().join("tmux");
+    std::fs::write(&tmux, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&tmux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let without = tempfile::tempdir().unwrap();
+
+    assert!(tmux_on(Some(with.path().as_os_str().to_owned())));
+    assert!(!tmux_on(Some(without.path().as_os_str().to_owned())));
+    assert!(!tmux_on(None));
+  }
 
   #[test]
   fn session_name_encodes_unsafe_characters_into_a_tmux_safe_name() {
