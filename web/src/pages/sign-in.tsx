@@ -25,12 +25,16 @@ function LoginContent() {
 
   const params = new URLSearchParams(window.location.search);
   const source = params.get("source") || "";
+  // The desktop app's sign-in nonce, which /auth/callback hands back to it.
+  const state = params.get("state");
   const requestedRedirect = params.get("redirect");
   const redirectPath = safeRedirectPath(requestedRedirect);
 
   const goToNextPage = () => {
     window.location.href =
-      source === "desktop" ? "/auth/callback?source=desktop" : redirectPath;
+      source === "desktop"
+        ? `/auth/callback?${signInCallbackQuery(source, null, state)}`
+        : redirectPath;
   };
 
   // Keep users on sign-in when email signup is disabled
@@ -45,7 +49,7 @@ function LoginContent() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) goToNextPage();
     });
-  }, [source, redirectPath]);
+  }, [source, state, redirectPath]);
 
   const callbackUrl = (query?: string) =>
     getAuthCallbackUrl({
@@ -54,7 +58,7 @@ function LoginContent() {
       isProduction: process.env.NODE_ENV === "production",
       query,
     });
-  const redirectTo = callbackUrl(signInCallbackQuery(source, requestedRedirect));
+  const redirectTo = callbackUrl(signInCallbackQuery(source, requestedRedirect, state));
 
   const switchView = (v: View) => {
     if (v === "sign-up" && !emailSignupEnabled) return;

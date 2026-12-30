@@ -53,15 +53,28 @@ export function safeRedirectPath(target: string | null | undefined): string {
 /**
  * Query string /sign-in adds to the OAuth callback URL. `redirect` is only
  * carried when the caller asked for one, and it is always the checked path.
+ * `state` is the desktop app's sign-in nonce, carried unchanged.
  */
 export function signInCallbackQuery(
   source: string,
   requestedRedirect: string | null,
+  state: string | null = null,
 ): string | undefined {
   const query = new URLSearchParams();
   if (source) query.set("source", source);
+  if (state) query.set("state", state);
   if (requestedRedirect !== null) query.set("redirect", safeRedirectPath(requestedRedirect));
   return query.toString() || undefined;
+}
+
+/**
+ * The link that hands the desktop app its one-time token. The app only
+ * accepts a token that comes back with the `state` it opened /sign-in with.
+ */
+export function desktopCallbackLink(token: string, state: string | null): string {
+  const query = new URLSearchParams({ token });
+  if (state) query.set("state", state);
+  return `treq://auth/callback?${query.toString()}`;
 }
 
 /**
