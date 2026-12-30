@@ -81,6 +81,12 @@ struct FakeHost {
   watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
   /// The watched workspace databases, each with the sender that reports a write.
   db_watches: Mutex<Vec<(String, UnboundedSender<()>)>>,
+  /// When set, each workspaces read waits until another one runs alongside
+  /// it, or this long, as overlapping remote round trips do.
+  await_overlap: Mutex<Option<std::time::Duration>>,
+  /// Workspaces reads running now, and the most that ever ran at once.
+  reading: Mutex<(usize, usize)>,
+  reading_changed: std::sync::Condvar,
 }
 
 impl FakeHost {
@@ -115,6 +121,18 @@ impl WindowHost for FakeHost {
       .swap(false, std::sync::atomic::Ordering::SeqCst)
     {
       panic!("state() called before manage()");
+    }
+    let wait = *self.await_overlap.lock().unwrap();
+    if let Some(wait) = wait {
+      let mut reading = self.reading.lock().unwrap();
+      reading.0 += 1;
+      reading.1 = reading.1.max(reading.0);
+      self.reading_changed.notify_all();
+      let (mut reading, _) = self
+        .reading_changed
+        .wait_timeout_while(reading, wait, |(_, most)| *most < 2)
+        .unwrap();
+      reading.0 -= 1;
     }
     Ok(
       self
@@ -2315,6 +2333,38 @@ fn archiving_drops_the_removed_rows_from_the_multi_selection(cx: &mut TestAppCon
   archived(&window, cx, vec![1]);
   assert!(window.sidebar_ids().contains(&2));
   assert_eq!(window.last().sidebar.unwrap().bulk_archive, Some(1));
+}
+
+/// A poll reads the main repository and each supporting one side by side,
+/// not one after another: for a remote repository each is a round trip.
+#[gpui::test]
+fn polls_the_supporting_repositories_side_by_side(cx: &mut TestAppContext) {
+  let host = Arc::new(FakeHost::on(
+    "/code/main",
+    vec![workspace(1, "feat/main-work", Some("main"))],
+  ));
+  for repo in ["/code/svc", "/code/lib"] {
+    let mut theirs = workspace(7, "feat/supporting-work", Some("main"));
+    theirs.repo_path = repo.into();
+    host
+      .workspaces
+      .lock()
+      .unwrap()
+      .insert(repo.into(), vec![theirs]);
+    host.supporting.lock().unwrap().push(SupportingRepo {
+      path: repo.into(),
+      exists: true,
+    });
+  }
+  let _window = Window::open(cx, host.clone(), Some("/code/main"));
+  cx.run_until_parked();
+
+  *host.await_overlap.lock().unwrap() = Some(std::time::Duration::from_secs(5));
+  cx.executor().advance_clock(POLL);
+  cx.run_until_parked();
+
+  let (_, most) = *host.reading.lock().unwrap();
+  assert!(most >= 2, "at most {most} read at once");
 }
 
 /// `supporting-repos.test.tsx`: a home row and a labelled group per
