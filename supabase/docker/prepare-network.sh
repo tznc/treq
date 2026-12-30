@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # Nested Docker (Cloud Agent VMs, DinD) often blocks inter-container TCP on
 # custom bridges when bridge-nf-call-iptables=1. Call before compose up.
+#
+# The workaround changes the whole host: it turns off bridge netfilter and
+# sets the FORWARD policy to ACCEPT, for every bridge, until reboot. So it
+# only runs with TREQ_HOST_NETWORK_WORKAROUND=1, on a throwaway host.
 set -euo pipefail
 
+if [ "${TREQ_HOST_NETWORK_WORKAROUND:-}" != "1" ]; then
+	echo "prepare-network: host firewall unchanged (set TREQ_HOST_NETWORK_WORKAROUND=1 on a nested-Docker VM)"
+	exit 0
+fi
+
+echo "prepare-network: setting net.bridge.bridge-nf-call-ip{,6}tables=0 and iptables FORWARD policy ACCEPT on this host"
 if [ -w /proc/sys/net/bridge/bridge-nf-call-iptables ] 2>/dev/null; then
 	echo 0 >/proc/sys/net/bridge/bridge-nf-call-iptables || true
 	echo 0 >/proc/sys/net/bridge/bridge-nf-call-ip6tables || true
