@@ -9,7 +9,11 @@ import { spinnerStyle } from "../lib/pageStyles";
 import { supabase } from "../lib/supabase";
 import { checkoutReturnPlan } from "../lib/checkoutReturn";
 import { proRequiredMessage } from "../lib/pro-required";
-import { confirmsAccountDeletion, deleteAccount } from "../lib/account";
+import {
+  confirmsAccountDeletion,
+  deleteAccount,
+  SignInAgainRequired,
+} from "../lib/account";
 import {
   GITHUB_APP_INSTALL_URL,
   STRIPE_PUBLISHABLE_KEY,
@@ -1553,6 +1557,7 @@ function DeleteAccountSection({ email }: { email: string }) {
   const [typed, setTyped] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signInAgain, setSignInAgain] = useState(false);
   const confirmable = !pending && confirmsAccountDeletion(typed, email);
 
   const close = () => {
@@ -1574,8 +1579,15 @@ function DeleteAccountSection({ email }: { email: string }) {
       setError(
         err instanceof Error ? err.message : "Your account could not be deleted.",
       );
+      setSignInAgain(err instanceof SignInAgainRequired);
       setPending(false);
     }
+  };
+
+  // Deleting needs a recent sign-in; come back here after it.
+  const signOutAndBack = async () => {
+    await supabase.auth.signOut({ scope: "local" });
+    window.location.href = `/sign-in?redirect=${encodeURIComponent("/dashboard")}`;
   };
 
   return (
@@ -1644,6 +1656,17 @@ function DeleteAccountSection({ email }: { email: string }) {
         {error && (
           <div role="alert" style={styles.errorText}>
             {error}
+          </div>
+        )}
+        {error && signInAgain && (
+          <div style={styles.billingActions}>
+            <button
+              type="button"
+              onClick={signOutAndBack}
+              style={styles.secondaryButton}
+            >
+              Sign in again
+            </button>
           </div>
         )}
       </div>

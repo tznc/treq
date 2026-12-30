@@ -5,6 +5,12 @@
 // The account deleted is always the one the bearer token names. The body is
 // never read for a user id.
 //
+// Deleting needs a recent sign-in: the session must have signed in within
+// RECENT_SIGN_IN_SECONDS (the newest `amr` timestamp in the access token,
+// which a token refresh keeps). Otherwise it answers 403
+// reauthentication_required, so a leaked access token cannot delete the
+// account.
+//
 // A user who is the last owner of any organization is refused (409
 // last_owner) before anything is released: every organization keeps at
 // least one owner. They promote another member or delete the organization
@@ -92,6 +98,27 @@ export type DeleteAccountDeps = {
   usageReporting?: { enabled: boolean; eventName?: string | undefined };
 };
 
+/** How long after signing in a session may delete the account. */
+export const RECENT_SIGN_IN_SECONDS = 10 * 60;
+
+/**
+ * When the token's session signed in (Unix seconds): its newest `amr`
+ * timestamp. Read only from a token Auth has already verified.
+ */
+export function signedInAt(token: string): number | null {
+  try {
+    const payload = token.split(".")[1] ?? "";
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const { amr } = JSON.parse(json) as { amr?: { timestamp?: unknown }[] };
+    const times = (Array.isArray(amr) ? amr : [])
+      .map((entry) => entry?.timestamp)
+      .filter((t): t is number => typeof t === "number");
+    return times.length > 0 ? Math.max(...times) : null;
+  } catch {
+    return null;
+  }
+}
+
 // Used only when STRIPE_SECRET_KEY is unset: a row with a customer then fails
 // to send and the account is kept.
 const NO_STRIPE: StripeClient = {
@@ -129,6 +156,17 @@ export async function deleteAccount(
   if (!token) return { status: 401, body: { error: "Unauthorized" } };
   const user = await deps.verifyUser(token);
   if (!user) return { status: 401, body: { error: "Unauthorized" } };
+  const since = signedInAt(token);
+  if (since === null || Date.now() / 1000 - since > RECENT_SIGN_IN_SECONDS) {
+    return {
+      status: 403,
+      body: {
+        error:
+          "For your security, sign out and sign in again, then delete your account within 10 minutes.",
+        code: "reauthentication_required",
+      },
+    };
+  }
 
   const store = deps.storeFor(user.id);
 
