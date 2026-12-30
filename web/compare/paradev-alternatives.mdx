@@ -8,7 +8,7 @@ description: Paradev (Superset) alternatives compared on platforms, license, sta
 
 _Superset is now Paradev. The alternatives trade its paid cloud and team tiers for Windows support, stacked changes, or a terminal workflow._
 
-Superset was renamed Paradev on October 26, 2026. The CLI is still `superset`, and Paradev is unrelated to Apache Superset, the business intelligence tool. Paradev runs any CLI agent in its own git worktree and branch, under the MIT license. People look for an alternative when they need Windows, want dependent tasks rebased for them, or do not want a per-seat plan. Every product fact below was checked on the vendor's own site or repository as of December 4, 2026. Sources are listed at the end.
+Superset was renamed Paradev on October 26, 2026. The command is now `paradev`, with `superset` kept as an alias. Paradev is unrelated to Apache Superset, the business intelligence tool. Paradev runs any CLI agent in its own git worktree and branch, under the MIT license. People look for an alternative when they need Windows, want dependent tasks rebased for them, or do not want a per-seat plan. Every product fact below was checked on the vendor's own site or repository as of December 4, 2026. Sources are listed at the end.
 
 ## What Paradev Offers
 
@@ -17,8 +17,8 @@ The desktop app runs on macOS, with an experimental Linux AppImage. Windows is n
 | Plan | Price | Adds |
 | --- | --- | --- |
 | Free | $0, one user | Local workspaces, desktop app, CLI |
-| Pro | $20 per user per month, $16 billed yearly | Remote access, automations, Linear, Slack, mobile app, up to 5 members |
-| Team | $60 per user per month, $54 billed yearly | Cloud workspaces with 150 hours per seat each month |
+| Pro | $20 per user per month, $16 billed yearly | Cloud workspaces with 40 hours per seat each month, remote access, automations, Linear, Slack, mobile app, up to 5 members |
+| Team | $60 per user per month, $54 billed yearly | 150 cloud hours per seat each month, unlimited members |
 | Ultra | $200 per user per month | 500 cloud hours per seat each month |
 | Enterprise | Custom | SAML SSO, SCIM, audit logs, a SOC 2 Type II report |
 
@@ -37,7 +37,7 @@ Paradev's own repository warns that worktrees "do not sandbox processes or preve
 
 ## 1. Treq
 
-[Treq](/) is the site you are reading. It is a free, Apache 2.0 desktop app for macOS, Windows and Linux. Each agent gets its own [workspace](/docs/concepts/workspaces), and dependent workspaces form a stack. When a lower workspace changes, Treq rebases the ones above it before anything merges. Paradev's PR pane can merge a GitHub stack and offer a restack after a lower layer merges, but it does not document that earlier step.
+[Treq](/) is the site you are reading. It is a free, Apache 2.0 desktop app for macOS, Windows and Linux. Each agent gets its own [workspace](/docs/concepts/workspaces), and dependent workspaces form a stack. When a lower workspace changes, Treq rebases the ones above it before anything merges. Paradev's PR pane can create and merge a GitHub stack and offer a restack after a lower layer merges, but it does not document that earlier step.
 
 Treq starts a fixed list of agents, shown on the [agent sessions](/docs/concepts/agent-sessions) page, where Paradev runs any CLI agent. It has no scheduled automations. Pro costs $15 per user per month and adds the Treq GitHub App, Linear and pay-as-you-go cloud workspaces. See [Treq vs Paradev](./treq-vs-superset.mdx).
 
@@ -64,7 +64,7 @@ Herdr is a terminal runtime that shows which agents are working, done or waiting
 ## How to Choose
 
 - **You need Windows.** Treq, Orca or emdash Classic.
-- **You want hosted cloud workspaces from the vendor.** Stay on Paradev Team, or use Treq Pro.
+- **You want hosted cloud workspaces from the vendor.** Stay on Paradev Pro or Team, or use Treq Pro.
 - **Your tasks depend on each other.** Treq.
 - **You want no paid tier at all.** Orca, emdash Classic, Claude Squad or Herdr.
 
