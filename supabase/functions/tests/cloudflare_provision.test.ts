@@ -32,7 +32,7 @@ Deno.test("a pasted key is <account id>:<api token>; a stored key adds |<bridge 
     bridgeUrl: "https://treq-sandbox.acme.workers.dev",
     token: "t",
   });
-  assertEquals(parseCloudflareCredential("https://b.dev#t"), { bridgeUrl: "https://b.dev", token: "t" });
+  assertEquals(parseCloudflareCredential("https://b.workers.dev#t"), { bridgeUrl: "https://b.workers.dev", token: "t" });
 });
 
 Deno.test("provisioning creates KV, uploads the bridge, enables workers.dev and links a container app per size", async () => {

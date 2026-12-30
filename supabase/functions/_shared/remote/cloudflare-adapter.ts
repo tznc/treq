@@ -98,8 +98,13 @@ function parseBridge(key: string): { bridgeUrl: string; token: string } {
   } catch {
     url = null;
   }
-  if (!url || url.protocol !== "https:" || !token) {
-    throw new ProviderError("invalid_request", "Cloudflare bridge must be https://<worker>#<token>");
+  // Only a workers.dev Worker: the server calls this URL with the token, so
+  // any other host would let a user point those calls anywhere.
+  if (
+    !url || url.protocol !== "https:" || !token || url.port || url.username || url.password ||
+    !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/.test(url.hostname)
+  ) {
+    throw new ProviderError("invalid_request", "Cloudflare bridge must be https://<worker>.workers.dev#<token>");
   }
   return { bridgeUrl: url.origin + url.pathname.replace(/\/+$/, ""), token };
 }
@@ -290,6 +295,8 @@ export class CloudflareProvider implements SandboxProvider {
       method,
       headers: { Authorization: `Bearer ${this.config.token}`, "Content-Type": "application/json" },
       body: body === undefined ? null : JSON.stringify(body),
+      // The bridge never redirects; following one would send the token elsewhere.
+      redirect: "manual",
     }, timeoutMs);
   }
 
