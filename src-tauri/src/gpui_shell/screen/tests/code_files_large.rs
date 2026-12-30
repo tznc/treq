@@ -313,3 +313,51 @@ fn file_browser_perf(cx: &mut TestAppContext) {
   let mut full: Vec<_> = (0..5).map(|_| frame(&mut h)).collect();
   report("full frame", &mut full);
 }
+
+/// Heap allocations per frame of the file browser with a review's pending
+/// comments: 120 on the tree's files and 20 on the open file. `cargo test
+/// --lib file_browser_comments_allocs -- --ignored --nocapture --test-threads=1`.
+#[gpui::test]
+#[ignore = "benchmark; run with --ignored --nocapture"]
+fn file_browser_comments_allocs(cx: &mut TestAppContext) {
+  let host = large_host();
+  let comments: Vec<serde_json::Value> = (0..140)
+    .map(|i| {
+      let file = if i < 120 {
+        format!("zz_{:05}.txt", i % 40)
+      } else {
+        "big.rs".into()
+      };
+      serde_json::json!({
+        "id": format!("c{i}"), "file_path": file, "hunk_id": "file-browser",
+        "start_line": i % 50 + 1, "end_line": i % 50 + 1, "line_content": ["x"],
+        "text": format!("Comment {i}: why a new buffer here?"), "created_at": "",
+      })
+    })
+    .collect();
+  *host.browser_review.lock().unwrap() = Some(serde_json::to_string(&comments).unwrap());
+  let (mut h, _) = workspace_harness(cx, host, route(true));
+  h.update(|s| {
+    if let View::Workspace(route) = &mut s.view {
+      route.file_browser.as_mut().expect("browser").selected_file = Some(format!("{BASE}/big.rs"));
+    }
+  });
+  h.cx.run_until_parked();
+  let mut samples: Vec<(usize, usize)> = (0..15)
+    .map(|_| {
+      h.cx.run_until_parked();
+      let before = super::allocs::counts();
+      frame(&mut h);
+      let after = super::allocs::counts();
+      (after.0 - before.0, after.1 - before.1)
+    })
+    .collect();
+  samples.sort();
+  let (n, bytes) = samples[7];
+  println!(
+    "file browser, 140 comments   allocs/frame={n:>7}  KiB/frame={:>8.1}",
+    bytes as f64 / 1024.
+  );
+  let mut full: Vec<_> = (0..15).map(|_| frame(&mut h)).collect();
+  report("full frame", &mut full);
+}
