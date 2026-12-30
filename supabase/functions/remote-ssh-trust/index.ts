@@ -30,6 +30,7 @@ import {
   refuseGatedAction,
   userHasCloud,
 } from "../_shared/billing/entitlement.ts";
+import { machineExecRefusal, spendStatusFor } from "../_shared/billing/spend-cap.ts";
 import { recordAuditEvent, startTimer } from "../_shared/remote/audit.ts";
 import { correlationIdFromRequest, logWithCorrelation } from "../_shared/remote/correlation.ts";
 import {
@@ -300,6 +301,26 @@ async function requireReadyOwnedInstance(
   return instance;
 }
 
+// Exec on a suspended sandbox resumes it on some providers (E2B,
+// Cloudflare), and billing with it: commands here run only on a running
+// placement and not past the owner's spend cap.
+async function machineRefusal(
+  supabase: SupabaseClient,
+  ownerUserId: string,
+  instance: InstanceRow,
+  correlationId: string,
+): Promise<Response | null> {
+  const placement = instance.active_placement_id
+    ? must(await supabase
+      .from("remote_instance_placements")
+      .select("state")
+      .eq("id", instance.active_placement_id)
+      .maybeSingle(), "read placement") as { state: string } | null
+    : null;
+  const refused = machineExecRefusal(placement?.state ?? null, await spendStatusFor(supabase, ownerUserId));
+  return refused ? json(refused.body, refused.status, correlationId) : null;
+}
+
 async function requireActiveOwnedKey(
   supabase: SupabaseClient,
   ownerUserId: string,
@@ -455,6 +476,8 @@ async function handleAuthorizedKeyChange(
   if (existingOp) return json({ operation_id: existingOp.id, status: existingOp.status }, 200, correlationId);
 
   const instance = await requireReadyOwnedInstance(supabase, ownerUserId, instanceId);
+  const refused = await machineRefusal(supabase, ownerUserId, instance, correlationId);
+  if (refused) return refused;
   const key = await getOwnedClientKey(supabase, ownerUserId, keyId);
   if (!key) throw new ValidationError("Key does not belong to this user", 404);
   if (mode === "install" && key.revoked_at) throw new ValidationError("Key has been revoked", 409);
@@ -523,6 +546,8 @@ async function handleKeyscanEndpoint(
   if (!instance) throw new ValidationError("Instance does not belong to this user", 404);
   if (!instance.endpoint_id) throw new ValidationError("Instance has no endpoint recorded yet", 409);
   if (!instance.provider_resource_id) throw new ValidationError("Instance has no provider resource yet", 409);
+  const refused = await machineRefusal(supabase, ownerUserId, instance, correlationId);
+  if (refused) return refused;
 
   const endpointRow = must(await supabase
     .from("remote_endpoints")

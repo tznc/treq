@@ -112,6 +112,22 @@ export function spendCapRefusal(
   };
 }
 
+/**
+ * For a command run on the machine outside wake (remote-ssh-trust's
+ * keyscan and authorized-key changes): exec resumes a suspended sandbox on
+ * some providers, so it runs only on a running placement and not while the
+ * owner is capped.
+ */
+export function machineExecRefusal(
+  placementState: string | null,
+  status: SpendStatus | null,
+): { status: 402 | 409; body: Record<string, unknown> } | null {
+  if (!placementState || !RUNNING_STATES.includes(placementState)) {
+    return { status: 409, body: { code: "not_running", error: "The cloud workspace is not running. Wake it first." } };
+  }
+  return spendCapRefusal("wake", status);
+}
+
 // The cap window is the owner's Stripe billing period, or the calendar
 // month without one (046_placements_and_usage.sql). A calendar month keeps its
 // "YYYY-MM" key; a Stripe period is keyed by its start hour.

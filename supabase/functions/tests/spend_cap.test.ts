@@ -9,6 +9,7 @@ import {
   type RunningWorkspace,
   type SpendCapCandidate,
   type SpendCapStore,
+  machineExecRefusal,
   spendCapRefusal,
 } from "../_shared/billing/spend-cap.ts";
 import type { ProviderKind } from "../_shared/remote/provider.ts";
@@ -149,6 +150,17 @@ Deno.test("ensure, wake, resize and reprovision are refused with 402 when capped
       },
     });
   }
+});
+
+Deno.test("a command on the machine never wakes it and is refused when capped", () => {
+  const capped = { cap_usd: 50, spent_usd: 60, month_start: "", state: "capped" as const };
+  const ok = { ...capped, spent_usd: 10, state: "ok" as const };
+  assertEquals(machineExecRefusal("ready", ok), null);
+  assertEquals(machineExecRefusal("waking", null), null);
+  for (const state of ["suspended", "stopped", null]) {
+    assertEquals(machineExecRefusal(state, ok)?.status, 409, String(state));
+  }
+  assertEquals(machineExecRefusal("ready", capped)?.body.code, "spend_cap_reached");
 });
 
 Deno.test("other actions and uncapped users are not refused", () => {
