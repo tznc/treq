@@ -146,7 +146,7 @@ jobs:
             web/static/img/landing
             web/static/video
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload the capture report
         if: ${{ failure() }}
