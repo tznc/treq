@@ -1,0 +1,72 @@
+name: Set up jj
+description: >-
+  Installs the latest jj release binary into .ci-bin and puts it on PATH.
+  Runners already ship git and gh. The binary is cached per OS, arch and tag.
+inputs:
+  save-cache:
+    description: Save the binary to the Actions cache on a miss.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Resolve jj release tag
+      id: jj
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        tag=$(curl -fsSL \
+          -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+          -H "Accept: application/vnd.github+json" \
+          https://api.github.com/repos/jj-vcs/jj/releases/latest | jq -r .tag_name)
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+    - name: Restore jj CLI cache
+      id: jj-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .ci-bin
+        key: jj-${{ runner.os }}-${{ runner.arch }}-${{ steps.jj.outputs.tag }}
+
+    - name: Install jj CLI
+      if: steps.jj-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        JJ_TAG: ${{ steps.jj.outputs.tag }}
+      run: |
+        set -euo pipefail
+        mkdir -p .ci-bin
+        tmp=$(mktemp -d)
+        url="https://github.com/jj-vcs/jj/releases/download/${JJ_TAG}/jj-${JJ_TAG}"
+        case "${{ runner.os }}-${{ runner.arch }}" in
+          Linux-X64)   target=x86_64-unknown-linux-musl ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          Windows-X64)
+            curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -L "${url}-x86_64-pc-windows-msvc.zip" -o "$tmp/jj.zip"
+            unzip -q "$tmp/jj.zip" -d "$tmp"
+            install -m 755 "$(find "$tmp" -type f -name jj.exe | head -n 1)" .ci-bin/jj.exe
+            exit 0
+            ;;
+          *)
+            echo "unsupported runner: ${{ runner.os }}-${{ runner.arch }}"
+            exit 1
+            ;;
+        esac
+        # The tarball may nest the binary.
+        curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+          -L "${url}-${target}.tar.gz" | tar -xz -C "$tmp"
+        install -m 755 "$(find "$tmp" -type f -name jj | head -n 1)" .ci-bin/jj
+
+    - name: Save jj CLI cache
+      if: inputs.save-cache == 'true' && steps.jj-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v6
+      with:
+        path: .ci-bin
+        key: ${{ steps.jj-cache.outputs.cache-primary-key }}
+
+    - name: Add jj to PATH
+      shell: bash
+      run: echo "$GITHUB_WORKSPACE/.ci-bin" >> "$GITHUB_PATH"
