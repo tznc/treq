@@ -4,7 +4,7 @@
 # Re-run after changing the bridge or bumping @cloudflare/sandbox.
 set -euo pipefail
 cd "$(dirname "$0")/../supabase/cloudflare-sandbox-bridge"
-npm install --no-audit --no-fund >/dev/null
+npm ci --no-audit --no-fund >/dev/null
 out=$(mktemp)
 npx esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 \
   --external:cloudflare:* --external:node:* --main-fields=module,main \
