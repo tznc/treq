@@ -13,7 +13,6 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { BoatProvider } from "../_shared/remote/boat-adapter.ts";
 import { DaytonaProvider } from "../_shared/remote/daytona-adapter.ts";
-import { FlyMachinesProvider } from "../_shared/remote/fly-adapter.ts";
 import { LocalProvider } from "../_shared/remote/local-provider.ts";
 import {
   DEFAULT_PROVIDER_AUTOSTOP_MIN,
@@ -25,7 +24,6 @@ import {
 import { DEFAULT_IDLE_TIMEOUT_MIN } from "../_shared/remote/idle-controller.ts";
 import { FakeBoat } from "./helpers/fake_boat.ts";
 import { FakeDaytona } from "./helpers/fake_daytona.ts";
-import { FakeFly } from "./helpers/fake_fly.ts";
 import { E2BProvider } from "../_shared/remote/e2b-adapter.ts";
 import { FakeE2B } from "./helpers/fake_e2b.ts";
 import { CloudflareProvider } from "../_shared/remote/cloudflare-adapter.ts";
@@ -38,13 +36,6 @@ const E2B_CONFIG = {
   apiKey: "e2b_test",
   template: "treq",
   autoStopMinutes: 60,
-};
-
-const FLY_CONFIG = {
-  baseUrl: "https://fly.example.invalid",
-  apiToken: "fly_test",
-  app: "treq-test",
-  image: "img",
 };
 
 const STATES: ReadonlySet<ManagedInstanceState> = new Set([
@@ -100,11 +91,6 @@ const contenders: Contender[] = [
     name: "Cloudflare",
     machineType: "s",
     make: () => new CloudflareProvider(CF_CONFIG, { fetch: new FakeCloudflare().fetch }),
-  },
-  {
-    name: "Fly Machines",
-    machineType: "shared-cpu-2x:4096",
-    make: () => new FlyMachinesProvider(FLY_CONFIG, { fetch: new FakeFly().fetch }),
   },
 ];
 
@@ -243,12 +229,6 @@ const httpContenders: Array<{ name: string; make(forcedStatus: number): SandboxP
       new CloudflareProvider(CF_CONFIG, { fetch: Object.assign(new FakeCloudflare(), { forcedStatus: status }).fetch }),
     extra: [[401, "unauthorized"], [403, "unauthorized"], [504, "timeout"]],
   },
-  {
-    name: "Fly Machines",
-    make: (status) =>
-      new FlyMachinesProvider(FLY_CONFIG, { fetch: Object.assign(new FakeFly(), { forcedStatus: status }).fetch }),
-    extra: [[401, "other"], [403, "quota_exceeded"], [412, "invalid_request"]],
-  },
 ];
 
 for (const c of httpContenders) {
@@ -262,9 +242,8 @@ for (const c of httpContenders) {
 
 // Auto-stop backstop: a provider timer, when there is one, must outlast the
 // idle controller so it only fires when the controller has failed, and
-// keepAlive must push it out. Fly has none: Fly Proxy's autostop would cut
-// open WebSockets, so the idle controller alone stops Fly machines.
-const backstops: { name: string; create(): Promise<{ provider: SandboxProvider; seconds: number | null }> }[] = [
+// keepAlive must push it out.
+const backstops: { name: string; create(): Promise<{ provider: SandboxProvider; seconds: number }> }[] = [
   {
     name: "Boat",
     async create() {
@@ -307,23 +286,11 @@ const backstops: { name: string; create(): Promise<{ provider: SandboxProvider; 
       return { provider, seconds: body.sleepAfterSec };
     },
   },
-  {
-    name: "Fly Machines",
-    async create() {
-      const fake = new FakeFly();
-      const provider = new FlyMachinesProvider(FLY_CONFIG, { fetch: fake.fetch });
-      const { providerResourceId: id } = await provider.createInstance(params("shared-cpu-2x:4096"));
-      const services = defined(fake.machines.get(id)).config.services as { autostop: string }[];
-      assert(services.every((s) => s.autostop === "off"), "Fly autostop is off");
-      return { provider, seconds: null };
-    },
-  },
 ];
 
 for (const b of backstops) {
   Deno.test(`${b.name}: the auto-stop backstop outlasts the idle controller`, async () => {
     const { provider, seconds } = await b.create();
-    if (seconds === null) return;
     assertEquals(seconds, DEFAULT_PROVIDER_AUTOSTOP_MIN * 60);
     assert(seconds > DEFAULT_IDLE_TIMEOUT_MIN * 60);
     assertEquals(typeof provider.keepAlive, "function", "keepAlive pushes the timer out");
