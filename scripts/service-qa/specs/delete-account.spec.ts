@@ -43,6 +43,9 @@ type Stubs = {
   stripeCalls: string[];
   machinesDeleted: string[];
   linearRevoked: string[];
+  githubRevoked: string[];
+  /** `org:members` at the time of each seat sync. */
+  seatsSynced: string[];
 };
 
 // A provider that records deleted machines; delete-account makes no other call.
@@ -102,11 +105,24 @@ function callDeleteAccount(
     revokeLinearToken: async (token) => {
       stubs.linearRevoked.push(token);
     },
+    revokeGitHubGrant: async (token) => {
+      stubs.githubRevoked.push(token);
+    },
+    syncSeats: async (orgId) => {
+      const members = await rowCount(admin, "organization_members", "org_id", orgId);
+      stubs.seatsSynced.push(`${orgId}:${members}`);
+    },
   });
 }
 
 function newStubs(): Stubs {
-  return { stripeCalls: [], machinesDeleted: [], linearRevoked: [] };
+  return {
+    stripeCalls: [],
+    machinesDeleted: [],
+    linearRevoked: [],
+    githubRevoked: [],
+    seatsSynced: [],
+  };
 }
 
 async function accessToken(user: TestUser): Promise<string> {
@@ -476,6 +492,48 @@ it("keeps the account when Stripe fails and finishes on retry", async () => {
   } finally {
     await cleanUpTestUser(admin, user.user.id);
     await clearBilling(admin, [user.user.id]);
+  }
+}, 60000);
+
+it("revokes the GitHub grant and resyncs the Team seats the user leaves", async () => {
+  const admin = getServiceClient();
+  const owner = await createTestUser();
+  const member = await createTestUser();
+  let orgId: string | null = null;
+  try {
+    orgId = await organizationWith(admin, "Seats QA", owner, [member]);
+    const saved = await admin.rpc("github_user_tokens_save", {
+      p_user_id: member.user.id,
+      p_access_token: "ghu_sqa_member",
+      p_refresh_token: null,
+      p_expires_at: null,
+      p_refresh_expires_at: null,
+    });
+    expect(saved.error).toBeNull();
+
+    const stubs = newStubs();
+    const result = await callDeleteAccount(
+      admin,
+      `Bearer ${await accessToken(member)}`,
+      stubs,
+    );
+    expect(result).toEqual({ status: 200, body: { deleted: true } });
+    expect(stubs.githubRevoked).toEqual(["ghu_sqa_member"]);
+    expect(stubs.seatsSynced).toEqual([`${orgId}:1`]);
+    expect(await rowCount(admin, "github_user_tokens", "user_id", member.user.id)).toBe(0);
+
+    await recordOutcome("delete-account-09-github-grant-and-seats", {
+      expectations: [
+        "Deleting a member revokes the GitHub App grant with the user token loaded from Vault.",
+        "After the user is gone, the organization's Team seats are synced once, with 1 member left.",
+        "The user's GitHub token row is deleted with the account.",
+      ],
+      details: { result, stubs },
+    });
+  } finally {
+    if (orgId) await admin.from("organizations").delete().eq("id", orgId);
+    await cleanUpTestUser(admin, owner.user.id);
+    await cleanUpTestUser(admin, member.user.id);
   }
 }, 60000);
 

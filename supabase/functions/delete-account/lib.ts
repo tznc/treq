@@ -21,13 +21,15 @@
 //      current partial hour: unsent usage rows cascade away with the user.
 //   3. Cancel the user's live Stripe subscriptions immediately, with a
 //      final invoice for the metered usage.
-//   4. Revoke the Linear OAuth token. Best effort: the stored token is
-//      deleted with the user either way.
+//   4. Revoke the Linear OAuth token and the GitHub App's grant. Best
+//      effort: the stored tokens are deleted with the user either way.
 //   5. Delete personal GitHub App installation rows. Their foreign key is
 //      SET NULL, which would otherwise leave them ownerless.
 //   6. Delete the auth user. Foreign keys cascade the remaining user rows,
 //      including the user's memberships in organizations that have another
 //      owner.
+//   7. Set each of those organizations' Team quantity to its new member
+//      count. Best effort: the next membership change or Team event retries.
 //
 // billing_customers and billing_subscriptions have no foreign key to the
 // user and are kept on purpose, for invoices, refunds and disputes.
@@ -70,6 +72,10 @@ export interface DeleteAccountStore {
    */
   finalUsage(): UsageReportStore;
   linearAccessToken(): Promise<string | null>;
+  /** The user's GitHub App user access token from Vault, if any. */
+  githubAccessToken(): Promise<string | null>;
+  /** Every organization the user is a member of. */
+  organizationIds(): Promise<string[]>;
   deletePersonalInstallations(): Promise<void>;
   /** Deletes the auth user. Succeeds when the user is already gone. */
   deleteUser(): Promise<void>;
@@ -88,6 +94,10 @@ export type DeleteAccountDeps = {
   /** The adapter for a placement (`placementProviders` in production). */
   provider(kind: ProviderKind, placementId?: string | null): ManagedComputeProvider;
   revokeLinearToken(accessToken: string): Promise<void>;
+  /** Absent when the App's OAuth client is not configured. */
+  revokeGitHubGrant?: ((accessToken: string) => Promise<void>) | undefined;
+  /** syncTeamSeats; absent when STRIPE_SECRET_KEY is not configured. */
+  syncSeats?: ((organizationId: string) => Promise<unknown>) | undefined;
   /** As remote-admin's report_usage: off (shadow mode) unless TREQ_USAGE_BILLING_ENABLED=1. */
   usageReporting?: { enabled: boolean; eventName?: string | undefined };
 };
@@ -230,9 +240,65 @@ export async function deleteAccount(
     }
   }
 
+  const githubToken = deps.revokeGitHubGrant
+    ? await store.githubAccessToken()
+    : null;
+  if (githubToken && deps.revokeGitHubGrant) {
+    try {
+      await deps.revokeGitHubGrant(githubToken);
+    } catch (err) {
+      console.warn(
+        "[delete-account] GitHub grant revocation failed:",
+        errorMessage(err),
+      );
+    }
+  }
+
+  const organizations = await store.organizationIds();
   await store.deletePersonalInstallations();
   await store.deleteUser();
+
+  for (const organizationId of deps.syncSeats ? organizations : []) {
+    try {
+      await deps.syncSeats?.(organizationId);
+    } catch (err) {
+      console.error(
+        `[delete-account] Team seat sync for ${organizationId} failed:`,
+        errorMessage(err),
+      );
+    }
+  }
   return { status: 200, body: { deleted: true } };
+}
+
+/**
+ * Revokes the user's grant of the GitHub App, which invalidates its access
+ * and refresh tokens. A grant GitHub no longer has counts as revoked.
+ */
+export async function revokeGitHubGrant(
+  credentials: { clientId: string; clientSecret: string },
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const response = await fetchWithTimeout(
+    `https://api.github.com/applications/${encodeURIComponent(credentials.clientId)}/grant`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Basic ${btoa(`${credentials.clientId}:${credentials.clientSecret}`)}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "treq-github-app/1.0",
+      },
+      body: JSON.stringify({ access_token: accessToken }),
+    },
+    undefined,
+    fetchImpl,
+  );
+  await response.body?.cancel();
+  if (!response.ok && response.status !== 404 && response.status !== 422) {
+    throw new Error(`GitHub grant revoke returned HTTP ${response.status}`);
+  }
 }
 
 /** Revokes a Linear OAuth access token. A token Linear already rejects counts as revoked. */
@@ -421,6 +487,25 @@ export function deleteAccountStoreFor(
         "Linear token lookup",
       ) as { access_token: string | null }[] | null;
       return rows?.[0]?.access_token ?? null;
+    },
+
+    async githubAccessToken() {
+      const rows = check(
+        await client.rpc("github_user_tokens_load", { p_user_id: userId }),
+        "GitHub token lookup",
+      ) as { access_token: string | null }[] | null;
+      return rows?.[0]?.access_token ?? null;
+    },
+
+    async organizationIds() {
+      const rows = check(
+        await client
+          .from("organization_members")
+          .select("org_id")
+          .eq("user_id", userId),
+        "organization membership lookup",
+      ) as { org_id: string }[];
+      return rows.map((row) => row.org_id);
     },
 
     async deletePersonalInstallations() {

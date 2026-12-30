@@ -10,6 +10,7 @@ import {
   type DeleteAccountDeps,
   type DeleteAccountStore,
   deleteAccount,
+  revokeGitHubGrant,
 } from "../../supabase/functions/delete-account/lib.ts";
 
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -26,6 +27,8 @@ function fakeStore(
     subscriptions?: string[];
     instances?: Instance[];
     linearToken?: string | null;
+    githubToken?: string | null;
+    organizations?: string[];
     lastOwnerOf?: { id: string; name: string }[];
     usage?: PendingUsageReport[];
     placements?: Record<
@@ -80,6 +83,12 @@ function fakeStore(
     },
     async linearAccessToken() {
       return seed.linearToken ?? null;
+    },
+    async githubAccessToken() {
+      return seed.githubToken ?? null;
+    },
+    async organizationIds() {
+      return seed.organizations ?? [];
     },
     async deletePersonalInstallations() {
       log.push("installations-deleted");
@@ -440,6 +449,58 @@ describe("deleteAccount cleanup", () => {
     expect(log).toContain("user-deleted");
   });
 
+  it("revokes the GitHub grant before deleting the user", async () => {
+    const { store, log } = fakeStore({ githubToken: "ghu_user" });
+    const result = await deleteAccount(
+      deps({
+        store,
+        revokeGitHubGrant: async (token) => {
+          log.push(`github-revoked:${token}`);
+        },
+      }),
+    );
+    expect(result.status).toBe(200);
+    expect(log).toEqual([
+      "github-revoked:ghu_user",
+      "installations-deleted",
+      "user-deleted",
+    ]);
+  });
+
+  it("still deletes the account when GitHub revocation fails", async () => {
+    const { store, log } = fakeStore({ githubToken: "ghu_user" });
+    const result = await deleteAccount(
+      deps({
+        store,
+        revokeGitHubGrant: async () => {
+          throw new Error("github down");
+        },
+      }),
+    );
+    expect(result.status).toBe(200);
+    expect(log).toContain("user-deleted");
+  });
+
+  it("resyncs Team seats of the organizations the user left", async () => {
+    const { store, log } = fakeStore({ organizations: ["org-1", "org-2"] });
+    const result = await deleteAccount(
+      deps({
+        store,
+        syncSeats: async (orgId) => {
+          log.push(`seats-synced:${orgId}`);
+          if (orgId === "org-1") throw new Error("stripe down");
+        },
+      }),
+    );
+    expect(result.status).toBe(200);
+    expect(log).toEqual([
+      "installations-deleted",
+      "user-deleted",
+      "seats-synced:org-1",
+      "seats-synced:org-2",
+    ]);
+  });
+
   it("finishes the deletion on a retry after an earlier failure", async () => {
     const { store, log } = fakeStore({ subscriptions: ["sub_a"] });
     const subs = { sub_a: { status: "active" } };
@@ -566,5 +627,40 @@ describe("createStripeClient DELETE", () => {
     expect(seen[0]?.url).toBe("https://api.stripe.com/v1/subscriptions/sub_a");
     expect(seen[0]?.init.method).toBe("DELETE");
     expect(seen[0]?.init.body).toBeUndefined();
+  });
+});
+
+describe("revokeGitHubGrant", () => {
+  const credentials = { clientId: "Iv1.client", clientSecret: "secret" };
+
+  it("deletes the App's grant with its client credentials", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+    await revokeGitHubGrant(credentials, "ghu_user", fetchImpl);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      "https://api.github.com/applications/Iv1.client/grant",
+    );
+    expect(calls[0]?.init.method).toBe("DELETE");
+    expect(new Headers(calls[0]?.init.headers).get("authorization")).toBe(
+      `Basic ${btoa("Iv1.client:secret")}`,
+    );
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      access_token: "ghu_user",
+    });
+  });
+
+  it("counts a grant GitHub no longer has as revoked, and throws otherwise", async () => {
+    const answer = (status: number) =>
+      (async () => new Response(null, { status })) as unknown as typeof fetch;
+    await expect(
+      revokeGitHubGrant(credentials, "ghu_user", answer(404)),
+    ).resolves.toBeUndefined();
+    await expect(
+      revokeGitHubGrant(credentials, "ghu_user", answer(500)),
+    ).rejects.toThrow(/500/);
   });
 });
