@@ -1,8 +1,15 @@
 // Completes the Linear OAuth flow: verifies the single-use intent state belongs
 // to the authenticated user, exchanges the authorization code for an access token,
 // queries Linear for the workspace name, stores the token, and consumes the intent.
+// Requires Pro, like create-linear-oauth-intent. The check runs before the
+// intent is consumed, so a user who upgrades can retry with it.
 
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
+import {
+  PRO_REQUIRED_MESSAGES,
+  proRequired,
+  userHasPro,
+} from "../_shared/billing/entitlement.ts";
 import { fetchWithTimeout } from "../_shared/http/fetch-with-timeout.ts";
 import { errorMessage } from "../_shared/error-message.ts";
 
@@ -100,6 +107,18 @@ Deno.serve(async (req) => {
     supabaseUrl,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
   );
+
+  let hasPro: boolean;
+  try {
+    hasPro = await userHasPro(supabase, user.id);
+  } catch (err) {
+    console.error("[complete-linear-oauth] Pro check failed:", errorMessage(err));
+    return json({ error: "Failed to verify OAuth intent" }, 500);
+  }
+  if (!hasPro) {
+    const refused = proRequired(PRO_REQUIRED_MESSAGES.linearOAuth);
+    return json(refused.body, refused.status);
+  }
 
   const stateHash = await sha256Hex(state);
   const { data: intent, error: intentError } = await supabase
