@@ -20,6 +20,9 @@ interface Env {
   BRIDGE_TOKEN: string;
 }
 
+// The treq gateway's port (provider.ts GATEWAY_PORT).
+const GATEWAY_PORT = 8022;
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -92,7 +95,9 @@ export default {
       const r = await sandbox.exec(quoted, { env: vars, timeout: timeoutMs });
       return json(200, { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr });
     }
-    if (method === "GET" && action === "ports" && port && request.headers.get("Upgrade") === "websocket") {
+    // Only the treq gateway, which checks its own token; nothing else in the
+    // container is reachable from outside.
+    if (method === "GET" && action === "ports" && port === String(GATEWAY_PORT) && request.headers.get("Upgrade") === "websocket") {
       return await sandbox.wsConnect(request, Number(port));
     }
     return json(404, { error: "no route" });

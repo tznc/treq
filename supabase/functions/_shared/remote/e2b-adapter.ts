@@ -309,7 +309,7 @@ export class E2BProvider implements SandboxProvider {
       (command, timeout) => this.execOnMachine(providerId, command, timeout),
       name,
       spec,
-      { vendor: "E2B", dir: "/tmp/treq" },
+      { vendor: "E2B", dir: "/var/run/treq", sudo: true },
     );
   }
 

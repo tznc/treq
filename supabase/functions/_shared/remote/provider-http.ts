@@ -121,8 +121,17 @@ export async function ensurePidfileService(
   if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new ProviderError("invalid_request", "invalid service name");
   const pid = `${dir}/${name}.pid`;
   const log = `${dir}/${name}.log`;
+  // Machines set up before pidfiles moved out of /tmp keep theirs there; that
+  // one is read only from a directory this user owns, never one another user
+  // (the machine's login user) could have made first.
+  const legacy = `/tmp/treq/${name}.pid`;
   const script = [
-    sudo ? `sudo mkdir -p ${dir} && sudo chown "$(id -u)" ${dir}` : `mkdir -p ${dir}`,
+    sudo
+      ? `if [ "$(id -u)" -eq 0 ]; then mkdir -p ${dir}; else sudo mkdir -p ${dir} && sudo chown "$(id -u)" ${dir}; fi`
+      : `mkdir -p ${dir}`,
+    `if [ -f ${legacy} ] && [ ! -L /tmp/treq ] && [ "$(stat -c %u /tmp/treq)" = "$(id -u)" ]; then`,
+    `  kill "$(tr -dc 0-9 < ${legacy})" 2>/dev/null && sleep 1; rm -f ${legacy}`,
+    `fi`,
     `if [ -f ${pid} ] && kill -0 "$(cat ${pid})" 2>/dev/null; then kill "$(cat ${pid})"; sleep 1; fi`,
     `nohup setsid ${shellQuote([spec.cmd, ...spec.args])} >${log} 2>&1 </dev/null & echo $! >${pid}`,
     // A process that already exited says why in its log.

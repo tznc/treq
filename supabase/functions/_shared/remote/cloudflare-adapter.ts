@@ -106,9 +106,10 @@ function parseBridge(key: string): { bridgeUrl: string; token: string } {
 
 /**
  * A BYOS key, as pasted: `<account id>:<api token>`. Saving it deploys the
- * bridge (provisionBridge), and the stored key becomes
- * `<account id>:<api token>|https://<worker>#<bridge token>`. A bare
- * `https://<worker>#<bridge token>` is a bridge the owner deployed by hand.
+ * bridge (provisionBridge), and the stored key becomes the bridge alone,
+ * `https://<worker>#<bridge token>`, as for a bridge the owner deployed by
+ * hand. Keys stored before that read
+ * `<account id>:<api token>|https://<worker>#<bridge token>`.
  */
 export function parseCloudflareCredential(key: string): ParsedCredential {
   if (key.startsWith("https://")) return parseBridge(key);
@@ -243,7 +244,8 @@ export async function provisionBridge(
     if (existing) await call(`/containers/applications/${existing.id}`, "PATCH", app);
     else await call("/containers/applications", "POST", app);
   }
-  return `${account.accountId}:${account.apiToken}|https://${SCRIPT_NAME}.${subdomain}.workers.dev#${bridgeToken}`;
+  // Only the bridge is stored: nothing after this needs the account token.
+  return `https://${SCRIPT_NAME}.${subdomain}.workers.dev#${bridgeToken}`;
 }
 
 export interface CloudflareDeps extends ProvisionDeps {}
@@ -377,7 +379,7 @@ export class CloudflareProvider implements SandboxProvider {
       (command, timeout) => this.execOnMachine(providerId, command, timeout),
       name,
       spec,
-      { vendor: "Cloudflare", dir: "/tmp/treq" },
+      { vendor: "Cloudflare", dir: "/var/run/treq", sudo: true },
     );
   }
 
