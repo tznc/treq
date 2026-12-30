@@ -787,6 +787,11 @@ pub fn hide_popups(app: &AppHandle) {
   defer_main(app, |_| popup::hide_all());
 }
 
+/// Destroys the popup windows once no repo window is left (see `popup::destroy_all`).
+pub fn destroy_popups(app: &AppHandle) {
+  defer_main(app, |_| popup::destroy_all());
+}
+
 /// Draws window `label`'s toasts in that window.
 fn draw_toasts(app: &AppHandle, label: &str, toasts: Vec<QueuedToast>) {
   let label = label.to_string();

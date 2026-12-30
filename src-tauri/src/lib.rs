@@ -196,6 +196,26 @@ fn is_last_repo_window<'a>(closed: &str, open: impl IntoIterator<Item = &'a Stri
   !closed.starts_with("gpui-popup-") && open.into_iter().all(|label| label == closed)
 }
 
+/// What clicking the Dock icon does (macOS `RunEvent::Reopen`).
+#[cfg(all(feature = "gui", any(target_os = "macos", test)))]
+#[derive(Debug, PartialEq, Eq)]
+enum ReopenAction {
+  Nothing,
+  /// Bring back a hidden or minimized repo window.
+  Focus,
+  /// No repo window is left: open the start screen.
+  NewWindow,
+}
+
+#[cfg(all(feature = "gui", any(target_os = "macos", test)))]
+fn reopen_action(has_visible_windows: bool, repo_windows: usize) -> ReopenAction {
+  match (has_visible_windows, repo_windows) {
+    (true, _) => ReopenAction::Nothing,
+    (false, 0) => ReopenAction::NewWindow,
+    (false, _) => ReopenAction::Focus,
+  }
+}
+
 /// Picks which window a menu event targets: the currently focused window,
 /// falling back to the most recently focused one that still exists.
 #[cfg(feature = "gui")]
@@ -788,6 +808,10 @@ pub fn run() {
           #[cfg(feature = "gpui-shell")]
           #[cfg(desktop)]
           gpui_shell::forget_terminals();
+          // Hidden popup windows would otherwise keep the app running with no window.
+          #[cfg(feature = "gpui-shell")]
+          #[cfg(desktop)]
+          gpui_shell::destroy_popups(&app_handle);
           if let Some(state) = app_handle.try_state::<AppState>() {
             state.pty_manager.close_all();
           }
@@ -1250,6 +1274,23 @@ pub fn run() {
       if let tauri::RunEvent::Ready = event {
         startup::mark("event loop ready");
       }
+      #[cfg(target_os = "macos")]
+      if let tauri::RunEvent::Reopen {
+        has_visible_windows,
+        ..
+      } = event
+      {
+        match reopen_action(has_visible_windows, repo_windows(app_handle).len()) {
+          ReopenAction::Nothing => {}
+          ReopenAction::Focus => focus_target_window(app_handle),
+          ReopenAction::NewWindow => {
+            let label = open_new_window::new_repo_window_label();
+            if let Err(err) = open_repo_window(app_handle, &label, None, "Treq") {
+              log::error!("failed to open window on reopen: {err}");
+            }
+          }
+        }
+      }
       // Closing a window skips `pty_close`: `Exit` fires once, after all windows, so PTYs end here.
       if let tauri::RunEvent::Exit = event {
         if let Some(state) = app_handle.try_state::<AppState>() {
@@ -1283,6 +1324,7 @@ mod tests {
   use super::is_last_repo_window;
   use super::menu_item_url;
   use super::{edit_menu_keystroke, EDIT_MENU};
+  use super::{reopen_action, ReopenAction};
 
   #[test]
   fn edit_menu_items_type_their_own_shortcut() {
@@ -1303,6 +1345,13 @@ mod tests {
     assert!(is_last_repo_window("main", &labels(&[])));
     assert!(is_last_repo_window("main", &labels(&["main"])));
     assert!(!is_last_repo_window("gpui-popup-modal-main", &labels(&[])));
+  }
+
+  #[test]
+  fn dock_click_with_no_window_shown_brings_one_back() {
+    assert_eq!(reopen_action(true, 1), ReopenAction::Nothing);
+    assert_eq!(reopen_action(false, 1), ReopenAction::Focus);
+    assert_eq!(reopen_action(false, 0), ReopenAction::NewWindow);
   }
 
   #[test]
