@@ -339,6 +339,10 @@ pub enum SidebarAction {
   OpenSession {
     id: i64,
   },
+  /// A click on an issue a session links to.
+  OpenUrl {
+    url: String,
+  },
   /// A click on a session's fold chevron.
   ToggleSession {
     id: i64,

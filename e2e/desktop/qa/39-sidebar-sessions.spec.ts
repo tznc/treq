@@ -51,16 +51,17 @@ test("sidebar sessions: links group under each session", async ({ page }) => {
     execFileSync(appBinary, ["agent", "link", ...args], { cwd: repo, env: first.env, encoding: "utf8" });
   link(MARKETING);
   expect(link(".", "-r", "docs-site")).toContain("docs-site: home repository");
-  await page.getByRole("button", { name: "3 linked" }).click();
+  expect(link("--linear-issue", "ENG-12", "--github-issue", "12")).toMatch(/linear-issue: ENG-12\n  github-issue: .+\/.+#12/);
+  await page.getByRole("button", { name: "5 linked" }).click();
   await expect(page.getByRole("button", { name: `Go to ${title(MARKETING)}` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Go to docs-site" })).toBeVisible();
   await settle(page, 800);
   await capture(page, {
     name: "39-sessions-linked",
-    title: "The first session linked to a stacked workspace and docs-site's home",
+    title: "The first session linked to a stacked workspace, docs-site's home and two issues",
     expectations: [
-      "The first session shows event-bus's two stacked workspaces joined by an elbow, then docs-site's home",
-      "Its terminal header says 3 linked, over a list of the two workspaces and docs-site",
+      "The first session shows ENG-12 and event-bus#12, then event-bus's two stacked workspaces joined by an elbow, then docs-site's home",
+      "Its terminal header says 5 linked, over a list of the two workspaces, docs-site and the two issues",
       "WORKSPACES no longer lists the stack that the first session now shows whole",
     ],
   });

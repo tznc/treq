@@ -2464,7 +2464,7 @@ fn click_button(h: &mut Harness, name: &str) {
   screen.user().click(&button);
 }
 
-/// With more than one workspace or home linked, the header counts them, and
+/// With more than one thing linked, the header counts them, and
 /// a click on the count lists them.
 #[gpui::test]
 fn terminal_agent_header_lists_links_on_click(cx: &mut TestAppContext) {
@@ -2474,9 +2474,6 @@ fn terminal_agent_header_lists_links_on_click(cx: &mut TestAppContext) {
   other.workspace_path = "/repo/.treq/workspaces/logout".into();
   host.workspaces.push(other);
   host.sessions[0].links = vec![
-    SessionLink::LinearIssue {
-      key: "ENG-12".into(),
-    },
     SessionLink::place("/repo", Some(8)),
     SessionLink::place("/src/lib", None),
     SessionLink::place("/repo", Some(99)),
@@ -2503,6 +2500,40 @@ fn terminal_agent_header_lists_links_on_click(cx: &mut TestAppContext) {
       !h.shows(gpui::Role::Button, name),
       "a choice closes the list"
     );
+  }
+}
+
+#[gpui::test]
+fn terminal_agent_header_opens_linked_issues(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut host = terminal_host();
+  host.sessions[0].links = vec![
+    SessionLink::LinearIssue {
+      key: "ENG-12".into(),
+    },
+    SessionLink::GithubIssue {
+      repo: "acme/web".into(),
+      number: 8,
+    },
+  ];
+  let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+  set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
+  for (name, url) in [
+    (
+      "Open Linear issue ENG-12",
+      "https://linear.app/issue/ENG-12",
+    ),
+    (
+      "Open GitHub issue web#8",
+      "https://github.com/acme/web/issues/8",
+    ),
+  ] {
+    click_button(&mut h, "3 linked");
+    let screen = h.rendered();
+    let row = screen.get_by_role(by::role(gpui::Role::Link).name(name));
+    screen.user().click(&row);
+    h.cx.run_until_parked();
+    assert!(host.waits_for_call(&format!("open {url}")));
   }
 }
 
