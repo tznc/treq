@@ -28,6 +28,72 @@ export interface GitHubWebhookPayload {
   repository?: { id: number };
 }
 
+// ── Delivery receipts ────────────────────────────────────────────────────────
+
+export type DeliveryReceipt = {
+  delivery_id: string;
+  event_name: string;
+  action: string | null;
+  installation_id: number | null;
+  repository_id: number | null;
+  payload_hash: string;
+};
+
+/**
+ * Records a verified delivery in github_webhook_receipts and says what to do
+ * with it: "process" a new delivery (or one an earlier attempt did not
+ * finish), skip a "duplicate" redelivery, or refuse a "conflict" (the same
+ * delivery id with another body). Throws when the database fails.
+ *
+ * GitHub signs only the body, so anyone holding a captured delivery can
+ * resend it under a new X-GitHub-Delivery id. A body already received under
+ * another id is therefore a duplicate too; GitHub's own redeliveries keep
+ * their id. Its payload carries no signed time, so there is no age check.
+ */
+export async function recordDelivery(
+  supabase: SupabaseClient,
+  receipt: DeliveryReceipt,
+): Promise<"process" | "duplicate" | "conflict"> {
+  const { data: seen, error: seenError } = await supabase
+    .from("github_webhook_receipts")
+    .select("delivery_id")
+    .eq("payload_hash", receipt.payload_hash)
+    .neq("delivery_id", receipt.delivery_id)
+    .limit(1);
+  if (seenError) throw new Error(`receipt lookup failed: ${seenError.message}`);
+  if (seen && seen.length > 0) {
+    console.error(
+      JSON.stringify({
+        level: "security",
+        message: "payload replayed under a new delivery id",
+        github_delivery_id: receipt.delivery_id,
+        first_delivery_id: seen[0]?.delivery_id,
+        event: receipt.event_name,
+      }),
+    );
+    return "duplicate";
+  }
+
+  const { error: insertError } = await supabase
+    .from("github_webhook_receipts")
+    .insert(receipt);
+  if (!insertError) return "process";
+  if (insertError.code !== "23505") {
+    throw new Error(`receipt insert failed: ${insertError.message}`);
+  }
+  const { data: existing } = await supabase
+    .from("github_webhook_receipts")
+    .select("payload_hash, accepted_at")
+    .eq("delivery_id", receipt.delivery_id)
+    .maybeSingle();
+  if (existing && existing.payload_hash !== receipt.payload_hash) {
+    return "conflict";
+  }
+  // A receipt whose earlier attempt failed before acceptance is processed
+  // again.
+  return existing?.accepted_at ? "duplicate" : "process";
+}
+
 // ── Directly observable GitHub facts ─────────────────────────────────────────
 
 export async function applyInstallationFacts(
@@ -41,34 +107,37 @@ export async function applyInstallationFacts(
 
   if (event === "installation") {
     if (action === "deleted") {
-      await supabase
+      const { error } = await supabase
         .from("github_app_installations")
         .delete()
         .eq("id", installation.id);
+      if (error) throw new Error(`deleting installation: ${error.message}`);
       return;
     }
     if (action === "suspend") {
-      await supabase
+      const { error } = await supabase
         .from("github_app_installations")
         .update({
           suspended_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
         .eq("id", installation.id);
+      if (error) throw new Error(`suspending installation: ${error.message}`);
       return;
     }
     if (action === "unsuspend") {
-      await supabase
+      const { error } = await supabase
         .from("github_app_installations")
         .update({ suspended_at: null, updated_at: new Date().toISOString() })
         .eq("id", installation.id);
+      if (error) throw new Error(`unsuspending installation: ${error.message}`);
       return;
     }
 
     // created / new_permissions_accepted. Deliberately NOT setting
     // linked_user_id here: linking to a Treq user happens only through the
     // authenticated installation-intent flow.
-    await supabase.from("github_app_installations").upsert(
+    const { error } = await supabase.from("github_app_installations").upsert(
       {
         id: installation.id,
         account_login: installation.account.login,
@@ -79,6 +148,7 @@ export async function applyInstallationFacts(
       },
       { onConflict: "id" },
     );
+    if (error) throw new Error(`saving installation: ${error.message}`);
     await upsertRepos(supabase, installation.id, payload.repositories ?? []);
   }
 
@@ -98,7 +168,7 @@ async function upsertRepos(
   repos: GitHubRepositoryPayload[],
 ): Promise<void> {
   if (repos.length === 0) return;
-  await supabase.from("github_repositories").upsert(
+  const { error } = await supabase.from("github_repositories").upsert(
     repos.map((r) => ({
       id: r.id,
       installation_id: installationId,
@@ -111,4 +181,5 @@ async function upsertRepos(
     })),
     { onConflict: "id" },
   );
+  if (error) throw new Error(`saving repositories: ${error.message}`);
 }

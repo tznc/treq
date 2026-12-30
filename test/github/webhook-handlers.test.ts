@@ -97,3 +97,39 @@ describe("installation_repositories removed", () => {
     ).rejects.toThrow("boom");
   });
 });
+
+describe("installation events", () => {
+  const installation = {
+    id: 7,
+    app_id: 1,
+    account: { login: "acme", type: "Organization" },
+  };
+  const repositories = [{ id: 100, name: "app", full_name: "acme/app" }];
+
+  it.each([
+    ["deleted"],
+    ["suspend"],
+    ["unsuspend"],
+    ["created"],
+  ])("throws when the %s write fails, so the delivery is retried", async (action) => {
+    const { client } = fakeSupabase({ error: { message: "boom" } });
+    await expect(
+      applyInstallationFacts(client, "installation", {
+        action,
+        installation,
+        repositories,
+      }),
+    ).rejects.toThrow("boom");
+  });
+
+  it("throws when the added repositories cannot be written", async () => {
+    const { client } = fakeSupabase({ error: { message: "boom" } });
+    await expect(
+      applyInstallationFacts(client, "installation_repositories", {
+        action: "added",
+        installation,
+        repositories_added: repositories,
+      }),
+    ).rejects.toThrow("boom");
+  });
+});
