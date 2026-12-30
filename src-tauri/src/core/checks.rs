@@ -174,6 +174,16 @@ pub fn list_workflows_sync(repo_path: &str) -> Result<Vec<WorkflowInfo>, String>
   Ok(workflows)
 }
 
+/// Checks run only in a repository the user trusts. Checked on the calling
+/// thread, before any run is recorded.
+fn ensure_trusted(repo_path: &str) -> Result<(), String> {
+  if crate::core::repo::is_repo_trusted(repo_path) {
+    Ok(())
+  } else {
+    Err("repository_not_trusted: Trust this repository before running checks".to_string())
+  }
+}
+
 /// Runs a single job as its own run (one row in the run history).
 pub fn run_workflow_job_sync(
   repo_path: &str,
@@ -182,6 +192,7 @@ pub fn run_workflow_job_sync(
   workspace_id: i64,
   workspace_path: &str,
 ) -> Result<JobResult, String> {
+  ensure_trusted(repo_path)?;
   let run_id = crate::local_db::create_workflow_run(repo_path, workspace_id, filename)?;
   let result = run_job_in_run(
     repo_path,
@@ -214,10 +225,6 @@ fn run_job_in_run(
   run_id: i64,
   position: i64,
 ) -> Result<JobResult, String> {
-  if !crate::local_db::is_repo_trusted(repo_path) {
-    return Err("repository_not_trusted: Trust this repository before running checks".to_string());
-  }
-
   ensure_setup_script_complete(repo_path, workspace_id)?;
 
   validate_filename(filename)?;
@@ -369,6 +376,7 @@ pub fn run_workflow_sync(
   workspace_id: i64,
   workspace_path: &str,
 ) -> Result<Vec<JobResult>, String> {
+  ensure_trusted(repo_path)?;
   let workflows = list_workflows_sync(repo_path)?;
   let wf = workflows
     .into_iter()
@@ -758,11 +766,22 @@ mod tests {
     dir.path().to_string_lossy().to_string()
   }
 
-  fn setup_trusted_repo(dir: &TempDir, filename: &str, content: &str) -> String {
+  /// Trusts `repo` in an app data dir under `dir` while the guard lives.
+  fn trust(dir: &TempDir, repo: &str) -> crate::core::AppDataDirGuard {
+    let guard = crate::core::AppDataDirGuard::set(&dir.path().join("app-data"));
+    crate::core::repo::trust_repo(repo).unwrap();
+    guard
+  }
+
+  fn setup_trusted_repo(
+    dir: &TempDir,
+    filename: &str,
+    content: &str,
+  ) -> (String, crate::core::AppDataDirGuard) {
     let repo = write_workflow(dir, filename, content);
     crate::local_db::init_local_db(&repo).unwrap();
-    crate::local_db::trust_repo(&repo).unwrap();
-    repo
+    let guard = trust(dir, &repo);
+    (repo, guard)
   }
 
   #[test]
@@ -858,7 +877,7 @@ mod tests {
     let dir = TempDir::new().unwrap();
     let repo = dir.path().to_string_lossy().to_string();
     crate::local_db::init_local_db(&repo).unwrap();
-    crate::local_db::trust_repo(&repo).unwrap();
+    let _app = trust(&dir, &repo);
     let err = run_workflow_job_sync(&repo, "../secret.yaml", "job", 0, &repo).unwrap_err();
     assert!(err.contains("Invalid workflow filename"));
   }
@@ -868,7 +887,7 @@ mod tests {
     let dir = TempDir::new().unwrap();
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     let result = run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
     assert!(result.success);
     assert!(!result.steps.is_empty());
@@ -880,7 +899,7 @@ mod tests {
     let content = make_workflow(
             "  check:\n    steps:\n      - name: Fail\n        run: exit 1\n      - name: Skip\n        run: echo skip\n",
         );
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     let result = run_workflow_job_sync(&repo, "ci.yaml", "check", 0, &repo).unwrap();
     assert!(!result.success);
     assert_eq!(result.steps.len(), 1);
@@ -890,7 +909,7 @@ mod tests {
   fn test_run_job_unknown_job_returns_error() {
     let dir = TempDir::new().unwrap();
     let content = make_workflow("  greet:\n    steps:\n      - name: hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     let err = run_workflow_job_sync(&repo, "ci.yaml", "nonexistent", 0, &repo).unwrap_err();
     assert!(err.contains("nonexistent"));
   }
@@ -899,7 +918,7 @@ mod tests {
   fn test_run_job_env_vars() {
     let dir = TempDir::new().unwrap();
     let content = "name: Env Test\non:\n  workflow_dispatch: {}\njobs:\n  check:\n    steps:\n      - name: Check env\n        run: test \"$MY_VAR\" = \"hello\"\n        env:\n          MY_VAR: hello\n";
-    let repo = setup_trusted_repo(&dir, "env.yaml", content);
+    let (repo, _app) = setup_trusted_repo(&dir, "env.yaml", content);
     let result = run_workflow_job_sync(&repo, "env.yaml", "check", 0, &repo).unwrap();
     assert!(result.success);
   }
@@ -908,7 +927,7 @@ mod tests {
   fn test_run_workflow_runs_all_jobs() {
     let dir = TempDir::new().unwrap();
     let content = "name: Multi\non:\n  workflow_dispatch: {}\njobs:\n  job1:\n    steps:\n      - name: s1\n        run: echo a\n  job2:\n    steps:\n      - name: s2\n        run: echo b\n";
-    let repo = setup_trusted_repo(&dir, "multi.yaml", content);
+    let (repo, _app) = setup_trusted_repo(&dir, "multi.yaml", content);
     let results = run_workflow_sync(&repo, "multi.yaml", 0, &repo).unwrap();
     assert_eq!(results.len(), 2);
     assert!(results.iter().all(|r| r.success));
@@ -920,7 +939,7 @@ mod tests {
     let content = make_workflow(
       "  greet:\n    steps:\n      - name: Say hi\n        run: echo hello-from-step\n",
     );
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
 
     let runs = list_workflow_runs_sync(&repo, 0, "ci.yaml", 10).unwrap();
@@ -935,7 +954,7 @@ mod tests {
     let content = make_workflow(
             "  boom:\n    steps:\n      - name: Fail loudly\n        run: \"echo 'error: something broke' 1>&2; exit 1\"\n",
         );
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     run_workflow_job_sync(&repo, "ci.yaml", "boom", 0, &repo).unwrap();
 
     let runs = list_workflow_runs_sync(&repo, 0, "ci.yaml", 10).unwrap();
@@ -949,7 +968,7 @@ mod tests {
     let dir = TempDir::new().unwrap();
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
     run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
 
@@ -963,7 +982,7 @@ mod tests {
   fn test_run_workflow_groups_all_jobs_into_one_run() {
     let dir = TempDir::new().unwrap();
     let content = "name: Multi\non:\n  workflow_dispatch: {}\njobs:\n  job1:\n    steps:\n      - name: s1\n        run: echo a\n  job2:\n    steps:\n      - name: s2\n        run: echo b\n";
-    let repo = setup_trusted_repo(&dir, "multi.yaml", content);
+    let (repo, _app) = setup_trusted_repo(&dir, "multi.yaml", content);
     run_workflow_sync(&repo, "multi.yaml", 0, &repo).unwrap();
 
     let runs = list_workflow_runs_sync(&repo, 0, "multi.yaml", 10).unwrap();
@@ -977,7 +996,7 @@ mod tests {
     let content = make_workflow(
       "  greet:\n    steps:\n      - name: Say hi\n        run: echo exported-line\n",
     );
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
     run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap();
 
     let runs = list_workflow_runs_sync(&repo, 0, "ci.yaml", 10).unwrap();
@@ -1040,7 +1059,7 @@ mod tests {
     write_config(&dir, "setup_script: \"echo hi\"\n");
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
 
     let err = run_workflow_job_sync(&repo, "ci.yaml", "greet", 0, &repo).unwrap_err();
     assert!(err.contains("setup_script_pending"));
@@ -1052,7 +1071,7 @@ mod tests {
     write_config(&dir, "setup_script: \"echo setting up\"\n");
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
 
     run_setup_script_sync(&repo, 0, &repo, "echo setting up").unwrap();
 
@@ -1069,7 +1088,7 @@ mod tests {
     write_config(&dir, "setup_script: \"exit 1\"\n");
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
 
     run_setup_script_sync(&repo, 0, &repo, "exit 1").unwrap();
 
@@ -1087,7 +1106,7 @@ mod tests {
     write_config(&dir, "setup_script: \"echo hi\"\n");
     let content =
       make_workflow("  greet:\n    steps:\n      - name: Say hi\n        run: echo hi\n");
-    let repo = setup_trusted_repo(&dir, "ci.yaml", &content);
+    let (repo, _app) = setup_trusted_repo(&dir, "ci.yaml", &content);
 
     run_setup_script_sync(&repo, 1, &repo, "echo hi").unwrap();
 

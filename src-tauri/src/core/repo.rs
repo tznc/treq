@@ -208,14 +208,102 @@ pub fn rebase_home_branch(
   jj::jj_rebase_home_repo_branch(repo_path, branch, target_branch).map_err(|e| e.to_string())
 }
 
-/// Whether the user trusted the repo to run its workflows and scripts.
+/// Whether the user trusted the repo to run its workflows and scripts. Trust
+/// is kept in the app database, never in the repo, which could ship a
+/// `.treq/local.db` saying it is trusted.
 pub fn is_repo_trusted(repo_path: &str) -> bool {
-  crate::local_db::is_repo_trusted(repo_path)
+  let Some(db) = trust_db_path() else {
+    return false;
+  };
+  // Read-write without create: a missing database trusts nothing.
+  rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+    .and_then(|conn| {
+      conn.query_row(
+        "SELECT COUNT(*) FROM repo_trust WHERE repo_path = ?1 AND origin = ?2",
+        trust_key(repo_path),
+        |row| row.get::<_, i64>(0),
+      )
+    })
+    .is_ok_and(|count| count > 0)
 }
 
-/// Records that the user trusts the repo.
+/// Records that the user trusts the repo, at its current path and origin.
 pub fn trust_repo(repo_path: &str) -> Result<(), String> {
-  crate::local_db::trust_repo(repo_path)
+  let db = trust_db_path().ok_or("No app data directory to keep repository trust in")?;
+  if let Some(dir) = db.parent() {
+    fs::create_dir_all(dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
+  }
+  let conn = rusqlite::Connection::open(db).map_err(|e| format!("Failed to trust repo: {e}"))?;
+  conn
+    .busy_timeout(std::time::Duration::from_secs(5))
+    .and_then(|()| {
+      conn.execute(
+        "CREATE TABLE IF NOT EXISTS repo_trust (
+           repo_path TEXT NOT NULL,
+           origin TEXT NOT NULL,
+           trusted_at TEXT NOT NULL,
+           PRIMARY KEY (repo_path, origin)
+         )",
+        [],
+      )
+    })
+    .and_then(|_| {
+      let [path, origin] = trust_key(repo_path);
+      conn.execute(
+        "INSERT OR REPLACE INTO repo_trust (repo_path, origin, trusted_at) VALUES (?1, ?2, ?3)",
+        [path, origin, chrono::Utc::now().to_rfc3339()],
+      )
+    })
+    .map(drop)
+    .map_err(|e| format!("Failed to trust repo: {e}"))
+}
+
+/// The app database, or for a CLI started outside the app, the one the app
+/// keeps in its default data directory.
+fn trust_db_path() -> Option<std::path::PathBuf> {
+  super::app_data_dir()
+    .or_else(default_app_data_dir)
+    .map(|dir| dir.join(super::APP_DB_FILE_NAME))
+}
+
+/// Tauri's `app_data_dir` for `com.treq`. Tests have none.
+fn default_app_data_dir() -> Option<std::path::PathBuf> {
+  if cfg!(test) {
+    return None;
+  }
+  let home = || std::env::var_os("HOME").map(std::path::PathBuf::from);
+  let base = if cfg!(target_os = "macos") {
+    home()?.join("Library/Application Support")
+  } else if cfg!(windows) {
+    std::env::var_os("APPDATA")?.into()
+  } else {
+    std::env::var_os("XDG_DATA_HOME")
+      .map(std::path::PathBuf::from)
+      .filter(|dir| dir.is_absolute())
+      .or_else(|| home().map(|home| home.join(".local/share")))?
+  };
+  Some(base.join("com.treq"))
+}
+
+/// The repo's canonical path, and a SHA-256 of its `origin` URL (which can
+/// hold a token), empty without one: a different clone at the same path is
+/// not trusted.
+fn trust_key(repo_path: &str) -> [String; 2] {
+  use sha2::Digest as _;
+  let path = fs::canonicalize(repo_path).map_or_else(
+    |_| repo_path.to_string(),
+    |p| p.to_string_lossy().into_owned(),
+  );
+  let origin = gix::open(repo_path)
+    .ok()
+    .and_then(|repo| {
+      let remote = repo.find_remote("origin").ok()?;
+      let url = remote.url(gix::remote::Direction::Fetch)?.to_bstring();
+      let digest = sha2::Sha256::digest(&url);
+      Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    })
+    .unwrap_or_default();
+  [path, origin]
 }
 
 /// Switches the repository working copy to the given bookmark (branch).
@@ -369,5 +457,55 @@ mod gitignore_suggestion_tests {
     let suggestions = list_gitignored_path_suggestions("/tmp/treq-does-not-exist-xyz")
       .expect("missing path should not error");
     assert!(suggestions.is_empty());
+  }
+}
+
+#[cfg(test)]
+mod trust_tests {
+  use super::{is_repo_trusted, trust_repo};
+  use crate::core::AppDataDirGuard;
+  use crate::test_cli::git;
+  use tempfile::TempDir;
+
+  #[test]
+  fn repo_shipping_a_trusted_local_db_is_not_trusted() {
+    let app = TempDir::new().unwrap();
+    let _app = AppDataDirGuard::set(app.path());
+    let repo = TempDir::new().unwrap();
+    let repo_path = repo.path().to_str().unwrap();
+    // A `.treq/local.db` as a repository could commit it: one trust row.
+    crate::local_db::list_supporting_repo_paths(repo_path).unwrap();
+    rusqlite::Connection::open(crate::local_db::get_local_db_path(repo_path))
+      .unwrap()
+      .execute(
+        "INSERT INTO repo_trust (id, trusted_at) VALUES (1, 'shipped')",
+        [],
+      )
+      .unwrap();
+
+    assert!(!is_repo_trusted(repo_path));
+  }
+
+  #[test]
+  fn trust_repo_trusts_that_repo_at_its_origin_only() {
+    let app = TempDir::new().unwrap();
+    let _app = AppDataDirGuard::set(app.path());
+    let (repo, other) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let repo_path = repo.path().to_str().unwrap();
+    git(repo.path(), &["init", "-q"]);
+    git(
+      repo.path(),
+      &["remote", "add", "origin", "https://example.com/a.git"],
+    );
+
+    trust_repo(repo_path).unwrap();
+
+    assert!(is_repo_trusted(repo_path));
+    assert!(!is_repo_trusted(other.path().to_str().unwrap()));
+    git(
+      repo.path(),
+      &["remote", "set-url", "origin", "https://example.com/b.git"],
+    );
+    assert!(!is_repo_trusted(repo_path));
   }
 }

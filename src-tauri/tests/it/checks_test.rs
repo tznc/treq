@@ -1,6 +1,15 @@
 use crate::common::{TestRepo, FAILING_WORKFLOW, PASSING_WORKFLOW};
 use treq_lib::core;
 
+/// Trusts the repo in an app data dir of its own, under the ignored `.treq`,
+/// which this thread uses while the guard lives.
+fn trust(repo: &TestRepo) -> core::AppDataDirGuard {
+  let app = std::path::Path::new(&repo.repo_path).join(".treq/app-data");
+  let guard = core::AppDataDirGuard::set(&app);
+  core::repo::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  guard
+}
+
 #[test]
 fn test_list_workflows_empty_for_fresh_repo() {
   let repo = TestRepo::new().expect("Failed to create test repo");
@@ -39,7 +48,7 @@ fn test_run_workflow_job_success() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let result = core::run_workflow_job_sync(&repo.repo_path, "ci.yaml", "greet", 0, &repo.repo_path)
     .expect("Failed to run job");
   assert!(result.success);
@@ -52,7 +61,7 @@ fn test_run_workflow_job_stops_at_first_failure() {
   repo
     .write_workflow("ci.yaml", FAILING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let result = core::run_workflow_job_sync(&repo.repo_path, "ci.yaml", "check", 0, &repo.repo_path)
     .expect("Failed to run job");
   assert!(!result.success);
@@ -65,7 +74,7 @@ fn test_run_workflow_job_unknown_job_error() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let err = core::run_workflow_job_sync(
     &repo.repo_path,
     "ci.yaml",
@@ -84,7 +93,7 @@ fn test_run_workflow_runs_all_jobs() {
   repo
     .write_workflow("multi.yaml", content)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let results = core::run_workflow_sync(&repo.repo_path, "multi.yaml", 0, &repo.repo_path)
     .expect("Failed to run workflow");
   assert_eq!(results.len(), 2);
@@ -106,7 +115,7 @@ fn passing_check_creates_autosave_commit_for_dirty_workspace() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let workspace = repo
     .create_workspace_simple("feat/autosave-pass")
     .expect("Failed to create workspace");
@@ -133,7 +142,7 @@ fn passing_check_autosave_message_ellipsizes_after_two_files() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let workspace = repo
     .create_workspace_simple("feat/autosave-many-files")
     .expect("Failed to create workspace");
@@ -162,7 +171,7 @@ fn failing_check_does_not_create_autosave_commit() {
   repo
     .write_workflow("ci.yaml", FAILING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let workspace = repo
     .create_workspace_simple("feat/autosave-fail")
     .expect("Failed to create workspace");
@@ -187,7 +196,7 @@ fn passing_check_skips_autosave_when_working_copy_is_clean() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let workspace = repo
     .create_workspace_simple("feat/autosave-clean")
     .expect("Failed to create workspace");
@@ -211,7 +220,7 @@ fn manual_commit_drops_autosave_commits_and_keeps_the_checked_changes() {
   repo
     .write_workflow("ci.yaml", PASSING_WORKFLOW)
     .expect("Failed to write workflow");
-  treq_lib::local_db::trust_repo(&repo.repo_path).expect("Failed to trust repo");
+  let _app = trust(&repo);
   let workspace = repo
     .create_workspace_simple("feat/autosave-drop")
     .expect("Failed to create workspace");
