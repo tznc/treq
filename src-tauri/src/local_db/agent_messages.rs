@@ -5,7 +5,7 @@
 
 use super::get_connection;
 use crate::core::agent_msg::{log_line, model, model::Kind, model::State, LOG_TARGET};
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -224,11 +224,26 @@ pub fn list_agent_messages(repo_path: &str, limit: usize) -> Result<Vec<AgentMes
 }
 
 /// Times out the open rows past their timeout and deletes the rows past
-/// [`model::RETENTION`].
+/// [`model::RETENTION`]. Most sweeps find no such row, so a read decides
+/// first whether the sweep needs the write lock at all.
 pub fn sweep_agent_messages(repo_path: &str, now_ms: u64) -> Result<AgentMessageSweep, String> {
   let mut conn = get_connection(repo_path)?;
+  let cutoff = now_ms.checked_sub(model::RETENTION.as_millis() as u64);
+  let due: bool = conn
+    .query_row(
+      "SELECT EXISTS (SELECT 1 FROM agent_messages
+         WHERE (state NOT IN ('acked', 'replied', 'timed_out') AND sent_at + timeout_ms <= ?1)
+            OR sent_at <= ?2)",
+      params![now_ms as i64, cutoff.map(|cutoff| cutoff as i64)],
+      |row| row.get(0),
+    )
+    .map_err(|e| format!("Failed to find due agent messages: {}", e))?;
+  if !due {
+    return Ok(AgentMessageSweep::default());
+  }
+  // Immediate: a deferred transaction that reads first fails to upgrade once another instance writes.
   let tx = conn
-    .transaction()
+    .transaction_with_behavior(TransactionBehavior::Immediate)
     .map_err(|e| format!("Failed to start agent message sweep: {}", e))?;
   let mut sweep = AgentMessageSweep::default();
   {
@@ -252,7 +267,7 @@ pub fn sweep_agent_messages(repo_path: &str, now_ms: u64) -> Result<AgentMessage
     [now_ms as i64],
   )
   .map_err(|e| format!("Failed to time out agent messages: {}", e))?;
-  if let Some(cutoff) = now_ms.checked_sub(model::RETENTION.as_millis() as u64) {
+  if let Some(cutoff) = cutoff {
     sweep.deleted = tx
       .execute(
         "DELETE FROM agent_messages WHERE sent_at <= ?1",
@@ -417,6 +432,23 @@ mod tests {
     assert_eq!(sweep.deleted, 1);
     assert!(agent_message_rows(repo, "old").unwrap().is_empty());
     assert_eq!(agent_message_rows(repo, "new").unwrap().len(), 1);
+  }
+
+  #[test]
+  fn sweep_with_nothing_due_does_not_wait_for_another_writer() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    insert_agent_message(repo, &message("m-1", 0), &[target("claude-2", "local")]).unwrap();
+    update_agent_message_state(repo, "m-1", "claude-2", State::Acked, None, 10).unwrap();
+
+    // Another instance holds the write lock; a sweep that changes nothing must not need it.
+    let writer = rusqlite::Connection::open(super::super::get_local_db_path(repo)).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    let sweep = sweep_agent_messages(repo, 60_000).unwrap();
+
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(sweep, AgentMessageSweep::default());
   }
 
   #[test]
