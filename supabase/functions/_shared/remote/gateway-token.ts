@@ -13,6 +13,8 @@
 // so a ticket-minting action can reuse it. The Rust side
 // (crates/treq-gateway/src/token.rs) checks the same test vectors.
 
+import { hex, hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
+
 export const GATEWAY_TOKEN_HEADER = "x-treq-gateway-token";
 export const GATEWAY_TOKEN_MAX_TTL_SEC = 120;
 /** Lifetime of a token the relay mints for its own connect. */
@@ -26,21 +28,8 @@ export type GatewayTokenCheck =
   | "too_far_in_future"
   | "bad_signature";
 
-function hex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function macHex(secret: string, placementId: string, expiry: number): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`v1.${placementId}.${expiry}`));
-  return hex(new Uint8Array(sig));
+function macHex(secret: string, placementId: string, expiry: number): Promise<string> {
+  return hmacSha256Hex(secret, `v1.${placementId}.${expiry}`);
 }
 
 /** A fresh per-placement secret: 32 random bytes as hex. */
@@ -66,13 +55,6 @@ export function mintGatewayTokenFor(
   return mintGatewayToken(secret, placementId, nowSec + Math.min(ttlSec, GATEWAY_TOKEN_MAX_TTL_SEC));
 }
 
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 /** The same checks as the gateway, in the same order. */
 export async function verifyGatewayToken(
   secret: string,
@@ -86,8 +68,8 @@ export async function verifyGatewayToken(
   const [version, placement = "", expiryText = "", mac = ""] = parts;
   if (version !== "v1" || mac.length !== 64 || !/^\d+$/.test(expiryText)) return "malformed";
   const expiry = Number(expiryText);
-  if (!constantTimeEqual(await macHex(secret, placement, expiry), mac)) return "bad_signature";
-  if (!constantTimeEqual(placement, placementId)) return "wrong_placement";
+  if (!timingSafeEqual(await macHex(secret, placement, expiry), mac)) return "bad_signature";
+  if (!timingSafeEqual(placement, placementId)) return "wrong_placement";
   if (expiry < nowSec) return "expired";
   if (expiry > nowSec + maxTtlSec) return "too_far_in_future";
   return "ok";

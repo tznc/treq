@@ -44,6 +44,7 @@ import { reconcileStaleSubscriptions, reconcileStoreFor } from "../_shared/billi
 import * as ops from "../_shared/remote/operator-controls.ts";
 import { isProviderStubEnabled } from "../_shared/remote/local-provider.ts";
 import { errorMessage } from "../_shared/error-message.ts";
+import { timingSafeEqual } from "../_shared/crypto.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -169,12 +170,3 @@ Deno.serve(async (req) => {
     return json({ error: "Internal error" }, 500);
   }
 });
-
-// Constant time, so the check leaks nothing about how many leading
-// characters matched.
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
