@@ -456,6 +456,33 @@ test("code: part of the header title selects and copies", async ({ page }) => {
   await home(page);
 });
 
+test("code: two columns, files on the right, capped width", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Code");
+  await overview(page);
+  await settle(page, 1200);
+  await capture(page, {
+    name: "03-code-two-columns",
+    title: "Code tab at 1400px: description column and files column",
+    expectations: [
+      "Left, wider column: title card, the Agent / Go to file row, then the stack panel",
+      "Right, thinner column: the file list, its top level with the description card's",
+      "The Commits column stays on the far right",
+    ],
+  });
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await settle(page, 1200);
+  await capture(page, {
+    name: "03-code-max-width",
+    title: "Code tab at 2400px: content stops at its max width",
+    expectations: [
+      "The two columns stop growing and sit centred, with empty space either side",
+      "The file list stays right of the description column",
+    ],
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+});
+
 test("code: Go to file shrinks in a narrow window", async ({ page }) => {
   await openWorkspace(page, BRANCH);
   await openTab(page, "Code");
@@ -470,6 +497,7 @@ test("code: Go to file shrinks in a narrow window", async ({ page }) => {
     expectations: [
       "Go to file is narrower than 280px but its icon, label and shortcut are not clipped by the right panel",
       "Start an agent keeps its full label on the left",
+      "The file list wraps below the stack panel in one column",
     ],
   });
   await page.setViewportSize({ width: 1400, height: 900 });

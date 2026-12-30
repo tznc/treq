@@ -73,6 +73,12 @@ use crate::{
 /// `LinearCommitHistory`'s page size.
 const HISTORY_PAGE: usize = 14;
 const STACK_DOCS_PATH: &str = "/docs/concepts/workspaces#stacks-and-rebasing";
+/// The Code tab's content stops growing past this width.
+const CONTENT_MAX_W: f32 = 1280.;
+/// The narrowest the description column and the files column get side by
+/// side; narrower, the files wrap below.
+const MAIN_MIN_W: f32 = 480.;
+const SIDE_MIN_W: f32 = 280.;
 /// A root of at most this many entries draws every row.
 const ENTRIES_ALL: usize = 200;
 /// How often a pending or running setup script's status is read again.
@@ -1522,17 +1528,40 @@ impl Render for CodeView {
       .border_r_1()
       .border_color(p.border)
       .child(
+        // Two columns that wrap to one when the tab is too narrow for both.
         div()
+          .debug_selector(|| "code-content".into())
+          .w_full()
+          .max_w(zpx(CONTENT_MAX_W))
+          .mx_auto()
           .p_4()
           .flex()
-          .flex_col()
+          .flex_wrap()
+          .items_start()
           .gap_4()
-          .when(self.overview.is_none(), |this| this.child(skeleton(&p)))
-          .children(self.about(&p, window, cx))
-          .child(self.action_row(&p, cx))
-          .children(self.stack_panel(&p, cx))
-          .child(self.files(&p, window, cx))
-          .children(self.readme(&p)),
+          .child(
+            div()
+              .debug_selector(|| "code-main".into())
+              .flex_grow(3.)
+              .flex_basis(zpx(MAIN_MIN_W))
+              .min_w_0()
+              .flex()
+              .flex_col()
+              .gap_4()
+              .when(self.overview.is_none(), |this| this.child(skeleton(&p)))
+              .children(self.about(&p, window, cx))
+              .child(self.action_row(&p, cx))
+              .children(self.stack_panel(&p, cx))
+              .children(self.readme(&p)),
+          )
+          .child(
+            div()
+              .debug_selector(|| "code-side".into())
+              .flex_grow(1.)
+              .flex_basis(zpx(SIDE_MIN_W))
+              .min_w_0()
+              .child(self.files(&p, window, cx)),
+          ),
       );
     div()
       .selector("workspace-code")
