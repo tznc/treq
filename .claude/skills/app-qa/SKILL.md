@@ -126,6 +126,11 @@ only recorded in test builds.
 
 ## Layer 3: chaos QA
 
+**Never commit a chaos script or put one in a PR.** Write it in the scratchpad
+or as an untracked file, run it, and leave it out of `git add`. What lands is
+the fix and a layer 1 regression test for each bug it found. The report
+carries the seed and the action trail.
+
 For "chaos QA", or before landing a large UI change: write a seeded monkey
 script on the same harness that repeatedly picks a visible control by role or
 a shortcut from the keymap (Ctrl+K, Ctrl+P, Ctrl+N, Ctrl+Shift+N, Ctrl+I,
@@ -153,5 +158,6 @@ test when it reproduces headlessly.
 
 After the behavior is verified and shown: `cargo fmt`, `cargo clippy
 --features gpui-shell --lib --tests -- -D warnings`, and in `e2e/desktop`
-`npm run typecheck`. Keep the QA specs: `e2e/desktop/qa/` is a growing
-visual-regression library, not scratch.
+`npm run typecheck`. Keep the layer 2 QA specs: `e2e/desktop/qa/` is
+a growing visual-regression library, not scratch. Chaos scripts are scratch.
+Check `git status` for one before you commit.

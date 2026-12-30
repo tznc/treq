@@ -135,7 +135,9 @@ signing uses `STRIPE_WEBHOOK_SECRET` from `supabase/functions/.env`.
    yourself.
 
 2. **Write or extend a spec** under
-   `scripts/service-qa/specs/<slug>.spec.ts`. One spec per contract. Auth must
+   `scripts/service-qa/specs/<slug>.spec.ts`. One spec per contract. Never
+   commit a chaos script (random or stress actions) or put one in a PR: run it
+   untracked, then add what it found as a normal spec. Auth must
    use email/password (`createTestUser` / `signInWithEmailPassword`) — the service-qa feature override keeps
    `emailSignup` on. If an existing spec already covers this flow, add steps
    to it rather than duplicating seed setup. Shape:
