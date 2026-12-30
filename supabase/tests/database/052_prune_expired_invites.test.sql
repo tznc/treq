@@ -7,6 +7,9 @@ select plan(6);
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000d1', 'prune-invites-owner@example.com');
 
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select set_config('test.org',

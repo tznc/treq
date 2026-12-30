@@ -8,6 +8,9 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000c2', 'retention-pro@example.com'),
   ('00000000-0000-0000-0000-0000000000c3', 'retention-lapsed-org@example.com');
 
+-- organization_create needs can_own_team (089).
+update public.profiles set can_own_team = true;
+
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select set_config('test.org_team',

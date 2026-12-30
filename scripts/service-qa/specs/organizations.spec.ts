@@ -26,6 +26,7 @@ import { getServiceClient } from "../clients";
 import { stubGitHubInstallationAccess } from "../github";
 import { recordOutcome } from "../record";
 import {
+  allowTeamOwner,
   createTestUser,
   deleteTestUser,
   signInWithEmailPassword,
@@ -64,6 +65,7 @@ it("runs an organization: invites by token, no member cap and Team for every mem
   let orgId: string | null = null;
 
   try {
+    await allowTeamOwner(admin, owner.user.id);
     const asOwner = organizations(admin, owner);
 
     // ── Create and invite ────────────────────────────────────────────────
@@ -299,6 +301,7 @@ it("lets only an organization's owners relink its GitHub App installation", asyn
   }
 
   try {
+    await allowTeamOwner(admin, owner.user.id);
     const asOwner = organizations(admin, owner);
     orgId = (
       (await asOwner({ action: "create", name: "Relink Co" })).body
