@@ -311,10 +311,10 @@ fn sessions(
     let groups = repos
       .iter()
       .filter_map(|repo| {
-        let here = links.iter().filter(|link| link.repo_path == repo.path);
+        let places = links.iter().filter_map(|link| link.as_place());
         let (mut home, mut ids) = (false, Vec::new());
-        for link in here {
-          match link.workspace_id {
+        for (_, id) in places.filter(|(path, _)| *path == repo.path) {
+          match id {
             Some(id) => ids.push(id),
             None => home = true,
           }
@@ -568,10 +568,7 @@ mod tests {
       path: "/src/lib".into(),
       exists: true,
     }]);
-    let link = |repo: &str, workspace_id| crate::local_db::SessionLink {
-      repo_path: repo.into(),
-      workspace_id,
-    };
+    let link = crate::local_db::SessionLink::place;
     let session = |id, name: &str, links| crate::local_db::Session {
       id,
       workspace_id: Some(2),
