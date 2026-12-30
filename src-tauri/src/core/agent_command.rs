@@ -52,12 +52,49 @@ pub struct ProjectContext {
 
 impl From<crate::core::projects::Project> for ProjectContext {
   fn from(project: crate::core::projects::Project) -> Self {
+    // Teammates write a team project's paths, so they may only reach into
+    // the project's own repositories on this machine.
+    let context_paths = match project.org_id {
+      Some(_) => project
+        .context_paths
+        .iter()
+        .filter_map(|path| team_context_path(path, &project.repos))
+        .collect(),
+      None => project.context_paths,
+    };
     Self {
       name: project.name,
       prompt: project.prompt,
-      context_paths: project.context_paths,
+      context_paths,
     }
   }
+}
+
+/// A team project's context path as agents get it: a URL as is, or the
+/// absolute path it resolves to (links followed) inside one of `repos`.
+/// Anything else, such as `/`, `~/.ssh` or a `..` step out, is dropped.
+fn team_context_path(path: &str, repos: &[String]) -> Option<String> {
+  if path.contains("://") {
+    return Some(path.to_string());
+  }
+  let relative = Path::new(path);
+  let plain = !path.starts_with('~')
+    && !relative
+      .components()
+      .any(|part| part == std::path::Component::ParentDir);
+  let resolved = repos.iter().filter(|_| plain).find_map(|repo| {
+    let root = Path::new(repo).canonicalize().ok()?;
+    let full = Path::new(repo).join(relative).canonicalize().ok()?;
+    full
+      .starts_with(&root)
+      .then(|| full.to_string_lossy().into_owned())
+  });
+  if resolved.is_none() {
+    log::warn!(
+      "Ignoring team project context path '{path}': it is outside the project's repositories"
+    );
+  }
+  resolved
 }
 
 impl ProjectContext {
@@ -918,6 +955,49 @@ mod tests {
         prompt: "Use npm".into(),
         context_paths: vec!["/docs/a.md".into()],
       }
+    );
+  }
+
+  #[test]
+  fn team_project_context_keeps_only_paths_inside_its_repos() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let repo = dir.path().join("web");
+    std::fs::create_dir_all(repo.join("docs")).unwrap();
+    std::fs::write(repo.join("docs/a.md"), "a").unwrap();
+    std::fs::write(repo.join("docs/b.md"), "b").unwrap();
+    std::fs::write(dir.path().join("secret"), "s").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("secret"), repo.join("link")).unwrap();
+    let repo = repo.canonicalize().unwrap();
+    let path = |rel: &str| repo.join(rel).to_string_lossy().into_owned();
+    let saved = crate::core::projects::Project {
+      id: "p".into(),
+      name: "Checkout".into(),
+      repos: vec![repo.to_string_lossy().into_owned()],
+      created_at: String::new(),
+      last_opened_at: String::new(),
+      prompt: String::new(),
+      context_paths: vec![
+        "/".into(),
+        "~/.ssh".into(),
+        format!("{}/../secret", repo.display()),
+        "../secret".into(),
+        path("link"),
+        path("docs/a.md"),
+        "docs/b.md".into(),
+        "https://x.dev/spec".into(),
+      ],
+      draft: false,
+      org_id: Some("org".into()),
+    };
+
+    assert_eq!(
+      ProjectContext::from(saved).context_paths,
+      vec![
+        path("docs/a.md"),
+        path("docs/b.md"),
+        "https://x.dev/spec".to_string()
+      ]
     );
   }
 
