@@ -1,6 +1,5 @@
 use crate::result_ext::ResultExt;
 use std::collections::HashMap;
-use std::io::{Read, Write};
 
 use tauri::{AppHandle, Manager};
 
@@ -222,59 +221,35 @@ pub(crate) fn route_notify_dispatch_request(
 
 pub(crate) fn start_agent_ipc_listener(app: AppHandle, listener: std::net::TcpListener) {
   std::thread::spawn(move || {
-    for stream in listener.incoming() {
-      let Ok(mut stream) = stream else {
-        continue;
-      };
+    agent_dispatch::serve(listener, move |payload| answer_ipc(&app, payload))
+  });
+}
 
-      let mut payload = String::new();
-      if stream.read_to_string(&mut payload).is_err() {
-        stream
-          .write_all(
-            serde_json::to_string(&agent_dispatch::AgentDispatchResponse::error(
-              "invalid request payload",
-            ))
-            .unwrap_or_else(|e| {
-              log::error!("Failed to serialize the invalid-payload reply: {e}");
-              "{\"status\":\"error\",\"reason\":\"invalid request payload\"}".to_string()
-            })
-            .as_bytes(),
-          )
-          .best_effort();
-        continue;
-      }
-
-      let response = match crate::send_dispatch::parse_ipc_payload(payload.trim()) {
-        Ok(crate::send_dispatch::IpcDispatchMessage::AgentMsg(request)) => {
-          // Answered off this thread: a send may wait on other instances.
-          std::thread::spawn(move || {
-            let response = crate::core::agent_msg::service::handle(&request);
-            let json = serde_json::to_string(&response).unwrap_or_else(|e| {
-              log::error!("Failed to serialize the agent message reply: {e}");
-              "{\"status\":\"error\",\"reason\":\"failed to serialize response\"}".to_string()
-            });
-            stream.write_all(json.as_bytes()).best_effort();
-          });
-          continue;
-        }
-        Ok(crate::send_dispatch::IpcDispatchMessage::Agent(request)) => {
-          route_agent_dispatch_request(&app, &request)
-        }
-        Ok(crate::send_dispatch::IpcDispatchMessage::Send(request)) => {
-          route_send_dispatch_request(&app, &request)
-        }
-        Ok(crate::send_dispatch::IpcDispatchMessage::Notify(request)) => {
-          route_notify_dispatch_request(&app, &request)
-        }
-        Err(error) => agent_dispatch::AgentDispatchResponse::error(error),
-      };
-      let response_json = serde_json::to_string(&response).unwrap_or_else(|e| {
-        log::error!("Failed to serialize the dispatch reply: {e}");
+/// The JSON reply to one IPC request.
+fn answer_ipc(app: &AppHandle, payload: &str) -> String {
+  let response = match crate::send_dispatch::parse_ipc_payload(payload.trim()) {
+    Ok(crate::send_dispatch::IpcDispatchMessage::AgentMsg(request)) => {
+      let response = crate::core::agent_msg::service::handle(&request);
+      return serde_json::to_string(&response).unwrap_or_else(|e| {
+        log::error!("Failed to serialize the agent message reply: {e}");
         "{\"status\":\"error\",\"reason\":\"failed to serialize response\"}".to_string()
       });
-      stream.write_all(response_json.as_bytes()).best_effort();
     }
-  });
+    Ok(crate::send_dispatch::IpcDispatchMessage::Agent(request)) => {
+      route_agent_dispatch_request(app, &request)
+    }
+    Ok(crate::send_dispatch::IpcDispatchMessage::Send(request)) => {
+      route_send_dispatch_request(app, &request)
+    }
+    Ok(crate::send_dispatch::IpcDispatchMessage::Notify(request)) => {
+      route_notify_dispatch_request(app, &request)
+    }
+    Err(error) => agent_dispatch::AgentDispatchResponse::error(error),
+  };
+  serde_json::to_string(&response).unwrap_or_else(|e| {
+    log::error!("Failed to serialize the dispatch reply: {e}");
+    "{\"status\":\"error\",\"reason\":\"failed to serialize response\"}".to_string()
+  })
 }
 
 pub(crate) fn start_instance_registry_heartbeat(app: AppHandle) {
