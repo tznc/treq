@@ -15,7 +15,7 @@ use crate::result_ext::ResultExt;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 /// Describes the entity that generated the log, per OTel resource conventions.
@@ -431,10 +431,41 @@ fn cleanup_old_telemetry_dbs(dir: &Path, max_age: Duration) {
 
 // ── Writing ──────────────────────────────────────────────────────────────────
 
+/// Most lines one transaction takes, so a flood of output still reaches the
+/// database in steady steps.
+const MAX_BATCH: usize = 512;
+
+enum WriterMsg {
+  Line(Box<LogLine>),
+  /// Answered once every line sent before it is committed.
+  Flush(mpsc::Sender<()>),
+}
+
 /// Append-only sink shared by a job's stdout and stderr reader threads.
+///
+/// Lines go to a thread that owns the connection and commits whatever has
+/// queued up in one transaction. A burst of output costs one commit per
+/// batch rather than one per line (each commit appends every page it touched
+/// to the WAL), a lone line is still committed as soon as it arrives, and a
+/// reader thread never waits on another job's writer.
 #[derive(Clone)]
 pub struct LogWriter {
-  inner: Arc<Mutex<Connection>>,
+  inner: Arc<WriterThread>,
+}
+
+struct WriterThread {
+  tx: Option<mpsc::Sender<WriterMsg>>,
+  handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for WriterThread {
+  /// The last clone waits for the queued lines to be committed.
+  fn drop(&mut self) {
+    drop(self.tx.take());
+    if let Some(handle) = self.handle.take() {
+      handle.join().best_effort();
+    }
+  }
 }
 
 impl LogWriter {
@@ -448,29 +479,83 @@ impl LogWriter {
     let conn = open_writable(&db_path)?;
     ensure_schema(&conn)?;
 
+    let (tx, rx) = mpsc::channel();
+    let handle = std::thread::Builder::new()
+      .name("check-log-writer".to_string())
+      .spawn(move || write_batches(&conn, &rx))
+      .map_err(|e| format!("Failed to start log writer: {}", e))?;
     Ok(Self {
-      inner: Arc::new(Mutex::new(conn)),
+      inner: Arc::new(WriterThread {
+        tx: Some(tx),
+        handle: Some(handle),
+      }),
     })
   }
 
+  /// Queues `line`; it is committed shortly after.
   pub fn write_line(&self, line: &LogLine) -> Result<(), String> {
-    let body = serde_json::to_string(&line.body).map_err(|e| e.to_string())?;
-    let resource = serde_json::to_string(&line.resource).map_err(|e| e.to_string())?;
-    let scope = serde_json::to_string(&line.instrumentation_scope).map_err(|e| e.to_string())?;
-    let attributes = serde_json::to_string(&line.attributes).map_err(|e| e.to_string())?;
+    self.send(WriterMsg::Line(Box::new(line.clone())))
+  }
 
-    let conn = self
+  /// Waits until every line written so far is committed.
+  pub fn flush(&self) -> Result<(), String> {
+    let (ack, done) = mpsc::channel();
+    self.send(WriterMsg::Flush(ack))?;
+    done.recv().map_err(|e| format!("Log writer stopped: {e}"))
+  }
+
+  fn send(&self, msg: WriterMsg) -> Result<(), String> {
+    self
       .inner
-      .lock()
-      .map_err(|e| format!("Log writer mutex poisoned: {e}"))?;
-    conn
-      .execute(
+      .tx
+      .as_ref()
+      .and_then(|tx| tx.send(msg).ok())
+      .ok_or_else(|| "Log writer stopped".to_string())
+  }
+}
+
+/// The writer thread: commits what has queued up, then waits for more.
+fn write_batches(conn: &Connection, rx: &mpsc::Receiver<WriterMsg>) {
+  while let Ok(first) = rx.recv() {
+    let mut lines = Vec::new();
+    let mut acks = Vec::new();
+    for msg in std::iter::once(first).chain(rx.try_iter().take(MAX_BATCH - 1)) {
+      match msg {
+        WriterMsg::Line(line) => lines.push(*line),
+        WriterMsg::Flush(ack) => acks.push(ack),
+      }
+    }
+    insert_lines(conn, &lines).warn_on_err("Writing check log lines");
+    for ack in acks {
+      ack.send(()).ignore_closed();
+    }
+  }
+}
+
+fn insert_lines(conn: &Connection, lines: &[LogLine]) -> Result<(), String> {
+  if lines.is_empty() {
+    return Ok(());
+  }
+  let tx = conn
+    .unchecked_transaction()
+    .map_err(|e| format!("Failed to start transaction: {}", e))?;
+  {
+    let mut insert = tx
+      .prepare_cached(
         "INSERT INTO logs (
           timestamp, observed_timestamp, trace_id, span_id, trace_flags,
           severity_text, severity_number, body, resource, instrumentation_scope,
           attributes, event_name, run_id, job_id, step_index, step_name, log_iostream
         ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
-        params![
+      )
+      .map_err(|e| format!("Failed to prepare insert: {}", e))?;
+    for line in lines {
+      let body = serde_json::to_string(&line.body).map_err(|e| e.to_string())?;
+      let resource = serde_json::to_string(&line.resource).map_err(|e| e.to_string())?;
+      let scope = serde_json::to_string(&line.instrumentation_scope).map_err(|e| e.to_string())?;
+      let attributes = serde_json::to_string(&line.attributes).map_err(|e| e.to_string())?;
+      insert
+        .execute(params![
           line.timestamp,
           line.observed_timestamp,
           line.trace_id,
@@ -488,17 +573,12 @@ impl LogWriter {
           line.attributes.step_index,
           line.attributes.step_name,
           line.attributes.log_iostream,
-        ],
-      )
-      .map_err(|e| format!("Failed to write log line: {}", e))?;
-    Ok(())
+        ])
+        .map_err(|e| format!("Failed to write log line: {}", e))?;
+    }
   }
-
-  /// SQLite commits each `INSERT` as it happens, so there is nothing to flush;
-  /// kept so callers don't need to change.
-  pub fn flush(&self) -> Result<(), String> {
-    Ok(())
-  }
+  tx.commit()
+    .map_err(|e| format!("Failed to commit log lines: {}", e))
 }
 
 // ── Querying (SQLite, cross-date via ATTACH) ────────────────────────────────
@@ -1179,6 +1259,36 @@ mod tests {
     let result = query_logs(&repo, 1, "build", &LogQuery::default()).unwrap();
     assert_eq!(result.len(), 1);
     assert_eq!(result[0].body, "run1 build");
+  }
+
+  #[test]
+  fn writes_a_burst_of_lines_in_few_commits_without_waiting() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    let writer = LogWriter::create(&repo, 1, "job").unwrap();
+    // Another job's writer holds the database.
+    let other = Connection::open(telemetry_db_path(&repo, &current_date_utc())).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    for i in 0..200 {
+      writer
+        .write_line(&sample_line(0, "info", &format!("line {i}")))
+        .unwrap();
+    }
+    assert!(
+      started.elapsed() < Duration::from_secs(1),
+      "write_line waited for the database"
+    );
+    other.execute_batch("COMMIT").unwrap();
+    writer.flush().unwrap();
+
+    // One commit per line would put at least 3 pages per line in the WAL.
+    let frames: i64 = other
+      .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get(1))
+      .unwrap();
+    assert!(frames < 100, "{frames} WAL frames for 200 lines");
+    let records = query_logs(&repo, 1, "job", &LogQuery::default()).unwrap();
+    assert_eq!(records.len(), 200);
   }
 
   #[test]

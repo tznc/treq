@@ -127,6 +127,13 @@ impl RunLog {
         .best_effort();
     }
   }
+
+  /// Waits until the lines written so far can be read back.
+  fn flush(&self) {
+    if let Some(writer) = &self.writer {
+      writer.flush().best_effort();
+    }
+  }
 }
 
 /// Runs the script from the home directory. Returns whether it exited
@@ -147,7 +154,7 @@ fn execute(script: &str, timeout: Duration, log: RunLog) -> bool {
     env: None,
     timeout,
   };
-  match shell_step::run(&step, sink) {
+  let passed = match shell_step::run(&step, sink) {
     Ok(StepOutcome::Exited(status)) => {
       log::info!("App setup script exited with {}", status);
       status.success()
@@ -161,7 +168,9 @@ fn execute(script: &str, timeout: Duration, log: RunLog) -> bool {
       log.write("stderr", "error", &format!("Failed to run: {}", e));
       false
     }
-  }
+  };
+  log.flush();
+  passed
 }
 
 /// The lock file that serializes runs across every Treq process and thread
