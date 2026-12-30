@@ -2,7 +2,7 @@
 // client, and a local TCP echo server standing in for sshd.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -40,12 +40,29 @@ async fn echo_server() -> u16 {
 }
 
 async fn gateway(allow_port: u16) -> u16 {
+  gateway_with(allow_port, |_| {}).await
+}
+
+async fn gateway_with(allow_port: u16, tweak: impl FnOnce(&mut Config)) -> u16 {
   let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let port = listener.local_addr().unwrap().port();
   let mut config = Config::new(PLACEMENT.into(), SECRET.to_vec());
   config.allow = vec![("127.0.0.1".into(), allow_port)];
+  tweak(&mut config);
   tokio::spawn(serve(listener, Arc::new(config)));
   port
+}
+
+/// True when the gateway closes the connection within `within`.
+async fn closed_within(stream: &mut tokio::net::TcpStream, within: Duration) -> bool {
+  let mut buf = [0u8; 512];
+  loop {
+    match tokio::time::timeout(within, stream.read(&mut buf)).await {
+      Ok(Ok(0)) | Ok(Err(_)) => return true,
+      Ok(Ok(_)) => continue,
+      Err(_) => return false,
+    }
+  }
 }
 
 type Ws =
@@ -141,6 +158,48 @@ async fn refuses_target_outside_allowlist() {
   let r = reply(&mut ws).await;
   assert_eq!(r["status"], "error");
   assert_eq!(r["message"], "target not allowed");
+}
+
+#[tokio::test]
+async fn closes_a_connection_that_never_upgrades() {
+  let gw = gateway_with(1, |c| c.handshake_timeout = Duration::from_millis(200)).await;
+  let mut idle = tokio::net::TcpStream::connect(("127.0.0.1", gw))
+    .await
+    .unwrap();
+  assert!(closed_within(&mut idle, Duration::from_secs(3)).await);
+}
+
+#[tokio::test]
+async fn closes_an_upgraded_connection_that_never_asks_for_a_target() {
+  let gw = gateway_with(1, |c| c.handshake_timeout = Duration::from_millis(200)).await;
+  let mut ws = connect(gw, Some(valid_token())).await.unwrap();
+  let next = tokio::time::timeout(Duration::from_secs(3), ws.next()).await;
+  assert!(
+    matches!(next, Ok(None | Some(Ok(Message::Close(_)) | Err(_)))),
+    "{next:?}"
+  );
+}
+
+#[tokio::test]
+async fn closes_connections_past_the_pending_cap_and_frees_slots_once_connected() {
+  let echo = echo_server().await;
+  let gw = gateway_with(echo, |c| c.max_pending = 1).await;
+  let mut ws = connect(gw, Some(valid_token())).await.unwrap();
+  ws.send(Message::Text(
+    format!(r#"{{"host":"127.0.0.1","port":{echo}}}"#).into(),
+  ))
+  .await
+  .unwrap();
+  assert_eq!(reply(&mut ws).await["status"], "connected");
+
+  let mut idle = tokio::net::TcpStream::connect(("127.0.0.1", gw))
+    .await
+    .unwrap();
+  assert!(!closed_within(&mut idle, Duration::from_millis(300)).await);
+  let mut over = tokio::net::TcpStream::connect(("127.0.0.1", gw))
+    .await
+    .unwrap();
+  assert!(closed_within(&mut over, Duration::from_secs(3)).await);
 }
 
 #[test]
