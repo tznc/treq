@@ -1697,6 +1697,23 @@ pub fn search_workspace_files(
     .map_err(|e| e.to_string())
 }
 
+/// When the workspace's file index was built (its rows' `cached_at`), or
+/// `None` when it has no rows.
+pub fn workspace_files_indexed_at(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+) -> Result<Option<String>, String> {
+  let conn = get_connection(repo_path)?;
+  conn
+    .query_row(
+      "SELECT cached_at FROM workspace_files WHERE workspace_id IS ?1 LIMIT 1",
+      params![workspace_id],
+      |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| format!("Failed to read the file index time: {}", e))
+}
+
 /// Batch update all cached files for a workspace.
 ///
 /// Deletes all existing entries for the workspace and inserts the provided files.
