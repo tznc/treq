@@ -686,7 +686,7 @@ impl RemoteView {
         .open_url(&format!("{}/dashboard", native::web_url())),
       "account.signIn" => self
         .host
-        .open_url(&format!("{}/sign-in?source=desktop", native::web_url())),
+        .open_url(&crate::core::auth::sign_in_url(&native::web_url())),
       id if account_data::cloud_press(id).is_some() => {
         if let Some(action) = account_data::cloud_press(id) {
           self.host.cloud_action(action);

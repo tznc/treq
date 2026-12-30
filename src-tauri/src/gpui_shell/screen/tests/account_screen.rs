@@ -60,9 +60,17 @@ fn account_signs_in_through_the_browser(cx: &mut TestAppContext) {
   assert_eq!(error.as_deref(), Some("Sign-in failed: token expired"));
   h.click("account-sign-in");
   h.cx.run_until_parked();
+  let [opened] = <[String; 1]>::try_from(host.writes()).expect("one write");
+  let opened = opened.strip_prefix("open ").unwrap();
+  let state = opened
+    .strip_prefix("http://localhost:3001/sign-in?source=desktop&state=")
+    .expect("a sign-in with a state");
+  // Only the callback that brings this state back is exchanged.
+  let callback = |state: &str| format!("treq://auth/callback?token=t&state={state}");
+  crate::core::auth::accept_callback(&callback("other"), false).unwrap_err();
   assert_eq!(
-    host.writes(),
-    ["open http://localhost:3001/sign-in?source=desktop"]
+    crate::core::auth::accept_callback(&callback(state), false),
+    Ok("t".into())
   );
   assert!(h.sent().is_empty());
 }
@@ -438,10 +446,8 @@ fn machines_asks_to_sign_in_when_signed_out(cx: &mut TestAppContext) {
   );
   h.click("machines-sign-in");
   h.cx.run_until_parked();
-  assert_eq!(
-    host.writes(),
-    ["open http://localhost:3001/sign-in?source=desktop"]
-  );
+  let [opened] = <[String; 1]>::try_from(host.writes()).expect("one write");
+  assert!(opened.starts_with("open http://localhost:3001/sign-in?source=desktop&state="));
 }
 
 /// A machine that failed before the provider made it has no resource, but
@@ -869,10 +875,8 @@ fn integrations_sign_in_when_signed_out(cx: &mut TestAppContext) {
   assert!(h.shows(gpui::Role::Button, "Sign in with browser"));
   h.click("integrations-sign-in");
   h.cx.run_until_parked();
-  assert_eq!(
-    host.writes(),
-    ["open http://localhost:3001/sign-in?source=desktop"]
-  );
+  let [opened] = <[String; 1]>::try_from(host.writes()).expect("one write");
+  assert!(opened.starts_with("open http://localhost:3001/sign-in?source=desktop&state="));
 }
 
 #[gpui::test]

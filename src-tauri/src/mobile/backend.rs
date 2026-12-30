@@ -35,8 +35,6 @@ use crate::mobile::config;
 pub enum AppEvent {
   /// Sign-in state changed (`Some(email)` when signed in).
   Auth(Option<String>),
-  /// A one-time sign-in token arrived through `treq://auth/callback`.
-  AuthToken(String),
   /// The pool cut off an endpoint's credentials (`None` reason: cleared).
   Cutoff {
     endpoint_id: String,

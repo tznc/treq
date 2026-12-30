@@ -37,24 +37,6 @@ fn init_logging() {
   }
 }
 
-/// Forwards `treq://auth/callback` links (at launch and while running).
-fn listen_for_deep_links(app: &tauri::App) {
-  use tauri_plugin_deep_link::DeepLinkExt;
-
-  let forward = |urls: Vec<url::Url>| {
-    for url in urls {
-      if let Some(token) = crate::core::auth::callback_token(url.as_str()) {
-        backend::get().emit(backend::AppEvent::AuthToken(token));
-      }
-    }
-  };
-  let deep_link = app.deep_link();
-  if let Ok(Some(urls)) = deep_link.get_current() {
-    forward(urls);
-  }
-  deep_link.on_open_url(move |event| forward(event.urls()));
-}
-
 /// Runs the mobile app. The app crate passes its own `generate_context!()`,
 /// so the mobile Tauri config, not this crate's, drives the build.
 // The Playwright server is for the desktop build e2e/mobile drives. A
@@ -104,7 +86,6 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
       #[cfg(desktop)]
       let data_dir = data_dir.join("mobile-gpui");
       let events = backend::init(app.handle().clone(), data_dir)?;
-      listen_for_deep_links(app);
       tauri_plugin_gpui::init_with(
         app,
         GpuiConfig::new().assets(assets::AppAssets).on_launch(|cx| {

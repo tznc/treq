@@ -438,25 +438,6 @@ impl Root {
           refresh_cloud(cx);
         }
       }
-      AppEvent::AuthToken(token) => {
-        self.model.update(cx, |m, cx| {
-          m.auth_busy = true;
-          m.auth_error = None;
-          cx.notify();
-        });
-        let model = self.model.clone();
-        load::run(
-          cx,
-          async move { backend::get().auth.exchange_token(&token).await },
-          move |_, result, cx| {
-            model.update(cx, |m, cx| {
-              m.auth_busy = false;
-              m.auth_error = result.err();
-              cx.notify();
-            });
-          },
-        );
-      }
       AppEvent::Cutoff {
         endpoint_id,
         reason,

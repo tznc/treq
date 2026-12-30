@@ -3,9 +3,10 @@
 //!
 //! The mobile app signs in with GoTrue PKCE in an in-app auth session
 //! ([`Auth::sign_in_oauth`]). The desktop app opens
-//! `{web}/sign-in?source=desktop` in the browser. The website
-//! returns through `treq://auth/callback?token=<one-time token>`, which the
-//! `exchange-desktop-token` Edge Function trades for a session. Every
+//! `{web}/sign-in?source=desktop&state=<nonce>` in the browser. The website
+//! returns through `treq://auth/callback?token=<one-time token>&state=<nonce>`,
+//! which the `exchange-desktop-token` Edge Function trades for a session
+//! once the nonce matches ([`accept_callback`]). Every
 //! refreshed token pair is written back to the `supabase_session` setting,
 //! so a restore never presents a rotated-out refresh token.
 //!
@@ -157,22 +158,99 @@ pub fn needs_refresh(expires_at: i64, now: i64) -> bool {
   expires_at - now <= REFRESH_MARGIN_SECS
 }
 
-/// The website's sign-in page for `web_url`.
-pub fn sign_in_url(web_url: &str) -> String {
-  format!("{web_url}/sign-in?source=desktop")
+/// How long a browser sign-in this app started may take to come back.
+const SIGN_IN_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+/// At most this many sign-ins wait at once; a new one drops the oldest.
+const MAX_PENDING_SIGN_INS: usize = 8;
+
+/// The `state` nonces of the browser sign-ins this app started. A
+/// `treq://auth/callback` link is exchanged only when it brings one back,
+/// so a link opened by another site can't sign the app in to an account
+/// of that site's choosing (login CSRF).
+#[derive(Default)]
+pub struct SignInStates(Mutex<Vec<(String, std::time::Instant)>>);
+
+impl SignInStates {
+  /// A fresh 256-bit nonce, pending for [`SIGN_IN_TTL`] from `now`.
+  pub fn issue(&self, now: std::time::Instant) -> Result<String, String> {
+    use base64::Engine as _;
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("failed to source randomness: {e}"))?;
+    let state = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let mut pending = self.0.lock_or_recover();
+    pending.retain(|(_, at)| now.duration_since(*at) < SIGN_IN_TTL);
+    if pending.len() >= MAX_PENDING_SIGN_INS {
+      pending.remove(0);
+    }
+    pending.push((state.clone(), now));
+    Ok(state)
+  }
+
+  /// The one-time token of callback `link`, when no one is signed in and
+  /// the link brings back a pending, unexpired state, which it spends.
+  pub fn accept(
+    &self,
+    link: &str,
+    signed_in: bool,
+    now: std::time::Instant,
+  ) -> Result<String, &'static str> {
+    if signed_in {
+      return Err("someone is already signed in");
+    }
+    let (token, state) = callback_params(link).ok_or("not a sign-in callback with a state")?;
+    let mut pending = self.0.lock_or_recover();
+    pending.retain(|(_, at)| now.duration_since(*at) < SIGN_IN_TTL);
+    let found = pending
+      .iter()
+      .position(|(issued, _)| ct_eq(issued.as_bytes(), state.as_bytes()))
+      .ok_or("no sign-in started here returns this state")?;
+    pending.remove(found);
+    Ok(token)
+  }
 }
 
-/// Extracts the one-time token from a `treq://auth/callback?token=...` link.
-pub fn callback_token(link: &str) -> Option<String> {
+/// Equal bytes, compared in a time that depends only on the lengths.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+  a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+/// The browser sign-ins this app started, across its windows.
+static SIGN_INS: std::sync::LazyLock<SignInStates> =
+  std::sync::LazyLock::new(SignInStates::default);
+
+/// The website's sign-in page for `web_url`, with a fresh `state` that the
+/// callback must bring back ([`accept_callback`]).
+pub fn sign_in_url(web_url: &str) -> String {
+  match SIGN_INS.issue(std::time::Instant::now()) {
+    Ok(state) => format!("{web_url}/sign-in?source=desktop&state={state}"),
+    Err(error) => {
+      log::error!("starting a browser sign-in: {error}");
+      format!("{web_url}/sign-in?source=desktop")
+    }
+  }
+}
+
+/// The token of a `treq://auth/callback` link to exchange, or why the link
+/// is ignored: it must finish a sign-in this app started
+/// ([`sign_in_url`]), and never replaces a signed-in account.
+pub fn accept_callback(link: &str, signed_in: bool) -> Result<String, &'static str> {
+  SIGN_INS.accept(link, signed_in, std::time::Instant::now())
+}
+
+/// The token and state of a `treq://auth/callback?token=...&state=...` link.
+fn callback_params(link: &str) -> Option<(String, String)> {
   let url = url::Url::parse(link).ok()?;
   if url.scheme() != "treq" || url.host_str() != Some("auth") || url.path() != "/callback" {
     return None;
   }
-  url
-    .query_pairs()
-    .find(|(key, _)| key == "token")
-    .map(|(_, value)| value.into_owned())
-    .filter(|token| !token.is_empty())
+  let param = |name: &str| {
+    url
+      .query_pairs()
+      .find(|(key, _)| key == name)
+      .map(|(_, value)| value.into_owned())
+      .filter(|value| !value.is_empty())
+  };
+  Some((param("token")?, param("state")?))
 }
 
 /// Where GoTrue sends the browser after an OAuth sign-in. Listed in
@@ -564,15 +642,69 @@ mod tests {
   use super::*;
   use crate::core::supabase::test_support::client;
 
+  fn link(token: &str, state: &str) -> String {
+    format!("treq://auth/callback?token={token}&state={state}")
+  }
+
   #[test]
-  fn parses_callback_links() {
+  fn accepts_a_callback_with_the_state_it_issued_once() {
+    let states = SignInStates::default();
+    let now = std::time::Instant::now();
+    let state = states.issue(now).unwrap();
+    assert!(state.len() >= 43, "256 bits, base64url");
     assert_eq!(
-      callback_token("treq://auth/callback?token=abc").as_deref(),
-      Some("abc")
+      states.accept(&link("abc", &state), false, now),
+      Ok("abc".into())
     );
-    assert_eq!(callback_token("treq://auth/callback?token="), None);
-    assert_eq!(callback_token("treq://auth/other?token=abc"), None);
-    assert_eq!(callback_token("https://auth/callback?token=abc"), None);
+    states
+      .accept(&link("abc", &state), false, now)
+      .expect_err("a state is spent once");
+  }
+
+  #[test]
+  fn refuses_a_callback_the_app_did_not_start() {
+    let states = SignInStates::default();
+    let now = std::time::Instant::now();
+    let state = states.issue(now).unwrap();
+    for refused in [
+      "treq://auth/callback?token=abc".to_string(),
+      link("abc", "guess"),
+      link("abc", &state[1..]),
+      link("", &state),
+      format!("treq://auth/other?token=abc&state={state}"),
+      format!("https://auth/callback?token=abc&state={state}"),
+    ] {
+      states.accept(&refused, false, now).expect_err(&refused);
+    }
+    assert_eq!(
+      states.accept(&link("abc", &state), false, now),
+      Ok("abc".into())
+    );
+  }
+
+  #[test]
+  fn refuses_a_callback_while_signed_in_or_after_the_state_expires() {
+    let states = SignInStates::default();
+    let now = std::time::Instant::now();
+    let state = states.issue(now).unwrap();
+    states
+      .accept(&link("abc", &state), true, now)
+      .expect_err("never swaps the signed-in account");
+    states
+      .accept(&link("abc", &state), false, now + SIGN_IN_TTL)
+      .expect_err("expired");
+  }
+
+  #[test]
+  fn sign_in_url_carries_a_state_the_callback_accepts() {
+    let url = url::Url::parse(&sign_in_url("https://treq.dev")).unwrap();
+    assert_eq!(url.path(), "/sign-in");
+    let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["source"], "desktop");
+    assert_eq!(
+      accept_callback(&link("abc", &q["state"]), false),
+      Ok("abc".into())
+    );
   }
 
   #[test]

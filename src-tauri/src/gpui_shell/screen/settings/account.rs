@@ -1661,7 +1661,7 @@ impl SettingsView {
       return true;
     }
     match id {
-      "account.signIn" => self.host.open_url(&format!("{web}/sign-in?source=desktop")),
+      "account.signIn" => self.host.open_url(&crate::core::auth::sign_in_url(&web)),
       // A failed payment opens the subscription tab, where the billing portal updates the card.
       "account.manage" if past_due(self.account_route().and_then(|a| a.subscription).as_ref()) => {
         self
