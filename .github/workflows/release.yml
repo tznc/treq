@@ -119,17 +119,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: "macos-26" # for Arm based macs (M1 and above).
-            target: "aarch64-apple-darwin"
-            args: "--target aarch64-apple-darwin"
-            app_bundle: "target/aarch64-apple-darwin/release/bundle/macos/Treq.app"
-          - platform: "macos-26" # for Intel based macs.
-            target: "x86_64-apple-darwin"
-            args: "--target x86_64-apple-darwin"
-            app_bundle: "target/x86_64-apple-darwin/release/bundle/macos/Treq.app"
-          # - platform: "macos-latest"
-          #   target: "universal-apple-darwin"
-          #   args: "--target universal-apple-darwin"
           - platform: "ubuntu-22.04"
             target: "x86_64-unknown-linux-gnu"
             args: "--target x86_64-unknown-linux-gnu"
@@ -182,15 +171,6 @@ jobs:
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # tauri-bundler skips the Finder step that lays out the DMG window
-          # (background, icon positions) when CI=true; run it anyway.
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         with:
           tagName: v__VERSION__
           releaseName: "v__VERSION__"
@@ -198,10 +178,6 @@ jobs:
           prerelease: false
           releaseAssetNamePattern: "[name]-[version]-[platform]-[arch][ext]"
           args: ${{ matrix.args }}
-
-      - name: Verify packaged macOS bundle
-        if: runner.os == 'macOS'
-        run: bash scripts/verify-macos-bundle.sh "${{ matrix.app_bundle }}"
 
   # Release builds of the GPUI mobile app (src-tauri with the `mobile-ui`
   # feature), rendered through tauri-plugin-gpui. mobile-gpui.yml builds and
@@ -338,21 +314,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  ios:
-    name: ios build (gpui)
+  # Builds macOS (Apple silicon, then Intel) and iOS in one job, so a release
+  # waits for one macOS runner, not three. iOS is last: a failure there leaves
+  # the macOS assets on the draft, and a re-run never uploads a build number
+  # that TestFlight already has.
+  macos:
+    name: macos and ios builds
     needs: prepare
     if: needs.prepare.outputs.should_run == 'true'
+    permissions:
+      contents: write
     # App Store Connect requires the iOS 27 SDK (Xcode 27) from April 2027
     # (ITMS-90725).
     runs-on: xcode-27
-    timeout-minutes: 90
-    # The signing secrets live in the prod environment, as for the desktop
-    # release job.
+    timeout-minutes: 120
+    # The signing secrets live in the prod environment.
     environment: prod
     env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_RELEASE_LTO: "thin"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       SIGNED: ${{ secrets.IOS_CERTIFICATE_P12 != '' && secrets.IOS_MOBILE_PROVISION != '' && secrets.APPLE_API_KEY_P8 != '' }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -362,24 +340,86 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim
           # swift-rs needs llvm-objcopy to re-export the plugins'
           # init_plugin_* symbols, which Xcode 27's SwiftPM makes local.
           components: llvm-tools
 
-      # Registry only: a ~1 GB target cache here pushed main's PR caches
-      # out of the 10 GB quota. A cold build fits this job's timeout.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-          cache-targets: false
-          key: release-ios-registry
           workspaces: ". -> target"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
+
+      - name: Require Xcode 27 or later
+        run: |
+          xcodebuild -version
+          major=$(xcodebuild -version | awk '/^Xcode/ {split($2, v, "."); print v[1]}')
+          [ "$major" -ge 27 ] || { echo "::error::Xcode $major found; App Store Connect needs Xcode 27+"; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # Desktop only links the `treq` binary. The staticlib and cdylib crate
+      # types exist for iOS/Android, and with LTO each
+      # one is a separate whole-program link, roughly tripling link time.
+      - name: Build only the rlib for desktop
+        run: |
+          sed -i.bak 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+          grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
+          rm src-tauri/Cargo.toml.bak
+
+      - name: Build for Apple silicon
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # tauri-bundler skips the Finder step that lays out the DMG window
+          # (background, icon positions) when CI=true; run it anyway.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        with:
+          tagName: v__VERSION__
+          releaseName: "v__VERSION__"
+          releaseDraft: true
+          prerelease: false
+          releaseAssetNamePattern: "[name]-[version]-[platform]-[arch][ext]"
+          args: --target aarch64-apple-darwin
+
+      - name: Verify the Apple silicon bundle
+        run: bash scripts/verify-macos-bundle.sh target/aarch64-apple-darwin/release/bundle/macos/Treq.app
+
+      - name: Build for Intel
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # tauri-bundler skips the Finder step that lays out the DMG window
+          # (background, icon positions) when CI=true; run it anyway.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        with:
+          tagName: v__VERSION__
+          releaseName: "v__VERSION__"
+          releaseDraft: true
+          prerelease: false
+          releaseAssetNamePattern: "[name]-[version]-[platform]-[arch][ext]"
+          args: --target x86_64-apple-darwin
+
+      - name: Verify the Intel bundle
+        run: bash scripts/verify-macos-bundle.sh target/x86_64-apple-darwin/release/bundle/macos/Treq.app
 
       # No `cdylib` on iOS: GPUI's core-video dependency asks rustc to link
       # the OpenGL framework, which iOS lacks. Xcode links the staticlib.
@@ -391,11 +431,14 @@ jobs:
           grep -qx 'crate-type = \["staticlib", "rlib"\]' src-tauri/Cargo.toml
           rm src-tauri/Cargo.toml.bak
 
-      - name: Require Xcode 27 or later
+      # Only for iOS: the macOS builds keep the release profile's fat LTO.
+      - name: Use a faster release profile for iOS
         run: |
-          xcodebuild -version
-          major=$(xcodebuild -version | awk '/^Xcode/ {split($2, v, "."); print v[1]}')
-          [ "$major" -ge 27 ] || { echo "::error::Xcode $major found; App Store Connect needs Xcode 27+"; exit 1; }
+          {
+            echo "CARGO_INCREMENTAL=0"
+            echo "CARGO_PROFILE_RELEASE_LTO=thin"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+          } >> "$GITHUB_ENV"
 
       - name: Generate the Xcode project
         env:
@@ -404,7 +447,6 @@ jobs:
           # An empty team fails `ios init`; unset it for the unsigned build.
           [ -n "$APPLE_DEVELOPMENT_TEAM" ] || unset APPLE_DEVELOPMENT_TEAM
           command -v xcodegen >/dev/null || brew install xcodegen
-          npm ci --no-audit --no-fund
           npm run tauri -- ios init --ci
           scripts/mobile/apply-icons.sh
 
@@ -468,12 +510,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # A ~1 GB iOS target cache pushed main's PR caches out of the 10 GB quota.
+      - name: Leave the iOS targets out of the cache
+        if: always()
+        run: rm -rf target/aarch64-apple-ios*
+
   # Attaches the mobile builds to the draft release, which the release job
   # recreates. Still runs if a desktop target fails; the draft exists either
   # way.
   mobile-assets:
     name: attach mobile builds
-    needs: [prepare, release, android, ios]
+    needs: [prepare, release, macos, android]
     if: ${{ !cancelled() && needs.prepare.outputs.should_run == 'true' }}
     permissions:
       contents: write
@@ -563,7 +610,7 @@ jobs:
   # when an earlier job failed or the run was cancelled.
   verify-assets:
     name: verify release assets
-    needs: [prepare, release, mobile-assets, linux-cli]
+    needs: [prepare, release, macos, mobile-assets, linux-cli]
     if: ${{ always() && needs.prepare.outputs.should_run == 'true' }}
     permissions:
       contents: write
