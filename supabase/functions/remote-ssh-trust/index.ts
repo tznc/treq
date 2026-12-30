@@ -30,7 +30,8 @@ import {
   refuseGatedAction,
   userHasCloud,
 } from "../_shared/billing/entitlement.ts";
-import { recordAuditEvent, startTimer } from "../_shared/remote/audit.ts";
+import { cutoffAuditEvent, recordAuditEvent, startTimer } from "../_shared/remote/audit.ts";
+import { storedError } from "../_shared/remote/error-scrub.ts";
 import { correlationIdFromRequest, logWithCorrelation } from "../_shared/remote/correlation.ts";
 import {
   beginOperation,
@@ -283,6 +284,14 @@ async function handleRevokeClientKey(
   return json({ operation_id: op.id, status: "succeeded" }, 200, correlationId);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// A failure as stored in the owner-readable audit trail: scrubbed of tokens and URLs.
+function failureDetail(err: unknown): { error: string; error_code: string } {
+  const stored = storedError(err);
+  return { error: stored.message, error_code: stored.code };
+}
+
 // Resolves and verifies an owned, ready managed instance with its endpoint,
 // per the "verifies ownership, key status, and instance status" step of the
 // PRD's certificate flow.
@@ -387,7 +396,7 @@ async function handleIssueCertificate(
       instanceId: instance.id,
       endpointId: endpointRow.id,
       eventType: isRenewal ? "certificate_renewal_failed" : "certificate_issue_failed",
-      detail: { error: errorMessage(err) },
+      detail: failureDetail(err),
       correlationId,
       durationMs: elapsed(),
     });
@@ -502,7 +511,8 @@ async function handleAuthorizedKeyChange(
     });
     return json({ operation_id: op.id, status: "succeeded" }, 200, correlationId);
   } catch (err) {
-    await completeOperation(supabase, op.id, { status: "failed", errorMessage: errorMessage(err) });
+    const stored = storedError(err);
+    await completeOperation(supabase, op.id, { status: "failed", errorMessage: `${stored.code}: ${stored.message}` });
     throw err;
   }
 }
@@ -558,7 +568,7 @@ async function handleKeyscanEndpoint(
       instanceId: instance.id,
       endpointId: endpointRow.id,
       eventType: "host_keyscan_failed",
-      detail: { error: errorMessage(err) },
+      detail: failureDetail(err),
       correlationId,
     });
     throw err;
@@ -579,18 +589,15 @@ async function handleReportCutoff(
   body: Record<string, unknown>,
   correlationId: string,
 ): Promise<Response> {
-  const reason = requireString(body, "reason");
-  const instanceId = typeof body.instance_id === "string" ? body.instance_id : null;
-  const endpointId = typeof body.endpoint_id === "string" ? body.endpoint_id : null;
-
-  await recordAuditEvent(supabase, {
-    ownerUserId,
-    instanceId,
-    endpointId,
-    eventType: "certificate_cutoff_forced",
-    detail: { reason },
-    correlationId,
-    severity: "warning",
+  requireString(body, "reason");
+  const owned = (table: string) => async (id: string) =>
+    UUID.test(id) &&
+    !!must(await supabase.from(table).select("id").eq("id", id).eq("owner_user_id", ownerUserId).maybeSingle(), `read ${table}`);
+  const event = await cutoffAuditEvent(body, ownerUserId, {
+    instance: owned("remote_instances"),
+    endpoint: owned("remote_endpoints"),
   });
+  if (!event) throw new ValidationError("Instance or endpoint does not belong to this user", 404);
+  await recordAuditEvent(supabase, { ...event, correlationId });
   return json({ status: "recorded" }, 200, correlationId);
 }
