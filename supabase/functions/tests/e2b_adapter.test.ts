@@ -19,6 +19,7 @@ import {
 } from "../_shared/remote/e2b-adapter.ts";
 import { type CreateInstanceParams, ProviderError } from "../_shared/remote/provider.ts";
 import { FakeE2B } from "./helpers/fake_e2b.ts";
+import { vendorIdempotencyKey } from "../_shared/remote/provider-http.ts";
 
 const CONFIG = {
   baseUrl: "https://api.e2b.example.invalid/",
@@ -97,7 +98,7 @@ Deno.test("create looks up by owner and placement, then POSTs the size's templat
   assertEquals(create.method, "POST");
   assertEquals(create.path, "/v2/sandboxes");
   assertEquals(create.headers.get("X-API-Key"), "e2b_test");
-  assertEquals(create.headers.get("Idempotency-Key"), "idem-1");
+  assertEquals(create.headers.get("Idempotency-Key"), await vendorIdempotencyKey(PARAMS));
   assertEquals(create.body, {
     templateID: "treq-m",
     timeout: 3600,

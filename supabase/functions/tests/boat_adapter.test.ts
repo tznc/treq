@@ -16,7 +16,7 @@ import {
   boatConfigFromEnv,
   normalizeBoatState,
 } from "../_shared/remote/boat-adapter.ts";
-import { shellQuote } from "../_shared/remote/provider-http.ts";
+import { shellQuote, vendorIdempotencyKey } from "../_shared/remote/provider-http.ts";
 import { ProviderError, type CreateInstanceParams } from "../_shared/remote/provider.ts";
 import { FakeBoat } from "./helpers/fake_boat.ts";
 
@@ -69,7 +69,7 @@ Deno.test("create looks up by owner and placement labels, then POSTs with the si
   assertEquals(create.method, "POST");
   assertEquals(create.path, "/sandboxes");
   assertEquals(create.headers.get("Authorization"), "Bearer boat_test");
-  assertEquals(create.headers.get("Idempotency-Key"), "idem-1");
+  assertEquals(create.headers.get("Idempotency-Key"), await vendorIdempotencyKey(PARAMS));
   assertEquals(create.body, {
     type: "large",
     // The provider auto-stop backstop: 60 minutes, longer than our idle timeout.
@@ -302,4 +302,21 @@ Deno.test("getInstance reports the provider's updatedAt as stateChangedAt", asyn
     updatedAt: "2026-10-28T10:01:00Z",
   });
   assertEquals((await provider.getInstance("bx_t")).stateChangedAt, "2026-10-28T10:01:00Z");
+});
+
+Deno.test("the vendor idempotency key is the client key namespaced by owner and placement", async () => {
+  const key = await vendorIdempotencyKey(PARAMS);
+  assertEquals(key, await vendorIdempotencyKey({ ...PARAMS }));
+  assert(/^treq-[0-9a-f]{64}$/.test(key), key);
+  assert(key !== await vendorIdempotencyKey({ ...PARAMS, ownerUserId: "Owner_2" }));
+  assert(key !== await vendorIdempotencyKey({ ...PARAMS, placementId: "PL-2" }));
+  assert(key !== await vendorIdempotencyKey({ ...PARAMS, idempotencyKey: "idem-2" }));
+});
+
+Deno.test("two owners sending the same client key get separate Boat sandboxes", async () => {
+  const { fake, provider } = setup();
+  const a = await provider.createInstance(PARAMS);
+  const b = await provider.createInstance({ ...PARAMS, ownerUserId: "Owner_2" });
+  assert(a.providerResourceId !== b.providerResourceId);
+  assertEquals(fake.sandboxes.size, 2);
 });

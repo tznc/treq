@@ -26,6 +26,7 @@ import {
   providerFetch,
   providerInstance,
   shellQuote,
+  vendorIdempotencyKey,
 } from "./provider-http.ts";
 
 export const BOAT_CAPABILITIES: Readonly<ProviderCapabilities> = Object.freeze({
@@ -222,7 +223,7 @@ export class BoatProvider implements SandboxProvider {
 
     const response = await this.request(this.url("/sandboxes"), {
       method: "POST",
-      headers: { "Idempotency-Key": params.idempotencyKey },
+      headers: { "Idempotency-Key": await vendorIdempotencyKey(params) },
       body: JSON.stringify({
         type,
         // A deadline, not an idle timer, so keepAlive pushes it out on activity.
