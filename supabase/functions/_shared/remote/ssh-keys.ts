@@ -3,8 +3,6 @@
 
 import { base64Decode, sshFingerprintSha256, SshReader } from "./ssh-wire.ts";
 
-export type SupportedKeyAlgorithm = "ssh-ed25519";
-
 export interface ParsedPublicKey {
   algorithm: string;
   /// Raw SSH-wire key blob (the full `string algorithm, ... key fields`

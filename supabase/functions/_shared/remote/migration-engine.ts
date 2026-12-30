@@ -255,13 +255,6 @@ export async function runPreflightOnSource(
   return { report: parsePreflightOutput(out.exitCode === 0 ? out.stdout : "", paths), woke };
 }
 
-export async function runPreflight(
-  deps: Pick<EngineDeps, "store" | "providers" | "setup">,
-  m: MigrationRow,
-): Promise<PreflightReport> {
-  return (await runPreflightOnSource(deps, m)).report;
-}
-
 /** Stops a source that preflight woke, once the migration parks. */
 export async function stopSourceAgain(deps: Pick<EngineDeps, "store" | "providers">, m: MigrationRow): Promise<void> {
   const source = await deps.store.getPlacement(m.source_placement_id);

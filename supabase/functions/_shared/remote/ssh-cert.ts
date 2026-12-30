@@ -25,7 +25,7 @@
 // gap, not a stub: signing those cert types needs different key material
 // handling and is left for a follow-up rather than faked here.
 
-import { SshReader, SshWriter } from "./ssh-wire.ts";
+import { SshWriter } from "./ssh-wire.ts";
 import { base64Decode, base64Encode, sshFingerprintSha256 } from "./ssh-wire.ts";
 
 const CERT_TYPE_ED25519 = "ssh-ed25519-cert-v01@openssh.com";
@@ -202,36 +202,4 @@ function encodeExtensions(names: string[]): Uint8Array {
     writer.writeString("");
   }
   return writer.toBytes();
-}
-
-// Parses back a certificate this module issued, for tests: returns the
-// fields relevant to verifying the signing round-trip.
-export function decodeCertificateForTests(certificateLine: string): {
-  serial: bigint;
-  principals: string[];
-  validAfter: bigint;
-  validBefore: bigint;
-} {
-  const [, encoded] = certificateLine.split(" ");
-  if (encoded === undefined) throw new Error("certificate line has no base64 field");
-  const bytes = base64Decode(encoded);
-  const reader = new SshReader(bytes);
-  reader.readUtf8String(); // cert type
-  reader.readString(); // nonce
-  reader.readString(); // pk
-  const serialBytes = reader.readBytes(8);
-  const serial = bytesToBigUint64(serialBytes);
-  reader.readUint32(); // type
-  reader.readString(); // key id
-  const principalsRaw = new TextDecoder().decode(reader.readString());
-  const principals = principalsRaw.length > 0 ? principalsRaw.split("\0") : [];
-  const validAfter = bytesToBigUint64(reader.readBytes(8));
-  const validBefore = bytesToBigUint64(reader.readBytes(8));
-  return { serial, principals, validAfter, validBefore };
-}
-
-function bytesToBigUint64(bytes: Uint8Array): bigint {
-  let value = 0n;
-  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
-  return value;
 }

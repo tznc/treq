@@ -3,17 +3,12 @@
 // POST body: { action, idempotency_key?, ...action-specific fields }
 // action:
 //   "register_client_key"    - register a user-selected SSH public key (public material only)
-//   "list_client_keys"       - list the caller's registered keys
 //   "revoke_client_key"      - independently revoke one key
 //   "issue_certificate"      - sign a short-lived OpenSSH user certificate for a managed instance
-//   "install_authorized_key" - direct-key alternative: install a key into the managed VM's authorized_keys
-//   "remove_authorized_key"  - remove a previously installed authorized key
-//   "keyscan_endpoint"       - re-run the host-key scan against the caller's managed endpoint
+//   "report_cutoff"          - record a client-side forced cutoff in the audit trail
 //
-// `install_authorized_key` and `keyscan_endpoint` run a command on the
-// managed machine, which wakes it, so they require Pro like remote-instance's
-// `wake` (402 `pro_required`). The other actions only touch the database and
-// stay open, so a user whose Pro ended can still revoke keys.
+// Every action only touches the database, so none requires Pro: a user
+// whose Pro ended can still revoke keys.
 //
 // Auth: user JWT in Authorization header. Every action re-derives ownership
 // from `owner_user_id` server-side; a caller-supplied instance_id/key_id is
@@ -25,11 +20,6 @@
 // never included in any response or database write.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.95.3";
-import {
-  PRO_REQUIRED_MESSAGES,
-  refuseGatedAction,
-  userHasCloud,
-} from "../_shared/billing/entitlement.ts";
 import { recordAuditEvent, startTimer } from "../_shared/remote/audit.ts";
 import { correlationIdFromRequest, logWithCorrelation } from "../_shared/remote/correlation.ts";
 import {
@@ -44,25 +34,13 @@ import {
   getOwnedClientKey,
   insertClientKey,
   listClientKeys,
-  recordAuthorizedKeyInstalled,
-  recordAuthorizedKeyRemoved,
   revokeClientKey,
   type ClientKeyRow,
 } from "../_shared/remote/client-key-store.ts";
 import { extractEd25519RawKey, parseOpenSshPublicKey, UnsupportedKeyError } from "../_shared/remote/ssh-keys.ts";
 import { caKeyMaterialFromEnv, issueEd25519UserCertificate, randomSerial } from "../_shared/remote/ssh-cert.ts";
-import { installAuthorizedKeyCommand, removeAuthorizedKeyCommand } from "../_shared/remote/ssh-vm-config.ts";
-import {
-  ProviderError,
-  providerClientMessage,
-  type ManagedComputeProvider,
-  type ProviderKind,
-} from "../_shared/remote/provider.ts";
-import { placementProviders } from "../_shared/remote/byos.ts";
-import { KeyscanError } from "../_shared/remote/ssh-keyscan.ts";
-import { readManagedHostKeys } from "../_shared/remote/managed-sshd.ts";
+import { ProviderError, providerClientMessage } from "../_shared/remote/provider.ts";
 import { relayUrlForEndpoint } from "../_shared/remote/ssh-relay.ts";
-import { recordEndpointHostKey } from "../_shared/remote/instance-store.ts";
 import { must } from "../_shared/remote/db.ts";
 import { corsHeaders, json } from "../_shared/http/json.ts";
 import { errorMessage } from "../_shared/error-message.ts";
@@ -72,12 +50,6 @@ import { errorMessage } from "../_shared/error-message.ts";
 // should be short enough to bound loss exposure while allowing normal
 // reconnects") while still tolerating a slow client clock or a long-running
 // interactive session started just before expiry.
-// Actions that exec on the managed machine and so wake it.
-const PRO_GATED_TRUST_ACTIONS: ReadonlySet<string> = new Set([
-  "install_authorized_key",
-  "keyscan_endpoint",
-]);
-
 const CERTIFICATE_VALIDITY_MINUTES = 20;
 const CERTIFICATE_CLOCK_SKEW_MINUTES = 2;
 
@@ -85,13 +57,6 @@ class ValidationError extends Error {
   constructor(message: string, public readonly status = 400) {
     super(message);
   }
-}
-
-function getProvider(
-  supabase: SupabaseClient,
-  instance: { provider_kind: string; active_placement_id?: string | null },
-): ManagedComputeProvider {
-  return placementProviders(supabase)(instance.provider_kind as ProviderKind, instance.active_placement_id ?? null);
 }
 
 function requireIdempotencyKey(body: Record<string, unknown>): string {
@@ -139,28 +104,13 @@ Deno.serve(async (req) => {
   const correlationId = correlationIdFromRequest(req);
 
   try {
-    const refused = await refuseGatedAction(
-      action,
-      PRO_GATED_TRUST_ACTIONS,
-      () => userHasCloud(supabase, user.id),
-      PRO_REQUIRED_MESSAGES.cloudWorkspace,
-    );
-    if (refused) return json(refused.body, refused.status, correlationId);
     switch (action) {
       case "register_client_key":
         return await handleRegisterClientKey(supabase, user.id, body, correlationId);
-      case "list_client_keys":
-        return await handleListClientKeys(supabase, user.id, correlationId);
       case "revoke_client_key":
         return await handleRevokeClientKey(supabase, user.id, body, correlationId);
       case "issue_certificate":
         return await handleIssueCertificate(supabase, user.id, body, correlationId);
-      case "install_authorized_key":
-        return await handleAuthorizedKeyChange(supabase, user.id, body, "install", correlationId);
-      case "remove_authorized_key":
-        return await handleAuthorizedKeyChange(supabase, user.id, body, "remove", correlationId);
-      case "keyscan_endpoint":
-        return await handleKeyscanEndpoint(supabase, user.id, body, correlationId);
       case "report_cutoff":
         return await handleReportCutoff(supabase, user.id, body, correlationId);
       default:
@@ -173,7 +123,6 @@ Deno.serve(async (req) => {
       logWithCorrelation(correlationId, "error", `remote-ssh-trust action=${action} provider ${err.kind}: ${err.message}`);
       return json({ error: providerClientMessage(err), provider_error: err.kind }, 502, correlationId);
     }
-    if (err instanceof KeyscanError) return json({ error: err.message, keyscan_error: err.kind }, 502, correlationId);
     logWithCorrelation(correlationId, "error", `remote-ssh-trust action=${action} failed: ${errorMessage(err)}`);
     return json({ error: "Internal error" }, 500, correlationId);
   }
@@ -242,14 +191,7 @@ async function handleRegisterClientKey(
   return json({ operation_id: op.id, status: "succeeded", key: toClientKeyResponse(row) }, 200, correlationId);
 }
 
-async function handleListClientKeys(supabase: SupabaseClient, ownerUserId: string, correlationId: string): Promise<Response> {
-  const keys = await listClientKeys(supabase, ownerUserId);
-  return json({ keys: keys.map(toClientKeyResponse) }, 200, correlationId);
-}
-
-// Each client key is independently revocable (PRD Goal 6/7). Revoking does
-// not remove any authorized_keys installs already made with it - callers
-// that also want the VM entry removed should call remove_authorized_key.
+// Each client key is independently revocable (PRD Goal 6/7).
 async function handleRevokeClientKey(
   supabase: SupabaseClient,
   ownerUserId: string,
@@ -435,134 +377,6 @@ async function handleIssueCertificate(
       transport: { type: "relay", url: relayUrlForEndpoint(endpointRow.id, key.id) },
     },
   }, 200, correlationId);
-}
-
-// Direct existing-key auth alternative (PRD "Existing keys without
-// certificates"): idempotently installs or removes a registered public key
-// in the managed VM's authorized_keys via the provider's exec channel.
-async function handleAuthorizedKeyChange(
-  supabase: SupabaseClient,
-  ownerUserId: string,
-  body: Record<string, unknown>,
-  mode: "install" | "remove",
-  correlationId: string,
-): Promise<Response> {
-  const idempotencyKey = requireIdempotencyKey(body);
-  const instanceId = requireString(body, "instance_id");
-  const keyId = requireString(body, "key_id");
-
-  const existingOp = await findExistingOperation(supabase, ownerUserId, idempotencyKey);
-  if (existingOp) return json({ operation_id: existingOp.id, status: existingOp.status }, 200, correlationId);
-
-  const instance = await requireReadyOwnedInstance(supabase, ownerUserId, instanceId);
-  const key = await getOwnedClientKey(supabase, ownerUserId, keyId);
-  if (!key) throw new ValidationError("Key does not belong to this user", 404);
-  if (mode === "install" && key.revoked_at) throw new ValidationError("Key has been revoked", 409);
-  if (!instance.provider_resource_id) throw new ValidationError("Instance has no provider resource yet", 409);
-  const endpointId = instance.endpoint_id;
-  if (!endpointId) throw new ValidationError("Instance has no endpoint recorded yet", 409);
-
-  const op = await beginOperation(supabase, {
-    ownerUserId,
-    instanceId: instance.id,
-    operationType: mode === "install" ? "install_authorized_key" : "remove_authorized_key",
-    idempotencyKey,
-  });
-
-  try {
-    const provider = getProvider(supabase, instance);
-    const command =
-      mode === "install"
-        ? installAuthorizedKeyCommand(key.public_key, key.fingerprint_sha256)
-        : removeAuthorizedKeyCommand(key.fingerprint_sha256);
-    const result = await provider.execOnMachine(instance.provider_resource_id, command);
-    if (result.exitCode !== 0) {
-      throw new Error(`authorized_keys ${mode} exited ${result.exitCode}: ${result.stderr || result.stdout}`);
-    }
-
-    if (mode === "install") {
-      await recordAuthorizedKeyInstalled(supabase, {
-        ownerUserId,
-        endpointId,
-        clientKeyId: key.id,
-      });
-    } else {
-      await recordAuthorizedKeyRemoved(supabase, endpointId, key.id);
-    }
-
-    await completeOperation(supabase, op.id, { status: "succeeded" });
-    await recordAuditEvent(supabase, {
-      ownerUserId,
-      instanceId: instance.id,
-      endpointId: instance.endpoint_id,
-      eventType: mode === "install" ? "authorized_key_installed" : "authorized_key_removed",
-      detail: { key_id: key.id, fingerprint: key.fingerprint_sha256 },
-      correlationId,
-      idempotencyKey,
-    });
-    return json({ operation_id: op.id, status: "succeeded" }, 200, correlationId);
-  } catch (err) {
-    await completeOperation(supabase, op.id, { status: "failed", errorMessage: errorMessage(err) });
-    throw err;
-  }
-}
-
-// Re-reads the managed VM's sshd host key over the provider's exec API and
-// records old/new fingerprint, generation, and provider resource id as a
-// rotation record (PRD "Reprovisioning may rotate the host key"). The key is
-// read on the machine rather than scanned over the network because sshd
-// only listens on the machine's loopback interface.
-async function handleKeyscanEndpoint(
-  supabase: SupabaseClient,
-  ownerUserId: string,
-  body: Record<string, unknown>,
-  correlationId: string,
-): Promise<Response> {
-  const instanceId = requireString(body, "instance_id");
-  const instance = await getInstanceById(supabase, ownerUserId, instanceId);
-  if (!instance) throw new ValidationError("Instance does not belong to this user", 404);
-  if (!instance.endpoint_id) throw new ValidationError("Instance has no endpoint recorded yet", 409);
-  if (!instance.provider_resource_id) throw new ValidationError("Instance has no provider resource yet", 409);
-
-  const endpointRow = must(await supabase
-    .from("remote_endpoints")
-    .select("id")
-    .eq("id", instance.endpoint_id)
-    .eq("owner_user_id", ownerUserId)
-    .maybeSingle(), "read endpoint");
-  if (!endpointRow) throw new ValidationError("Endpoint does not belong to this user", 404);
-
-  try {
-    const hostKeys = await readManagedHostKeys(getProvider(supabase, instance), instance.provider_resource_id);
-    const scanned = hostKeys[0];
-    if (!scanned) throw new KeyscanError("sshd host key file held no ed25519 key", "unsupported_host_key_algorithm");
-    await recordEndpointHostKey(supabase, {
-      ownerUserId,
-      endpointId: endpointRow.id,
-      algorithm: scanned.algorithm,
-      fingerprintSha256: scanned.fingerprintSha256,
-      generation: instance.generation,
-    });
-    await recordAuditEvent(supabase, {
-      ownerUserId,
-      instanceId: instance.id,
-      endpointId: endpointRow.id,
-      eventType: "host_key_registered",
-      detail: { algorithm: scanned.algorithm, fingerprint: scanned.fingerprintSha256, generation: instance.generation },
-      correlationId,
-    });
-    return json({ host_key: { algorithm: scanned.algorithm, fingerprint_sha256: scanned.fingerprintSha256 } }, 200, correlationId);
-  } catch (err) {
-    await recordAuditEvent(supabase, {
-      ownerUserId,
-      instanceId: instance.id,
-      endpointId: endpointRow.id,
-      eventType: "host_keyscan_failed",
-      detail: { error: errorMessage(err) },
-      correlationId,
-    });
-    throw err;
-  }
 }
 
 // Records that the desktop client forced a hard cutoff for an endpoint (PRD
