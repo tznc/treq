@@ -229,19 +229,20 @@ select is((select count(*)::int from public.github_app_installations), 0,
 select is((select count(*)::int from public.billing_subscriptions), 0,
   'a removed member no longer reads the organization''s subscription');
 
--- A member who comes back with a lapsed cloud workspace has the lapse
--- cleared when they join.
+-- A member who comes back with a lapsed workspace billed to the
+-- organization has the lapse cleared when they join.
 reset role;
-insert into public.remote_instances (id, owner_user_id, provider_kind, region, size_preset, status, lapsed_at)
+insert into public.remote_instances (id, owner_user_id, provider_kind, region, size_preset, status, lapsed_at, billing_org_id)
 values ('00000000-0000-0000-0000-00000000f002', '00000000-0000-0000-0000-0000000000f2',
-        'boat', 'us_east', 'small', 'suspended', now() - interval '20 days');
+        'boat', 'us_east', 'small', 'suspended', now() - interval '20 days', current_setting('test.org')::uuid);
+insert into public.organization_cloud_settings (org_id, allow_managed) values (current_setting('test.org')::uuid, true);
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select public.organization_accept_invite('00000000-0000-0000-0000-0000000000f2',
   public.organization_invite('00000000-0000-0000-0000-0000000000f1',
     current_setting('test.org')::uuid, 'team-member@example.com')->>'token');
 select is((select lapsed_at from public.remote_instances where id = '00000000-0000-0000-0000-00000000f002'),
-  null, 'joining a Team clears the new member''s cloud workspace lapse');
+  null, 'joining a Team clears the lapse of the workspace it pays for');
 
 -- ── Removed owners lose the installation they linked ──────────────────────
 reset role;
