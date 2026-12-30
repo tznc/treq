@@ -4,13 +4,8 @@
 //! Nothing in this module performs network I/O or talks to Supabase. It only
 //! fixes the wire shapes so the desktop client, the Edge Functions (Phase 2+),
 //! and the Supabase schema (see `supabase/migrations`) agree on one contract.
-//! Every mutating request carries an idempotency key, matching the PRD's
-//! "Every mutating control-plane request includes an idempotency key"
-//! requirement.
 
 use serde::{Deserialize, Serialize};
-
-use crate::core::remote_provider::{RegionCode, SizePreset};
 
 /// A verified SSH host public key, pinned by the control plane. Managed host
 /// trust is tracked independently of the user's global `known_hosts` file.
@@ -137,89 +132,6 @@ impl SshTransport {
   }
 }
 
-/// Newtype wrapper for idempotency keys carried on mutating requests. A
-/// repeated request with the same key must return the existing operation
-/// rather than create a second one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IdempotencyKey(pub String);
-
-/// Normalized status of a recorded control-plane operation (provision, wake,
-/// reprovision, delete, key registration, etc.), independent of instance
-/// lifecycle state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OperationStatus {
-  Pending,
-  InProgress,
-  Succeeded,
-  Failed,
-}
-
-/// Generic envelope returned for any mutating control-plane call. Repeated
-/// calls with the same idempotency key return the same `operation_id`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OperationResponse {
-  pub operation_id: String,
-  pub status: OperationStatus,
-}
-
-// -- Instance lifecycle requests --------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProvisionInstanceRequest {
-  pub region: RegionCode,
-  pub size_preset: SizePreset,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WakeInstanceRequest {
-  pub instance_id: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReprovisionInstanceRequest {
-  pub instance_id: String,
-  pub region: RegionCode,
-  pub size_preset: SizePreset,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeleteInstanceRequest {
-  pub instance_id: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-// -- Client keys and certificates -------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegisterClientKeyRequest {
-  /// OpenSSH authorized_keys-format public key.
-  pub public_key: String,
-  pub comment: Option<String>,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RevokeClientKeyRequest {
-  pub key_id: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssueCertificateRequest {
-  pub instance_id: String,
-  pub key_id: String,
-  /// Set by the desktop client's silent-renewal loop so the control plane
-  /// labels the resulting audit event as a renewal rather than first
-  /// issuance (PRD "Silent renewal while the session is active"). The
-  /// signing logic on the server is identical either way.
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub renewal: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueCertificateResponse {
   /// OpenSSH certificate text, signed by the server-side CA.
@@ -229,124 +141,9 @@ pub struct IssueCertificateResponse {
   pub endpoint: SshEndpoint,
 }
 
-/// Direct existing-key auth alternative (PRD "Existing keys without
-/// certificates"): installs or removes a registered public key from the
-/// managed VM's `authorized_keys`. Both directions are idempotent and
-/// auditable on the server side.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstallAuthorizedKeyRequest {
-  pub instance_id: String,
-  pub key_id: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoveAuthorizedKeyRequest {
-  pub instance_id: String,
-  pub key_id: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-/// A recorded host-key rotation, per the PRD's "Reprovisioning may rotate
-/// the host key" paragraph: old and new fingerprints, the generation the new
-/// key was observed at, the provider resource it was scanned from, and who
-/// initiated the transition that produced it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostKeyRotationRecord {
-  pub endpoint_id: String,
-  pub previous_fingerprint_sha256: Option<String>,
-  pub new_fingerprint_sha256: String,
-  pub generation: u64,
-  pub provider_resource_id: Option<String>,
-  pub initiating_principal: String,
-  pub rotated_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientKeyRecord {
-  pub id: String,
-  pub algorithm: String,
-  pub fingerprint_sha256: String,
-  pub comment: Option<String>,
-  pub created_at: String,
-  pub revoked_at: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListClientKeysResponse {
-  pub keys: Vec<ClientKeyRecord>,
-}
-
-// -- User-managed endpoints ---------------------------------------------------
-
-/// Registers a fully explicit user-owned VM endpoint. Every field is supplied
-/// by the user; an `~/.ssh/config` alias may only prefill `alias` as an
-/// autocomplete suggestion (see `core::remote::list_configured_hosts`) and
-/// never implies trust on its own.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegisterEndpointRequest {
-  pub display_name: String,
-  pub hostname: String,
-  pub port: u16,
-  pub username: String,
-  pub host_key_fingerprint: String,
-  pub auth_identity_reference: String,
-  /// Set only when the user explicitly chose alias mode for this endpoint.
-  pub alias: Option<String>,
-  pub idempotency_key: IdempotencyKey,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegisterRepositoryRequest {
-  pub endpoint_id: String,
-  pub remote_path: String,
-  pub display_name: String,
-  pub idempotency_key: IdempotencyKey,
-}
-
-// -- Catalog reads -------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListRegionsResponse {
-  pub regions: Vec<RegionCode>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListSizePresetsResponse {
-  pub presets: Vec<SizePreset>,
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn provision_request_round_trips_through_json() {
-    let request = ProvisionInstanceRequest {
-      region: RegionCode::UsEast,
-      size_preset: SizePreset::Small,
-      idempotency_key: IdempotencyKey("abc-123".to_string()),
-    };
-    let json = serde_json::to_string(&request).unwrap();
-    let round_tripped: ProvisionInstanceRequest = serde_json::from_str(&json).unwrap();
-    assert_eq!(request, round_tripped);
-  }
-
-  #[test]
-  fn register_endpoint_request_alias_is_optional() {
-    let request = RegisterEndpointRequest {
-      display_name: "Dev box".to_string(),
-      hostname: "10.0.0.5".to_string(),
-      port: 22,
-      username: "dev".to_string(),
-      host_key_fingerprint: "SHA256:abc".to_string(),
-      auth_identity_reference: "key:local-default".to_string(),
-      alias: None,
-      idempotency_key: IdempotencyKey("register-1".to_string()),
-    };
-    let json = serde_json::to_value(&request).unwrap();
-    assert!(json.get("alias").unwrap().is_null());
-  }
 
   #[test]
   fn deserializes_certificate_authentication_without_inline_certificate() {
