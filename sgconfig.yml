@@ -7,3 +7,6 @@ testConfigs:
 # nodes, which is enough for rules that match link text.
 languageGlobs:
   html: ["*.md", "*.mdx"]
+  # JavaScript parses as TypeScript (and JSX as TSX), so one rule covers both.
+  typescript: ["*.js", "*.mjs", "*.cjs"]
+  tsx: ["*.jsx"]

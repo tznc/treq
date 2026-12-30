@@ -8,7 +8,7 @@ message: >
   `err instanceof Error`, rethrow with `new Error("...", { cause: err })`, log
   the error object itself, or use the area's errorMessage(err) helper.
 # Same rule as no-stringified-error-ts; see its note.
-files: ["**/*.tsx"]
+files: ["**/*.tsx", "**/*.jsx"]
 rule:
   all:
     - any:

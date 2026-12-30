@@ -12,6 +12,9 @@ valid:
   - |
     // Return early: an empty diff has nothing to annotate.
     // Settings the user never saved fall back to defaults.
+  - |
+    // Docusaurus reads this at build time, so it cannot depend on env vars.
+    module.exports = config;
 invalid:
   - |
     // Create a one-time token for desktop auth handoff
@@ -22,3 +25,6 @@ invalid:
     // Check if the user exists
     // Loop over the rows
     // Parse the body
+  - |
+    // Build the sidebar from the docs folder
+    module.exports = sidebar;

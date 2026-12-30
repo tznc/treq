@@ -11,8 +11,9 @@ note: >
   A catch body is silent when, apart from comments, it is empty, a single
   `return` of nothing or of an empty value, or `void err`. A comment of four or
   more words in the body marks a deliberate ignore and is allowed.
-# Every TypeScript file in the repo. .tsx files have their own -tsx rule.
-files: ["**/*.ts", "**/*.mts", "**/*.cts"]
+# Every TypeScript and JavaScript file (sgconfig.yml parses .js as TypeScript).
+# .tsx and .jsx files have their own -tsx rule.
+files: ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs"]
 utils:
   # A block that is empty, or holds only `return;`, `return <empty value>;`
   # or `void err;`, with no explaining comment of four or more words.

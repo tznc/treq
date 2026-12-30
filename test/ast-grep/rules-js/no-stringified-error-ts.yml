@@ -10,8 +10,9 @@ message: >
 note: >
   An error binding is a catch clause parameter or the first parameter of a
   callback passed to `.catch()`.
-# Every TypeScript file in the repo. .tsx files have their own -tsx rule.
-files: ["**/*.ts", "**/*.mts", "**/*.cts"]
+# Every TypeScript and JavaScript file (sgconfig.yml parses .js as TypeScript).
+# .tsx and .jsx files have their own -tsx rule.
+files: ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs"]
 rule:
   all:
     - any:
