@@ -61,7 +61,8 @@ gtag('config', '${trackingID}', {send_page_view: false});
   function send() {
     if (!interacted || !dwelled || window.treqEngaged) return;
     window.treqEngaged = true;
-    gtag('event', 'page_view', {page_location: window.location.href, page_title: window.document.title});
+    // Not the fragment: /auth/callback/ receives the session tokens there.
+    gtag('event', 'page_view', {page_location: window.location.href.split('#')[0], page_title: window.document.title});
   }
   function engage() {
     types.forEach(function (t) { window.removeEventListener(t, engage, true); });

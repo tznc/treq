@@ -1,6 +1,14 @@
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Frame-Options: DENY
+
+# Other sites embed the annotator in an iframe (its "Embed" button).
+/tools/markdown-annotator-embed*
+  ! X-Frame-Options
 
 # The release history the cloud control plane reads (releasesJsonPlugin).
 /releases.json
