@@ -113,7 +113,7 @@ ENV POSTGRES_DB=postgres \
     PGHOST=db \
     PGPORT=5432 \
     JWT_EXP=3600 \
-    VERIFY_JWT=false \
+    VERIFY_JWT=true \
     DENO_DIR=/root/.cache/deno
 
 EXPOSE 8000

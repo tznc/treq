@@ -5,6 +5,22 @@ set -euo pipefail
 
 log() { printf '[entrypoint] %s\n' "$*"; }
 
+# The public Supabase demo secrets: with them anyone can sign a service_role
+# token. Refused unless TREQ_ALLOW_DEMO_SECRETS=1 (the loopback-only CI
+# stack); supabase/docker/generate-env.sh writes fresh ones.
+refuse_demo() {
+  log "ERROR: $1 is the public Supabase demo value; run supabase/docker/generate-env.sh"
+  exit 1
+}
+if [ "${TREQ_ALLOW_DEMO_SECRETS:-}" != "1" ]; then
+  [ "${POSTGRES_PASSWORD:-}" != "postgres" ] || refuse_demo POSTGRES_PASSWORD
+  [ "${JWT_SECRET:-}" != "super-secret-jwt-token-with-at-least-32-characters-long" ] || refuse_demo JWT_SECRET
+  # Payload {"iss":"supabase-demo",...
+  case "${SERVICE_ROLE_KEY:-} ${ANON_KEY:-}" in
+    *.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIi*) refuse_demo "SERVICE_ROLE_KEY or ANON_KEY" ;;
+  esac
+fi
+
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 : "${JWT_SECRET:?JWT_SECRET is required}"
 : "${ANON_KEY:?ANON_KEY is required}"
@@ -40,9 +56,10 @@ export PGRST_DB_USE_LEGACY_GUCS=false
 export PGRST_APP_SETTINGS_JWT_SECRET="${JWT_SECRET}"
 export PGRST_APP_SETTINGS_JWT_EXP="${JWT_EXP}"
 
-# Edge Runtime — single-tenant defaults to no gateway JWT checks.
+# Edge Runtime checks the caller's JWT, but for the functions config.toml
+# exempts (edge-main SKIP_JWT).
 export JWT_SECRET
-export VERIFY_JWT="${VERIFY_JWT:-false}"
+export VERIFY_JWT="${VERIFY_JWT:-true}"
 export GITHUB_WEBHOOK_SECRET="${GITHUB_WEBHOOK_SECRET:-}"
 export GITHUB_APP_ID="${GITHUB_APP_ID:-}"
 export GITHUB_APP_PRIVATE_KEY_BASE64="${GITHUB_APP_PRIVATE_KEY_BASE64:-}"
@@ -86,7 +103,12 @@ set_role_password() {
   local exists
   exists="$(psql_admin -tAc "select 1 from pg_roles where rolname = '${role}'" || true)"
   if [ "${exists}" = "1" ]; then
-    psql_admin -c "alter role \"${role}\" with password '${POSTGRES_PASSWORD}'"
+    # psql reads the password from the environment: it is never spliced
+    # into SQL or shown in argv.
+    psql_admin -v role="${role}" <<'SQL'
+\set pw `printf '%s' "$POSTGRES_PASSWORD"`
+alter role :"role" with password :'pw';
+SQL
   else
     log "skip password for missing role ${role}"
   fi

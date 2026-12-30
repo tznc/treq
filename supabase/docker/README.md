@@ -26,8 +26,17 @@ make supabase.docker.up
 make supabase.docker.smoke
 ```
 
+`make supabase.docker.up` first runs [`generate-env.sh`](./generate-env.sh),
+which writes `.env` with a random Postgres password, JWT secret and keys. The
+entrypoint refuses the public Supabase demo secrets. Both ports listen on
+loopback only.
+
 API: `http://127.0.0.1:54321`  
-Postgres: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`
+Postgres: `postgresql://postgres:<POSTGRES_PASSWORD from .env>@127.0.0.1:54322/postgres`
+
+An existing database volume keeps the password it was created with: set the
+new one with `alter role ... password` for `supabase_admin`, `postgres` and the
+service roles before the first start with a new `.env`.
 
 ## CI / full verification
 
@@ -47,7 +56,9 @@ GitHub Actions: `.github/workflows/supabase-docker.yml`.
 ## Environment
 
 See [`.env.example`](./.env.example). Required: `PGHOST`, `POSTGRES_PASSWORD`,
-`JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY`. Default `VERIFY_JWT=false`.
+`JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY`. Default `VERIFY_JWT=true`: Edge
+Functions need a JWT signed with `JWT_SECRET`, but for the webhooks and other
+functions `supabase/config.toml` exempts.
 
 ## Version pins
 

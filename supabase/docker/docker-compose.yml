@@ -6,10 +6,11 @@ services:
     image: supabase/postgres:17.6.1.136
     restart: unless-stopped
     ports:
-      - "54322:5432"
+      - "127.0.0.1:54322:5432"
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      JWT_SECRET: ${JWT_SECRET:-super-secret-jwt-token-with-at-least-32-characters-long}
+      # From .env (generate-env.sh).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run supabase/docker/generate-env.sh}
+      JWT_SECRET: ${JWT_SECRET:?run supabase/docker/generate-env.sh}
       JWT_EXP: ${JWT_EXP:-3600}
       POSTGRES_DB: postgres
     volumes:
@@ -32,13 +33,12 @@ services:
         condition: service_healthy
     ports:
       # Kong-compatible API gateway (REST / Functions)
-      - "54321:8000"
+      - "127.0.0.1:54321:8000"
     env_file:
-      - .env.example
+      - .env
     environment:
       PGHOST: db
       PGPORT: "5432"
-      VERIFY_JWT: "false"
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:8000/health"]
       interval: 10s

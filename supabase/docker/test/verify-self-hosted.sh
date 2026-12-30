@@ -74,13 +74,20 @@ code="$(curl -s -o /tmp/treq-rest-anon.json -w '%{http_code}' \
   "${BASE}/rest/v1/")"
 assert_http "GET /rest/v1/ OpenAPI (anon)" "200" "${code}"
 
-# ── Edge Functions (VERIFY_JWT=false — no user session required) ─────────────
+# ── Edge Functions (VERIFY_JWT=true — a JWT signed with JWT_SECRET) ──────────
 echo "-- edge functions --"
+
+code="$(curl -s -o /dev/null -w '%{http_code}' \
+  -X POST "${BASE}/functions/v1/exchange-desktop-token" \
+  -H "Content-Type: application/json" \
+  -d '{}')"
+assert_http "POST exchange-desktop-token without a JWT" "401" "${code}"
 
 code="$(curl -s -o /tmp/treq-fn-exchange.json -w '%{http_code}' \
   -X POST "${BASE}/functions/v1/exchange-desktop-token" \
   -H "Content-Type: application/json" \
   -H "apikey: ${ANON}" \
+  -H "Authorization: Bearer ${ANON}" \
   -d '{}')"
 assert_http "POST exchange-desktop-token without token" "400" "${code}"
 assert_true "exchange-desktop-token reports missing token" \

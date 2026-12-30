@@ -52,6 +52,7 @@ supabase.docker.build:
 	docker build -f supabase/docker/Dockerfile -t treq-supabase:local supabase
 
 supabase.docker.up: supabase.docker.build
+	@bash supabase/docker/generate-env.sh
 	@bash supabase/docker/prepare-network.sh
 	docker compose -f supabase/docker/docker-compose.yml up -d --build
 	@echo "Waiting for health..."

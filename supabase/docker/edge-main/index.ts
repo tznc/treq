@@ -2,15 +2,15 @@
  * Edge Runtime main router for the treq fat image.
  *
  * No remote imports — the fat image must boot offline after build.
- * `github-webhook` skips JWT verification (HMAC is checked inside the
- * function), matching supabase/config.toml.
+ * The functions supabase/config.toml marks `verify_jwt = false` skip JWT
+ * verification (each checks its own signature or secret).
  */
 
 console.log("treq edge main function started");
 
 const JWT_SECRET = Deno.env.get("JWT_SECRET");
 const VERIFY_JWT = Deno.env.get("VERIFY_JWT") === "true";
-const SKIP_JWT = new Set(["github-webhook"]);
+const SKIP_JWT = new Set(["github-webhook", "stripe-webhook", "integration-proxy", "gtm-metrics"]);
 
 function getAuthToken(req: Request): string {
   const authHeader = req.headers.get("authorization");
