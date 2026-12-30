@@ -1,0 +1,29 @@
+id: prose-no-em-dash
+snapshots:
+  '# Workspaces — overview':
+    labels:
+    - source: Workspaces — overview
+      style: primary
+      start: 2
+      end: 25
+  '- Each workspace — one branch.':
+    labels:
+    - source: Each workspace — one branch.
+      style: primary
+      start: 2
+      end: 32
+  Treq rebases the stack — then it pushes.:
+    labels:
+    - source: Treq rebases the stack — then it pushes.
+      style: primary
+      start: 0
+      end: 42
+  ? |
+    | Mode | Meaning |
+    | --- | --- |
+    | Plan | Read only — no edits |
+  : labels:
+    - source: 'Read only — no edits '
+      style: primary
+      start: 42
+      end: 65
