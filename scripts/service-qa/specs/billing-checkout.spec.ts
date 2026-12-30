@@ -266,3 +266,62 @@ it("opens checkout with no trial and a portal for the customer", async () => {
     await deleteTestUser(admin, stranger.user.id);
   }
 }, 120_000);
+
+it("gives the test coupon only to a verified test email", async () => {
+  const admin = getServiceClient();
+  const testCoupon = { emails: [] as string[], couponId: "coupon_sqa_free" };
+  const checkout = async (user: {
+    id: string;
+    email?: string | null;
+    email_confirmed_at?: string | null;
+  }) => {
+    const { stripe, calls } = stubStripe(`cus_sqa${randomBytes(8).toString("hex")}`);
+    const result = await createCheckout(
+      { plan: "pro" },
+      { user, store: billingStoreFor(admin, user.id), stripe, webUrl: WEB_URL, testCoupon },
+    );
+    expect(result.status).toBe(200);
+    return sessionParams(calls)?.["discounts[0][coupon]"];
+  };
+
+  // A signed-up user, as billing-checkout's index.ts sees it: auth.getUser().
+  const verified = await createTestUser();
+  // A user Auth holds with the address unverified.
+  const unverifiedEmail = `sqa-coupon-${randomBytes(6).toString("hex")}@example.com`;
+  const created = await admin.auth.admin.createUser({
+    email: unverifiedEmail,
+    password: verified.password,
+    email_confirm: false,
+  });
+  if (!created.data.user) throw new Error(created.error?.message);
+  const unverifiedId = created.data.user.id;
+  testCoupon.emails.push(verified.email, unverifiedEmail);
+
+  try {
+    const { client } = await signInWithEmailPassword(verified.email, verified.password);
+    const { data: me } = await client.auth.getUser();
+    expect(me.user?.email_confirmed_at).toBeTruthy();
+    const verifiedCoupon = await checkout(me.user!);
+    expect(verifiedCoupon).toBe("coupon_sqa_free");
+
+    const { data: held } = await admin.auth.admin.getUserById(unverifiedId);
+    expect(held.user?.email_confirmed_at ?? null).toBeNull();
+    const unverifiedCoupon = await checkout(held.user!);
+    expect(unverifiedCoupon).toBeUndefined();
+
+    await recordOutcome("billing-checkout-03-test-coupon-verified-email", {
+      expectations: [
+        "A test-account user whose auth.getUser() carries email_confirmed_at gets the 100%-off test coupon.",
+        "A user whose test-account email Auth has not verified (email_confirmed_at null) gets checkout without it.",
+      ],
+      details: { verifiedCoupon, unverifiedCoupon: unverifiedCoupon ?? null },
+    });
+  } finally {
+    await admin
+      .from("billing_customers")
+      .delete()
+      .in("owner_id", [verified.user.id, unverifiedId]);
+    await deleteTestUser(admin, verified.user.id);
+    await deleteTestUser(admin, unverifiedId);
+  }
+}, 60_000);
