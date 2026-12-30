@@ -342,10 +342,10 @@ fn sessions(
     let groups = repos
       .iter()
       .filter_map(|repo| {
-        let here = links.iter().filter(|link| link.repo_path == repo.path);
+        let places = links.iter().filter_map(|link| link.as_place());
         let (mut home, mut ids) = (false, Vec::new());
-        for link in here {
-          match link.workspace_id {
+        for (_, id) in places.filter(|(path, _)| *path == repo.path) {
+          match id {
             Some(id) => ids.push(id),
             None => home = true,
           }
@@ -592,10 +592,7 @@ mod tests {
   }
 
   fn link(repo: &str, workspace_id: Option<i64>) -> SessionLink {
-    SessionLink {
-      repo_path: repo.into(),
-      workspace_id,
-    }
+    SessionLink::place(repo, workspace_id)
   }
 
   /// A session started in workspace 2.

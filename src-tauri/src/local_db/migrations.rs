@@ -27,8 +27,8 @@ mod child_and_file_search_indexes;
 mod home_file_browser_review;
 #[path = "migrations/1794873600_session_link.rs"]
 mod session_link;
-#[path = "migrations/1798135844_session_workspaces.rs"]
-mod session_workspaces;
+#[path = "migrations/1798611239_session_links.rs"]
+mod session_links;
 #[path = "migrations/1797326887_workspace_stack_parent.rs"]
 mod workspace_stack_parent;
 
@@ -75,9 +75,9 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     apply: workspace_stack_parent::apply,
   },
   Migration {
-    version: 1_798_135_844,
+    version: 1_798_611_239,
     transactional: true,
-    apply: session_workspaces::apply,
+    apply: session_links::apply,
   },
 ];
 

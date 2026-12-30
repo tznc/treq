@@ -4945,8 +4945,8 @@ pub(super) fn link_label(url: &str) -> String {
   }
 }
 
-/// What `session` of `repo` links to besides where it started; a deleted
-/// workspace is left out.
+/// The workspaces and homes `session` of `repo` links to besides where it
+/// started; a deleted workspace is left out.
 fn linked(
   host: &dyn terminal_data::TerminalHost,
   repo: &str,
@@ -4954,14 +4954,14 @@ fn linked(
 ) -> Vec<Linked> {
   let links = session.linked(repo).into_iter().skip(1);
   links
-    .filter_map(|link| match link.workspace_id {
-      None => Some(Linked {
-        name: link.repo_path.rsplit('/').next()?.to_string(),
-        dir: link.repo_path,
+    .filter_map(|link| match link.as_place()? {
+      (repo, None) => Some(Linked {
+        name: repo.rsplit('/').next()?.to_string(),
+        dir: repo.to_string(),
         home: true,
       }),
-      Some(id) => {
-        let workspaces = super::code_data::CodeHost::workspaces(host, &link.repo_path).ok()?;
+      (repo, Some(id)) => {
+        let workspaces = super::code_data::CodeHost::workspaces(host, repo).ok()?;
         let workspace = workspaces.into_iter().find(|w| w.id == id && !w.archived)?;
         Some(Linked {
           name: super::display_title(&workspace),

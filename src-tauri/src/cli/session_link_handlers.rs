@@ -59,10 +59,7 @@ fn run(
             .id,
         ),
       };
-      Ok(SessionLink {
-        repo_path: target.to_string(),
-        workspace_id,
-      })
+      Ok(SessionLink::place(target, workspace_id))
     })
     .collect::<Result<Vec<_>, String>>()?;
   for (name, target) in names.iter().zip(&links) {
@@ -84,15 +81,19 @@ fn describe(repo: &str, id: i64) -> Result<String, String> {
     .ok_or("this session is no longer listed")?;
   let mut text = String::from("This session works on:\n");
   for link in session.linked(repo) {
-    let name = match link.workspace_id {
-      None => "home repository".to_string(),
+    let (repo, name) = match link {
+      SessionLink::Home { repo_path } => (repo_path, "home repository".to_string()),
       // A deleted workspace is left out.
-      Some(id) => match local_db::get_workspace_by_id(&link.repo_path, id)? {
-        Some(workspace) => workspace.branch_name,
-        None => continue,
-      },
+      SessionLink::Workspace { repo_path, id } => {
+        match local_db::get_workspace_by_id(&repo_path, id)? {
+          Some(workspace) => (repo_path, workspace.branch_name),
+          None => continue,
+        }
+      }
+      SessionLink::LinearIssue { key } => ("Linear".to_string(), key),
+      SessionLink::GithubIssue { repo, number } => (repo, format!("#{number}")),
     };
-    let repo = link.repo_path.rsplit('/').next().unwrap_or_default();
+    let repo = repo.rsplit('/').next().unwrap_or_default();
     text.push_str(&format!("  {repo}: {name}\n"));
   }
   Ok(text)
