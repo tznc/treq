@@ -18,9 +18,14 @@
 //
 // An installation that belongs to a Treq organization can only be relinked
 // by an owner of that organization (github_link_installation in
-// 028_organizations_team.sql). Any other installation keeps the old rule:
-// the last user to link it owns it, and an owner can then attach it to an
-// organization from the dashboard's Team tab.
+// 028_organizations_team.sql). GitHub lists an installation in
+// /user/installations for anyone with read access to one of its repos, so
+// that alone cannot move an installation away from the Treq user who linked
+// it: taking it over also needs the GitHub user to administer the
+// installation's account (be that User, or an admin of that Organization).
+// An installation nobody has linked yet goes to the first user who can
+// access it, and an owner can then attach it to an organization from the
+// dashboard's Team tab.
 
 import {
   PRO_REQUIRED_MESSAGES,
@@ -33,7 +38,12 @@ import { errorMessage } from "../_shared/error-message.ts";
 
 export type GitHubInstallation = {
   id: number;
-  account: { login: string; type: string; avatar_url: string | null };
+  account: {
+    id: number;
+    login: string;
+    type: string;
+    avatar_url: string | null;
+  };
   app_id: number;
 };
 
@@ -41,6 +51,9 @@ export type LinkResult = {
   result: "linked" | "organization_owner_required";
   organization_id: string | null;
 };
+
+export const INSTALLATION_ADMIN_REQUIRED =
+  "Another Treq account already linked this GitHub App installation. Only an admin of the GitHub account that owns it can relink it.";
 
 export const ORGANIZATION_OWNER_REQUIRED =
   "This GitHub App installation belongs to a Treq organization. Only an owner of that organization can relink it.";
@@ -55,6 +68,11 @@ export interface InstallationLinkStore {
     stateHash: string,
     nowIso: string,
   ): Promise<{ id: string } | null>;
+  /** Who holds the installation now; null when Treq has no row for it. */
+  currentLink(installationId: number): Promise<{
+    linked_user_id: string | null;
+    organization_id: string | null;
+  } | null>;
   linkInstallation(
     installation: GitHubInstallation,
     userId: string,
@@ -81,6 +99,14 @@ export interface GitHubInstallationAccess {
   ): Promise<boolean>;
   /** App-authenticated lookup on GitHub; null when it does not exist. */
   getInstallation(installationId: number): Promise<GitHubInstallation | null>;
+  /**
+   * Whether the token user is the installation's User account or an active
+   * admin of its Organization. Throws when GitHub answers a server error.
+   */
+  userAdministersAccount(
+    userToken: string,
+    account: GitHubInstallation["account"],
+  ): Promise<boolean>;
 }
 
 export type CompleteInstallationDeps = {
@@ -213,6 +239,61 @@ export async function completeInstallation(
     return { status: 404, body: { error: "Installation not found on GitHub" } };
   }
 
+  // Taking over another user's link needs admin rights on GitHub. Links
+  // held by a Treq organization are checked by github_link_installation.
+  let current: Awaited<ReturnType<InstallationLinkStore["currentLink"]>>;
+  try {
+    current = await deps.store.currentLink(installation.id);
+  } catch (err) {
+    console.error(
+      "[complete-github-installation] link lookup failed:",
+      errorMessage(err),
+    );
+    return { status: 500, body: { error: "Failed to link installation" } };
+  }
+  if (
+    current?.organization_id == null &&
+    current?.linked_user_id != null &&
+    current.linked_user_id !== deps.userId
+  ) {
+    let admin: boolean;
+    try {
+      admin = await deps.github.userAdministersAccount(
+        grant.accessToken,
+        installation.account,
+      );
+    } catch (err) {
+      console.error(
+        "[complete-github-installation] GitHub admin check failed:",
+        errorMessage(err),
+      );
+      return {
+        status: 502,
+        body: {
+          error: GITHUB_VERIFICATION_FAILED,
+          code: "github_verification_failed",
+        },
+      };
+    }
+    if (!admin) {
+      console.log(
+        JSON.stringify({
+          operation: "installation_relink_refused",
+          reason: "installation_admin_required",
+          installation_id: installation.id,
+          user_id: deps.userId,
+        }),
+      );
+      return {
+        status: 403,
+        body: {
+          error: INSTALLATION_ADMIN_REQUIRED,
+          code: "installation_admin_required",
+        },
+      };
+    }
+  }
+
   let link: LinkResult;
   try {
     link = await deps.store.linkInstallation(installation, deps.userId);
@@ -288,6 +369,20 @@ export function installationLinkStore(
         .maybeSingle();
       if (error) throw new Error(error.message);
       return (data as { id: string } | null) ?? null;
+    },
+    async currentLink(installationId) {
+      const { data, error } = await client
+        .from("github_app_installations")
+        .select("linked_user_id, organization_id")
+        .eq("id", installationId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return (
+        (data as {
+          linked_user_id: string | null;
+          organization_id: string | null;
+        } | null) ?? null
+      );
     },
     async linkInstallation(installation, userId) {
       const { data, error } = await client.rpc("github_link_installation", {

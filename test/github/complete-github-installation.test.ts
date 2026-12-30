@@ -25,15 +25,17 @@ const GRANT = {
 
 const installation: GitHubInstallation = {
   id: INSTALLATION_ID,
-  account: { login: "acme", type: "Organization", avatar_url: null },
+  account: { id: 99, login: "acme", type: "Organization", avatar_url: null },
   app_id: 1,
 };
+const OTHER_USER_ID = "0b0e7c55-21c4-4c1e-8d38-5a0f3f5c2b11";
 
 function fakeDeps(
   github: Partial<GitHubInstallationAccess> = {},
 ): CompleteInstallationDeps & {
   store: InstallationLinkStore & {
     consumeIntent: ReturnType<typeof vi.fn>;
+    currentLink: ReturnType<typeof vi.fn>;
     linkInstallation: ReturnType<typeof vi.fn>;
     saveUserToken: ReturnType<typeof vi.fn>;
   };
@@ -44,6 +46,7 @@ function fakeDeps(
     hasPro: vi.fn(async () => true),
     store: {
       consumeIntent: vi.fn(async () => ({ id: "intent-1" })),
+      currentLink: vi.fn(async () => null),
       linkInstallation: vi.fn(async () => ({
         result: "linked" as const,
         organization_id: null,
@@ -57,6 +60,9 @@ function fakeDeps(
       ),
       getInstallation: vi.fn(
         github.getInstallation ?? (async () => installation),
+      ),
+      userAdministersAccount: vi.fn(
+        github.userAdministersAccount ?? (async () => false),
       ),
     },
   };
@@ -170,6 +176,81 @@ describe("completeInstallation verifies the installer on GitHub", () => {
       userCanAccessInstallation: async () => {
         throw new Error("GitHub GET /user/installations → 500");
       },
+    });
+    const result = await completeInstallation(body, deps);
+
+    expect(result.status).toBe(502);
+    expect(result.body.code).toBe("github_verification_failed");
+    expect(deps.store.linkInstallation).not.toHaveBeenCalled();
+  });
+
+  it("refuses to take over an installation another user linked unless the GitHub user administers its account", async () => {
+    const deps = fakeDeps();
+    deps.store.currentLink.mockResolvedValue({
+      linked_user_id: OTHER_USER_ID,
+      organization_id: null,
+    });
+    const result = await completeInstallation(body, deps);
+
+    expect(result).toEqual({
+      status: 403,
+      body: {
+        error: expect.stringContaining("admin"),
+        code: "installation_admin_required",
+      },
+    });
+    expect(deps.github.userAdministersAccount).toHaveBeenCalledWith(
+      USER_TOKEN,
+      installation.account,
+    );
+    expect(deps.store.linkInstallation).not.toHaveBeenCalled();
+    expect(deps.store.saveUserToken).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin of the installation's GitHub account relink it", async () => {
+    const deps = fakeDeps({ userAdministersAccount: async () => true });
+    deps.store.currentLink.mockResolvedValue({
+      linked_user_id: OTHER_USER_ID,
+      organization_id: null,
+    });
+    const result = await completeInstallation(body, deps);
+
+    expect(result.status).toBe(200);
+    expect(deps.store.linkInstallation).toHaveBeenCalledWith(
+      installation,
+      USER_ID,
+    );
+  });
+
+  it.each([
+    ["nobody linked it yet", null],
+    [
+      "the caller linked it",
+      { linked_user_id: USER_ID, organization_id: null },
+    ],
+    ["its linker was deleted", { linked_user_id: null, organization_id: null }],
+    [
+      "a Treq organization owns it (the link function checks ownership)",
+      { linked_user_id: OTHER_USER_ID, organization_id: "org-1" },
+    ],
+  ])("does not ask GitHub for admin rights when %s", async (_case, link) => {
+    const deps = fakeDeps();
+    deps.store.currentLink.mockResolvedValue(link);
+    const result = await completeInstallation(body, deps);
+
+    expect(result.status).toBe(200);
+    expect(deps.github.userAdministersAccount).not.toHaveBeenCalled();
+  });
+
+  it("answers 502 when GitHub cannot confirm admin rights", async () => {
+    const deps = fakeDeps({
+      userAdministersAccount: async () => {
+        throw new Error("GitHub GET /user → 500");
+      },
+    });
+    deps.store.currentLink.mockResolvedValue({
+      linked_user_id: OTHER_USER_ID,
+      organization_id: null,
     });
     const result = await completeInstallation(body, deps);
 
@@ -343,5 +424,59 @@ describe("githubInstallationAccess", () => {
         INSTALLATION_ID,
       ),
     ).rejects.toThrow(/401/);
+  });
+
+  it("treats the user who owns a User installation as its admin", async () => {
+    const { calls, impl } = fakeFetch([
+      jsonResponse({ id: 99, login: "octo" }),
+      jsonResponse({ id: 100, login: "someone-else" }),
+    ]);
+    const access = githubInstallationAccess(credentials, impl);
+    const account = { id: 99, login: "octo", type: "User", avatar_url: null };
+
+    await expect(
+      access.userAdministersAccount(USER_TOKEN, account),
+    ).resolves.toBe(true);
+    await expect(
+      access.userAdministersAccount(USER_TOKEN, account),
+    ).resolves.toBe(false);
+    expect(calls[0]?.url).toBe("https://api.github.com/user");
+    expect(new Headers(calls[0]?.init.headers).get("authorization")).toBe(
+      `Bearer ${USER_TOKEN}`,
+    );
+  });
+
+  it("asks GitHub for the user's own membership role in an Organization", async () => {
+    const { calls, impl } = fakeFetch([
+      jsonResponse({ state: "active", role: "admin" }),
+      jsonResponse({ state: "active", role: "member" }),
+      jsonResponse({ state: "pending", role: "admin" }),
+      jsonResponse({ message: "Not Found" }, 404),
+      jsonResponse({ message: "Resource not accessible by integration" }, 403),
+    ]);
+    const access = githubInstallationAccess(credentials, impl);
+    const ask = () =>
+      access.userAdministersAccount(USER_TOKEN, installation.account);
+
+    expect([
+      await ask(),
+      await ask(),
+      await ask(),
+      await ask(),
+      await ask(),
+    ]).toEqual([true, false, false, false, false]);
+    expect(calls[0]?.url).toBe(
+      "https://api.github.com/user/memberships/orgs/acme",
+    );
+  });
+
+  it("throws when GitHub answers a server error for the admin check", async () => {
+    const { impl } = fakeFetch([jsonResponse({ message: "boom" }, 500)]);
+    await expect(
+      githubInstallationAccess(credentials, impl).userAdministersAccount(
+        USER_TOKEN,
+        installation.account,
+      ),
+    ).rejects.toThrow(/500/);
   });
 });

@@ -69,7 +69,7 @@ export function appJWT(): Promise<string> {
 // which account it belongs to.
 export async function getInstallation(installationId: number): Promise<{
   id: number;
-  account: { login: string; type: string; avatar_url: string | null };
+  account: { id: number; login: string; type: string; avatar_url: string | null };
   app_id: number;
 } | null> {
   const { appId, privateKey } = appCredentials();
