@@ -2457,22 +2457,17 @@ fn terminal_workspace_label_click_navigates_by_path(cx: &mut TestAppContext) {
   );
 }
 
-/// The navigation sent by clicking the header chip named `name`.
-fn click_chip(h: &mut Harness, name: &str) -> Option<serde_json::Value> {
+fn click_button(h: &mut Harness, name: &str) {
   use gpui_testing_library::prelude::*;
   let screen = h.rendered();
-  let chip = screen.get_by_role(by::role(gpui::Role::Button).name(name));
-  screen.user().click(&chip);
-  h.sent().into_iter().rev().find_map(|a| match a {
-    ScreenAction::Field { field, value } if field == "terminal.navigate" => Some(value),
-    _ => None,
-  })
+  let button = screen.get_by_role(by::role(gpui::Role::Button).name(name));
+  screen.user().click(&button);
 }
 
-/// Every workspace and home a session linked itself to gets a chip, which
-/// navigates there; an issue is neither.
+/// With more than one workspace or home linked, the header counts them, and
+/// a click on the count lists them.
 #[gpui::test]
-fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
+fn terminal_agent_header_lists_links_on_click(cx: &mut TestAppContext) {
   let mut host = terminal_host();
   let mut other = host.workspaces[0].clone();
   (other.id, other.title) = (8, "Add logout".into());
@@ -2488,28 +2483,35 @@ fn terminal_agent_header_shows_each_link(cx: &mut TestAppContext) {
   ];
   let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
-  assert!(h.shows(gpui::Role::Button, "Go to Add login"));
-  assert_eq!(
-    click_chip(&mut h, "Go to Add logout"),
-    Some(serde_json::json!({ "key": "/repo/.treq/workspaces/logout", "isMainRepo": false }))
-  );
-  assert_eq!(
-    click_chip(&mut h, "Go to lib"),
-    Some(serde_json::json!({ "key": "/src/lib", "isMainRepo": true }))
-  );
+  assert!(!h.shows(gpui::Role::Button, "Go to Add login"));
+  for (name, key, home) in [
+    ("Go to Add logout", "/repo/.treq/workspaces/logout", false),
+    ("Go to lib", "/src/lib", true),
+  ] {
+    click_button(&mut h, "3 linked");
+    assert!(h.shows(gpui::Role::Button, "Go to Add login"));
+    click_button(&mut h, name);
+    let sent = h.sent().into_iter().rev().find_map(|a| match a {
+      ScreenAction::Field { field, value } if field == "terminal.navigate" => Some(value),
+      _ => None,
+    });
+    assert_eq!(
+      sent,
+      Some(serde_json::json!({ "key": key, "isMainRepo": home }))
+    );
+    assert!(
+      !h.shows(gpui::Role::Button, name),
+      "a choice closes the list"
+    );
+  }
 }
 
 #[gpui::test]
-fn terminal_agent_header_counts_links_past_the_first_two(cx: &mut TestAppContext) {
-  let mut host = terminal_host();
-  host.sessions[0].links = ["/src/a", "/src/b", "/src/c", "/src/d"]
-    .map(|repo| SessionLink::place(repo, None))
-    .to_vec();
-  let (mut h, _) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
+fn terminal_agent_header_labels_a_lone_link(cx: &mut TestAppContext) {
+  let (mut h, _) = workspace_harness(cx, terminal_host(), terminal_route(serde_json::json!({})));
   set_terminal(&mut h, serde_json::json!({ "activeSessionId": 3 }));
-  assert!(h.shows(gpui::Role::Button, "Go to b"));
-  assert!(!h.shows(gpui::Role::Button, "Go to c"));
-  assert!(h.shows(gpui::Role::Label, "Also linked to c, d"));
+  assert!(h.shows(gpui::Role::Button, "Go to Add login"));
+  assert!(!h.shows(gpui::Role::Button, "1 linked"));
 }
 
 #[gpui::test]
