@@ -2202,9 +2202,6 @@ struct Linked {
   home: bool,
 }
 
-/// How many links a header shows before it counts the rest.
-const LINKS_SHOWN: usize = 2;
-
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
   Agent {
@@ -2375,6 +2372,8 @@ pub struct TerminalPane {
   opening: std::collections::HashMap<i64, Task<()>>,
   /// The latest [`Pane::read_links`]; a newer one replaces it.
   reading_links: Option<Task<()>>,
+  /// The column whose links are listed.
+  links_open: Option<String>,
   /// The column whose name is being edited in its header.
   renaming: Option<Renaming>,
 }
@@ -2468,6 +2467,7 @@ impl TerminalPane {
       _keys: None,
       opening: Default::default(),
       reading_links: None,
+      links_open: None,
       renaming: None,
       _msg_watch: None,
     }
@@ -4068,6 +4068,117 @@ impl TerminalPane {
       .children(buttons)
   }
 
+  /// "3 linked" in the header of column `id`, which lists where the session
+  /// started and what it links to.
+  fn linked_places(
+    &self,
+    id: &str,
+    start: Linked,
+    linked: &[Linked],
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let d = theme::palette(true);
+    let count = format!("{} linked", linked.len() + 1);
+    let column = id.to_string();
+    // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+    let button = ui::text(div(), TextSize::Xs)
+      .selector(SharedString::from(format!("terminal-linked-{id}")))
+      .role(gpui::Role::Button)
+      .aria_label(count.clone())
+      .rounded_sm()
+      .bg(d.foreground.opacity(0.08))
+      .px_1()
+      .py_0p5()
+      .font_family(theme::MONO_FONT)
+      .font_weight(gpui::FontWeight::MEDIUM)
+      .text_color(d.foreground)
+      .cursor_pointer()
+      .hover(|s| s.bg(p.hover()))
+      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      // A press outside the open list closes it, so this only opens.
+      .on_click(cx.listener(move |pane, _, _, cx| {
+        pane.links_open = Some(column.clone());
+        cx.notify();
+      }))
+      .child(count);
+    let list = (self.links_open.as_deref() == Some(id)).then(|| {
+      let rows: Vec<_> = std::iter::once(&start)
+        .chain(linked)
+        .enumerate()
+        .map(|(i, place)| self.linked_place(format!("terminal-linked-{id}-{i}"), place, p, cx))
+        .collect();
+      ui::Popover::new(format!("terminal-linked-list-{id}"), p)
+        .aria_label("Linked")
+        .w(zpx(280.))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .dismiss_with("terminal-linked", cx, |pane, cx| {
+          let open = pane.links_open.take().is_some();
+          if open {
+            cx.notify();
+          }
+          open
+        })
+        .children(rows)
+    });
+    div().relative().flex_none().child(button).children(list)
+  }
+
+  /// A row of the linked list: goes to `place`, and shows its changed lines.
+  fn linked_place(
+    &self,
+    id: String,
+    place: &Linked,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> ui::Row {
+    let value = serde_json::json!({ "key": place.dir, "isMainRepo": place.home });
+    let icon = if place.home {
+      theme::ICON_HOUSE
+    } else {
+      theme::ICON_BRANCH
+    };
+    let loc = self.place.workspace_loc(&place.dir).map(|loc| {
+      let count = |text, tone: ui::Tone| super::workspace::loc_count(text, tone.text(p));
+      div()
+        .flex()
+        .gap_1()
+        .child(count(format!("+{}", loc.insertions), ui::Tone::DiffAdded))
+        .child(count(format!("-{}", loc.deletions), ui::Tone::DiffRemoved))
+    });
+    ui::Row::new(id, p)
+      .role(gpui::Role::Button)
+      .label(format!("Go to {}", place.name))
+      .density(ui::RowDensity::Compact)
+      .gap_2()
+      .px_2()
+      .rounded_md()
+      .leading(ui::icon(icon, 12., p.muted_foreground))
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .truncate()
+          .child(place.name.clone()),
+      )
+      .children(loc)
+      .on_click(cx.listener(move |pane, _, _, cx| {
+        pane.links_open = None;
+        cx.notify();
+        let react = pane.react.clone();
+        let value = value.clone();
+        cx.defer(move |cx| {
+          react(
+            ScreenAction::Field {
+              field: "terminal.navigate".into(),
+              value,
+            },
+            cx,
+          )
+        });
+      }))
+  }
+
   fn header(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
     let column = &self.columns[index];
     let active = self.active.as_deref() == Some(column.id.as_str());
@@ -4078,6 +4189,7 @@ impl TerminalPane {
       l if l <= 0. => off,
       l => mix(off, on_resolved, l),
     };
+    let id = column.id.clone();
     // Agent headers, and a selected shell's in dark theme, sit on a dark fill, so text goes light.
     let on_dark = !matches!(column.kind, Kind::Shell { .. }) || (active && self.dark);
     let d = theme::palette(true);
@@ -4087,7 +4199,7 @@ impl TerminalPane {
       (p.muted_foreground, p.foreground)
     };
     let place = self.place.clone();
-    let label = |id: String, name: String, main: bool, key: String, react: ActionSink| {
+    let label = |name: String, main: bool, key: String, react: ActionSink| {
       let tones = if on_dark { &d } else { p };
       let changes = (key.clone(), react.clone());
       let loc = place.workspace_loc(&key).map(|loc| {
@@ -4237,58 +4349,38 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
-        let mut chip = |id: String, name: String, main: bool, key: String| {
-          let short = is_short(&name);
+        // One place is a label that goes there; more are a count that lists them.
+        let places = if linked.is_empty() {
+          let short = is_short(&label_name);
           self
             .tooltips
             .wrap(
-              format!("terminal-workspace-label-tip-{id}"),
+              format!("terminal-workspace-label-tip-{}", column.id),
               Side::Top,
-              Some(TooltipContent::Text(name.clone().into())),
-              label(id, name, main, key, self.react.clone()),
+              Some(TooltipContent::Text(label_name.clone().into())),
+              label(
+                label_name,
+                workspace_path.is_none(),
+                key,
+                self.react.clone(),
+              ),
               cx,
             )
             .min_w_0()
             .flex()
             .overflow_hidden()
             .when(short, |d| d.flex_none())
+            .into_any_element()
+        } else {
+          let start = Linked {
+            name: label_name,
+            dir: key,
+            home: workspace_path.is_none(),
+          };
+          self
+            .linked_places(&column.id, start, linked, p, cx)
+            .into_any_element()
         };
-        let mut chips = vec![chip(
-          column.id.clone(),
-          label_name,
-          workspace_path.is_none(),
-          key,
-        )];
-        for (i, link) in linked.iter().take(LINKS_SHOWN).enumerate() {
-          chips.push(chip(
-            format!("{}-{i}", column.id),
-            link.name.clone(),
-            link.home,
-            link.dir.clone(),
-          ));
-        }
-        let more = linked.get(LINKS_SHOWN..).filter(|rest| !rest.is_empty());
-        let more = more.map(|rest| {
-          let names: Vec<&str> = rest.iter().map(|l| l.name.as_str()).collect();
-          let names = names.join(", ");
-          self.tooltips.wrap(
-            format!("terminal-more-links-tip-{}", column.id),
-            Side::Top,
-            Some(TooltipContent::Text(names.clone().into())),
-            // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
-            ui::text(div(), TextSize::Xs)
-              .selector(SharedString::from(format!(
-                "terminal-more-links-{}",
-                column.id
-              )))
-              .role(gpui::Role::Label)
-              .aria_label(format!("Also linked to {names}"))
-              .flex_none()
-              .text_color(d.muted_foreground)
-              .child(format!("+{}", rest.len())),
-            cx,
-          )
-        });
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4343,8 +4435,7 @@ impl TerminalPane {
               .overflow_hidden()
               .child(ui::icon(agent_icon(agent), 16., d.foreground))
               .child(self.title(&column.id, name.clone(), d.foreground, cx))
-              .children(chips)
-              .children(more)
+              .child(places)
               .children(link),
           )
           .child(
@@ -4507,13 +4598,7 @@ impl TerminalPane {
                     format!("terminal-workspace-label-tip-{}", column.id),
                     Side::Top,
                     Some(TooltipContent::Text(name.clone().into())),
-                    label(
-                      column.id.clone(),
-                      name,
-                      main,
-                      dir.clone(),
-                      self.react.clone(),
-                    ),
+                    label(name, main, dir.clone(), self.react.clone()),
                     cx,
                   )
                   .min_w_0()
