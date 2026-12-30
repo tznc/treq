@@ -79,5 +79,41 @@ fn bench_sync_workspaces(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_sync_workspaces);
+/// The periodic poll's database write when discovery found nothing new.
+fn bench_sync_discovered_steady_state(c: &mut Criterion) {
+  let mut group = c.benchmark_group("sync_discovered_workspaces");
+  for count in [20, 100] {
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    let repo = temp.path().to_str().expect("utf8 path").to_string();
+    let discovered: Vec<_> = (0..count)
+      .map(|index| treq_lib::jj::DiscoveredWorkspace {
+        workspace_name: format!("ws-{index}"),
+        workspace_path: format!("{repo}/.treq/workspaces/ws-{index}"),
+        branch_name: format!("feat/ws-{index}"),
+        has_conflicts: false,
+        last_activity_at: None,
+        bookmark_conflicted: false,
+      })
+      .collect();
+    treq_lib::local_db::sync_discovered_workspaces(&repo, &discovered, "2026-12-12T00:00:00Z")
+      .expect("first sync");
+    group.bench_function(format!("steady_{count}"), |b| {
+      b.iter(|| {
+        treq_lib::local_db::sync_discovered_workspaces(
+          &repo,
+          std::hint::black_box(&discovered),
+          "2026-12-12T00:00:10Z",
+        )
+        .expect("sync")
+      });
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(
+  benches,
+  bench_sync_workspaces,
+  bench_sync_discovered_steady_state
+);
 criterion_main!(benches);
