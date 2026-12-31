@@ -2194,6 +2194,16 @@ impl Column {
   }
 }
 
+/// A workspace or repository home an agent session linked itself to.
+#[derive(Debug, Clone, PartialEq)]
+struct Linked {
+  /// Its workspace's title or branch, or its repository's directory name.
+  name: String,
+  /// Its directory, which `terminal.navigate` takes.
+  dir: String,
+  home: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
   Agent {
@@ -2207,6 +2217,8 @@ enum Kind {
     agent: String,
     /// What the session works on (a reviewed PR), opened from its header.
     link: Option<String>,
+    /// The workspaces and homes the session linked itself to.
+    linked: Vec<Linked>,
   },
   Shell {
     dir: String,
@@ -2360,6 +2372,10 @@ pub struct TerminalPane {
   releases_seen: u64,
   /// Agent sessions being read before their columns open, by pane id.
   opening: std::collections::HashMap<i64, Task<()>>,
+  /// The latest [`Pane::read_links`]; a newer one replaces it.
+  reading_links: Option<Task<()>>,
+  /// The column whose links are listed.
+  links_open: Option<String>,
   /// The column whose name is being edited in its header.
   renaming: Option<Renaming>,
 }
@@ -2452,6 +2468,8 @@ impl TerminalPane {
       _environment_task: None,
       _keys: None,
       opening: Default::default(),
+      reading_links: None,
+      links_open: None,
       renaming: None,
       _msg_watch: None,
     }
@@ -2859,6 +2877,9 @@ impl TerminalPane {
         self.run(command, window, cx);
       }
     }
+    if route.sessions_revision != previous.sessions_revision {
+      self.read_links(cx);
+    }
     if route.active_session_id != previous.active_session_id
       || route.sessions_revision != previous.sessions_revision
       || route.pending != previous.pending
@@ -3247,6 +3268,59 @@ impl TerminalPane {
         .ignore_closed();
     });
     self.opening.insert(pane_id, task);
+  }
+
+  /// Reads again what every open agent session links to, in the background.
+  fn read_links(&mut self, cx: &mut Context<Self>) {
+    let open: Vec<(i64, String)> = self
+      .columns
+      .iter()
+      .filter_map(|c| match &c.kind {
+        Kind::Agent {
+          session_id,
+          repo_path,
+          ..
+        } => Some((*session_id, repo_path.clone())),
+        _ => None,
+      })
+      .collect();
+    if open.is_empty() {
+      return;
+    }
+    let host = self.host.clone();
+    let read = cx.background_executor().spawn(async move {
+      let find = |(id, repo): (i64, String)| {
+        let sessions = host.sessions(&repo).ok()?;
+        let session = sessions.into_iter().find(|s| s.id == id)?;
+        let links = linked(&*host, &repo, &session);
+        Some(((id, repo), links))
+      };
+      open.into_iter().filter_map(find).collect::<Vec<_>>()
+    });
+    self.reading_links = Some(cx.spawn(async move |this, cx| {
+      let read = read.await;
+      this
+        .update(cx, |pane, cx| {
+          for column in &mut pane.columns {
+            if let Kind::Agent {
+              session_id,
+              repo_path,
+              linked,
+              ..
+            } = &mut column.kind
+            {
+              let found = read
+                .iter()
+                .find(|((id, repo), _)| id == session_id && repo == repo_path);
+              if let Some((_, links)) = found.filter(|(_, links)| links != linked) {
+                linked.clone_from(links);
+                cx.notify();
+              }
+            }
+          }
+        })
+        .ignore_closed();
+    }));
   }
 
   /// The active terminal's directory, else the workspace's.
@@ -3995,6 +4069,117 @@ impl TerminalPane {
       .children(buttons)
   }
 
+  /// "3 linked" in the header of column `id`, which lists where the session
+  /// started and what it links to.
+  fn linked_places(
+    &self,
+    id: &str,
+    start: Linked,
+    linked: &[Linked],
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let d = theme::palette(true);
+    let count = format!("{} linked", linked.len() + 1);
+    let column = id.to_string();
+    // Short label (count). ast-grep-ignore: gpui-text-xs-short-label-only
+    let button = ui::text(div(), TextSize::Xs)
+      .selector(SharedString::from(format!("terminal-linked-{id}")))
+      .role(gpui::Role::Button)
+      .aria_label(count.clone())
+      .rounded_sm()
+      .bg(d.foreground.opacity(0.08))
+      .px_1()
+      .py_0p5()
+      .font_family(theme::MONO_FONT)
+      .font_weight(gpui::FontWeight::MEDIUM)
+      .text_color(d.foreground)
+      .cursor_pointer()
+      .hover(|s| s.bg(p.hover()))
+      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      // A press outside the open list closes it, so this only opens.
+      .on_click(cx.listener(move |pane, _, _, cx| {
+        pane.links_open = Some(column.clone());
+        cx.notify();
+      }))
+      .child(count);
+    let list = (self.links_open.as_deref() == Some(id)).then(|| {
+      let rows: Vec<_> = std::iter::once(&start)
+        .chain(linked)
+        .enumerate()
+        .map(|(i, place)| self.linked_place(format!("terminal-linked-{id}-{i}"), place, p, cx))
+        .collect();
+      ui::Popover::new(format!("terminal-linked-list-{id}"), p)
+        .aria_label("Linked")
+        .w(zpx(280.))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .dismiss_with("terminal-linked", cx, |pane, cx| {
+          let open = pane.links_open.take().is_some();
+          if open {
+            cx.notify();
+          }
+          open
+        })
+        .children(rows)
+    });
+    div().relative().flex_none().child(button).children(list)
+  }
+
+  /// A row of the linked list: goes to `place`, and shows its changed lines.
+  fn linked_place(
+    &self,
+    id: String,
+    place: &Linked,
+    p: &Palette,
+    cx: &mut Context<Self>,
+  ) -> ui::Row {
+    let value = serde_json::json!({ "key": place.dir, "isMainRepo": place.home });
+    let icon = if place.home {
+      theme::ICON_HOUSE
+    } else {
+      theme::ICON_BRANCH
+    };
+    let loc = self.place.workspace_loc(&place.dir).map(|loc| {
+      let count = |text, tone: ui::Tone| super::workspace::loc_count(text, tone.text(p));
+      div()
+        .flex()
+        .gap_1()
+        .child(count(format!("+{}", loc.insertions), ui::Tone::DiffAdded))
+        .child(count(format!("-{}", loc.deletions), ui::Tone::DiffRemoved))
+    });
+    ui::Row::new(id, p)
+      .role(gpui::Role::Button)
+      .label(format!("Go to {}", place.name))
+      .density(ui::RowDensity::Compact)
+      .gap_2()
+      .px_2()
+      .rounded_md()
+      .leading(ui::icon(icon, 12., p.muted_foreground))
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .truncate()
+          .child(place.name.clone()),
+      )
+      .children(loc)
+      .on_click(cx.listener(move |pane, _, _, cx| {
+        pane.links_open = None;
+        cx.notify();
+        let react = pane.react.clone();
+        let value = value.clone();
+        cx.defer(move |cx| {
+          react(
+            ScreenAction::Field {
+              field: "terminal.navigate".into(),
+              value,
+            },
+            cx,
+          )
+        });
+      }))
+  }
+
   fn header(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
     let column = &self.columns[index];
     let active = self.active.as_deref() == Some(column.id.as_str());
@@ -4117,6 +4302,7 @@ impl TerminalPane {
         repo_path,
         agent,
         link,
+        linked,
         ..
       } => {
         let key = workspace_path.clone().unwrap_or_else(|| repo_path.clone());
@@ -4164,7 +4350,38 @@ impl TerminalPane {
           .workspace_label(&key)
           .or_else(|| workspace_name.clone())
           .unwrap_or_else(|| self.home_branch());
-        let short = is_short(&label_name);
+        // One place is a label that goes there; more are a count that lists them.
+        let places = if linked.is_empty() {
+          let short = is_short(&label_name);
+          self
+            .tooltips
+            .wrap(
+              format!("terminal-workspace-label-tip-{}", column.id),
+              Side::Top,
+              Some(TooltipContent::Text(label_name.clone().into())),
+              label(
+                label_name,
+                workspace_path.is_none(),
+                key,
+                self.react.clone(),
+              ),
+              cx,
+            )
+            .min_w_0()
+            .flex()
+            .overflow_hidden()
+            .when(short, |d| d.flex_none())
+            .into_any_element()
+        } else {
+          let start = Linked {
+            name: label_name,
+            dir: key,
+            home: workspace_path.is_none(),
+          };
+          self
+            .linked_places(&column.id, start, linked, p, cx)
+            .into_any_element()
+        };
         let view = column.view.clone();
         let search = div()
           .selector(SharedString::from(format!("terminal-search-{}", column.id)))
@@ -4219,26 +4436,7 @@ impl TerminalPane {
               .overflow_hidden()
               .child(ui::icon(agent_icon(agent), 16., d.foreground))
               .child(self.title(&column.id, name.clone(), d.foreground, cx))
-              .child(
-                self
-                  .tooltips
-                  .wrap(
-                    format!("terminal-workspace-label-tip-{}", column.id),
-                    Side::Top,
-                    Some(TooltipContent::Text(label_name.clone().into())),
-                    label(
-                      label_name,
-                      workspace_path.is_none(),
-                      key,
-                      self.react.clone(),
-                    ),
-                    cx,
-                  )
-                  .min_w_0()
-                  .flex()
-                  .overflow_hidden()
-                  .when(short, |d| d.flex_none()),
-              )
+              .child(places)
               .children(link),
           )
           .child(
@@ -4828,6 +5026,34 @@ pub(super) fn link_label(url: &str) -> String {
   }
 }
 
+/// The workspaces and homes `session` of `repo` links to besides where it
+/// started; a deleted workspace is left out.
+fn linked(
+  host: &dyn terminal_data::TerminalHost,
+  repo: &str,
+  session: &crate::local_db::Session,
+) -> Vec<Linked> {
+  let links = session.linked(repo).into_iter().skip(1);
+  links
+    .filter_map(|link| match link.as_place()? {
+      (repo, None) => Some(Linked {
+        name: repo.rsplit('/').next()?.to_string(),
+        dir: repo.to_string(),
+        home: true,
+      }),
+      (repo, Some(id)) => {
+        let workspaces = super::code_data::CodeHost::workspaces(host, repo).ok()?;
+        let workspace = workspaces.into_iter().find(|w| w.id == id && !w.archived)?;
+        Some(Linked {
+          name: super::display_title(&workspace),
+          dir: super::merge::full_path(&workspace),
+          home: false,
+        })
+      }
+    })
+    .collect()
+}
+
 /// The session's column and what its terminal starts, read from the
 /// session tables of the repository `main` and its supporting ones.
 fn agent_session(
@@ -4889,6 +5115,7 @@ fn agent_session(
       mode,
       review: pending.is_some_and(|p| p.review),
     };
+    let linked = linked(host, &repo, &session);
     let kind = Kind::Agent {
       pane_id,
       session_id: session.id,
@@ -4898,6 +5125,7 @@ fn agent_session(
       workspace_name: workspace_name.clone(),
       agent,
       link: session.link_url.clone(),
+      linked,
     };
     return Some((
       kind,
