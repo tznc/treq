@@ -2,7 +2,7 @@
 //! `useGpuiSidebar` and `buildGpuiSidebarSnapshot`, with
 //! `getWorkspaceStatusIndicator` for each row's dot.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{
   data::Data,
@@ -14,7 +14,7 @@ use crate::{
   github::PrInfo,
   gpui_shell::screen::{agent_column_id, display_title},
   gpui_shell::sidebar::{
-    linked_rows, open_pr_first, PrState, RepoSection, ReviewPip, RowStatus, SessionItem,
+    linked_rows, open_pr_first, stacks, PrState, RepoSection, ReviewPip, RowStatus, SessionItem,
     SidebarRow, SidebarSnapshot, StatusColor,
   },
   local_db::Workspace,
@@ -189,7 +189,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     model.page,
     Page::Github(_) | Page::Linear | Page::Settings { .. } | Page::ProjectHome
   );
-  let repos: Vec<RepoSection> = order
+  let mut repos: Vec<RepoSection> = order
     .iter()
     .map(|path| {
       let missing = data
@@ -261,6 +261,7 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     })
     .collect();
   let sessions = sessions(model, data, &repos, page_selects);
+  hide_shown(&mut repos, &sessions);
   let main = if model.main_repo.is_empty() {
     on_screen
   } else {
@@ -290,6 +291,36 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
     modal: None,
     can_back: model.history.can_go(true),
     can_forward: model.history.can_go(false),
+  })
+}
+
+/// Takes the stacks that unfolded sessions already show whole out of
+/// `repos`. An archived base only carries its stack, so it needs no link.
+fn hide_shown(repos: &mut [RepoSection], sessions: &[SessionItem]) {
+  for repo in repos {
+    let shown: HashSet<i64> = sessions
+      .iter()
+      .filter(|session| !session.collapsed)
+      .flat_map(|session| &session.groups)
+      .filter(|group| group.path == repo.path)
+      .flat_map(|group| group.workspaces.iter().map(|row| row.id))
+      .collect();
+    let mut listed = stacks(std::mem::take(&mut repo.workspaces));
+    listed.retain(|stack| {
+      !stack
+        .iter()
+        .all(|row| row.archived || shown.contains(&row.id))
+    });
+    repo.workspaces = listed.into_iter().flatten().collect();
+  }
+}
+
+/// The workspaces that WORKSPACES lists of repository `path`.
+pub fn listed(model: &Model, data: &Data, path: &str) -> Vec<i64> {
+  let repos = snapshot(model, data).map(|s| s.repos).unwrap_or_default();
+  let repo = repos.iter().find(|repo| repo.path == path);
+  repo.map_or_else(Vec::new, |repo| {
+    repo.workspaces.iter().map(|row| row.id).collect()
   })
 }
 
@@ -376,7 +407,10 @@ mod tests {
     },
     *,
   };
-  use crate::core::WorkspaceSidebarStatus;
+  use crate::{
+    core::WorkspaceSidebarStatus,
+    local_db::{Session, SessionLink},
+  };
 
   fn data_with(workspaces: Vec<Workspace>) -> Data {
     let mut data = Data::default();
@@ -557,6 +591,24 @@ mod tests {
     }
   }
 
+  fn link(repo: &str, workspace_id: Option<i64>) -> SessionLink {
+    SessionLink::place(repo, workspace_id)
+  }
+
+  /// A session started in workspace 2.
+  fn session(id: i64, name: &str, links: Vec<SessionLink>) -> Session {
+    Session {
+      id,
+      workspace_id: Some(2),
+      name: name.into(),
+      created_at: String::new(),
+      last_accessed: String::new(),
+      model: None,
+      link_url: None,
+      links,
+    }
+  }
+
   #[test]
   fn lists_open_sessions_with_what_they_link_to() {
     let mut data = data_with(vec![
@@ -568,17 +620,6 @@ mod tests {
       path: "/src/lib".into(),
       exists: true,
     }]);
-    let link = crate::local_db::SessionLink::place;
-    let session = |id, name: &str, links| crate::local_db::Session {
-      id,
-      workspace_id: Some(2),
-      name: name.into(),
-      created_at: String::new(),
-      last_accessed: String::new(),
-      model: None,
-      link_url: None,
-      links,
-    };
     data.apply(
       "/repo",
       RepoRead {
@@ -619,6 +660,61 @@ mod tests {
         (Some("lib"), true, vec![]),
       ]
     );
+  }
+
+  /// The workspaces listed with session 5 open on 2 and `links`, over the
+  /// stack 1 ─ 2 and a lone 3.
+  fn listed_with(links: Vec<SessionLink>, collapsed: bool) -> Vec<i64> {
+    let mut data = data_with(vec![
+      workspace(1, "login", Some("main")),
+      workspace(2, "fix", Some("login")),
+      workspace(3, "other", Some("main")),
+    ]);
+    data.apply(
+      "/repo",
+      RepoRead {
+        sessions: Some(vec![session(5, "Claude", links)]),
+        ..RepoRead::default()
+      },
+    );
+    let mut model = Model::new(Some("/repo".into()));
+    model.terminals = vec![agent("agent-5", "/repo", false)];
+    if collapsed {
+      model.collapsed_sessions.insert(5);
+    }
+    listed(&model, &data, "/repo")
+  }
+
+  #[test]
+  fn a_stack_leaves_the_workspaces_once_sessions_show_all_of_it() {
+    // Part of a stack keeps the whole stack listed.
+    assert_eq!(listed_with(vec![], false), [3, 1, 2]);
+    assert_eq!(listed_with(vec![link("/repo", Some(1))], false), [3]);
+    assert_eq!(listed_with(vec![link("/repo", Some(3))], false), [1, 2]);
+    // A folded session shows none of its workspaces.
+    assert_eq!(listed_with(vec![link("/repo", Some(1))], true), [3, 1, 2]);
+  }
+
+  #[test]
+  fn an_archived_base_does_not_keep_a_shown_stack_listed() {
+    let mut data = data_with(vec![workspace(2, "fix", Some("main"))]);
+    let mut base = workspace(1, "auth", Some("main"));
+    base.archived = true;
+    data.apply(
+      "/repo",
+      RepoRead {
+        sessions: Some(vec![session(5, "Claude", vec![])]),
+        stack: Some(StackLinks {
+          parents: HashMap::from([(2, "auth".to_string())]),
+          archived: vec![base],
+        }),
+        ..RepoRead::default()
+      },
+    );
+    let mut model = Model::new(Some("/repo".into()));
+    assert_eq!(listed(&model, &data, "/repo"), [1, 2]);
+    model.terminals = vec![agent("agent-5", "/repo", false)];
+    assert!(listed(&model, &data, "/repo").is_empty());
   }
 
   #[test]

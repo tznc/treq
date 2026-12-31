@@ -162,7 +162,16 @@ impl Model {
       }
       SidebarAction::SelectWorkspace { id, shift, toggle } => {
         let rows = sidebar::visible(data, &repo);
+        let from = self.last_index.and_then(|i| rows.get(i)).map(|w| w.id);
         self.click_workspace(&rows, *id, *shift, *toggle, data);
+        if *shift {
+          // A range down WORKSPACES takes only the rows it lists.
+          let listed = sidebar::listed(self, data, &repo);
+          if listed.contains(id) {
+            let keep = |w: &i64| *w == *id || Some(*w) == from || listed.contains(w);
+            self.multi.retain(keep);
+          }
+        }
         done()
       }
       SidebarAction::SelectStack { id, descendants } => {
@@ -1831,6 +1840,54 @@ mod tests {
     assert_eq!(model.selected, None);
     model.screen_action(&field("terminal.shortcut", "k".into()), &data);
     assert!(model.dialogs.palette);
+  }
+
+  /// Shift+click in WORKSPACES leaves out the workspace between the two that
+  /// only a session shows.
+  #[test]
+  fn a_range_skips_workspaces_that_only_a_session_shows() {
+    let (mut model, mut data) = (model(), Data::default());
+    data.apply(
+      "/repo",
+      RepoRead {
+        workspaces: Some(vec![
+          workspace(1, "a", Some("main")),
+          workspace(2, "b", Some("main")),
+          workspace(3, "c", Some("main")),
+        ]),
+        has_changes: Some(HashMap::new()),
+        sessions: Some(vec![Session {
+          id: 5,
+          workspace_id: Some(2),
+          name: "Claude".into(),
+          created_at: String::new(),
+          last_accessed: String::new(),
+          model: None,
+          link_url: None,
+          links: Vec::new(),
+        }]),
+        ..RepoRead::default()
+      },
+    );
+    let click = |id, shift| SidebarAction::SelectWorkspace {
+      id,
+      shift,
+      toggle: false,
+    };
+    let range = |model: &mut Model| {
+      model.sidebar_action(&click(1, false), &data);
+      model.sidebar_action(&click(3, true), &data);
+      model.multi.iter().copied().collect::<Vec<_>>()
+    };
+    assert_eq!(range(&mut model), [1, 2, 3]);
+    model.screen_action(
+      &field(
+        "terminal.summaries",
+        json!([{"id": "agent-5", "kind": "agent", "name": "Claude", "branchName": "b", "repoPath": "/repo", "isStreaming": false}]),
+      ),
+      &data,
+    );
+    assert_eq!(range(&mut model), [1, 3]);
   }
 
   #[test]
