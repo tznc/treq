@@ -358,23 +358,25 @@ pub fn workspace_action_items(id: i64, agent: bool, shell: bool) -> Vec<MenuItem
   items
 }
 
-/// The menu for several selected workspaces of `repo_path`: every item
-/// acts on all of them, and copies join their texts with newlines.
-/// `pr_urls` holds the links of those that have a pull request.
-pub fn workspaces_items(
-  workspaces: &[Workspace],
-  repo_path: &str,
+/// The menu for several selected workspaces, each with its repository's
+/// path: every item acts on all of them, and copies join their texts with
+/// newlines. `pr_urls` holds the links of those that have a pull request.
+pub fn workspaces_items<R: AsRef<str>>(
+  workspaces: &[(R, Workspace)],
   pr_urls: &[String],
   editors: EditorApps,
 ) -> Vec<MenuItem> {
   let lines = |text: fn(&Workspace, &str) -> String| {
     workspaces
       .iter()
-      .map(|w| text(w, repo_path))
+      .map(|(repo, w)| text(w, repo.as_ref()))
       .collect::<Vec<_>>()
       .join("\n")
   };
-  let full: Vec<String> = workspaces.iter().map(full_workspace_path).collect();
+  let full: Vec<String> = workspaces
+    .iter()
+    .map(|(_, w)| full_workspace_path(w))
+    .collect();
   let mut items = vec![MenuItem::item(
     "Copy branch names",
     MenuAction::Copy(lines(|w, _| w.branch_name.clone())),
@@ -441,17 +443,35 @@ pub fn workspaces_items(
     });
   }
   items.push(MenuItem::Separator);
-  items.push(
-    MenuItem::item(
-      &format!("Archive {} workspaces", workspaces.len()),
+  // One archive per repository, in the order they first appear.
+  let mut archives: Vec<MenuAction> = Vec::new();
+  for (repo, w) in workspaces {
+    let repo = repo.as_ref();
+    let found = archives.iter_mut().find_map(|a| match a {
       MenuAction::ArchiveWorkspaces {
-        repo_path: repo_path.into(),
-        workspace_ids: workspaces.iter().map(|w| w.id).collect(),
-      },
-    )
-    .icon(MenuIcon::Archive)
-    .shortcut(ARCHIVE_SELECTION_KEY)
-    .destructive(),
+        repo_path,
+        workspace_ids,
+      } if repo_path == repo => Some(workspace_ids),
+      _ => None,
+    });
+    match found {
+      Some(ids) => ids.push(w.id),
+      None => archives.push(MenuAction::ArchiveWorkspaces {
+        repo_path: repo.into(),
+        workspace_ids: vec![w.id],
+      }),
+    }
+  }
+  let archive = if archives.len() == 1 {
+    archives.remove(0)
+  } else {
+    MenuAction::Each(archives)
+  };
+  items.push(
+    MenuItem::item(&format!("Archive {} workspaces", workspaces.len()), archive)
+      .icon(MenuIcon::Archive)
+      .shortcut(ARCHIVE_SELECTION_KEY)
+      .destructive(),
   );
   items
 }
@@ -921,7 +941,7 @@ mod tests {
     let mut b = workspace("/r/wt/b");
     b.id = 5;
     b.branch_name = "feat/b".into();
-    let items = workspaces_items(&[workspace("feat-a"), b], "/r", &[], NO_EDITORS);
+    let items = workspaces_items(&[("/r", workspace("feat-a")), ("/r", b)], &[], NO_EDITORS);
     assert_eq!(
       labels(&items),
       [
@@ -970,6 +990,34 @@ mod tests {
   }
 
   #[test]
+  fn workspaces_of_several_repositories_keep_their_own_repository() {
+    let mut b = workspace("/lib/wt/b");
+    b.id = 5;
+    let items = workspaces_items(&[("/r", workspace("feat-a")), ("/lib", b)], &[], NO_EDITORS);
+    let action = |i: usize| match &items[i] {
+      MenuItem::Item { action, .. } => action.clone(),
+      _ => panic!("not an item"),
+    };
+    assert_eq!(
+      action(1),
+      MenuAction::Copy(".treq/workspaces/feat-a\nwt/b".into())
+    );
+    assert_eq!(
+      action(5),
+      MenuAction::Each(vec![
+        MenuAction::ArchiveWorkspaces {
+          repo_path: "/r".into(),
+          workspace_ids: vec![4],
+        },
+        MenuAction::ArchiveWorkspaces {
+          repo_path: "/lib".into(),
+          workspace_ids: vec![5],
+        },
+      ])
+    );
+  }
+
+  #[test]
   fn leads_with_the_workspace_row_actions() {
     let items = workspace_action_items(4, true, true);
     assert_eq!(
@@ -1011,8 +1059,7 @@ mod tests {
       "https://github.com/o/r/pull/2".to_string(),
     ];
     let items = workspaces_items(
-      &[workspace("feat-a"), workspace("feat-b")],
-      "/r",
+      &[("/r", workspace("feat-a")), ("/r", workspace("feat-b"))],
       &urls,
       NO_EDITORS,
     );

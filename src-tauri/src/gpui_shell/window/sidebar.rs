@@ -208,9 +208,8 @@ pub fn snapshot(model: &Model, data: &Data) -> Option<SidebarSnapshot> {
             .map(|node| {
               let workspace = &node.workspace;
               let branch = &workspace.branch_name;
-              let selected = active
-                && (model.multi.contains(&workspace.id)
-                  || (page_selects && model.selected == Some(workspace.id)));
+              let selected = model.multi.contains(&(path.clone(), workspace.id))
+                || (active && page_selects && model.selected == Some(workspace.id));
               let info = repo
                 .and_then(|r| r.prs.get(branch))
                 .and_then(Option::as_ref)
@@ -499,7 +498,7 @@ mod tests {
     let data = data_with(vec![workspace(1, "a", None), workspace(3, "b", None)]);
     let mut model = Model::new(Some("/repo".into()));
     model.selected = Some(1);
-    model.multi.insert(3);
+    model.multi.insert(("/repo".into(), 3));
     model.open_settings();
     let snapshot = snapshot(&model, &data).unwrap();
     assert!(snapshot.settings_open);
@@ -511,6 +510,38 @@ mod tests {
       .collect();
     assert_eq!(selected, [3]);
     assert_eq!(snapshot.bulk_archive, Some(1));
+  }
+
+  #[test]
+  fn the_multi_selection_marks_rows_of_every_repository() {
+    let mut data = data_with(vec![workspace(1, "a", None), workspace(3, "b", None)]);
+    data.set_supporting(vec![crate::core::supporting_repos::SupportingRepo {
+      path: "/lib".into(),
+      exists: true,
+    }]);
+    data.apply(
+      "/lib",
+      RepoRead {
+        workspaces: Some(vec![workspace(1, "c", None), workspace(2, "d", None)]),
+        ..RepoRead::default()
+      },
+    );
+    let mut model = Model::new(Some("/repo".into()));
+    model
+      .multi
+      .extend([("/repo".to_string(), 3), ("/lib".to_string(), 1)]);
+    let snapshot = snapshot(&model, &data).unwrap();
+    let picked = |repo: usize| -> Vec<i64> {
+      snapshot.repos[repo]
+        .workspaces
+        .iter()
+        .filter(|r| r.selected)
+        .map(|r| r.id)
+        .collect()
+    };
+    assert_eq!(picked(0), [3], "/lib's workspace 1 is not /repo's");
+    assert_eq!(picked(1), [1]);
+    assert_eq!(snapshot.bulk_archive, Some(2));
   }
 
   #[test]

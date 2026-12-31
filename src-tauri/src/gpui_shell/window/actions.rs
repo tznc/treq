@@ -174,7 +174,7 @@ impl Model {
           } else {
             tree::entire_stack(&rows, &workspace.branch_name)
           };
-          self.multi = stack.iter().map(|w| w.id).collect();
+          self.multi = stack.iter().map(|w| (repo.clone(), w.id)).collect();
         }
         done()
       }
@@ -1279,7 +1279,7 @@ mod tests {
     assert!(model.multi.is_empty());
     model.sidebar_action(&click(3, false, true), &data);
     assert_eq!(
-      model.multi.iter().copied().collect::<Vec<_>>(),
+      multi(&model),
       [2, 3],
       "the open workspace joins the selection"
     );
@@ -1294,7 +1294,7 @@ mod tests {
       },
       &data,
     );
-    assert_eq!(model.multi.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(multi(&model), [1, 2, 3]);
     model.sidebar_action(
       &SidebarAction::SelectHome {
         repo_path: "/repo".into(),
@@ -1313,7 +1313,20 @@ mod tests {
   }
 
   fn multi(model: &Model) -> Vec<i64> {
-    model.multi.iter().copied().collect()
+    model.multi.iter().map(|(_, id)| *id).collect()
+  }
+
+  #[test]
+  fn removing_workspaces_keeps_other_repositories_selected() {
+    let (mut model, data) = (model(), data());
+    let pick = |repo: &str, id| (repo.to_string(), id);
+    model
+      .multi
+      .extend([pick("/repo", 1), pick("/lib", 1), pick("/lib", 2)]);
+    model.leave_removed("/lib", &[1], &data);
+    assert_eq!(model.multi, [pick("/repo", 1), pick("/lib", 2)].into());
+    model.workspaces_listed("/lib", &[2], &[]);
+    assert_eq!(model.multi, [pick("/repo", 1)].into());
   }
 
   #[test]
