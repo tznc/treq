@@ -24,6 +24,7 @@ mod commit_ops_proptest;
 mod core_app_test;
 mod core_changes_test;
 mod core_commits_list_test;
+mod core_commits_merged_pr_test;
 mod core_commits_move_test;
 mod core_commits_parent_guard_test;
 mod core_commits_rewrite_scope_test;
