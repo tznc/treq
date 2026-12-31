@@ -94,7 +94,7 @@ Treq also has a recursive file watcher with a one-second debounce. It skips repo
 
 Each workspace records the bookmark it targets. Treq compares the workspace history against that target to see whether the workspace is up to date.
 
-When a target moves, Treq rebases the workspaces below it onto the new commit. It skips any workspace that already descends from the target, and it records the target commit each successful rebase used. A workspace that origin already has commits from, or that merged the target before, gets a merge of the target instead of a rebase.
+When a target moves, Treq rebases the workspaces below it onto the new commit. It skips any workspace that already descends from the target, and it records the target commit each successful rebase used. For a workspace that origin already has commits from, or that merged the target before, it first drops the commits the target already has and any merges of the target. When that is not safe, the workspace gets a merge of the target instead of a rebase.
 
 ## Stack Order
 
