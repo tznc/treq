@@ -128,6 +128,7 @@ GitHub:
 ```bash
 treq agent-review list [--format json]
 treq agent-review resolve --comment-id <id>
+treq agent-review reply --comment-id <github thread id> --comment "<reply>"
 ```
 
 - Run `list` from the workspace directory. It returns every comment on the
@@ -140,6 +141,11 @@ treq agent-review resolve --comment-id <id>
   JSON). Skip `resolved` ones (`true`).
 - After fixing a `local-agent` comment, run `resolve` with its id. Resolve
   the others where the user left them, not here.
+- After dealing with an open `github` comment, draft its answer with `reply`:
+  what you changed, or why no change is needed, in one or two sentences.
+  `reply` posts nothing. The user edits, sends or discards the draft on the
+  thread in Treq. Never post to GitHub yourself. A second `reply` replaces the
+  first, and `list` shows a waiting draft as `draft_reply`.
 
 ## Supporting repositories
 

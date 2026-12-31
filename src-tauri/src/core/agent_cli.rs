@@ -318,6 +318,7 @@ mod tests {
     );
     assert!(body.contains("treq agent-review list"));
     assert!(body.contains("treq agent-review resolve"));
+    assert!(body.contains("treq agent-review reply"));
   }
 
   #[test]
