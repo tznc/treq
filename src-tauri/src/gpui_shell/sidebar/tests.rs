@@ -107,6 +107,7 @@ fn snapshot(workspaces: Vec<SidebarRow>) -> SidebarSnapshot {
       missing: false,
       collapsed: false,
     }],
+    sessions: Vec::new(),
     project: None,
     project_home: None,
     modal: None,
@@ -567,6 +568,87 @@ fn status_dots_name_their_state(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::Image).name("Uncommitted changes")))
     .to_be_visible();
   expect(screen.get_by_role(by::role(gpui::Role::Image).name("Conflict"))).to_be_visible();
+}
+
+/// A session on treq's stacked feat-a and feat-b, and on lib's home.
+fn with_session() -> SidebarSnapshot {
+  let mut s = two_repos();
+  let mut treq = s.repos[0].clone();
+  treq.home_ref = None;
+  treq.home_selected = false;
+  treq.workspaces = vec![row(7, "feat-a", 0), row(8, "feat-b", 1)];
+  let mut lib = s.repos[1].clone();
+  lib.home_ref = Some("trunk".into());
+  lib.workspaces.clear();
+  s.sessions = vec![SessionItem {
+    id: 3,
+    name: "Fix login".into(),
+    selected: true,
+    streaming: false,
+    collapsed: false,
+    groups: vec![treq, lib],
+  }];
+  s
+}
+
+fn screen(h: &mut Harness) -> gpui_testing_library::Screen {
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  screen
+}
+
+#[gpui::test]
+fn sessions_show_above_the_workspaces_over_what_they_link_to(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut h = Harness::new(cx, with_session());
+  let page = screen(&mut h);
+  let user = page.user();
+  user.click(&page.get_by_role(by::role(Role::Button).name("Fix login")));
+  user.click(&page.get_by_role(by::role(Role::Button).name("feat-b")));
+  user.click(&page.get_by_role(by::role(Role::Button).name("trunk")));
+  assert_eq!(
+    h.sent(),
+    vec![
+      SidebarAction::OpenSession { id: 3 },
+      SidebarAction::SelectWorkspace {
+        id: 8,
+        shift: false,
+        toggle: false
+      },
+      SidebarAction::SelectHome {
+        repo_path: "/src/lib".into()
+      },
+    ]
+  );
+  let sessions = h.bounds("sessions").expect("sessions");
+  let workspaces = h.bounds("workspaces").expect("workspaces");
+  assert!(sessions.bottom() <= workspaces.top());
+  assert!(h.bounds("session3-repo0-workspace-8-elbow").is_some());
+}
+
+#[gpui::test]
+fn a_folded_session_hides_its_links(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let mut h = Harness::new(cx, with_session());
+  let page = screen(&mut h);
+  page
+    .user()
+    .click(&page.get_by_role(by::role(Role::Button).name("Collapse Fix login")));
+  assert_eq!(h.sent(), vec![SidebarAction::ToggleSession { id: 3 }]);
+  h.update(|s| s.sessions[0].collapsed = true);
+  let page = screen(&mut h);
+  expect(page.get_by_role(by::role(Role::Button).name("Fix login"))).to_be_visible();
+  assert!(page
+    .query_by_role(by::role(Role::Button).name("feat-b"))
+    .is_none());
+}
+
+#[gpui::test]
+fn no_sessions_draw_no_section(cx: &mut TestAppContext) {
+  let mut h = Harness::new(cx, two_repos());
+  assert!(h.bounds("sessions").is_none());
 }
 
 #[gpui::test]

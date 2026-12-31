@@ -26,6 +26,7 @@ pub struct FoldToggle {
   id: SharedString,
   name: SharedString,
   collapsed: bool,
+  open_icon: &'static str,
   palette: Palette,
   on_toggle: Option<ToggleFn>,
 }
@@ -41,9 +42,17 @@ impl FoldToggle {
       id: id.into(),
       name: name.into(),
       collapsed,
+      open_icon: theme::ICON_CHEVRON_DOWN,
       palette: *palette,
       on_toggle: None,
     }
+  }
+
+  /// The group's own icon, drawn in place of the chevron while it is open,
+  /// so the two share one slot.
+  pub fn open_icon(mut self, icon: &'static str) -> Self {
+    self.open_icon = icon;
+    self
   }
 
   /// What a click does. The click stops here, so the row around the
@@ -59,11 +68,11 @@ impl FoldToggle {
     format!("{verb} {}", self.name).into()
   }
 
-  fn chevron(&self) -> &'static str {
+  fn glyph(&self) -> &'static str {
     if self.collapsed {
       theme::ICON_CHEVRON_RIGHT
     } else {
-      theme::ICON_CHEVRON_DOWN
+      self.open_icon
     }
   }
 }
@@ -72,7 +81,7 @@ impl RenderOnce for FoldToggle {
   fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
     let p = self.palette;
     let label = self.label();
-    let chevron = self.chevron();
+    let glyph = self.glyph();
     let on_toggle = self.on_toggle;
     div()
       .selector(self.id)
@@ -86,7 +95,7 @@ impl RenderOnce for FoldToggle {
       .rounded_md()
       .cursor_pointer()
       .hover(move |s| s.bg(p.hover()))
-      .child(crate::icon(chevron, 14., p.muted_foreground))
+      .child(crate::icon(glyph, 14., p.muted_foreground))
       .on_click(move |event, window, cx| {
         cx.stop_propagation();
         if let Some(f) = &on_toggle {
@@ -124,13 +133,21 @@ mod tests {
   fn the_chevron_points_down_while_open_and_right_while_shut() {
     let p = theme::palette(false);
     assert_eq!(
-      FoldToggle::new("t", "a", false, &p).chevron(),
+      FoldToggle::new("t", "a", false, &p).glyph(),
       theme::ICON_CHEVRON_DOWN
     );
     assert_eq!(
-      FoldToggle::new("t", "a", true, &p).chevron(),
+      FoldToggle::new("t", "a", true, &p).glyph(),
       theme::ICON_CHEVRON_RIGHT
     );
+  }
+
+  #[test]
+  fn an_open_icon_replaces_only_the_open_chevron() {
+    let p = theme::palette(false);
+    let toggle = |shut| FoldToggle::new("t", "a", shut, &p).open_icon(theme::ICON_BOT);
+    assert_eq!(toggle(false).glyph(), theme::ICON_BOT);
+    assert_eq!(toggle(true).glyph(), theme::ICON_CHEVRON_RIGHT);
   }
 
   struct Host {
