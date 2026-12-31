@@ -2018,6 +2018,20 @@ fn mv_keeps_short_r_for_ranges_and_takes_long_repo() {
 }
 
 #[test]
+fn agent_link_and_unlink_take_workspaces_and_a_repo() {
+  for name in ["link", "unlink"] {
+    let sub = parsed_subcommand(&["treq", "agent", name, "feat/x", ".", "-r", "svc"]);
+    let sub = sub.matches.subcommand.expect(name);
+    assert_eq!(sub.name, name);
+    assert_eq!(
+      sub.matches.args["workspaces"].value,
+      serde_json::json!(["feat/x", "."])
+    );
+    assert_eq!(sub.matches.args["repo"].value, "svc");
+  }
+}
+
+#[test]
 fn agent_rejects_home_repo_branch() {
   let sub = parsed_subcommand(&["treq", "agent", "start", ".", "do it", "-r", "svc"]);
   assert!(!super::workspace_handlers::handle_workspace_agent(

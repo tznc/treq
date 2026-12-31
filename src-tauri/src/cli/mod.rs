@@ -1420,6 +1420,7 @@ fn send_json_dispatch_request<T: serde::Serialize>(
 
 pub mod args;
 mod project_handlers;
+mod session_link_handlers;
 mod workspace_handlers;
 
 mod agent_msg_handlers;

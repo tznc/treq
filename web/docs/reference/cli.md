@@ -21,7 +21,7 @@ The CLI does not need a display, so it works over SSH and in headless agent sand
 
 A window can link other local repositories to the repository it opened. Add one with **File > Add Repository…** or **Add Repository…** in the home repository row's context menu. Each linked repository gets its own home row and workspace group in the sidebar.
 
-Workspace commands act on the repository that contains the current directory. Pass `-r <repo>` to act on a linked repository instead. `<repo>` is its path, its directory name, or a trailing path such as `org/app`. `add`, `set`, `st`, `diff`, `agent start`, and `commit` accept `-r`. `mv` accepts `--repo`, because `-r` is its range flag. A repository that is not linked to the current one is an error.
+Workspace commands act on the repository that contains the current directory. Pass `-r <repo>` to act on a linked repository instead. `<repo>` is its path, its directory name, or a trailing path such as `org/app`. `add`, `set`, `st`, `diff`, `agent start`, `agent link`, `agent unlink`, and `commit` accept `-r`. `mv` accepts `--repo`, because `-r` is its range flag. A repository that is not linked to the current one is an error.
 
 ```bash
 treq add -r api feat/new-endpoint
@@ -133,6 +133,20 @@ treq agent start <branch> <prompt> [-r <repo>] [-m <edit|plan>]
 - `-r, --repo`: start the agent in a workspace of a [supporting repository](#supporting-repositories).
 - `-m, --mode`: [permission mode](/docs/concepts/agent-sessions). Use `edit` or `plan`.
 - `-a, --agent`: the agent to start: `claude`, `codex`, `cursor`, `copilot`, `devin` or `gemini`. The default is the repository's default agent.
+
+### `treq agent link`
+
+Link the agent session in this terminal to other workspaces and home repositories it works on. The session's terminal header shows each link. Run it from a terminal Treq started for an agent.
+
+```bash
+treq agent link [<workspace>...] [-r <repo>]
+treq agent unlink <workspace>... [-r <repo>]
+```
+
+- `workspace`: workspace branch name, or `.` for the home repository. With none, the command lists what the session works on.
+- `-r, --repo`: the [supporting repository](#supporting-repositories) the workspaces are in.
+
+The workspace the session started in is always linked, and `unlink` cannot remove it.
 
 ### `treq agent msg`
 

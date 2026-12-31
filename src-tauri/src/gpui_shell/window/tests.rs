@@ -1197,6 +1197,7 @@ fn a_write_to_the_workspace_database_reads_the_workspaces_again(cx: &mut TestApp
   let _window = Window::open(cx, host.clone(), Some("/repo"));
   cx.run_until_parked();
   let before = host.count("workspaces /repo");
+  let sessions = host.count("sessions /repo");
   {
     let watches = host.db_watches.lock().unwrap();
     let (_, tx) = watches
@@ -1207,6 +1208,8 @@ fn a_write_to_the_workspace_database_reads_the_workspaces_again(cx: &mut TestApp
   }
   cx.run_until_parked();
   assert!(host.count("workspaces /repo") > before);
+  // `treq agent link` writes there too.
+  assert!(host.count("sessions /repo") > sessions);
 }
 
 #[gpui::test]

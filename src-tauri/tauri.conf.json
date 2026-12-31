@@ -239,6 +239,42 @@
                 }
               ]
             },
+            "link": {
+              "description": "Link the agent session in this terminal to the workspaces it works on",
+              "args": [
+                {
+                  "name": "workspaces",
+                  "index": 1,
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "Workspace branch names, or . for the home repository; none lists the links"
+                },
+                {
+                  "name": "repo",
+                  "short": "r",
+                  "takesValue": true,
+                  "description": "Supporting repository (path or directory name) the workspaces are in"
+                }
+              ]
+            },
+            "unlink": {
+              "description": "Remove links of the agent session in this terminal",
+              "args": [
+                {
+                  "name": "workspaces",
+                  "index": 1,
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "Workspace branch names, or . for the home repository"
+                },
+                {
+                  "name": "repo",
+                  "short": "r",
+                  "takesValue": true,
+                  "description": "Supporting repository (path or directory name) the workspaces are in"
+                }
+              ]
+            },
             "msg": {
               "description": "Message other agents treq launched, read your inbox, reply and report status",
               "afterHelp": "Examples:\n  treq agent msg claude-2 \"rebase done?\" --ask\n  treq agent msg --all --repo app \"main moved, rebase before pushing\"\n  treq agent msg --inbox\n  treq agent msg --reply m-7f3a0c11 \"done, head 9c41e2a\"\n  treq agent msg --ack m-7f3a0c11\n  treq agent msg --status done --note \"rebased\"\n  treq agent msg --list",

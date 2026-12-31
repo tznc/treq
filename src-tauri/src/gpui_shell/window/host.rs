@@ -637,9 +637,9 @@ impl WindowHost for Backend {
     }
     let dir = Path::new(repo).join(".treq");
     let (tx, changes) = unbounded();
-    // Treq's own reads write the database too: send only when shown titles or descriptions change.
+    // Treq's own reads write the database too: send only when what is shown changes.
     let repo_path = repo.to_string();
-    let shown = move || crate::core::workspaces::workspace_texts(&repo_path);
+    let shown = move || shown_from_db(&repo_path);
     let mut last = shown();
     let mut debouncer = notify_debouncer_full::new_debouncer_opt::<
       _,
@@ -999,6 +999,17 @@ impl RemoteHost for Backend {
   }
 }
 
+/// What a window shows from the database of `repo` that the CLI or another
+/// window can change: titles, descriptions and what sessions link to.
+fn shown_from_db(repo: &str) -> impl PartialEq + std::fmt::Debug {
+  let links = crate::core::sessions::list_sessions(repo).ok().map(|list| {
+    let links = list.into_iter().map(|s| (s.id, s.links));
+    // A session starting or ending changes nothing here.
+    links.filter(|(_, l)| !l.is_empty()).collect::<Vec<_>>()
+  });
+  (crate::core::workspaces::workspace_texts(repo), links)
+}
+
 /// How long edits must settle before the Changes tab reads again.
 const WATCH_SETTLE: Duration = Duration::from_millis(500);
 
@@ -1214,6 +1225,21 @@ mod watch_tests {
     note_prepared(repo);
     assert!(prepared_recently(repo));
     assert!(!prepared_recently("/tmp/some-other-repo"));
+  }
+
+  /// The watcher tells the window of a change only when this differs.
+  #[test]
+  fn what_a_window_shows_from_the_database_includes_session_links() {
+    use crate::local_db::{add_session, link_session, unlink_session, SessionLink};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().to_str().unwrap();
+    let id = add_session(repo, None, "Claude".into()).unwrap();
+    let before = shown_from_db(repo);
+    let lib = SessionLink::place("/src/lib", None);
+    link_session(repo, id, &lib).unwrap();
+    assert_ne!(shown_from_db(repo), before);
+    unlink_session(repo, id, &lib).unwrap();
+    assert_eq!(shown_from_db(repo), before);
   }
 
   /// inotify watches a checkout with `node_modules` and `target` trees:
