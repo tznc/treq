@@ -25,6 +25,7 @@ The parts that differ between products are who runs the VM, how the environment 
 | Coder | Self-hosted on your infrastructure | Terraform templates | AGPL-3.0 |
 | DevPod | Client only, on any provider you configure | `devcontainer.json` | MPL-2.0 |
 | Daytona | Daytona cloud | SDK calls, aimed at AI-generated code | Public repository archived in October 2026 |
+| RunCode | RunCode-hosted Linux machine | `devcontainer.json`, `.gitpod.yml` or `.runcode.yaml` | Proprietary |
 
 **GitHub Codespaces.** GitHub hosts each codespace "in a Docker container, running on a virtual machine." You configure it with dev container files in the repository and connect from the browser, VS Code, or GitHub CLI. [GitHub's billing page](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) lists 120 hours of compute and 15 GB-month of storage free each month for personal accounts on GitHub Free. A 2-core machine costs $0.18 per hour and storage $0.07 per GB-month after that. The same page gives a 2-core machine a usage multiplier of 2, so it draws down the free quota twice as fast as the clock.
 
@@ -35,6 +36,8 @@ The parts that differ between products are who runs the VM, how the environment 
 **DevPod.** [DevPod](https://devpod.sh/docs/what-is-devpod) "runs solely on your computer," with no server to install. It reads `devcontainer.json` and uses a provider to start the container on your machine, a remote host, or a cloud account. It suits teams that want CDEs without running a control plane. The [repository](https://github.com/loft-sh/devpod) is MPL-2.0.
 
 **Daytona.** Daytona started as a CDE. It now describes itself as "Secure Infrastructure for Running AI-Generated Code." Its [documentation](https://www.daytona.io/docs/en/) calls each sandbox a full computer "with complete isolation," with its own kernel, filesystem and network stack. The [GitHub repository](https://github.com/daytonaio/daytona) was archived on October 3, 2026. Pick Daytona for agents that need a short-lived machine from an API call, not for a developer's daily editor session.
+
+**RunCode.** [RunCode](https://runcode.io/compare) gives each workspace "its own isolated Linux machine," opened in VS Code in the browser or from VS Code, Cursor or a JetBrains IDE over SSH, with repositories from GitHub, GitLab or Bitbucket. On the first start it reads the repository's `devcontainer.json` (or a `.gitpod.yml`) without running the container image: it installs the language the base image names and each Feature with its own install script, runs the lifecycle commands, and skips Dockerfile steps and mounts. Claude Code and Codex run inside the workspace. Its [pricing page](https://runcode.io/pricing) lists per-second billing from $0.03 per hour, with no free plan.
 
 ## CDEs and Agent Sandboxes
 
