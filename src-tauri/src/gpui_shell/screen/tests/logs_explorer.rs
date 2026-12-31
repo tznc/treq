@@ -232,3 +232,24 @@ fn logs_perf_chart_20k(cx: &mut TestAppContext) {
 fn logs_perf_very_long_lines(cx: &mut TestAppContext) {
   logs_perf_case(cx, "100 KB lines", 300, 0, 100_000);
 }
+
+#[gpui::test]
+fn level_only_button_filters_to_that_level_alone(cx: &mut TestAppContext) {
+  let (mut h, host) = workspace_harness(cx, logs_host(), logs_route(None));
+  h.click("log-level-filter");
+  h.click("log-level-option-error");
+  h.cx.run_until_parked();
+  assert!(h.shows(gpui::Role::Button, "Only Warning"));
+  h.click("log-level-only-warning");
+  h.cx.run_until_parked();
+  let reads: Vec<String> = host
+    .calls()
+    .into_iter()
+    .filter(|c| c.starts_with("read check logs"))
+    .collect();
+  assert_eq!(
+    reads.last().map(String::as_str),
+    Some("read check logs Some([\"warning\"]) None Some([])"),
+    "{reads:?}"
+  );
+}
