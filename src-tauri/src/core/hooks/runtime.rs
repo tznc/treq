@@ -93,6 +93,10 @@ fn error(message: impl std::fmt::Display) -> mlua::Error {
   mlua::Error::runtime(message)
 }
 
+fn timeout_error() -> mlua::Error {
+  error(format!("stopped after {} ms", TIME_LIMIT.as_millis()))
+}
+
 /// An mlua error without its stack traceback, which names no user code.
 fn message(error: &mlua::Error) -> String {
   let text = match error {
@@ -218,10 +222,7 @@ fn new_vm(shared: &Rc<Shared>) -> mlua::Result<Lua> {
       return Ok(VmState::Continue);
     }
     shared.timed_out.set(true);
-    Err(error(format!(
-      "stopped after {} ms",
-      TIME_LIMIT.as_millis()
-    )))
+    Err(timeout_error())
   });
   Ok(lua)
 }
@@ -368,10 +369,7 @@ pub fn run(
       .and_then(|returned| {
         if shared.timed_out.get() {
           // The script caught the timeout and returned anyway.
-          return Err(error(format!(
-            "stopped after {} ms",
-            TIME_LIMIT.as_millis()
-          )));
+          return Err(timeout_error());
         }
         if !event.before {
           return Ok(Map::new());

@@ -703,7 +703,7 @@ fn execute(request: &TreqCommandRequest) -> Result<serde_json::Value, String> {
       let workspace_path = resolve_workspace_path(repo, Some(id))?;
       ensure_working_copy_revision(&workspace_path, commit)?;
       json(
-        crate::jj::jj_split(&workspace_path, message, selected)
+        crate::core::changes::commit_selected(&workspace_path, message, selected)
           .map_err(|error| format!("jj_command_failed: {error}")),
       )
     }

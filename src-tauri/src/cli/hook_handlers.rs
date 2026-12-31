@@ -56,7 +56,7 @@ fn run(matches: &Matches) -> Result<(), String> {
   }
 }
 
-fn describe(scripts: &[loader::Script], prefix: &str) -> String {
+fn describe(scripts: &[loader::Script]) -> String {
   scripts
     .iter()
     .map(|script| {
@@ -65,7 +65,7 @@ fn describe(scripts: &[loader::Script], prefix: &str) -> String {
         Ok(events) => events.join(", "),
         Err(error) => format!("does not load: {error}"),
       };
-      format!("  {prefix}{}  {handles}\n", script.name)
+      format!("  {}  {handles}\n", script.name)
     })
     .collect()
 }
@@ -79,7 +79,7 @@ pub(super) fn list(repo: &str) -> Result<String, String> {
   }
   if !user.is_empty() {
     out.push_str("Your hooks\n");
-    out.push_str(&describe(&user, "user/"));
+    out.push_str(&describe(&user));
   }
   if !own.scripts.is_empty() {
     out.push_str(if own.approved {
@@ -87,7 +87,7 @@ pub(super) fn list(repo: &str) -> Result<String, String> {
     } else {
       "Repository hooks, not approved: they do not run. Review them with `treq hooks approve`.\n"
     });
-    out.push_str(&describe(&own.scripts, ""));
+    out.push_str(&describe(&own.scripts));
   }
   if user.is_empty() && own.scripts.is_empty() {
     out.push_str("No hooks. Add a .lua file to .treq/hooks.\n");
@@ -116,9 +116,6 @@ pub(super) fn test(repo: &str, event: &str, data: Option<&str>) -> Result<String
     }
   }
   let mut scripts = loader::user_scripts()?;
-  for script in &mut scripts {
-    script.name = format!("user/{}", script.name);
-  }
   scripts.extend(loader::repo_hooks(repo)?.scripts);
 
   let report = hooks::test_run::run(repo, &scripts, event, payload);
@@ -153,6 +150,20 @@ pub(super) fn approval_refusal(in_treq_terminal: bool, interactive: bool) -> Opt
   }
 }
 
+/// The hooks as the user is asked to approve them.
+fn review(scripts: &[loader::Script]) -> String {
+  scripts
+    .iter()
+    .map(|script| {
+      format!(
+        "--- {}\n{}\n\n",
+        loader::visible(&script.name),
+        loader::visible(&script.source)
+      )
+    })
+    .collect()
+}
+
 fn approve(repo: &str) -> Result<(), String> {
   let hooks = loader::repo_hooks(repo)?;
   if hooks.scripts.is_empty() {
@@ -167,9 +178,7 @@ fn approve(repo: &str) -> Result<(), String> {
   if let Some(refusal) = approval_refusal(in_treq_terminal, interactive) {
     return Err(refusal.into());
   }
-  for script in &hooks.scripts {
-    println!("--- {}\n{}\n", script.name, loader::visible(&script.source));
-  }
+  print!("{}", review(&hooks.scripts));
   print!("These can run commands on your machine. Approve them? [y/N] ");
   std::io::stdout().flush().map_err(|e| e.to_string())?;
   let mut answer = String::new();
@@ -234,6 +243,15 @@ mod tests {
       .contains("Treq terminal"));
     assert!(approval_refusal(false, false).is_some());
     assert_eq!(approval_refusal(false, true), None);
+  }
+
+  #[test]
+  fn the_review_escapes_file_names() {
+    let script = loader::Script {
+      name: "a\x1b[8m.lua".into(),
+      source: "return".into(),
+    };
+    assert_eq!(review(&[script]), "--- a\\u{1b}[8m.lua\nreturn\n\n");
   }
 
   #[test]

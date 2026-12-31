@@ -908,6 +908,25 @@ fn record_issue(repo_path: &str, workspace_id: i64, issue: &WorkspaceMetadata) {
   }
 }
 
+/// The open workspace recorded for `issue`, whose branch a hook may have renamed.
+fn workspace_of_issue(
+  repo_path: &str,
+  issue: &WorkspaceMetadata,
+) -> Result<Option<local_db::Workspace>, String> {
+  let key = |m: &WorkspaceMetadata| match &m.linear_issue_key {
+    Some(key) => Some(("linear".to_string(), key.clone())),
+    None => m.tracker_provider.clone().zip(m.tracker_item_key.clone()),
+  };
+  let Some(wanted) = key(issue) else {
+    return Ok(None);
+  };
+  Ok(
+    list_workspaces(repo_path)?
+      .into_iter()
+      .find(|w| key(&parse_workspace_metadata(w.metadata.as_deref())).as_ref() == Some(&wanted)),
+  )
+}
+
 /// `issue` holds the issue fields of the metadata the workspace is recorded
 /// with; its other fields are unused.
 pub fn open_or_create_workspace_from_issue(
@@ -919,9 +938,13 @@ pub fn open_or_create_workspace_from_issue(
   issue: WorkspaceMetadata,
 ) -> Result<(local_db::Workspace, bool), String> {
   sync_workspaces(repo_path)?;
-  if let Some(existing) = local_db::get_workspace_by_branch(repo_path, branch_name)
+  let existing = match local_db::get_workspace_by_branch(repo_path, branch_name)
     .map_err(|e| format!("Failed to check existing workspace: {e}"))?
   {
+    None if hooks::active(repo_path) => workspace_of_issue(repo_path, &issue)?,
+    existing => existing,
+  };
+  if let Some(existing) = existing {
     record_issue(repo_path, existing.id, &issue);
     return Ok((existing, false));
   }
@@ -4550,8 +4573,7 @@ fn commit_workspace_locked(
   require_changes: bool,
 ) -> Result<String, String> {
   // Ahead of the lock: a hook can read the repository, and must not wait on this commit.
-  let hooked = run_commit_hooks(repo_path, workspace_id, message)?;
-  let message = hooked.as_deref().unwrap_or(message);
+  let message = &run_commit_hooks(repo_path, workspace_id, message, None)?;
   let repo_commit_lock = commit_lock_for_repo(repo_path);
   let _repo_commit_guard = repo_commit_lock.lock_or_recover();
   let workspace_root = resolve_workspace_root(repo_path, workspace_id)?;
@@ -4622,51 +4644,57 @@ fn commit_workspace_locked(
       &workspace_root,
       ReviewTrigger::Commit,
     );
-    hooks::after_workspace(
-      repo_path,
-      "commit.created",
-      id,
-      json!({ "message": message }),
-    );
-    // Committing can settle conflicts, so the next one counts as new.
-    hooks::after_moved(repo_path, None, id);
-  } else {
-    hooks::after(repo_path, "commit.created", json!({ "message": message }));
   }
+  announce_commit(repo_path, workspace_id, message);
 
   Ok(result)
 }
 
-/// Runs the `commit.creating` hooks and returns the message when they changed
-/// it. With nothing to commit there is nothing to ask them about.
+/// Runs the `commit.creating` hooks and returns the message to commit with.
+/// `selected` limits the commit to those files and directories. With nothing
+/// to commit there is nothing to ask the hooks about.
 pub(super) fn run_commit_hooks(
   repo_path: &str,
   workspace_id: Option<i64>,
   message: &str,
-) -> Result<Option<String>, String> {
+  selected: Option<&[String]>,
+) -> Result<String, String> {
   if !hooks::active(repo_path) {
-    return Ok(None);
+    return Ok(message.to_string());
   }
   let files: Vec<String> =
     jj::jj_get_changed_files(&resolve_workspace_root(repo_path, workspace_id)?)
       .map_err(|e| format!("Failed to list changed files: {}", e))?
       .into_iter()
       .map(|file| file.path)
+      .filter(|path| {
+        selected.is_none_or(|selected| selected.iter().any(|s| Path::new(path).starts_with(s)))
+      })
       .collect();
   if files.is_empty() {
-    return Ok(None);
+    return Ok(message.to_string());
   }
   let payload = json!({
     "workspace": hook_workspace(repo_path, workspace_id)?,
     "message": message,
     "files": files,
   });
-  let mut changes = hooks::before(repo_path, "commit.creating", payload)?;
-  Ok(
-    changes
-      .remove("message")
-      .and_then(|message| message.as_str().map(str::to_string)),
-  )
+  let changes = hooks::before(repo_path, "commit.creating", payload)?;
+  let changed = changes.get("message").and_then(|message| message.as_str());
+  Ok(changed.unwrap_or(message).to_string())
+}
+
+/// Raises `commit.created`.
+pub(super) fn announce_commit(repo_path: &str, workspace_id: Option<i64>, message: &str) {
+  let payload = json!({ "message": message });
+  match workspace_id {
+    Some(id) => {
+      hooks::after_workspace(repo_path, "commit.created", id, payload);
+      // Committing can settle conflicts, so the next one counts as new.
+      hooks::after_moved(repo_path, None, id);
+    }
+    None => hooks::after(repo_path, "commit.created", payload),
+  }
 }
 
 /// Resets a workspace's branch to `origin`: fetches, then points the bookmark

@@ -170,6 +170,27 @@ pub fn discard_file_changes(workspace_path: &str, file_path: &str) -> Result<Str
     .map_err(|e| format!("Failed to discard file changes: {}", e))
 }
 
+/// `jj split` with the commit hooks around it.
+pub(crate) fn commit_selected(
+  workspace_path: &str,
+  message: &str,
+  file_paths: Vec<String>,
+) -> Result<String, String> {
+  use super::workspaces::{announce_commit, run_commit_hooks};
+  let (repo, workspace_id) = match jj::derive_repo_path_from_workspace(workspace_path) {
+    Some(repo) => {
+      let dir = Path::new(workspace_path).file_name().unwrap_or_default();
+      let workspace = local_db::get_workspace_by_path(&repo, &dir.to_string_lossy())?;
+      (repo, workspace.map(|w| w.id))
+    }
+    None => (workspace_path.to_string(), None),
+  };
+  let message = run_commit_hooks(&repo, workspace_id, message, Some(&file_paths))?;
+  let result = jj::jj_split(workspace_path, &message, file_paths).map_err(|e| e.to_string())?;
+  announce_commit(&repo, workspace_id, &message);
+  Ok(result)
+}
+
 /// Commits only `file_paths` of the working copy (`jj split`), then rebases
 /// the branch's stack onto it so jj is settled when this returns.
 pub fn split_working_copy(
@@ -177,7 +198,7 @@ pub fn split_working_copy(
   message: &str,
   file_paths: Vec<String>,
 ) -> Result<String, String> {
-  let result = jj::jj_split(workspace_path, message, file_paths).map_err(|e| e.to_string())?;
+  let result = commit_selected(workspace_path, message, file_paths)?;
   if let Some(repo_path) = jj::derive_repo_path_from_workspace(workspace_path) {
     if let Ok(branch) = jj::get_workspace_branch(workspace_path) {
       log::debug!("jj_split auto_rebase: repo_path={repo_path}, branch={branch}");

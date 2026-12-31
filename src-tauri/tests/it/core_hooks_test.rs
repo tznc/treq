@@ -6,8 +6,9 @@ use serde_json::Value;
 use treq_lib::core::hooks::{self, loader};
 use treq_lib::core::workspaces::WorkspaceMetadata;
 use treq_lib::core::{
-  archive_workspace, commit_repo, commit_workspace, create_new_workspace, merge_workspace,
-  push_workspace_to_remote, MergeCommit,
+  archive_workspace, commit_repo, commit_workspace, create_new_workspace, get_repo_default_branch,
+  merge_workspace, open_or_create_workspace_from_issue, push_workspace_to_remote,
+  split_working_copy, MergeCommit,
 };
 use treq_lib::local_db::{self, Workspace};
 
@@ -292,4 +293,93 @@ fn a_new_hook_does_nothing_until_it_is_approved() {
     .unwrap();
   create(&repo, "login", None).unwrap();
   assert!(events(&repo).is_empty());
+}
+
+#[test]
+fn an_issue_reopens_the_workspace_a_hook_renamed() {
+  let repo = TestRepo::new().unwrap();
+  hook(
+    &repo,
+    r#"treq.on("workspace.creating", function(e) return { branch = "team/" .. e.branch } end)"#,
+  );
+  let base = get_repo_default_branch(&repo.repo_path).unwrap();
+  let linear = WorkspaceMetadata {
+    linear_issue_key: Some("ENG-1".into()),
+    ..Default::default()
+  };
+  let github = WorkspaceMetadata {
+    tracker_provider: Some("github".into()),
+    tracker_item_key: Some("#1".into()),
+    ..Default::default()
+  };
+  for (branch, issue) in [("eng-1", linear), ("github-1", github)] {
+    let open = || {
+      open_or_create_workspace_from_issue(
+        &repo.repo_path,
+        branch,
+        &base,
+        "Fix login",
+        None,
+        issue.clone(),
+      )
+      .unwrap()
+    };
+    let (first, created) = open();
+    assert!(created);
+    assert_eq!(first.branch_name, format!("team/{branch}"));
+    let (again, created) = open();
+    assert_eq!((again.id, created), (first.id, false));
+  }
+}
+
+#[test]
+fn committing_selected_files_runs_the_commit_hooks() {
+  let repo = TestRepo::new().unwrap();
+  hook(
+    &repo,
+    &format!(
+      r#"{RECORD}
+      treq.on("commit.creating", function(e)
+        if table.find(e.files, "keys/.env") then treq.veto("secrets") end
+        return {{ message = "fix: " .. e.message }}
+      end)"#
+    ),
+  );
+  let workspace = create(&repo, "login", None).unwrap();
+  let path = repo.workspace_full_path(&workspace);
+  for file in ["keys/.env", "a.txt"] {
+    TestRepo::write_workspace_file(&path, file, "x").unwrap();
+  }
+  for selected in ["keys/.env", "keys"] {
+    let error = split_working_copy(&path, "keys", vec![selected.into()]).unwrap_err();
+    assert!(error.contains("secrets"), "{error}");
+  }
+  split_working_copy(&path, "login", vec!["a.txt".into()]).unwrap();
+  let event = stored(&repo, "commit.created");
+  assert_eq!(event["message"], "fix: login");
+  assert_eq!(event["workspace"]["id"], workspace.id);
+}
+
+#[test]
+fn exec_never_moves_to_the_home_checkout_from_a_missing_workspace() {
+  let repo = TestRepo::new().unwrap();
+  hook(
+    &repo,
+    r#"
+    treq.on("commit.created", function(e)
+      treq.store.set("ran", (pcall(treq.exec, "true", { workspace = 999 })))
+    end)
+    treq.on("workspace.archived", function(e)
+      treq.store.set("cwd", treq.exec("basename $PWD").stdout)
+    end)"#,
+  );
+  let workspace = create(&repo, "login", None).unwrap();
+  commit(&repo, &workspace, "a.txt", "a", "login");
+  assert_eq!(stored(&repo, "ran"), false);
+  archive_workspace(&repo.repo_path, &workspace.id).unwrap();
+  let home = std::path::Path::new(&repo.repo_path).file_name().unwrap();
+  assert_eq!(
+    stored(&repo, "cwd"),
+    format!("{}\n", home.to_str().unwrap())
+  );
 }

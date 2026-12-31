@@ -62,13 +62,7 @@ pub fn run(repo: &str, scripts: &[Script], event: &'static EventDef, payload: Va
     changes: Map::new(),
     stopped: None,
   };
-  let mut payload = match payload {
-    Value::Object(map) => map,
-    _ => Map::new(),
-  };
-  payload.insert("event".into(), json!(event.name));
-  payload.insert("repo".into(), json!(repo));
-  payload.insert("origin".into(), json!("treq"));
+  let mut payload = super::engine::with_common_fields(repo, event, payload, 0);
   for script in scripts {
     let host = Rc::new(Rehearsal {
       reads: TreqHost::new(repo, &script.name, event, &payload),

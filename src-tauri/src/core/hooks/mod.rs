@@ -33,7 +33,7 @@ pub use engine::{
 #[cfg(desktop)]
 pub(crate) use runtime::check_syntax;
 
-pub use run_log::{recent as recent_logs, JOB_ID as LOG_JOB_ID};
+pub use run_log::{recent as recent_logs, RUN_ID as LOG_RUN_ID};
 
 /// The editor type definitions `treq hooks types` prints.
 pub const TYPE_DEFINITIONS: &str = include_str!("treq.d.luau");

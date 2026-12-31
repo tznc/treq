@@ -24,8 +24,7 @@ const EXEC_OUTPUT_LIMIT: usize = 64 * 1024;
 pub struct TreqHost {
   repo: String,
   script: String,
-  event: &'static str,
-  before: bool,
+  event: &'static EventDef,
   /// The event's workspace, where `treq.exec` starts.
   workspace_id: Option<i64>,
 }
@@ -82,8 +81,7 @@ impl TreqHost {
     Self {
       repo: repo.to_string(),
       script: script.to_string(),
-      event: event.name,
-      before: event.before,
+      event,
       workspace_id: payload
         .get("workspace")
         .and_then(|workspace| workspace["id"].as_i64()),
@@ -290,6 +288,24 @@ impl TreqHost {
     Ok(json!({ "number": number }))
   }
 
+  /// Where `treq.exec` runs for workspace `id`: its directory, or the home
+  /// checkout when this event says it went. Any other missing workspace is an
+  /// error, so a command meant for it never touches the home checkout.
+  fn exec_dir(&self, id: i64) -> Result<String, String> {
+    let path = local_db::get_workspace_by_id(&self.repo, id)?
+      .map(|workspace| crate::auto_rebase::get_full_workspace_path(&workspace))
+      .filter(|path| std::path::Path::new(path).is_dir());
+    let went = matches!(
+      self.event.name,
+      "workspace.archived" | "workspace.deleted" | "workspace.merged"
+    );
+    match path {
+      Some(path) => Ok(path),
+      None if went && self.workspace_id == Some(id) => Ok(self.repo.clone()),
+      None => Err(format!("workspace {id} is gone")),
+    }
+  }
+
   fn exec(&self, args: &[Value]) -> Result<Value, String> {
     let script = text_arg(args, 0, "the command")?;
     let options = options(args, 1, &["workspace", "env", "timeout"])?;
@@ -307,23 +323,18 @@ impl TreqHost {
         }
       },
     };
-    let env: HashMap<String, String> = match options.get("env") {
+    let mut env: HashMap<String, String> = match options.get("env") {
       None => HashMap::new(),
       Some(env) => serde_json::from_value(env.clone())
         .map_err(|e| format!("'env' must be a table of text values: {e}"))?,
     };
-    let id = match options.get("workspace") {
-      Some(workspace) => Some(workspace_id(Some(workspace))?),
-      None => self.workspace_id,
+    env.insert(engine::DEPTH_VAR.into(), engine::depth().to_string());
+    let cwd = match options.get("workspace") {
+      Some(workspace) => self.exec_dir(workspace_id(Some(workspace))?)?,
+      None => self
+        .workspace_id
+        .map_or_else(|| Ok(self.repo.clone()), |id| self.exec_dir(id))?,
     };
-    let cwd = id
-      .map(|id| local_db::get_workspace_by_id(&self.repo, id))
-      .transpose()?
-      .flatten()
-      .map(|workspace| crate::auto_rebase::get_full_workspace_path(&workspace))
-      // The workspace of workspace.archived or deleted has no directory left.
-      .filter(|path| std::path::Path::new(path).is_dir())
-      .unwrap_or_else(|| self.repo.clone());
 
     let output: Arc<Mutex<[String; 2]>> = Arc::default();
     let sink = output.clone();
@@ -452,10 +463,13 @@ impl Host for TreqHost {
   }
 
   fn log(&self, level: &str, message: &str) {
-    run_log::write(&self.repo, &self.script, self.event, level, message);
+    run_log::write(&self.repo, &self.script, self.event.name, level, message);
     // A stopped operation already reports why.
-    if level == "error" && self.before {
-      engine::warn(format!("Hook {} ({}) {message}", self.script, self.event));
+    if level == "error" && self.event.before {
+      engine::warn(format!(
+        "Hook {} ({}) {message}",
+        self.script, self.event.name
+      ));
     }
   }
 }

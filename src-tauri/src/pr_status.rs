@@ -815,6 +815,10 @@ impl PrTransitions {
         known.insert(branch.clone(), None);
         continue;
       };
+      if first && !ci_statuses.contains_key(branch) {
+        // CI was not read yet: a baseline now would report its old state as new.
+        continue;
+      }
       let ci = ci_statuses.get(branch).and_then(Option::as_ref);
       let last = known
         .get(branch)
@@ -1707,6 +1711,15 @@ esac
     let seen = &mut PrTransitions::default();
     let pr = sample_pr(1, "feat");
     assert!(observe(seen, Some(pr.clone()), "failure").is_empty());
+    assert!(observe(seen, Some(pr), "failure").is_empty());
+  }
+
+  #[test]
+  fn pr_transitions_wait_for_ci_before_the_first_baseline() {
+    let seen = &mut PrTransitions::default();
+    let pr = sample_pr(1, "feat");
+    let statuses = HashMap::from([("feat".to_string(), Some(pr.clone()))]);
+    assert!(seen.observe("/r", &statuses, &HashMap::new()).is_empty());
     assert!(observe(seen, Some(pr), "failure").is_empty());
   }
 

@@ -19,8 +19,17 @@ pub(super) const MAX_DEPTH: u32 = 3;
 
 thread_local! {
   /// The depth of an event raised on this thread now. Above 0 only while an
-  /// after hook runs.
-  static DEPTH: Cell<u32> = const { Cell::new(0) };
+  /// after hook, or a command it started, runs.
+  static DEPTH: Cell<u32> = Cell::new(
+    std::env::var(DEPTH_VAR).ok().and_then(|depth| depth.parse().ok()).unwrap_or_default(),
+  );
+}
+
+/// Hands the depth to the commands a hook runs, so a `treq` among them counts on.
+pub(super) const DEPTH_VAR: &str = "TREQ_HOOK_DEPTH";
+
+pub(super) fn depth() -> u32 {
+  DEPTH.get()
 }
 
 fn has_lua(dir: &std::path::Path) -> bool {
@@ -98,9 +107,6 @@ fn scripts(repo: &str) -> Vec<Script> {
     log::warn!("hooks: {error}");
     Vec::new()
   });
-  for script in &mut scripts {
-    script.name = format!("user/{}", script.name);
-  }
   match loader::repo_hooks(repo) {
     Ok(hooks) if hooks.approved => scripts.extend(hooks.scripts),
     Ok(hooks) if hooks.scripts.is_empty() => {}
@@ -110,7 +116,7 @@ fn scripts(repo: &str) -> Vec<Script> {
   scripts
 }
 
-fn with_common_fields(
+pub(super) fn with_common_fields(
   repo: &str,
   event: &EventDef,
   payload: Value,
@@ -133,14 +139,13 @@ fn with_common_fields(
 /// why one stopped the operation. Call it before taking a repository lock.
 pub fn before(repo: &str, event: &str, payload: Value) -> Result<Map<String, Value>, String> {
   let mut changes = Map::new();
-  let depth = DEPTH.get();
-  if depth > MAX_DEPTH || !active(repo) {
+  if !active(repo) {
     return Ok(changes);
   }
   let Some(event) = events::find(event).filter(|event| event.before) else {
     return Err(format!("'{event}' is not a before hook"));
   };
-  let mut payload = with_common_fields(repo, event, payload, depth);
+  let mut payload = with_common_fields(repo, event, payload, depth());
   for script in scripts(repo) {
     let host = Rc::new(TreqHost::new(repo, &script.name, event, &payload));
     if let Outcome::Stop(reason) = runtime::run(&script, event, &mut payload, &mut changes, host) {
@@ -152,10 +157,9 @@ pub fn before(repo: &str, event: &str, payload: Value) -> Result<Map<String, Val
 
 /// Queues the after hooks of `event`.
 pub fn after(repo: &str, event: &'static str, payload: Value) {
-  let depth = DEPTH.get();
-  if !active(repo) || !shallow_enough(repo, event, depth) {
+  let Some(depth) = queueable(repo, event) else {
     return;
-  }
+  };
   let owned = repo.to_string();
   queue::push(
     repo,
@@ -163,13 +167,18 @@ pub fn after(repo: &str, event: &'static str, payload: Value) {
   );
 }
 
-fn shallow_enough(repo: &str, event: &str, depth: u32) -> bool {
+/// The depth to run the after hooks of `event` at. None when none can run.
+fn queueable(repo: &str, event: &str) -> Option<u32> {
+  if !active(repo) {
+    return None;
+  }
+  let depth = depth();
   if depth > MAX_DEPTH {
     let message = format!("skipped: hooks set each other off more than {MAX_DEPTH} times");
     run_log::write(repo, "treq", event, "warning", &message);
-    return false;
+    return None;
   }
-  true
+  Some(depth)
 }
 
 fn run_after(repo: &str, event: &'static str, payload: Value, depth: u32) {
@@ -190,10 +199,9 @@ fn run_after(repo: &str, event: &'static str, payload: Value, depth: u32) {
 /// left conflicts, and `workspace.conflicted` when the workspace just became
 /// conflicted. Conflicts are read on the queue, not in the operation.
 pub fn after_moved(repo: &str, event: Option<&'static str>, workspace_id: i64) {
-  let depth = DEPTH.get();
-  if !active(repo) || !shallow_enough(repo, event.unwrap_or("workspace.conflicted"), depth) {
+  let Some(depth) = queueable(repo, event.unwrap_or("workspace.conflicted")) else {
     return;
-  }
+  };
   let owned = repo.to_string();
   queue::push(
     repo,
@@ -402,6 +410,31 @@ mod tests {
     drain();
     assert_eq!(f.stored("runs").as_deref(), Some("4"));
     assert!(f.logs().iter().any(|l| l.contains("set each other off")));
+  }
+
+  #[test]
+  fn guards_still_run_at_the_depth_limit() {
+    let f = fixture(&[(
+      "guard.lua",
+      r#"treq.on("push.starting", function() treq.veto("no") end)"#,
+    )]);
+    DEPTH.set(MAX_DEPTH + 1);
+    let result = before(&f.repo, "push.starting", json!({}));
+    DEPTH.set(0);
+    result.unwrap_err();
+  }
+
+  #[test]
+  fn commands_a_hook_runs_know_how_deep_they_are() {
+    let f = fixture(&[(
+      "exec.lua",
+      r#"treq.on("commit.created", function()
+        treq.store.set("depth", treq.exec("printf %s $TREQ_HOOK_DEPTH").stdout)
+      end)"#,
+    )]);
+    after(&f.repo, "commit.created", json!({}));
+    drain();
+    assert_eq!(f.stored("depth").as_deref(), Some(r#""1\n""#));
   }
 
   #[test]

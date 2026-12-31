@@ -85,8 +85,13 @@ pub fn visible(source: &str) -> String {
     .collect()
 }
 
+/// The user's own scripts, named `user/<file>`.
 pub fn user_scripts() -> Result<Vec<Script>, String> {
-  user_dir().map_or_else(|| Ok(Vec::new()), |dir| read_scripts(&dir))
+  let mut scripts = user_dir().map_or_else(|| Ok(Vec::new()), |dir| read_scripts(&dir))?;
+  for script in &mut scripts {
+    script.name.insert_str(0, "user/");
+  }
+  Ok(scripts)
 }
 
 pub fn repo_hooks(repo: &str) -> Result<RepoHooks, String> {

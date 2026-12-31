@@ -9,7 +9,7 @@ use crate::result_ext::ResultExt;
 /// The job hook lines are stored under. Hooks belong to no check run, so
 /// their run id is 0.
 pub const JOB_ID: &str = "hooks";
-const RUN_ID: i64 = 0;
+pub const RUN_ID: i64 = 0;
 
 /// Appends `message` from `script` while it handled `event`.
 pub fn write(repo: &str, script: &str, event: &str, level: &str, message: &str) {

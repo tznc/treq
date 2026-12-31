@@ -145,7 +145,7 @@ end)
 ## Limits
 
 - Each call gets 250 ms of Lua time and 16 MiB of memory. Time inside `treq` calls does not count.
-- `treq.exec` stops a command after 60 seconds, or sooner if you set `timeout`.
+- `treq.exec` stops a command after 60 seconds, or sooner if you set `timeout`. It runs in the event's workspace, or in the home checkout for an event without one or whose workspace was archived, deleted or merged. A workspace that is gone for another reason is an error.
 - Hooks started by other hooks stop after three levels.
 - Hooks can start or message agents ten times an hour in each workspace.
 - Settings and the Logs tab do not show the hooks of a Remote SSH repository.
