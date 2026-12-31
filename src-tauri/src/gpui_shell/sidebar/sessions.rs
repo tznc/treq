@@ -10,7 +10,7 @@ pub struct SessionItem {
   /// The session's id in the terminal pane.
   pub id: i64,
   pub name: String,
-  /// It is the active terminal of the workspace on screen.
+  /// It is the active terminal.
   pub selected: bool,
   /// Its agent is streaming output.
   pub streaming: bool,
@@ -18,6 +18,24 @@ pub struct SessionItem {
   /// The repositories it links to, each with only its linked workspaces.
   /// `home_ref` is `None` where the home is not linked.
   pub groups: Vec<RepoSection>,
+}
+
+/// The rows of `ids` out of a repository's `rows`, each nested under the
+/// nearest linked workspace it stacks on.
+pub fn linked_rows(rows: &[SidebarRow], ids: &[i64]) -> Vec<SidebarRow> {
+  let mut above: Vec<u32> = Vec::new();
+  let mut linked = Vec::new();
+  for row in rows {
+    above.retain(|depth| *depth < row.depth);
+    if ids.contains(&row.id) {
+      linked.push(SidebarRow {
+        depth: above.len() as u32,
+        ..row.clone()
+      });
+      above.push(row.depth);
+    }
+  }
+  linked
 }
 
 /// How far a session's workspaces sit right of the WORKSPACES list's: their

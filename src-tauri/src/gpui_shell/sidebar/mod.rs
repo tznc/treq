@@ -27,7 +27,7 @@ mod sessions;
 #[cfg(test)]
 mod tests;
 
-pub use sessions::SessionItem;
+pub use sessions::{linked_rows, SessionItem};
 
 /// How long the pointer rests on an element before its tooltip shows, as in
 /// the React app's `TooltipProvider`.

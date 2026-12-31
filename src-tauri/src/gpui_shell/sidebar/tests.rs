@@ -570,6 +570,27 @@ fn status_dots_name_their_state(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::Image).name("Conflict"))).to_be_visible();
 }
 
+#[test]
+fn linked_rows_nest_under_the_nearest_linked_ancestor() {
+  // 1 ─ 2 ─ 3, 4 beside 2, and 5 alone.
+  let rows = [
+    row(1, "a", 0),
+    row(2, "b", 1),
+    row(3, "c", 2),
+    row(4, "d", 1),
+    row(5, "e", 0),
+  ];
+  let shape = |ids: &[i64]| -> Vec<(i64, u32)> {
+    linked_rows(&rows, ids)
+      .iter()
+      .map(|r| (r.id, r.depth))
+      .collect()
+  };
+  assert_eq!(shape(&[1, 2, 3]), [(1, 0), (2, 1), (3, 2)]);
+  assert_eq!(shape(&[3, 1, 4]), [(1, 0), (3, 1), (4, 1)]);
+  assert_eq!(shape(&[2, 3, 5]), [(2, 0), (3, 1), (5, 0)]);
+}
+
 /// A session on treq's stacked feat-a and feat-b, and on lib's home.
 fn with_session() -> SidebarSnapshot {
   let mut s = two_repos();

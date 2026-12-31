@@ -117,6 +117,8 @@ fn sidebar() -> impl Strategy<Value = SidebarAction> {
     width().prop_map(|width| SidebarAction::ResizeSidebar { width }),
     Just(SidebarAction::ResetSidebarWidth),
     repo().prop_map(|repo_path| SidebarAction::ToggleRepo { repo_path }),
+    id().prop_map(|id| SidebarAction::OpenSession { id }),
+    id().prop_map(|id| SidebarAction::ToggleSession { id }),
     (repo(), id()).prop_map(|(repo_path, id)| SidebarAction::OpenRepoWorkspace { repo_path, id }),
   ]
 }
