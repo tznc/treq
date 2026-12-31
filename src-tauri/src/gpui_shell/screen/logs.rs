@@ -850,70 +850,70 @@ impl LogsView {
       )
   }
 
+  /// The Checks source's Browse / Logs explorer toggle.
   fn top_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let browsing = !self.explorer_open;
     div()
       .flex()
       .items_center()
-      .justify_between()
       .gap_2()
       .px_4()
       .py_3()
       .border_b_1()
       .border_color(p.border)
       .child(
-        self
-          .select(
-            "log-source",
-            "Log source",
-            self.source.label().into(),
-            0.,
-            false,
-            p,
+        div()
+          .flex()
+          .items_center()
+          .gap_1()
+          .child(
+            Button::new("logs-browse-view", p)
+              .size(Size::Sm)
+              .gap_3()
+              .variant(if browsing {
+                Variant::Secondary
+              } else {
+                Variant::Ghost
+              })
+              .icon(theme::ICON_TABLE, 12.)
+              .label("Browse")
+              .on_click(cx.listener(|view, _, _, cx| {
+                view.explorer_open = false;
+                cx.notify();
+              })),
           )
-          .on_click(cx.listener(|view, _, _, cx| view.source_menu(cx))),
+          .child(
+            Button::new("logs-explorer-view", p)
+              .size(Size::Sm)
+              .gap_3()
+              .variant(if browsing {
+                Variant::Ghost
+              } else {
+                Variant::Secondary
+              })
+              .icon(theme::ICON_DATABASE, 12.)
+              .label("Logs explorer")
+              .on_click(cx.listener(|view, _, _, cx| {
+                view.explorer_open = true;
+                view.find.open = false;
+                cx.notify();
+              })),
+          ),
       )
-      .when(self.source == Source::Checks, |this| {
-        this.child(
-          div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-              Button::new("logs-browse-view", p)
-                .size(Size::Sm)
-                .gap_3()
-                .variant(if browsing {
-                  Variant::Secondary
-                } else {
-                  Variant::Ghost
-                })
-                .icon(theme::ICON_TABLE, 12.)
-                .label("Browse")
-                .on_click(cx.listener(|view, _, _, cx| {
-                  view.explorer_open = false;
-                  cx.notify();
-                })),
-            )
-            .child(
-              Button::new("logs-explorer-view", p)
-                .size(Size::Sm)
-                .gap_3()
-                .variant(if browsing {
-                  Variant::Ghost
-                } else {
-                  Variant::Secondary
-                })
-                .icon(theme::ICON_DATABASE, 12.)
-                .label("Logs explorer")
-                .on_click(cx.listener(|view, _, _, cx| {
-                  view.explorer_open = true;
-                  view.find.open = false;
-                  cx.notify();
-                })),
-            ),
-        )
-      })
+  }
+
+  /// The source picker that leads each filter row.
+  fn source_select(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    self
+      .select(
+        "log-source",
+        "Log source",
+        self.source.label().into(),
+        0.,
+        false,
+        p,
+      )
+      .on_click(cx.listener(|view, _, _, cx| view.source_menu(cx)))
   }
 
   /// `MultiSelectFilter`'s trigger.
@@ -960,6 +960,7 @@ impl LogsView {
       .border_b_1()
       .border_color(p.border)
       .bg(p.muted.opacity(0.3))
+      .child(self.source_select(p, cx))
       .child(self.filter_button("log-level-filter", level_label, Open::Levels, p, cx));
     match self.source {
       Source::Checks if !self.workflows.is_empty() || !self.checks.is_empty() => {
@@ -1022,6 +1023,7 @@ impl LogsView {
       .border_b_1()
       .border_color(p.border)
       .bg(p.muted.opacity(0.3))
+      .child(self.source_select(p, cx))
       .child(
         self
           .select(
@@ -1606,6 +1608,7 @@ impl LogsView {
       .border_b_1()
       .border_color(p.border)
       .bg(p.muted.opacity(0.3))
+      .child(self.source_select(p, cx))
       .child(
         div().relative().child(self.anchor("template-menu")).child(
           Button::new("template-menu", p)
@@ -2010,7 +2013,9 @@ impl Render for LogsView {
         MouseButton::Left,
         cx.listener(|view, _, _, _| view.selection.mouse_up()),
       )
-      .child(self.top_bar(&p, cx))
+      .when(self.source == Source::Checks, |this| {
+        this.child(self.top_bar(&p, cx))
+      })
       .child(body)
       .children(popover)
   }

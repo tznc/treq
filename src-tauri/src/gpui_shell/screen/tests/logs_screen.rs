@@ -177,3 +177,24 @@ fn the_log_source_picker_is_a_named_combo_box(cx: &mut TestAppContext) {
   expect(screen.get_by_role(by::role(gpui::Role::ComboBox).name("Log source: Checks")))
     .to_be_visible();
 }
+
+/// The source picker sits in the filter row, beside the level filter.
+#[gpui::test]
+fn the_log_source_picker_sits_in_the_filter_row(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, _) = workspace_harness(cx, logs_host(), logs_route(None));
+  h.cx.run_until_parked();
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  screen.redraw();
+  let source = screen
+    .get_by_role(by::role(gpui::Role::ComboBox).name("Log source: Checks"))
+    .bounds();
+  let level = screen
+    .get_by_role(by::role(gpui::Role::Button).name("All Levels"))
+    .bounds();
+  assert!(
+    source.top() < level.bottom() && level.top() < source.bottom(),
+    "source {source:?} and level {level:?} share a row"
+  );
+}
