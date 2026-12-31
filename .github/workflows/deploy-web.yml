@@ -108,6 +108,10 @@ jobs:
         working-directory: e2e/desktop
         env:
           TREQ_E2E_BIN: ${{ github.workspace }}/target/debug/treq
+          # Hide the Vulkan drivers so wgpu draws with GL: llvmpipe's Vulkan
+          # surface can fail with ERROR_OUT_OF_HOST_MEMORY under Xvfb.
+          VK_ICD_FILENAMES: /dev/null
+          VK_DRIVER_FILES: /dev/null
         run: xvfb-run --auto-servernum --server-args="-screen 0 3840x2400x24" npm run landing
 
       - name: Stage landing screenshots
