@@ -10,8 +10,8 @@ test.describe.configure({ mode: "serial" });
 
 const GUTTER_X = 600;
 const CODE_X = 760;
-const FIRST = 245; // alerting.ts's first removed line
-const ROW = 24;
+const FIRST = 234; // alerting.ts's first removed line
+const ROW = 18;
 const y = (row: number) => FIRST + row * ROW;
 
 async function changes(page: Page): Promise<void> {

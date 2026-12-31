@@ -139,7 +139,12 @@ pub enum TextSize {
   Xl,
   /// Code, paths and aligned digits, in the mono font.
   Code,
+  /// Lines of source and diffs: `Code` at VS Code's line height.
+  CodeLine,
 }
+
+/// The height of a line of source or a diff, as in VS Code.
+pub const CODE_LINE: f32 = 18.;
 
 impl TextSize {
   pub fn metrics(self) -> (f32, f32) {
@@ -153,6 +158,7 @@ impl TextSize {
       // The type scale's own definition.
       // ast-grep-ignore: gpui-sans-text-min-size
       TextSize::Code => (12., 20.),
+      TextSize::CodeLine => (12., CODE_LINE),
     }
   }
 }

@@ -39,14 +39,14 @@ fn large_diff() -> crate::jj::JjRevisionDiff {
 /// Scrolls the wheel over `selector` until `target` is drawn, or panics.
 pub(super) fn scroll_until(h: &mut Harness, selector: &'static str, target: &'static str) {
   let at = h.cx.debug_bounds(selector).expect(selector).center();
-  // 400 wheel steps of 800px: room for 2,000 rows up to 160px tall.
-  for _ in 0..400 {
+  // 400px steps, shorter than the list, so none jumps over the target.
+  for _ in 0..800 {
     if h.drawn(target) {
       return;
     }
     h.cx.simulate_event(gpui::ScrollWheelEvent {
       position: at,
-      delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-800.))),
+      delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-400.))),
       modifiers: Modifiers::none(),
       touch_phase: gpui::TouchPhase::Moved,
     });

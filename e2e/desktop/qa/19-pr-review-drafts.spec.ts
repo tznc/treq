@@ -104,7 +104,7 @@ test("pr review drafts: agent draft, your draft, moved and outdated after a push
 
   // Your own draft on `const query` (line 4): the gutter, then Left.
   // Not observable, so by its place in the 1400x900 window.
-  await page.mouse.click(600, 243);
+  await page.mouse.click(600, 220);
   await page.keyboard.press("ArrowLeft");
   const input = page.getByRole("textbox", { name: "Add a comment…" });
   await expect(input).toBeVisible();

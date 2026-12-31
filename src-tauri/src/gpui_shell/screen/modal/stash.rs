@@ -920,7 +920,7 @@ impl StashView {
         let line = hunk(f, h)
           .and_then(|h| h.lines.get(l))
           .map_or("", String::as_str);
-        text
+        ui::text(text, TextSize::CodeLine)
           .w_full()
           .px_2()
           .flex()

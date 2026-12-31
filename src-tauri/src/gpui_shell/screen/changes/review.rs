@@ -1229,7 +1229,7 @@ impl ChangesView {
     let (code_path, layout_path) = (path.to_string(), path.to_string());
     let layouts = self.review.layouts.clone();
     let head_drawn = head.then(|| (self.review.head_drawn.clone(), path.to_string()));
-    div()
+    ui::text(div(), TextSize::CodeLine)
       .id(SharedString::from(format!("diff-line-{path}-{h}-{l}")))
       .role(gpui::Role::Row)
       .aria_label(line.clone())
@@ -1331,7 +1331,7 @@ impl ChangesView {
                   ))
                   .test_support()
                   .flex_none()
-                  .size_5()
+                  .size(zpx(ui::CODE_LINE))
                   .flex()
                   .items_center()
                   .justify_center()
@@ -1367,7 +1367,6 @@ impl ChangesView {
           .flex_1()
           .min_w_0()
           .px_2()
-          .py_0p5()
           .cursor_text()
           .when(!conflicted, |this| {
             this.on_mouse_down(

@@ -854,7 +854,7 @@ impl CommitsView {
               new.or(old).unwrap_or_default()
             ))
             .flex_none()
-            .size_5()
+            .size(zpx(ui::CODE_LINE))
             .flex()
             .items_center()
             .justify_center()
@@ -901,7 +901,7 @@ impl CommitsView {
       self.layouts.clone(),
       (commit.commit_id.clone(), path.to_string(), at),
     );
-    div()
+    ui::text(div(), ui::TextSize::CodeLine)
       .selector(SharedString::from(format!("commit-line-{path}-{h}-{l}")))
       .role(gpui::Role::Row)
       .aria_label(line.to_string())
