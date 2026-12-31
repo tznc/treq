@@ -17,6 +17,7 @@ Concise, task-focused guides for accomplishing specific things with Treq.
   {type: 'link', href: '/docs/how-to/connecting-github', label: 'Connecting GitHub'},
   {type: 'link', href: '/docs/how-to/creating-and-viewing-pull-requests', label: 'Creating and Viewing Pull Requests'},
   {type: 'link', href: '/docs/how-to/installing-skills', label: 'Installing Skills from the Library'},
+  {type: 'link', href: '/docs/how-to/lua-hooks', label: 'Lua Hooks'},
   {type: 'link', href: '/docs/how-to/cloud-workspaces', label: 'Cloud Workspaces'},
   {type: 'link', href: '/docs/how-to/sharing-projects-with-a-team', label: 'Sharing Projects with a Team'},
 ]} />

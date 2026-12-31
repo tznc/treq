@@ -94,24 +94,11 @@ pub fn classify(harness: Harness, screen: &vt100::Screen) -> Screen {
     .iter()
     .rposition(|line| !line.text.trim().is_empty())
     .map_or(0, |last| last + 1);
-  let window: Vec<&Line> = lines[..end]
-    .iter()
-    .rev()
-    .filter(|line| !line.text.trim().is_empty())
-    .take(WINDOW)
-    .collect::<Vec<_>>()
-    .into_iter()
-    .rev()
-    .collect();
-  let lower = window
-    .iter()
-    .map(|line| line.text.to_lowercase())
-    .collect::<Vec<_>>()
-    .join("\n");
-  if BUSY_HINTS.iter().any(|hint| lower.contains(hint)) {
+  let lower = bottom_text(&lines);
+  if shows_work(&lower) {
     return Screen::Busy;
   }
-  if ASKING_HINTS.iter().any(|hint| lower.contains(hint)) {
+  if shows_question(&lower) {
     return Screen::Asking;
   }
   let visible = &lines[..end];
@@ -136,6 +123,35 @@ pub fn classify(harness: Harness, screen: &vt100::Screen) -> Screen {
     }
   }
   Screen::IdleEmpty
+}
+
+/// Whether the screen shows a harness's hint that it is working.
+pub fn is_working(screen: &vt100::Screen) -> bool {
+  shows_work(&bottom_text(&rows(screen)))
+}
+
+/// Dialogs offer "esc to cancel" too, so next to a question it is not work.
+fn shows_work(lower: &str) -> bool {
+  BUSY_HINTS
+    .iter()
+    .any(|hint| lower.contains(hint) && !(*hint == "esc to cancel" && shows_question(lower)))
+}
+
+fn shows_question(lower: &str) -> bool {
+  ASKING_HINTS.iter().any(|hint| lower.contains(hint))
+}
+
+/// The last [`WINDOW`] non-blank lines, in lower case.
+fn bottom_text(lines: &[Line]) -> String {
+  let mut window: Vec<String> = lines
+    .iter()
+    .rev()
+    .filter(|line| !line.text.trim().is_empty())
+    .take(WINDOW)
+    .map(|line| line.text.to_lowercase())
+    .collect();
+  window.reverse();
+  window.join("\n")
 }
 
 fn rows(screen: &vt100::Screen) -> Vec<Line> {
@@ -362,6 +378,14 @@ mod tests {
   fn copilot_thinking_is_busy() {
     let text = "∙ Thinking (Esc to cancel)\n╭──────╮\n│ > \n╰──────╯\n";
     assert_eq!(check(Harness::Copilot, text), Screen::Busy);
+  }
+
+  #[test]
+  fn a_dialog_that_esc_cancels_is_asking_not_work() {
+    let text = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel · Tab to amend\n";
+    assert_eq!(check(Harness::Claude, text), Screen::Asking);
+    assert!(!is_working(screen(text).screen()));
+    assert!(is_working(screen("∙ Thinking (Esc to cancel)\n").screen()));
   }
 
   #[test]

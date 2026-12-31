@@ -40,11 +40,13 @@ pub(crate) fn commit_lock_for_repo(repo_path: &str) -> Arc<Mutex<()>> {
 
 /// Create a new commit on the home repo from the current jj working copy (colocated layout).
 pub fn commit_repo(repo_path: &str, message: &str) -> Result<String, String> {
+  let message = &super::workspaces::run_commit_hooks(repo_path, None, message, None)?;
   let lock = commit_lock_for_repo(repo_path);
   let _guard = lock.lock_or_recover();
   let result =
     jj::jj_commit(repo_path, message).map_err(|e| format!("Failed to create commit: {}", e))?;
   jj::jj_drop_autosave_ancestors(repo_path).warn_on_err("jj drop autosave ancestors");
+  super::workspaces::announce_commit(repo_path, None, message);
   Ok(result)
 }
 

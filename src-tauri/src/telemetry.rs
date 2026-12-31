@@ -25,8 +25,9 @@ pub struct TelemetryGuards {
 
 /// Installs a panic hook that forwards panic messages into the `tracing` pipeline
 /// (so they land in the log file when a subscriber is installed) in addition to
-/// running the default hook (which prints to stderr). Panic hooks run even when
-/// the release profile uses `panic = "abort"`, unlike `catch_unwind`.
+/// running the default hook (which prints to stderr). A release build then
+/// aborts: its profile unwinds only so that Luau, which throws C++ exceptions
+/// through Rust frames, can report a script's error.
 pub fn install_panic_hook() {
   let default_hook = std::panic::take_hook();
   std::panic::set_hook(Box::new(move |panic_info| {
@@ -42,6 +43,8 @@ pub fn install_panic_hook() {
       .unwrap_or_else(|| "<non-string panic payload>".to_string());
     tracing::error!(target: "panic", "panic at {}: {}", location, message);
     default_hook(panic_info);
+    #[cfg(not(debug_assertions))]
+    std::process::abort();
   }));
 }
 

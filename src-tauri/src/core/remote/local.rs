@@ -709,7 +709,7 @@ fn execute(request: &TreqCommandRequest) -> Result<serde_json::Value, String> {
       let workspace_path = resolve_workspace_path(repo, Some(id))?;
       ensure_working_copy_revision(&workspace_path, commit)?;
       json(
-        crate::jj::jj_split(&workspace_path, message, selected)
+        crate::core::changes::commit_selected(&workspace_path, message, selected)
           .map_err(|error| format!("jj_command_failed: {error}")),
       )
     }
@@ -1060,31 +1060,15 @@ pub(super) fn create_workspace_from_metadata(
   metadata: Option<&str>,
 ) -> Result<crate::local_db::Workspace, String> {
   let parsed = crate::core::workspaces::parse_workspace_metadata(metadata);
-  let branch_name = if parsed.exact_branch {
-    branch_name.to_string()
-  } else {
-    crate::core::workspaces::resolve_new_branch_name(repo, branch_name)?
-  };
-  let workspace = crate::core::workspaces::create_workspace_with_symlinked_dirs(
+  let workspace =
+    crate::core::workspaces::create_new_workspace(repo, branch_name, source_branch, parsed, None)?;
+  crate::core::hooks::after_workspace(
     repo,
-    &branch_name,
-    parsed.description,
-    parsed.moved_files,
-    source_branch,
-    None,
-    parsed.sparse_patterns,
-    parsed.symlinked_dirs,
-  )?;
-  if let Some(title) = parsed.title {
-    crate::local_db::update_workspace_title(repo, workspace.id, &title)?;
-  }
-  crate::local_db::update_workspace_last_rebased_commit(repo, workspace.id, "")?;
-  crate::local_db::get_workspace_by_id(repo, workspace.id)?.ok_or_else(|| {
-    format!(
-      "workspace_not_found: Workspace {} was not found",
-      workspace.id
-    )
-  })
+    "workspace.ready",
+    workspace.id,
+    serde_json::json!({ "setup": "none" }),
+  );
+  Ok(workspace)
 }
 
 /// Split only runs against the working copy. Accept `@` or the working

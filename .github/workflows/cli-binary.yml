@@ -101,10 +101,9 @@ jobs:
           toolchain: stable
           targets: x86_64-unknown-linux-musl
 
-      - name: Install musl
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+      # Luau is C++, and musl-tools has no C++ compiler. Zig brings one.
+      - name: Install zig
+        run: python3 -m pip install cargo-zigbuild==0.25.1 ziglang==0.17.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -119,7 +118,7 @@ jobs:
       - name: Build headless CLI
         run: |
           sed -i 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
-          cargo build --release --locked --no-default-features --bin treq --target x86_64-unknown-linux-musl
+          cargo zigbuild --release --locked --no-default-features --bin treq --target x86_64-unknown-linux-musl
 
       - name: Run CLI in Alpine
         run: |

@@ -17,6 +17,7 @@ The **Log source** menu at the top of the tab picks what to show.
 | --- | --- |
 | Checks | Output from workflow checks run in any workspace of the repository, with run number and job. The check filter menu picks one or more workflows. Its button reads **All checks** when none are ticked. To run checks, use the checks button in the workspace header. See [Workspace Checks](/docs/concepts/checks). |
 | Agent | The recorded conversation of one agent terminal. Pick the terminal from the **Agent terminal** menu. Shell terminals are not recorded. |
+| Hooks | What the repository's [Lua hooks](/docs/how-to/lua-hooks) logged, with the hook file. Errors from a hook are here too. |
 | App setup | Output from the app setup script set in Application settings, with run number. |
 
 ## Browsing logs

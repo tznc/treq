@@ -170,6 +170,7 @@ pub fn rebase_root_subtree_from_workspace_force(
     }
 
     let jj_target = convert_to_jj_branch_format(&target_branch, repo_path);
+    let hook_tip = crate::core::hooks::branch_tip(repo_path, &full_path, &workspace.branch_name);
     match fast_forward_branch_without_commits(
       &full_path,
       &workspace.branch_name,
@@ -183,6 +184,7 @@ pub fn rebase_root_subtree_from_workspace_force(
           "Workspace '{}': moved up to '{}'",
           workspace.workspace_name, target_branch
         ));
+        crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
         continue;
       }
       Err(e) => {
@@ -228,6 +230,7 @@ pub fn rebase_root_subtree_from_workspace_force(
           }
           Err(_) => {}
         }
+        crate::core::hooks::rebased(repo_path, &full_path, workspace, hook_tip);
       }
       Err(e) => {
         all_success = false;

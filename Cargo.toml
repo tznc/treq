@@ -39,5 +39,5 @@ opt-level = "s"         # Size with speed: vs "z", jj diffs ~17% faster for an ~
 lto = "fat"             # Full Link Time Optimization across the whole dependency graph (smaller, slower build)
 codegen-units = 1       # Single codegen unit for better optimization (slower build, smaller binary)
 strip = true            # Strip symbols from binary (reduces size significantly)
-panic = "abort"         # Abort on panic instead of unwinding (smaller binary)
+panic = "unwind"        # Luau reports script errors by unwinding; telemetry::install_panic_hook still aborts on a Rust panic
 incremental = false     # Disable incremental for release builds

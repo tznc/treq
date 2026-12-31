@@ -21,6 +21,7 @@ pub mod service;
 pub mod terminals;
 #[cfg(test)]
 pub mod testing;
+pub mod typed;
 
 /// The `log` target every state change is written under, so the system log
 /// keeps the delivery history after the db row is deleted.

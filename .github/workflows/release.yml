@@ -524,10 +524,9 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      - name: install musl
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+      # Luau is C++, and musl-tools has no C++ compiler. Zig brings one.
+      - name: install zig
+        run: python3 -m pip install cargo-zigbuild==0.25.1 ziglang==0.17.1
 
       # Shared with sandbox-image.yml and cli-binary.yml: the same build, so
       # one cache per target instead of one per job.
@@ -543,7 +542,7 @@ jobs:
           grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
 
       - name: Build headless CLI
-        run: cargo build --release --locked --no-default-features --bin treq --target ${{ matrix.target }}
+        run: cargo zigbuild --release --locked --no-default-features --bin treq --target ${{ matrix.target }}
 
       - name: Upload to the draft release
         env:

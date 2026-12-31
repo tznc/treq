@@ -2,14 +2,21 @@ use super::*;
 
 /// Keep `.jj/` and `.treq/` out of version control without editing the repo's
 /// `.gitignore`. jj-lib, unlike the jj CLI, does not write `.jj/.gitignore`.
-/// `.treq/config.yaml` and `.treq/workflows/` are the user's, so stay trackable.
+/// `.treq/config.yaml`, `.treq/workflows/` and `.treq/hooks/` are the user's,
+/// so stay trackable.
 pub fn ensure_treq_dirs_ignored(repo_path: &str) -> Result<(), JjError> {
   let repo = Path::new(repo_path);
   crate::core::ignore_generated_dir(&repo.join(".jj"))
     .map_err(|e| JjError::InitFailed(format!("Failed to ignore .jj/: {e}")))?;
   crate::core::ignore_generated_dir_except(
     &repo.join(".treq"),
-    &["config.yaml", "workflows/", "workflows/**"],
+    &[
+      "config.yaml",
+      "workflows/",
+      "workflows/**",
+      "hooks/",
+      "hooks/**",
+    ],
   )
   .map_err(|e| JjError::InitFailed(format!("Failed to ignore .treq/: {e}")))
 }

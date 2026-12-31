@@ -76,6 +76,13 @@ impl ScreenTracker {
     self.tracked.lock_or_recover().get(pty_id).cloned()
   }
 
+  /// Whether the agent in `pty_id` shows that it is working.
+  pub fn working(&self, pty_id: &str) -> bool {
+    self
+      .get(pty_id)
+      .is_some_and(|tracked| idle::is_working(tracked.parser.lock_or_recover().screen()))
+  }
+
   /// The user typed into `pty_id` just now.
   pub fn note_key(&self, pty_id: &str) {
     if let Some(tracked) = self.get(pty_id) {

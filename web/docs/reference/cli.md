@@ -218,6 +218,22 @@ treq send --browser ./dist/index.html
 
 Only `http://localhost`, `http://127.0.0.1`, and `file://` URLs are allowed, matching the in-app browser's own scope. A filesystem path to an existing HTML file is resolved to a `file://` URL automatically. This switches the workspace to the Changes tab's Browser view and navigates there.
 
+### `treq hooks`
+
+Inspect, test and approve [Lua hooks](/docs/how-to/lua-hooks).
+
+```bash
+treq hooks list
+treq hooks test <event> [--data <json>]
+treq hooks approve
+treq hooks types
+```
+
+- `list`: show each hook file, the events it handles, and whether the repository's hooks are approved.
+- `test`: run the hooks against a sample event and print the changes and actions. Nothing is performed. `--data` overrides fields of the event.
+- `approve`: print the repository's hooks and ask you to approve them. It needs a terminal you opened yourself, so agents cannot run it.
+- `types`: print type definitions for `luau-lsp`.
+
 ### `treq notify`
 
 Show an OS notification for the current workspace. Agents run it when they finish a task or need input, so you can work elsewhere and come back when an agent needs you.

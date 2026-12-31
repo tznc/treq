@@ -44,35 +44,25 @@ pub async fn open_or_create_workspace_from_linear_issue(
       None => default_branch,
     };
 
-    let (ws, ws_created) = crate::core::open_or_create_workspace_from_issue(
+    crate::core::open_or_create_workspace_from_issue(
       &repo_path_owned,
       &crate::core::new_workspaces::issue_branch(&repo_path_owned, &branch_name),
       &base_branch,
       &title,
       description.as_deref(),
+      crate::core::WorkspaceMetadata {
+        linear_issue_key: Some(issue_key),
+        linear_issue_url: Some(issue_url),
+        linear_issue_title: Some(issue_title),
+        ..Default::default()
+      },
     )
     .map_err(|e| {
       format!(
         "Failed to create workspace for Linear issue {}: {e}",
         identifier
       )
-    })?;
-
-    if let Err(e) = crate::core::merge_linear_issue_metadata(
-      &repo_path_owned,
-      ws.id,
-      &issue_key,
-      &issue_url,
-      &issue_title,
-    ) {
-      log::warn!(
-        "Failed to set Linear issue metadata for workspace {}: {}",
-        ws.id,
-        e
-      );
-    }
-
-    Ok::<_, String>((ws, ws_created))
+    })
   })
   .await
   .map_err(|e| format!("Failed to join workspace creation task: {e}"))?

@@ -13,9 +13,11 @@ use crate::agent_dispatch::{InstanceWindowSnapshot, RegisteredInstance};
 use crate::jj::DiscoveredWorkspace;
 
 mod agent_messages;
+mod hooks;
 mod migrations;
 mod pool;
 pub use agent_messages::*;
+pub use hooks::*;
 use pool::{ConnectionPool, PooledConnection};
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]

@@ -649,7 +649,11 @@ fn workflow_conditions(repo_path: &str, query: &LogQuery) -> Result<Vec<String>,
     .filter(|w| !w.is_empty())
     .collect();
   if filenames.is_empty() {
-    return Ok(vec![]);
+    // Hooks log here too, but are no check.
+    return Ok(vec![format!(
+      "run_id != {}",
+      crate::core::hooks::LOG_RUN_ID
+    )]);
   }
   let mut ids = Vec::new();
   for filename in filenames {
@@ -1246,6 +1250,24 @@ mod tests {
     // Newest run first.
     assert_eq!(result[0].run_id, 2);
     assert_eq!(result[0].job_id, "build");
+  }
+
+  #[test]
+  fn repo_logs_leave_out_lua_hooks_but_not_a_job_named_hooks() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().to_string_lossy().to_string();
+    for run_id in [0, 1] {
+      let writer = LogWriter::create(&repo, run_id, "hooks").unwrap();
+      let time = format_timestamp(BASE_NANOS);
+      writer
+        .write_line(&make_log_line(
+          time, run_id, "hooks", 0, "step", "stdout", "info", "line",
+        ))
+        .unwrap();
+      writer.flush().unwrap();
+    }
+    let result = query_repo_logs(&repo, &LogQuery::default()).unwrap();
+    assert_eq!(result.iter().map(|r| r.run_id).collect::<Vec<_>>(), [1]);
   }
 
   /// Write one info line for a run created in the local db under `filename`.

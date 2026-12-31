@@ -452,6 +452,11 @@ pub fn parse_ipc_payload(payload: &str) -> Result<IpcDispatchMessage, String> {
         .map_err(|e| format!("invalid agent msg request json: {}", e))?;
       Ok(IpcDispatchMessage::AgentMsg(request))
     }
+    Some(crate::core::agent_msg::typed::KIND) => {
+      let request =
+        serde_json::from_value(value).map_err(|e| format!("invalid type request json: {}", e))?;
+      Ok(IpcDispatchMessage::AgentType(request))
+    }
     Some(crate::notify_dispatch::NOTIFY_KIND) => {
       let request =
         serde_json::from_value(value).map_err(|e| format!("invalid notify request json: {}", e))?;
@@ -469,6 +474,7 @@ pub fn parse_ipc_payload(payload: &str) -> Result<IpcDispatchMessage, String> {
 pub enum IpcDispatchMessage {
   Agent(agent_dispatch::AgentDispatchRequest),
   AgentMsg(crate::core::agent_msg::protocol::Request),
+  AgentType(crate::core::agent_msg::typed::TypeRequest),
   Send(SendDispatchRequest),
   Notify(crate::notify_dispatch::NotifyDispatchRequest),
 }

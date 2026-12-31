@@ -319,7 +319,6 @@ pub fn start_agent_task(
   if task.save_as_repo_default {
     store.set_repo_setting(&task.repo_path, "default_agent", &task.agent)?;
   }
-  let name = session_name(&prompt);
   let (workspace_id, toasts) = match &task.issue {
     Some(issue) => {
       let opened = open_or_create_issue_workspace(store, &task.repo_path, issue)?;
@@ -327,6 +326,14 @@ pub fn start_agent_task(
     }
     None => (task.workspace_id, Vec::new()),
   };
+  let mut start = Starting {
+    prompt: Some(prompt),
+    agent: Some(agent),
+    mode: Some(task.mode.clone()),
+  };
+  run_starting_hooks(&task.repo_path, workspace_id, &mut start)?;
+  let prompt = start.prompt.unwrap_or_default();
+  let name = session_name(&prompt);
   let session_id = store.create_session(&task.repo_path, workspace_id, &name)?;
   Ok(Some((
     SessionStart {
@@ -336,13 +343,67 @@ pub fn start_agent_task(
       workspace_path: None,
       repo_path: task.repo_path.clone(),
       pending_prompt: Some(prompt),
-      permission_mode: Some(task.mode.clone()),
-      agent: Some(agent),
+      permission_mode: start.mode,
+      agent: start.agent,
       profile,
       review: false,
     },
     toasts,
   )))
+}
+
+/// What an `agent.starting` hook can change.
+struct Starting {
+  prompt: Option<String>,
+  agent: Option<String>,
+  mode: Option<String>,
+}
+
+/// Runs the `agent.starting` hooks. Hooks and the CLI call the
+/// `acceptEdits` mode `edit`.
+fn run_starting_hooks(
+  repo_path: &str,
+  workspace_id: Option<i64>,
+  start: &mut Starting,
+) -> Result<(), String> {
+  if !super::hooks::active(repo_path) {
+    return Ok(());
+  }
+  let mode = match start.mode.as_deref() {
+    Some("acceptEdits") | None => "edit",
+    Some(mode) => mode,
+  };
+  let changes = super::hooks::before(
+    repo_path,
+    "agent.starting",
+    serde_json::json!({
+      "workspace": super::workspaces::hook_workspace(repo_path, workspace_id)?,
+      "prompt": start.prompt,
+      "agent": start.agent,
+      "mode": mode,
+    }),
+  )?;
+  let text = |name: &str| changes.get(name).and_then(|v| v.as_str());
+  if let Some(prompt) = text("prompt") {
+    start.prompt = Some(prompt.to_string());
+  }
+  if let Some(agent) = text("agent") {
+    let known = agent_kind(Some(agent)).ok_or_else(|| {
+      format!("A hook set the agent to '{agent}'. It can be claude, codex, cursor or copilot.")
+    })?;
+    start.agent = Some(known);
+  }
+  match text("mode") {
+    None => {}
+    Some("edit") => start.mode = Some("acceptEdits".to_string()),
+    Some("plan") => start.mode = Some("plan".to_string()),
+    Some(mode) => {
+      return Err(format!(
+        "A hook set the agent's mode to '{mode}'. It can be edit or plan."
+      ))
+    }
+  }
+  Ok(())
 }
 
 /// A session treq starts on its own behalf: a review, a deep link, logs or
@@ -370,9 +431,15 @@ pub fn launch_session(
   request: &LaunchRequest,
 ) -> Result<SessionStart, String> {
   let repo = &request.repo_path;
+  let mut start = Starting {
+    prompt: request.prompt.clone(),
+    agent: request.agent.clone(),
+    mode: request.mode.clone(),
+  };
+  run_starting_hooks(repo, request.workspace_id, &mut start)?;
   let name = request.session_name.clone().unwrap_or_else(|| {
     // No agent means the terminal starts the default one: name it after that.
-    let agent = resolve_agent(store, repo, request.agent.as_deref());
+    let agent = resolve_agent(store, repo, start.agent.as_deref());
     let label = agent_label(agent.as_deref());
     let prefix = format!("{label} ");
     let index = store
@@ -394,9 +461,9 @@ pub fn launch_session(
     workspace_id: request.workspace_id,
     workspace_path: None,
     repo_path: repo.clone(),
-    pending_prompt: request.prompt.clone(),
-    permission_mode: request.mode.clone(),
-    agent: request.agent.clone(),
+    pending_prompt: start.prompt,
+    permission_mode: start.mode,
+    agent: start.agent,
     profile: request.profile.clone(),
     review: request.review,
   })
