@@ -6,6 +6,7 @@
 //! | home         | repository path, '' for the own one  | ''           |
 //! | linear_issue | ''                                   | ENG-12       |
 //! | github_issue | owner/name                           | issue number |
+//! | github_pr    | owner/name                           | PR number    |
 //!
 //! An unused column is '' and not NULL: SQLite counts NULLs as distinct in a
 //! key, so a link could repeat.

@@ -2032,7 +2032,7 @@ fn agent_link_and_unlink_take_workspaces_and_a_repo() {
 }
 
 #[test]
-fn agent_link_and_unlink_name_the_type_of_an_issue() {
+fn agent_link_and_unlink_name_the_type_of_an_issue_or_pr() {
   for name in ["link", "unlink"] {
     let sub = parsed_subcommand(&[
       "treq",
@@ -2044,9 +2044,12 @@ fn agent_link_and_unlink_name_the_type_of_an_issue() {
       "7",
       "--github-issue",
       "acme/web#8",
+      "--github-pr",
+      "9",
     ]);
     let args = sub.matches.subcommand.expect(name).matches.args;
     assert_eq!(args["linear-issue"].value, serde_json::json!(["ENG-12"]));
+    assert_eq!(args["github-pr"].value, serde_json::json!(["9"]));
     assert_eq!(
       args["github-issue"].value,
       serde_json::json!(["7", "acme/web#8"])

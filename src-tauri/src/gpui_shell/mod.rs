@@ -27,7 +27,6 @@ pub mod e2e;
 mod form;
 #[cfg(test)]
 mod fuzz;
-mod issue_link;
 mod keys;
 pub mod launch;
 mod menus;
@@ -52,6 +51,7 @@ mod toast_layer;
 mod toasts;
 mod tooltips;
 use treq_ui as ui;
+mod web_link;
 mod window;
 
 pub use overlay::OverlaySnapshot;

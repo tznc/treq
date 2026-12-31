@@ -11,11 +11,11 @@
 //! [`terminal_emu`]: super::terminal_emu
 
 use crate::core::pty_remote_supervisor::clean_title;
-use crate::gpui_shell::issue_link::IssueLink;
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::sidebar;
 use crate::gpui_shell::ui::radius;
 use crate::gpui_shell::ui::{zpx, DismissExt as _};
+use crate::gpui_shell::web_link::WebLink;
 use crate::lock_ext::LockExt as _;
 use crate::result_ext::ResultExt;
 use gpui_kit::base::ObservedElement;
@@ -2205,7 +2205,8 @@ enum Linked {
     dir: String,
     home: bool,
   },
-  Issue(crate::local_db::SessionLink),
+  /// An issue or pull request.
+  Web(crate::local_db::SessionLink),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4136,7 +4137,7 @@ impl TerminalPane {
     div().relative().flex_none().child(button).children(list)
   }
 
-  /// A row of the linked list. An issue opens on the web.
+  /// A row of the linked list. An issue or pull request opens on the web.
   fn linked_row(
     &self,
     id: String,
@@ -4155,16 +4156,16 @@ impl TerminalPane {
     };
     let (name, dir, home) = match link {
       Linked::Place { name, dir, home } => (name, dir, *home),
-      Linked::Issue(link) => {
-        let issue = IssueLink::of(link)?;
-        let row = row(issue.icon, issue.name)
+      Linked::Web(link) => {
+        let link = WebLink::of(link)?;
+        let row = row(link.icon, link.name)
           .role(gpui::Role::Link)
-          .label(issue.label)
+          .label(link.label)
           .on_click(cx.listener(move |pane, _, _, cx| {
             pane.links_open = None;
             cx.notify();
             // `open_url` blocks, so it runs off the main thread.
-            let (host, url) = (pane.host.clone(), issue.url.clone());
+            let (host, url) = (pane.host.clone(), link.url.clone());
             cx.background_executor()
               .spawn(async move { host.open_url(&url) })
               .detach();
@@ -5065,7 +5066,7 @@ fn linked(
   let links = session.linked(repo).into_iter().skip(1);
   links
     .filter_map(|link| match link.as_place() {
-      None => Some(Linked::Issue(link)),
+      None => Some(Linked::Web(link)),
       Some((repo, None)) => Some(Linked::Place {
         name: repo.rsplit('/').next()?.to_string(),
         dir: repo.to_string(),

@@ -2,7 +2,7 @@
 //! the window, over the workspaces and homes it works on.
 
 use super::*;
-use crate::gpui_shell::issue_link::IssueLink;
+use crate::gpui_shell::web_link::WebLink;
 use crate::local_db::SessionLink;
 
 /// An agent session, and what it links to.
@@ -17,8 +17,8 @@ pub struct SessionItem {
   /// Its agent is streaming output.
   pub streaming: bool,
   pub collapsed: bool,
-  /// The issues it links to.
-  pub issues: Vec<SessionLink>,
+  /// The issues and pull requests it links to.
+  pub web_links: Vec<SessionLink>,
   /// The repositories it links to, each with only its linked workspaces.
   /// `home_ref` is `None` where the home is not linked.
   pub groups: Vec<RepoSection>,
@@ -129,8 +129,8 @@ impl Sidebar {
       .id(SharedString::from(format!("session-item-{id}")))
       .child(header);
     if !session.collapsed {
-      for issue in session.issues.iter().filter_map(IssueLink::of) {
-        item = item.child(self.session_issue(id, issue, palette));
+      for link in session.web_links.iter().filter_map(WebLink::of) {
+        item = item.child(self.session_web_link(id, link, palette));
       }
       for (index, group) in session.groups.iter().enumerate() {
         item = item.child(self.session_group(id, index, group, palette, cx));
@@ -139,20 +139,20 @@ impl Sidebar {
     item
   }
 
-  /// A linked issue, which opens on the web.
-  fn session_issue(&self, session: i64, issue: IssueLink, palette: &Palette) -> impl IntoElement {
-    ui::Row::new(format!("session{session}-issue-{}", issue.name), palette)
+  /// A linked issue or pull request, which opens on the web.
+  fn session_web_link(&self, session: i64, link: WebLink, palette: &Palette) -> impl IntoElement {
+    ui::Row::new(format!("session{session}-link-{}", link.url), palette)
       .role(Role::Link)
-      .label(issue.label)
+      .label(link.label)
       .density(ui::RowDensity::Compact)
       .gap_1p5()
       .pl(zpx(row_indent(0) + SESSION_INDENT))
       .pr_2()
       .rounded_md()
       .text_color(palette.sidebar_foreground)
-      .leading(icon(issue.icon, 12., palette.muted_foreground))
-      .child(div().flex_1().min_w_0().truncate().child(issue.name))
-      .on_click(self.on_action(SidebarAction::OpenUrl { url: issue.url }))
+      .leading(icon(link.icon, 12., palette.muted_foreground))
+      .child(div().flex_1().min_w_0().truncate().child(link.name))
+      .on_click(self.on_action(SidebarAction::OpenUrl { url: link.url }))
   }
 
   /// One repository's linked home and workspaces, under its name in a window

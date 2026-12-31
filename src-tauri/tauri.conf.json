@@ -240,7 +240,7 @@
               ]
             },
             "link": {
-              "description": "Link the agent session in this terminal to the workspaces and issues it works on",
+              "description": "Link the agent session in this terminal to the workspaces, issues and pull requests it works on",
               "args": [
                 {
                   "name": "workspaces",
@@ -260,6 +260,12 @@
                   "takesValue": true,
                   "multiple": true,
                   "description": "GitHub issue: a number in this repository, or owner/repo#number; repeatable"
+                },
+                {
+                  "name": "github-pr",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "GitHub pull request: a number in this repository, or owner/repo#number; repeatable"
                 },
                 {
                   "name": "repo",
@@ -290,6 +296,12 @@
                   "takesValue": true,
                   "multiple": true,
                   "description": "GitHub issue: a number in this repository, or owner/repo#number; repeatable"
+                },
+                {
+                  "name": "github-pr",
+                  "takesValue": true,
+                  "multiple": true,
+                  "description": "GitHub pull request: a number in this repository, or owner/repo#number; repeatable"
                 },
                 {
                   "name": "repo",

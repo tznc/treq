@@ -84,6 +84,11 @@ pub enum SessionLink {
     repo: String,
     number: i64,
   },
+  /// `repo` is its owner/name.
+  GithubPr {
+    repo: String,
+    number: i64,
+  },
 }
 
 impl SessionLink {
@@ -102,7 +107,7 @@ impl SessionLink {
     match self {
       Self::Workspace { repo_path, id } => Some((repo_path, Some(*id))),
       Self::Home { repo_path } => Some((repo_path, None)),
-      Self::LinearIssue { .. } | Self::GithubIssue { .. } => None,
+      Self::LinearIssue { .. } | Self::GithubIssue { .. } | Self::GithubPr { .. } => None,
     }
   }
 
@@ -115,6 +120,7 @@ impl SessionLink {
       Self::Home { repo_path } => ("home", scope(repo_path.as_str()), String::new()),
       Self::LinearIssue { key } => ("linear_issue", "", key.clone()),
       Self::GithubIssue { repo, number } => ("github_issue", repo, number.to_string()),
+      Self::GithubPr { repo, number } => ("github_pr", repo, number.to_string()),
     }
   }
 
@@ -126,6 +132,10 @@ impl SessionLink {
       "home" => Self::place(repo_path, None),
       "linear_issue" => Self::LinearIssue { key: target },
       "github_issue" => Self::GithubIssue {
+        number: target.parse().ok()?,
+        repo: scope,
+      },
+      "github_pr" => Self::GithubPr {
         number: target.parse().ok()?,
         repo: scope,
       },
@@ -3184,7 +3194,7 @@ mod tests {
   }
 
   #[test]
-  fn links_a_session_to_issues_as_well() {
+  fn links_a_session_to_issues_and_prs_as_well() {
     let temp_dir = TempDir::new().expect("temp dir");
     let repo_path = temp_dir.path().to_str().unwrap();
     let id = add_session(repo_path, None, "Claude".into()).expect("add_session");
@@ -3195,7 +3205,11 @@ mod tests {
     let linear = SessionLink::LinearIssue {
       key: "ENG-12".into(),
     };
-    let links = [linear.clone(), github("acme/api"), github("acme/web")];
+    let pr = SessionLink::GithubPr {
+      repo: "acme/api".into(),
+      number: 12,
+    };
+    let links = [linear.clone(), github("acme/api"), pr.clone()];
     for link in links.iter().chain([&linear]) {
       link_session(repo_path, id, link).expect("link");
     }
@@ -3211,7 +3225,7 @@ mod tests {
 
     assert!(unlink_session(repo_path, id, &links[1]).unwrap());
     let left = get_sessions(repo_path).unwrap().remove(0).links;
-    assert_eq!(left, [linear, github("acme/web")]);
+    assert_eq!(left, [linear, pr], "a PR is not the issue of its number");
   }
 
   #[test]
