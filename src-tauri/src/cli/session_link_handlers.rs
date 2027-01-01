@@ -1,9 +1,18 @@
-//! `treq agent link` and `treq agent unlink`: the workspaces and home
-//! repositories the session in this terminal works on.
+//! `treq agent link` and `treq agent unlink`: the workspaces, home
+//! repositories and issues the session in this terminal works on.
 
 use super::{args::Matches, log_cli_error};
-use crate::core::sessions;
+use crate::core::{github_cli, sessions};
 use crate::local_db::{self, SessionLink};
+
+/// The links a command names, as typed.
+#[derive(Default)]
+struct Asked {
+  /// Branch names; `.` is the home repository.
+  workspaces: Vec<String>,
+  linear: Vec<String>,
+  github: Vec<String>,
+}
 
 /// Runs `treq agent link` (`link`) or `treq agent unlink`; false on an error.
 pub(super) fn handle(matches: &Matches, link: bool) -> bool {
@@ -12,15 +21,17 @@ pub(super) fn handle(matches: &Matches, link: bool) -> bool {
     let mut repos = vec![here.clone()];
     repos.extend(super::repos_alongside(&here));
     let pty = crate::send_dispatch::pty_session_id_from_env();
-    let names: Vec<String> = matches
-      .args
-      .get("workspaces")
-      .and_then(|arg| arg.value.as_array())
-      .into_iter()
-      .flatten()
-      .filter_map(|name| name.as_str().map(str::to_string))
-      .collect();
-    run(&repos, pty.as_deref(), &target, &names, link)
+    let values = |arg: &str| -> Vec<String> {
+      let values = matches.args.get(arg).and_then(|arg| arg.value.as_array());
+      let values = values.into_iter().flatten().filter_map(|v| v.as_str());
+      values.map(str::to_string).collect()
+    };
+    let asked = Asked {
+      workspaces: values("workspaces"),
+      linear: values("linear-issue"),
+      github: values("github-issue"),
+    };
+    run(&repos, pty.as_deref(), &target, &asked, link)
   });
   match result {
     Ok(text) => {
@@ -34,44 +45,93 @@ pub(super) fn handle(matches: &Matches, link: bool) -> bool {
   }
 }
 
-/// Links the session of terminal `pty` to the workspaces `names` of `target`
-/// (`.` is its home), or unlinks it, and says what it then works on. `repos`
-/// are the repositories the session may belong to.
+/// Links the session of terminal `pty` to what is `asked`, or unlinks it, and
+/// says what it then works on. `target` has the workspaces, and `repos` are the
+/// repositories the session may belong to.
 fn run(
   repos: &[String],
   pty: Option<&str>,
   target: &str,
-  names: &[String],
+  asked: &Asked,
   link: bool,
 ) -> Result<String, String> {
   let (repo, id) = pty
     .and_then(|pty| sessions::session_of_pty(repos, pty))
     .ok_or("this works only in a terminal treq launched for an agent")?;
   // Every name resolves before any link changes.
-  let links = names
+  let places = asked.workspaces.iter().map(|name| {
+    let workspace_id = match name.as_str() {
+      "." => None,
+      name => Some(
+        local_db::get_workspace_by_branch(target, name)?
+          .ok_or_else(|| format!("workspace '{name}' not found in {target}"))?
+          .id,
+      ),
+    };
+    Ok((name, SessionLink::place(target, workspace_id)))
+  });
+  let own = || match github_cli::remote(target)? {
+    Some(remote) => Ok(remote.full_name),
+    None => Err(format!(
+      "{target} has no GitHub remote: name the issue owner/repo#number"
+    )),
+  };
+  let linear = asked.linear.iter().map(|key| Ok((key, linear_issue(key)?)));
+  let github = asked
+    .github
     .iter()
-    .map(|name| {
-      let workspace_id = match name.as_str() {
-        "." => None,
-        name => Some(
-          local_db::get_workspace_by_branch(target, name)?
-            .ok_or_else(|| format!("workspace '{name}' not found in {target}"))?
-            .id,
-        ),
-      };
-      Ok(SessionLink::place(target, workspace_id))
-    })
+    .map(|issue| Ok((issue, github_issue(issue, own)?)));
+  let links = places
+    .chain(linear)
+    .chain(github)
     .collect::<Result<Vec<_>, String>>()?;
-  for (name, target) in names.iter().zip(&links) {
+  for (name, target) in &links {
     if link {
       local_db::link_session(&repo, id, target)?;
     } else if !local_db::unlink_session(&repo, id, target)? {
-      return Err(format!(
-        "this session is not linked to '{name}' (where it started always stays)"
-      ));
+      let hint = match target.as_place() {
+        Some(_) => " (where it started always stays)",
+        None => "",
+      };
+      return Err(format!("this session is not linked to '{name}'{hint}"));
     }
   }
   describe(&repo, id)
+}
+
+/// The Linear issue `key` (ENG-12, in any case).
+fn linear_issue(key: &str) -> Result<SessionLink, String> {
+  let all = |part: &str, ok: fn(&char) -> bool| !part.is_empty() && part.chars().all(|c| ok(&c));
+  match key.split_once('-') {
+    Some((team, number))
+      if all(team, char::is_ascii_alphanumeric) && all(number, char::is_ascii_digit) =>
+    {
+      let key = key.to_ascii_uppercase();
+      Ok(SessionLink::LinearIssue { key })
+    }
+    _ => Err(format!("'{key}' is not a Linear issue key, such as ENG-12")),
+  }
+}
+
+/// The GitHub issue `issue`: owner/repo#number, or a number alone in the
+/// repository `own` gives.
+fn github_issue(
+  issue: &str,
+  own: impl Fn() -> Result<String, String>,
+) -> Result<SessionLink, String> {
+  let bad = || format!("'{issue}' is not a GitHub issue: use a number or owner/repo#number");
+  let (repo, number) = issue.split_once('#').unwrap_or(("", issue));
+  let number = number
+    .parse()
+    .ok()
+    .filter(|n: &i64| *n > 0)
+    .ok_or_else(bad)?;
+  let repo = match repo.split('/').collect::<Vec<_>>()[..] {
+    [""] => own()?,
+    [owner, name] if !owner.is_empty() && !name.is_empty() => repo.to_string(),
+    _ => return Err(bad()),
+  };
+  Ok(SessionLink::GithubIssue { repo, number })
 }
 
 fn describe(repo: &str, id: i64) -> Result<String, String> {
@@ -90,8 +150,10 @@ fn describe(repo: &str, id: i64) -> Result<String, String> {
           None => continue,
         }
       }
-      SessionLink::LinearIssue { key } => ("Linear".to_string(), key),
-      SessionLink::GithubIssue { repo, number } => (repo, format!("#{number}")),
+      SessionLink::LinearIssue { key } => ("linear-issue".to_string(), key),
+      SessionLink::GithubIssue { repo, number } => {
+        ("github-issue".to_string(), format!("{repo}#{number}"))
+      }
     };
     let repo = repo.rsplit('/').next().unwrap_or_default();
     text.push_str(&format!("  {repo}: {name}\n"));
@@ -115,8 +177,11 @@ mod tests {
     repo
   }
 
-  fn names(names: &[&str]) -> Vec<String> {
-    names.iter().map(|n| n.to_string()).collect()
+  fn names(names: &[&str]) -> Asked {
+    Asked {
+      workspaces: names.iter().map(|n| n.to_string()).collect(),
+      ..Asked::default()
+    }
   }
 
   #[test]
@@ -156,6 +221,64 @@ mod tests {
   }
 
   #[test]
+  fn links_and_unlinks_issues() {
+    let dir = TempDir::new().unwrap();
+    let app = repo(&dir, "app", &[]);
+    let id = local_db::add_session(&app, None, "Claude".into()).unwrap();
+    let (repos, pty) = ([app.clone()], agent_pty_id(&app, id));
+    let asked = Asked {
+      linear: vec!["eng-12".into()],
+      github: vec!["acme/web#8".into()],
+      ..Asked::default()
+    };
+    let text = run(&repos, Some(&pty), &app, &asked, true).unwrap();
+    assert_eq!(
+      text,
+      "This session works on:\n  app: home repository\n  linear-issue: ENG-12\n  github-issue: acme/web#8\n"
+    );
+    let text = run(&repos, Some(&pty), &app, &asked, false).unwrap();
+    assert_eq!(text, "This session works on:\n  app: home repository\n");
+    let error = run(&repos, Some(&pty), &app, &asked, false).unwrap_err();
+    assert_eq!(error, "this session is not linked to 'eng-12'");
+  }
+
+  #[test]
+  fn reads_a_github_issue_number_in_the_repository_it_runs_in() {
+    let own = || Ok("acme/api".to_string());
+    let issue = |repo: &str, number| SessionLink::GithubIssue {
+      repo: repo.into(),
+      number,
+    };
+    assert_eq!(github_issue("7", own), Ok(issue("acme/api", 7)));
+    assert_eq!(github_issue("#7", own), Ok(issue("acme/api", 7)));
+    assert_eq!(github_issue("acme/web#8", own), Ok(issue("acme/web", 8)));
+    for bad in [
+      "",
+      "0",
+      "x",
+      "web#8",
+      "acme/web",
+      "a/b/c#1",
+      "acme/web#x",
+      "/web#8",
+    ] {
+      github_issue(bad, own).unwrap_err();
+    }
+  }
+
+  #[test]
+  fn takes_only_a_linear_issue_key() {
+    for bad in ["", "12", "ENG", "ENG-", "-12", "ENG-1x", "ENG 1-2"] {
+      linear_issue(bad).unwrap_err();
+    }
+    let key = "ENG2-12".to_string();
+    assert_eq!(
+      linear_issue("eng2-12"),
+      Ok(SessionLink::LinearIssue { key })
+    );
+  }
+
+  #[test]
   fn keeps_the_workspace_the_session_started_in() {
     let dir = TempDir::new().unwrap();
     let app = repo(&dir, "app", &[]);
@@ -169,7 +292,7 @@ mod tests {
   fn needs_an_agent_terminal() {
     let repos = ["/src/app".to_string()];
     for pty in [None, Some("shell-1"), Some("session-zzz-1")] {
-      let error = run(&repos, pty, "/src/app", &[], true).unwrap_err();
+      let error = run(&repos, pty, "/src/app", &Asked::default(), true).unwrap_err();
       assert!(
         error.contains("only in a terminal treq launched"),
         "{pty:?}: {error}"

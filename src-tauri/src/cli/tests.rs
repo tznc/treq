@@ -2032,6 +2032,29 @@ fn agent_link_and_unlink_take_workspaces_and_a_repo() {
 }
 
 #[test]
+fn agent_link_and_unlink_name_the_type_of_an_issue() {
+  for name in ["link", "unlink"] {
+    let sub = parsed_subcommand(&[
+      "treq",
+      "agent",
+      name,
+      "--linear-issue",
+      "ENG-12",
+      "--github-issue",
+      "7",
+      "--github-issue",
+      "acme/web#8",
+    ]);
+    let args = sub.matches.subcommand.expect(name).matches.args;
+    assert_eq!(args["linear-issue"].value, serde_json::json!(["ENG-12"]));
+    assert_eq!(
+      args["github-issue"].value,
+      serde_json::json!(["7", "acme/web#8"])
+    );
+  }
+}
+
+#[test]
 fn agent_rejects_home_repo_branch() {
   let sub = parsed_subcommand(&["treq", "agent", "start", ".", "do it", "-r", "svc"]);
   assert!(!super::workspace_handlers::handle_workspace_agent(
