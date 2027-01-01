@@ -592,7 +592,7 @@ fn linked_rows_nest_under_the_nearest_linked_ancestor() {
   assert_eq!(shape(&[2, 3, 5]), [(2, 0), (3, 1), (5, 0)]);
 }
 
-/// A session on ENG-12, treq's stacked feat-a and feat-b, and lib's home.
+/// A session on ENG-12, web#9, treq's stacked feat-a and feat-b, and lib's home.
 fn with_session() -> SidebarSnapshot {
   let mut s = two_repos();
   let mut treq = s.repos[0].clone();
@@ -608,9 +608,15 @@ fn with_session() -> SidebarSnapshot {
     selected: true,
     streaming: false,
     collapsed: false,
-    issues: vec![SessionLink::LinearIssue {
-      key: "ENG-12".into(),
-    }],
+    web_links: vec![
+      SessionLink::LinearIssue {
+        key: "ENG-12".into(),
+      },
+      SessionLink::GithubPr {
+        repo: "acme/web".into(),
+        number: 9,
+      },
+    ],
     groups: vec![treq, lib],
   }];
   s
@@ -632,6 +638,7 @@ fn sessions_show_above_the_workspaces_over_what_they_link_to(cx: &mut TestAppCon
   let user = page.user();
   user.click(&page.get_by_role(by::role(Role::Button).name("Fix login")));
   user.click(&page.get_by_role(by::role(Role::Link).name("Open Linear issue ENG-12")));
+  user.click(&page.get_by_role(by::role(Role::Link).name("Open GitHub PR web#9")));
   user.click(&page.get_by_role(by::role(Role::Button).name("feat-b")));
   user.click(&page.get_by_role(by::role(Role::Button).name("trunk")));
   assert_eq!(
@@ -640,6 +647,9 @@ fn sessions_show_above_the_workspaces_over_what_they_link_to(cx: &mut TestAppCon
       SidebarAction::OpenSession { id: 3 },
       SidebarAction::OpenUrl {
         url: "https://linear.app/issue/ENG-12".into()
+      },
+      SidebarAction::OpenUrl {
+        url: "https://github.com/acme/web/pull/9".into()
       },
       SidebarAction::SelectWorkspace {
         id: 8,

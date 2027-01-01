@@ -1,9 +1,10 @@
-//! How the sidebar and the terminal header show an issue a session links to.
+//! How the sidebar and the terminal header show an issue or pull request a
+//! session links to.
 
 use super::ui::theme;
 use crate::local_db::SessionLink;
 
-pub(super) struct IssueLink {
+pub(super) struct WebLink {
   pub icon: &'static str,
   /// Its short name: ENG-12 or web#8.
   pub name: String,
@@ -13,25 +14,35 @@ pub(super) struct IssueLink {
   pub url: String,
 }
 
-impl IssueLink {
+impl WebLink {
   /// `None` for a link to a workspace or home.
   pub fn of(link: &SessionLink) -> Option<Self> {
-    let (icon, tracker, name, url) = match link {
+    let short = |repo: &str, number: i64| {
+      let name = repo.rsplit('/').next().unwrap_or(repo);
+      format!("{name}#{number}")
+    };
+    let (icon, what, name, url) = match link {
       SessionLink::LinearIssue { key } => (
         theme::ICON_LINEAR,
-        "Linear",
+        "Linear issue",
         key.clone(),
         format!("https://linear.app/issue/{key}"),
       ),
       SessionLink::GithubIssue { repo, number } => (
         theme::ICON_GITHUB,
-        "GitHub",
-        format!("{}#{number}", repo.rsplit('/').next().unwrap_or(repo)),
+        "GitHub issue",
+        short(repo, *number),
         format!("https://github.com/{repo}/issues/{number}"),
+      ),
+      SessionLink::GithubPr { repo, number } => (
+        theme::ICON_PR,
+        "GitHub PR",
+        short(repo, *number),
+        format!("https://github.com/{repo}/pull/{number}"),
       ),
       SessionLink::Workspace { .. } | SessionLink::Home { .. } => return None,
     };
-    let label = format!("Open {tracker} issue {name}");
+    let label = format!("Open {what} {name}");
     Some(Self {
       icon,
       name,

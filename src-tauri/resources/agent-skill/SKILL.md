@@ -190,18 +190,19 @@ treq project list                      # saved projects on this machine
 - One branch name across repositories (pass `--exact-branch`) keeps related work easy to find
   (for example `treq/checkout-quotes` in both the API and the web repo).
 
-## Link the workspaces and issues you work on
+## Link the workspaces, issues and PRs you work on
 
-Treq shows the user which workspaces and issues each agent session works on. The one you
-started in is linked already. When your task moves to another workspace or
+Treq shows the user which workspaces, issues and pull requests each agent session
+works on. The workspace you started in is linked already. When your task moves to another workspace or
 home repository, link it, and unlink it when you no longer work there. Link the
-issue your task is about by its type.
+issue your task is about, and the pull request you open or work on, by its type.
 
 ```bash
 treq agent link <branch_name>... [-r <repo>]   # . is the home repository
 treq agent unlink <branch_name>... [-r <repo>]
 treq agent link --linear-issue ENG-12
 treq agent link --github-issue 12              # or owner/repo#12
+treq agent link --github-pr 12                 # or owner/repo#12
 treq agent link                                # list what is linked
 ```
 

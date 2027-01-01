@@ -2504,7 +2504,7 @@ fn terminal_agent_header_lists_links_on_click(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn terminal_agent_header_opens_linked_issues(cx: &mut TestAppContext) {
+fn terminal_agent_header_opens_linked_issues_and_prs(cx: &mut TestAppContext) {
   use gpui_testing_library::prelude::*;
   let mut host = terminal_host();
   host.sessions[0].links = vec![
@@ -2514,6 +2514,10 @@ fn terminal_agent_header_opens_linked_issues(cx: &mut TestAppContext) {
     SessionLink::GithubIssue {
       repo: "acme/web".into(),
       number: 8,
+    },
+    SessionLink::GithubPr {
+      repo: "acme/web".into(),
+      number: 9,
     },
   ];
   let (mut h, host) = workspace_harness(cx, host, terminal_route(serde_json::json!({})));
@@ -2527,8 +2531,9 @@ fn terminal_agent_header_opens_linked_issues(cx: &mut TestAppContext) {
       "Open GitHub issue web#8",
       "https://github.com/acme/web/issues/8",
     ),
+    ("Open GitHub PR web#9", "https://github.com/acme/web/pull/9"),
   ] {
-    click_button(&mut h, "3 linked");
+    click_button(&mut h, "4 linked");
     let screen = h.rendered();
     let row = screen.get_by_role(by::role(gpui::Role::Link).name(name));
     screen.user().click(&row);

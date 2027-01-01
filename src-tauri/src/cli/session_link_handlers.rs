@@ -1,5 +1,6 @@
 //! `treq agent link` and `treq agent unlink`: the workspaces, home
-//! repositories and issues the session in this terminal works on.
+//! repositories, issues and pull requests the session in this terminal works
+//! on.
 
 use super::{args::Matches, log_cli_error};
 use crate::core::{github_cli, sessions};
@@ -11,7 +12,8 @@ struct Asked {
   /// Branch names; `.` is the home repository.
   workspaces: Vec<String>,
   linear: Vec<String>,
-  github: Vec<String>,
+  github_issues: Vec<String>,
+  github_prs: Vec<String>,
 }
 
 /// Runs `treq agent link` (`link`) or `treq agent unlink`; false on an error.
@@ -29,7 +31,8 @@ pub(super) fn handle(matches: &Matches, link: bool) -> bool {
     let asked = Asked {
       workspaces: values("workspaces"),
       linear: values("linear-issue"),
-      github: values("github-issue"),
+      github_issues: values("github-issue"),
+      github_prs: values("github-pr"),
     };
     run(&repos, pty.as_deref(), &target, &asked, link)
   });
@@ -73,17 +76,22 @@ fn run(
   let own = || match github_cli::remote(target)? {
     Some(remote) => Ok(remote.full_name),
     None => Err(format!(
-      "{target} has no GitHub remote: name the issue owner/repo#number"
+      "{target} has no GitHub remote: use owner/repo#number"
     )),
   };
   let linear = asked.linear.iter().map(|key| Ok((key, linear_issue(key)?)));
-  let github = asked
-    .github
-    .iter()
-    .map(|issue| Ok((issue, github_issue(issue, own)?)));
+  let issues = asked.github_issues.iter().map(|item| {
+    let (repo, number) = github_number(item, own)?;
+    Ok((item, SessionLink::GithubIssue { repo, number }))
+  });
+  let prs = asked.github_prs.iter().map(|item| {
+    let (repo, number) = github_number(item, own)?;
+    Ok((item, SessionLink::GithubPr { repo, number }))
+  });
   let links = places
     .chain(linear)
-    .chain(github)
+    .chain(issues)
+    .chain(prs)
     .collect::<Result<Vec<_>, String>>()?;
   for (name, target) in &links {
     if link {
@@ -113,14 +121,14 @@ fn linear_issue(key: &str) -> Result<SessionLink, String> {
   }
 }
 
-/// The GitHub issue `issue`: owner/repo#number, or a number alone in the
-/// repository `own` gives.
-fn github_issue(
-  issue: &str,
+/// The repository and number of the GitHub issue or PR `item`:
+/// owner/repo#number, or a number alone in the repository `own` gives.
+fn github_number(
+  item: &str,
   own: impl Fn() -> Result<String, String>,
-) -> Result<SessionLink, String> {
-  let bad = || format!("'{issue}' is not a GitHub issue: use a number or owner/repo#number");
-  let (repo, number) = issue.split_once('#').unwrap_or(("", issue));
+) -> Result<(String, i64), String> {
+  let bad = || format!("'{item}' is not a GitHub issue or PR: use a number or owner/repo#number");
+  let (repo, number) = item.split_once('#').unwrap_or(("", item));
   let number = number
     .parse()
     .ok()
@@ -131,7 +139,7 @@ fn github_issue(
     [owner, name] if !owner.is_empty() && !name.is_empty() => repo.to_string(),
     _ => return Err(bad()),
   };
-  Ok(SessionLink::GithubIssue { repo, number })
+  Ok((repo, number))
 }
 
 fn describe(repo: &str, id: i64) -> Result<String, String> {
@@ -153,6 +161,9 @@ fn describe(repo: &str, id: i64) -> Result<String, String> {
       SessionLink::LinearIssue { key } => ("linear-issue".to_string(), key),
       SessionLink::GithubIssue { repo, number } => {
         ("github-issue".to_string(), format!("{repo}#{number}"))
+      }
+      SessionLink::GithubPr { repo, number } => {
+        ("github-pr".to_string(), format!("{repo}#{number}"))
       }
     };
     let repo = repo.rsplit('/').next().unwrap_or_default();
@@ -221,20 +232,21 @@ mod tests {
   }
 
   #[test]
-  fn links_and_unlinks_issues() {
+  fn links_and_unlinks_issues_and_prs() {
     let dir = TempDir::new().unwrap();
     let app = repo(&dir, "app", &[]);
     let id = local_db::add_session(&app, None, "Claude".into()).unwrap();
     let (repos, pty) = ([app.clone()], agent_pty_id(&app, id));
     let asked = Asked {
       linear: vec!["eng-12".into()],
-      github: vec!["acme/web#8".into()],
+      github_issues: vec!["acme/web#8".into()],
+      github_prs: vec!["acme/web#9".into()],
       ..Asked::default()
     };
     let text = run(&repos, Some(&pty), &app, &asked, true).unwrap();
     assert_eq!(
       text,
-      "This session works on:\n  app: home repository\n  linear-issue: ENG-12\n  github-issue: acme/web#8\n"
+      "This session works on:\n  app: home repository\n  linear-issue: ENG-12\n  github-issue: acme/web#8\n  github-pr: acme/web#9\n"
     );
     let text = run(&repos, Some(&pty), &app, &asked, false).unwrap();
     assert_eq!(text, "This session works on:\n  app: home repository\n");
@@ -243,15 +255,12 @@ mod tests {
   }
 
   #[test]
-  fn reads_a_github_issue_number_in_the_repository_it_runs_in() {
+  fn reads_a_github_number_in_the_repository_it_runs_in() {
     let own = || Ok("acme/api".to_string());
-    let issue = |repo: &str, number| SessionLink::GithubIssue {
-      repo: repo.into(),
-      number,
-    };
-    assert_eq!(github_issue("7", own), Ok(issue("acme/api", 7)));
-    assert_eq!(github_issue("#7", own), Ok(issue("acme/api", 7)));
-    assert_eq!(github_issue("acme/web#8", own), Ok(issue("acme/web", 8)));
+    let at = |repo: &str, number| (repo.to_string(), number);
+    assert_eq!(github_number("7", own), Ok(at("acme/api", 7)));
+    assert_eq!(github_number("#7", own), Ok(at("acme/api", 7)));
+    assert_eq!(github_number("acme/web#8", own), Ok(at("acme/web", 8)));
     for bad in [
       "",
       "0",
@@ -262,7 +271,7 @@ mod tests {
       "acme/web#x",
       "/web#8",
     ] {
-      github_issue(bad, own).unwrap_err();
+      github_number(bad, own).unwrap_err();
     }
   }
 
