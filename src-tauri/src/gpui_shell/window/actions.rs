@@ -288,6 +288,7 @@ impl Model {
         }
         done()
       }
+      SidebarAction::OpenUrl { url } => with(Effect::OpenUrl(url.clone())),
       SidebarAction::ToggleSession { id } => {
         if !self.collapsed_sessions.remove(id) {
           self.collapsed_sessions.insert(*id);

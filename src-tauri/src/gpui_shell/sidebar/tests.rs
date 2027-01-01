@@ -4,6 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 use gpui::{px, Entity, Modifiers, TestAppContext, VisualTestContext};
 
 use super::*;
+use crate::local_db::SessionLink;
 
 fn row(id: i64, title: &str, depth: u32) -> SidebarRow {
   SidebarRow {
@@ -591,7 +592,7 @@ fn linked_rows_nest_under_the_nearest_linked_ancestor() {
   assert_eq!(shape(&[2, 3, 5]), [(2, 0), (3, 1), (5, 0)]);
 }
 
-/// A session on treq's stacked feat-a and feat-b, and on lib's home.
+/// A session on ENG-12, treq's stacked feat-a and feat-b, and lib's home.
 fn with_session() -> SidebarSnapshot {
   let mut s = two_repos();
   let mut treq = s.repos[0].clone();
@@ -607,6 +608,9 @@ fn with_session() -> SidebarSnapshot {
     selected: true,
     streaming: false,
     collapsed: false,
+    issues: vec![SessionLink::LinearIssue {
+      key: "ENG-12".into(),
+    }],
     groups: vec![treq, lib],
   }];
   s
@@ -627,12 +631,16 @@ fn sessions_show_above_the_workspaces_over_what_they_link_to(cx: &mut TestAppCon
   let page = screen(&mut h);
   let user = page.user();
   user.click(&page.get_by_role(by::role(Role::Button).name("Fix login")));
+  user.click(&page.get_by_role(by::role(Role::Link).name("Open Linear issue ENG-12")));
   user.click(&page.get_by_role(by::role(Role::Button).name("feat-b")));
   user.click(&page.get_by_role(by::role(Role::Button).name("trunk")));
   assert_eq!(
     h.sent(),
     vec![
       SidebarAction::OpenSession { id: 3 },
+      SidebarAction::OpenUrl {
+        url: "https://linear.app/issue/ENG-12".into()
+      },
       SidebarAction::SelectWorkspace {
         id: 8,
         shift: false,

@@ -366,6 +366,11 @@ fn sessions(
       selected: page_selects && model.active_session == Some(id),
       streaming: terminal.streaming,
       collapsed: model.collapsed_sessions.contains(&id),
+      issues: links
+        .iter()
+        .filter(|link| link.as_place().is_none())
+        .cloned()
+        .collect(),
       groups,
     })
   };
@@ -620,6 +625,9 @@ mod tests {
       path: "/src/lib".into(),
       exists: true,
     }]);
+    let issue = SessionLink::LinearIssue {
+      key: "ENG-12".into(),
+    };
     data.apply(
       "/repo",
       RepoRead {
@@ -628,7 +636,11 @@ mod tests {
           session(
             5,
             "Claude",
-            vec![link("/repo", Some(1)), link("/src/lib", None)],
+            vec![
+              link("/repo", Some(1)),
+              issue.clone(),
+              link("/src/lib", None),
+            ],
           ),
         ]),
         ..RepoRead::default()
@@ -645,6 +657,7 @@ mod tests {
     let session = &sessions[0];
     assert_eq!((session.id, session.name.as_str()), (5, "Claude"));
     assert!(session.selected && session.streaming && !session.collapsed);
+    assert_eq!(session.issues, [issue]);
     let groups: Vec<_> = session
       .groups
       .iter()

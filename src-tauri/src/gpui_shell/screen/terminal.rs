@@ -11,6 +11,7 @@
 //! [`terminal_emu`]: super::terminal_emu
 
 use crate::core::pty_remote_supervisor::clean_title;
+use crate::gpui_shell::issue_link::IssueLink;
 use crate::gpui_shell::native::Toast;
 use crate::gpui_shell::sidebar;
 use crate::gpui_shell::ui::radius;
@@ -2194,14 +2195,17 @@ impl Column {
   }
 }
 
-/// A workspace or repository home an agent session linked itself to.
+/// What an agent session linked itself to.
 #[derive(Debug, Clone, PartialEq)]
-struct Linked {
-  /// Its workspace's title or branch, or its repository's directory name.
-  name: String,
-  /// Its directory, which `terminal.navigate` takes.
-  dir: String,
-  home: bool,
+enum Linked {
+  Place {
+    /// Its workspace's title or branch, or its repository's directory name.
+    name: String,
+    /// Its directory, which `terminal.navigate` takes.
+    dir: String,
+    home: bool,
+  },
+  Issue(crate::local_db::SessionLink),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2217,7 +2221,7 @@ enum Kind {
     agent: String,
     /// What the session works on (a reviewed PR), opened from its header.
     link: Option<String>,
-    /// The workspaces and homes the session linked itself to.
+    /// What the session linked itself to.
     linked: Vec<Linked>,
   },
   Shell {
@@ -4114,7 +4118,7 @@ impl TerminalPane {
       let rows: Vec<_> = std::iter::once(&start)
         .chain(linked)
         .enumerate()
-        .map(|(i, place)| self.linked_place(format!("terminal-linked-{id}-{i}"), place, p, cx))
+        .filter_map(|(i, link)| self.linked_row(format!("terminal-linked-{id}-{i}"), link, p, cx))
         .collect();
       ui::Popover::new(format!("terminal-linked-list-{id}"), p)
         .aria_label("Linked")
@@ -4132,21 +4136,50 @@ impl TerminalPane {
     div().relative().flex_none().child(button).children(list)
   }
 
-  /// A row of the linked list: goes to `place`, and shows its changed lines.
-  fn linked_place(
+  /// A row of the linked list. An issue opens on the web.
+  fn linked_row(
     &self,
     id: String,
-    place: &Linked,
+    link: &Linked,
     p: &Palette,
     cx: &mut Context<Self>,
-  ) -> ui::Row {
-    let value = serde_json::json!({ "key": place.dir, "isMainRepo": place.home });
-    let icon = if place.home {
+  ) -> Option<ui::Row> {
+    let row = |icon, name: String| {
+      ui::Row::new(id, p)
+        .density(ui::RowDensity::Compact)
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .leading(ui::icon(icon, 12., p.muted_foreground))
+        .child(div().flex_1().min_w_0().truncate().child(name))
+    };
+    let (name, dir, home) = match link {
+      Linked::Place { name, dir, home } => (name, dir, *home),
+      Linked::Issue(link) => {
+        let issue = IssueLink::of(link)?;
+        let row = row(issue.icon, issue.name)
+          .role(gpui::Role::Link)
+          .label(issue.label)
+          .on_click(cx.listener(move |pane, _, _, cx| {
+            pane.links_open = None;
+            cx.notify();
+            // `open_url` blocks, so it runs off the main thread.
+            let (host, url) = (pane.host.clone(), issue.url.clone());
+            cx.background_executor()
+              .spawn(async move { host.open_url(&url) })
+              .detach();
+          }));
+        return Some(row);
+      }
+    };
+    let value = serde_json::json!({ "key": dir, "isMainRepo": home });
+    let icon = if home {
       theme::ICON_HOUSE
     } else {
       theme::ICON_BRANCH
     };
-    let loc = self.place.workspace_loc(&place.dir).map(|loc| {
+    // The lines it changed.
+    let loc = self.place.workspace_loc(dir).map(|loc| {
       let count = |text, tone: ui::Tone| super::workspace::loc_count(text, tone.text(p));
       div()
         .flex()
@@ -4154,21 +4187,9 @@ impl TerminalPane {
         .child(count(format!("+{}", loc.insertions), ui::Tone::DiffAdded))
         .child(count(format!("-{}", loc.deletions), ui::Tone::DiffRemoved))
     });
-    ui::Row::new(id, p)
+    let row = row(icon, name.clone())
       .role(gpui::Role::Button)
-      .label(format!("Go to {}", place.name))
-      .density(ui::RowDensity::Compact)
-      .gap_2()
-      .px_2()
-      .rounded_md()
-      .leading(ui::icon(icon, 12., p.muted_foreground))
-      .child(
-        div()
-          .flex_1()
-          .min_w_0()
-          .truncate()
-          .child(place.name.clone()),
-      )
+      .label(format!("Go to {name}"))
       .children(loc)
       .on_click(cx.listener(move |pane, _, _, cx| {
         pane.links_open = None;
@@ -4184,7 +4205,8 @@ impl TerminalPane {
             cx,
           )
         });
-      }))
+      }));
+    Some(row)
   }
 
   fn header(&mut self, index: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -4380,7 +4402,7 @@ impl TerminalPane {
             .when(short, |d| d.flex_none())
             .into_any_element()
         } else {
-          let start = Linked {
+          let start = Linked::Place {
             name: label_name,
             dir: key,
             home: workspace_path.is_none(),
@@ -5033,8 +5055,8 @@ pub(super) fn link_label(url: &str) -> String {
   }
 }
 
-/// The workspaces and homes `session` of `repo` links to besides where it
-/// started; a deleted workspace is left out.
+/// What `session` of `repo` links to besides where it started; a deleted
+/// workspace is left out.
 fn linked(
   host: &dyn terminal_data::TerminalHost,
   repo: &str,
@@ -5042,16 +5064,17 @@ fn linked(
 ) -> Vec<Linked> {
   let links = session.linked(repo).into_iter().skip(1);
   links
-    .filter_map(|link| match link.as_place()? {
-      (repo, None) => Some(Linked {
+    .filter_map(|link| match link.as_place() {
+      None => Some(Linked::Issue(link)),
+      Some((repo, None)) => Some(Linked::Place {
         name: repo.rsplit('/').next()?.to_string(),
         dir: repo.to_string(),
         home: true,
       }),
-      (repo, Some(id)) => {
+      Some((repo, Some(id))) => {
         let workspaces = super::code_data::CodeHost::workspaces(host, repo).ok()?;
         let workspace = workspaces.into_iter().find(|w| w.id == id && !w.archived)?;
-        Some(Linked {
+        Some(Linked::Place {
           name: super::display_title(&workspace),
           dir: super::merge::full_path(&workspace),
           home: false,

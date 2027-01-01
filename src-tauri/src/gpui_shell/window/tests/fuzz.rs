@@ -119,6 +119,9 @@ fn sidebar() -> impl Strategy<Value = SidebarAction> {
     repo().prop_map(|repo_path| SidebarAction::ToggleRepo { repo_path }),
     id().prop_map(|id| SidebarAction::OpenSession { id }),
     id().prop_map(|id| SidebarAction::ToggleSession { id }),
+    id().prop_map(|id| SidebarAction::OpenUrl {
+      url: format!("https://linear.app/issue/ENG-{id}")
+    }),
     (repo(), id()).prop_map(|(repo_path, id)| SidebarAction::OpenRepoWorkspace { repo_path, id }),
   ]
 }
