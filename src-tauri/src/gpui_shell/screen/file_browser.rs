@@ -48,9 +48,9 @@ use super::{
   code::Parent,
   file_browser_data::{
     comment_counts, comment_target, dir_status, file_name, flatten, inherit_ignored, is_binary,
-    is_ignored, is_markdown, line_marks, line_number_width, parse_review, picked_text, readme,
-    relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks, TreeRow,
-    COMMENT_HUNK,
+    is_ignored, is_image, is_markdown, line_marks, line_number_width, parse_review, picked_text,
+    readme, relative, review_to_save, sorted, status_title, too_large, FileBrowserHost, LineMarks,
+    TreeRow, COMMENT_HUNK,
   },
   find::{self, match_ranges, Find, Findable},
   highlight, prefetch, ActionSink, ScreenAction, SendsActions,
@@ -191,6 +191,8 @@ pub struct FileBrowserView {
   modified_at: Option<String>,
   loading_file: bool,
   pub(super) opened: Option<Opened>,
+  /// The open file's picture, when it is an image.
+  image: Option<Arc<gpui::RenderImage>>,
   language: Option<&'static str>,
   pub(super) marks: LineMarks,
   /// The file read whose hunks `marks` are, once they land.
@@ -293,6 +295,7 @@ impl FileBrowserView {
       modified_at: None,
       loading_file: false,
       opened: None,
+      image: None,
       language: None,
       marks: LineMarks::default(),
       marks_read: 0,
@@ -332,6 +335,7 @@ impl FileBrowserView {
       focus: cx.focus_handle(),
       picked: Picked::default(),
     };
+    cx.on_release(|view, cx| view.set_image(None, cx)).detach();
     this.start(route, cx);
     this
   }
@@ -363,6 +367,7 @@ impl FileBrowserView {
     if self.parent.key() != parent.key() {
       let (host, react, popups) = (self.host.clone(), self.react.clone(), self.popups.clone());
       let opening = Opening { route, revision };
+      self.set_image(None, cx);
       *self = Self::new(parent, opening, host, react, popups, dark, cx);
       cx.notify();
       return;
@@ -622,6 +627,9 @@ impl FileBrowserView {
       self.draft_open = false;
       self.draft_input = None;
     }
+    if !refreshing {
+      self.set_image(None, cx);
+    }
     self.selected = Some(path.to_string());
     self.reads += 1;
     let read = self.reads;
@@ -638,7 +646,10 @@ impl FileBrowserView {
     if is_binary(path) {
       self.opened = None;
       self.marks = LineMarks::default();
-      self.loading_file = false;
+      self.loading_file = is_image(path) && self.image.is_none();
+      if is_image(path) {
+        self.read_image(path.to_string(), cx);
+      }
       cx.notify();
       return;
     }
@@ -727,6 +738,37 @@ impl FileBrowserView {
       cx,
     );
     cx.notify();
+  }
+
+  /// Reads and decodes image `path`, off the main thread.
+  fn read_image(&mut self, path: String, cx: &mut Context<Self>) {
+    let (read, svg) = (self.reads, cx.svg_renderer());
+    self.run(
+      move |host| {
+        let image = treq_ui::image::decode(host.read_bytes(&path)?)
+          .ok_or_else(|| "Not an image Treq can show".to_string())?;
+        image.to_image_data(svg).map_err(|e| e.to_string())
+      },
+      move |view, result, cx| {
+        if view.reads != read {
+          return;
+        }
+        view.loading_file = false;
+        if let Err(err) = &result {
+          log::warn!("Failed to read image: {err}");
+        }
+        view.set_image(result.ok(), cx);
+      },
+      cx,
+    );
+  }
+
+  /// Shows `image`, freeing the last one's texture. Deferred, since a window
+  /// being updated is not reached.
+  fn set_image(&mut self, image: Option<Arc<gpui::RenderImage>>, cx: &mut App) {
+    if let Some(old) = std::mem::replace(&mut self.image, image) {
+      cx.defer(move |cx| cx.drop_image(old, None));
+    }
   }
 
   /// The pointer entered or left file `path`'s row.
@@ -1699,7 +1741,8 @@ impl FileBrowserView {
         .child("Select a file to view its contents")
         .into_any_element();
     };
-    if is_binary(&path) {
+    let image = is_image(&path);
+    if is_binary(&path) && !image {
       return Self::centered(p)
         .id("file-browser-binary")
         .debug_selector(|| "file-browser-binary".into())
@@ -1722,6 +1765,22 @@ impl FileBrowserView {
       )
       .into_any_element();
     }
+    if let Some(image) = self.image.clone() {
+      return div()
+        .id("file-browser-image")
+        .role(gpui::Role::Image)
+        .aria_label(file_name(&path).to_string())
+        .test_support()
+        .size_full()
+        .p_4()
+        .child(
+          gpui::img(image)
+            .id("file-browser-image-pixels")
+            .object_fit(gpui::ObjectFit::ScaleDown)
+            .size_full(),
+        )
+        .into_any_element();
+    }
     if self.opened.as_ref().is_none_or(|o| o.content.is_empty()) {
       let retry = path.clone();
       return Self::centered(p)
@@ -1730,7 +1789,11 @@ impl FileBrowserView {
           ui::EmptyState::failed(
             "file-browser-failed-state",
             format!("Couldn't read {}", file_name(&path)),
-            "The file may have been moved or deleted, or is not text.",
+            if image {
+              "The file may have been moved or deleted, or is not a valid image."
+            } else {
+              "The file may have been moved or deleted, or is not text."
+            },
             p,
           )
           .action(ui::error_actions(

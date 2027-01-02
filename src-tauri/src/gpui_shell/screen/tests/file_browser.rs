@@ -9,6 +9,10 @@ use crate::gpui_shell::screen::file_browser::FileBrowserView;
 
 const BASE: &str = "/repo/.treq/workspaces/login";
 
+/// A 1x1 lossless WebP.
+const WEBP: &[u8] =
+  b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
+
 fn entry(rel: &str, is_directory: bool) -> crate::core::WorkspaceEntry {
   crate::core::WorkspaceEntry {
     name: rel.rsplit('/').next().unwrap_or(rel).into(),
@@ -31,7 +35,9 @@ fn browser_host() -> FakeHost {
         entry(".github", true),
         entry("README.md", false),
         entry("a.rs", false),
-        entry("logo.png", false),
+        entry("logo.webp", false),
+        entry("broken.png", false),
+        entry("font.woff2", false),
         entry("gone.txt", false),
       ],
     ),
@@ -44,6 +50,10 @@ fn browser_host() -> FakeHost {
       format!("{BASE}/src/login.rs"),
       "fn login() {\n  login_user();\n}".into(),
     ),
+  ]);
+  host.file_bytes = HashMap::from([
+    (format!("{BASE}/logo.webp"), WEBP.to_vec()),
+    (format!("{BASE}/broken.png"), b"not an image".to_vec()),
   ]);
   host.working = serde_json::from_value(serde_json::json!({
     "committed_files": [],
@@ -189,14 +199,43 @@ fn file_browser_marks_a_changed_file_with_a_named_dot(cx: &mut TestAppContext) {
 #[gpui::test]
 fn file_browser_shows_binary_and_unreadable_files(cx: &mut TestAppContext) {
   let (mut h, host) = harness(cx, serde_json::json!({}));
-  h.click("file-tree-logo.png");
+  h.click("file-tree-font.woff2");
   assert!(h.shows(gpui::Role::Status, "Binary file - cannot display"));
-  assert!(!host.calls().contains(&format!("read file {BASE}/logo.png")));
+  assert!(!host
+    .calls()
+    .contains(&format!("read file {BASE}/font.woff2")));
   h.click("file-tree-gone.txt");
   assert!(h.shows(gpui::Role::Status, "Couldn't read gone.txt"));
   assert!(host
     .calls()
     .contains(&"notify toast Failed to read file".to_string()));
+}
+
+#[gpui::test]
+fn file_browser_previews_images(cx: &mut TestAppContext) {
+  use gpui_testing_library::prelude::*;
+  let (mut h, host) = harness(cx, serde_json::json!({}));
+  assert!(h.shows(gpui::Role::Button, "logo.webp"));
+  let window = h.cx.update(|window, _| window.window_handle());
+  let screen = gpui_testing_library::Screen::new(&h.cx, window);
+  let file = |name: &str| by::role(gpui::Role::Button).name(name);
+  let image = || by::role(gpui::Role::Image).name("logo.webp");
+
+  screen.redraw();
+  screen.user().click(&screen.get_by_role(file("logo.webp")));
+  h.cx.run_until_parked();
+  screen.redraw();
+  expect(screen.get_by_role(image())).to_be_visible();
+  assert!(!host
+    .calls()
+    .contains(&format!("read file {BASE}/logo.webp")));
+
+  // An image that does not decode says so, and the last one is gone.
+  screen.user().click(&screen.get_by_role(file("broken.png")));
+  h.cx.run_until_parked();
+  screen.redraw();
+  assert!(screen.query_by_role(image()).is_none());
+  assert!(h.shows(gpui::Role::Status, "Couldn't read broken.png"));
 }
 
 #[gpui::test]
