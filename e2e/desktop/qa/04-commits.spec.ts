@@ -146,7 +146,7 @@ test("commits: large commit defers its diff", async ({ page }) => {
   // The working copy row, at the top of the list. Its fold state outlives
   // the tab, so it is read from its "View changes" action first.
   const viewChanges = page.getByRole("button", { name: "View changes" });
-  if ((await viewChanges.count()) === 0) await page.mouse.click(329, 181);
+  if ((await viewChanges.count()) === 0) await page.mouse.click(329, 160);
   await expect(viewChanges).toBeVisible();
   await settle(page, 1500);
   await capture(page, {
@@ -157,13 +157,13 @@ test("commits: large commit defers its diff", async ({ page }) => {
       "Uncommitted diffs of alerting.ts (M) and levels.ts (A)",
     ],
   });
-  await page.mouse.click(329, 181);
+  await page.mouse.click(329, 160);
   await expect(viewChanges).toHaveCount(0);
   await settle(page, 1000);
   // The newest commit, under the working copy (its fold state also
   // outlives the tab: its "Edit description" action shows when unfolded).
   const editDescription = page.getByRole("button", { name: "Edit description" });
-  if ((await editDescription.count()) === 0) await page.mouse.click(329, 285);
+  if ((await editDescription.count()) === 0) await page.mouse.click(329, 248);
   await expect(editDescription).toBeVisible();
   await settle(page, 2500);
   await capture(page, {
@@ -175,7 +175,7 @@ test("commits: large commit defers its diff", async ({ page }) => {
     ],
   });
   // "Load diff" is not observable: the right end of the file's footer row.
-  await page.mouse.click(1333, 438);
+  await page.mouse.click(1333, 399);
   await settle(page, 2500);
   await capture(page, {
     name: "04-commits-load-diff-loaded",
