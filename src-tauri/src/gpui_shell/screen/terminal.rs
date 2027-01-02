@@ -5285,21 +5285,17 @@ impl Render for TerminalPane {
           div()
             .id(SharedString::from(format!("terminal-divider-{index}")))
             .relative()
-            .w(px(1.))
+            .w_0()
             .h_full()
             .flex_shrink_0()
-            .bg(if dragging { p.primary } else { p.border })
-            .when(dragging, |d| {
-              d.child(
-                div()
-                  .absolute()
-                  .top_0()
-                  .bottom_0()
-                  .right_0()
-                  .w(zpx(DRAG_HIGHLIGHT + 1.))
-                  .bg(p.primary),
-              )
-            })
+            // Over the left column's own right border, so the edge is one line.
+            .child(div().absolute().top_0().bottom_0().right_0().map(|d| {
+              if dragging {
+                d.w(zpx(DRAG_HIGHLIGHT + 1.)).bg(p.primary)
+              } else {
+                d.w(px(1.)).bg(p.border)
+              }
+            }))
             .child(
               div()
                 .absolute()

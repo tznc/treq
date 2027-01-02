@@ -125,6 +125,7 @@ test("resize-edges: thin at rest and on hover, highlighted while dragged", async
       name: `33-resize-edges-${name}-hover`,
       title: `Pointer over the ${name} edge`,
       expectations: ["The edge under the pointer is a thin grey border, not blue"],
+      rest: false,
     });
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 10 });
@@ -133,6 +134,7 @@ test("resize-edges: thin at rest and on hover, highlighted while dragged", async
       name: `33-resize-edges-${name}-drag`,
       title: `Dragging the ${name} edge`,
       expectations: ["The dragged edge is highlighted in blue, and no other edge is"],
+      rest: false,
     });
     await page.mouse.move(x, y, { steps: 10 });
     await page.mouse.up();
