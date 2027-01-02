@@ -204,7 +204,9 @@ fn day_row(
     return;
   }
   *day = Some(this);
-  rows.push(Row::Day(feed.days.len()), 5, 0);
+  // Under `Row::Top` alone, its padding is space enough.
+  let gap = if rows.rows.len() == 1 { 0 } else { 5 };
+  rows.push(Row::Day(feed.days.len()), gap, 0);
   feed.days.push(time::day_label(&commit.timestamp));
 }
 
@@ -580,7 +582,7 @@ impl CommitsView {
       Row::Top => {
         return div()
           .px_4()
-          .pt_4()
+          .pt_2()
           .child(self.banners(&p, cx))
           .into_any_element()
       }

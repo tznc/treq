@@ -1946,7 +1946,7 @@ impl CommitsView {
     .relative()
     .items_start()
     .gap_3()
-    .py_2()
+    .py_1()
     .mx_neg_2()
     .w_full()
     .rounded(radius::MD)
@@ -1965,7 +1965,6 @@ impl CommitsView {
       div()
         .flex_1()
         .min_w_0()
-        .pt_0p5()
         .child(
           div()
             .flex()
@@ -1984,11 +1983,11 @@ impl CommitsView {
             .children(edit_description),
         )
         .child(
-          div()
+          // Author, time and counts. ast-grep-ignore: gpui-text-xs-short-label-only
+          ui::text(div(), ui::TextSize::Xs)
             .flex()
             .items_center()
             .gap_2()
-            .mt_0p5()
             .pl_5()
             .when(commit.has_conflicts, |this| {
               this.child(
