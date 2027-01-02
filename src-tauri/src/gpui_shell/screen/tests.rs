@@ -195,6 +195,7 @@ struct FakeHost {
   /// full path, and its kept review's comments JSON.
   dirs: HashMap<String, Vec<crate::core::WorkspaceEntry>>,
   file_texts: HashMap<String, String>,
+  file_bytes: HashMap<String, Vec<u8>>,
   browser_review: Mutex<Option<String>>,
   /// What the GitHub view reads.
   github: github::Fake,
@@ -238,6 +239,15 @@ impl file_browser_data::FileBrowserHost for FakeHost {
     self.record(format!("read file {path}"));
     self
       .file_texts
+      .get(path)
+      .cloned()
+      .ok_or_else(|| format!("no file {path}"))
+  }
+
+  fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+    self.record(format!("read bytes {path}"));
+    self
+      .file_bytes
       .get(path)
       .cloned()
       .ok_or_else(|| format!("no file {path}"))

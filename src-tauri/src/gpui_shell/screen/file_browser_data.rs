@@ -34,6 +34,8 @@ pub trait FileBrowserHost: ChangesHost {
   /// A directory's children, gitignored ones marked [`is_ignored`].
   fn list_directory(&self, path: &str) -> Result<Vec<WorkspaceEntry>, String>;
   fn read_file(&self, path: &str) -> Result<String, String>;
+  /// An image's bytes, for its preview.
+  fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String>;
   /// `get_file_modified_at`.
   fn modified_at(&self, path: &str) -> Option<String>;
   /// The file browser's own review (`load_file_browser_review`).
@@ -60,6 +62,10 @@ impl FileBrowserHost for Backend {
 
   fn read_file(&self, path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
+  }
+
+  fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| e.to_string())
   }
 
   fn modified_at(&self, path: &str) -> Option<String> {
@@ -171,12 +177,20 @@ pub fn flatten(
 /// `isBinaryFile`: by extension.
 pub fn is_binary(path: &str) -> bool {
   const BINARY: &[&str] = &[
-    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".pdf", ".zip", ".tar", ".gz", ".rar",
-    ".7z", ".exe", ".dll", ".so", ".dylib", ".mp3", ".mp4", ".avi", ".mov", ".wmv", ".woff",
-    ".woff2", ".ttf", ".eot",
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".webp", ".pdf", ".zip", ".tar",
+    ".gz", ".rar", ".7z", ".exe", ".dll", ".so", ".dylib", ".mp3", ".mp4", ".avi", ".mov", ".wmv",
+    ".woff", ".woff2", ".ttf", ".eot",
   ];
   let lower = path.to_lowercase();
   BINARY.iter().any(|ext| lower.ends_with(ext))
+}
+
+/// Images the browser previews: the formats `treq_ui::image` decodes.
+pub fn is_image(path: &str) -> bool {
+  let lower = path.to_lowercase();
+  [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 /// `.md` and `.markdown` files offer a preview.
