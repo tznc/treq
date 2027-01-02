@@ -7,16 +7,15 @@ test.describe.configure({ mode: "serial" });
 
 test("code-git: the Code tab hides version control directories", async ({ page }) => {
   await home(page);
-  // Untouched entries fold behind this toggle; on main every entry is.
-  await page.getByRole("button", { name: /^Show \d+ unchanged files?$/ }).click();
   await settle(page, 2000);
   await capture(page, {
     name: "15-code-git-hidden",
     title: "Home Code tab's file list",
-    expectations: ["The file list shows packages, .gitignore and README.md, with no .git or .jj row"],
+    expectations: ["The file list shows packages, .gitignore and README.md, with no .git or .jj row and no unchanged files toggle"],
   });
   const entry = (name: string) => page.getByRole("button", { name, exact: true });
   await expect(entry("README.md")).toBeVisible();
+  await expect(page.getByRole("button", { name: /unchanged files?$/ })).toHaveCount(0);
   await expect(entry(".git")).toHaveCount(0);
   await expect(entry(".jj")).toHaveCount(0);
 });

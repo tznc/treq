@@ -711,6 +711,31 @@ fn code_tab_lists_unchanged_files_below_their_toggle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn home_code_tab_lists_every_file_without_a_toggle(cx: &mut TestAppContext) {
+  let mut host = code_host();
+  host.loaded.workspace = None;
+  host.overview.entries = vec![
+    status_entry(".gitignore", "untouched"),
+    status_entry("dirty.txt", "workingCopy"),
+  ];
+  let (mut h, _) = workspace_harness(cx, host, super::code_screen::home_code_route());
+  let screen = h.rendered();
+  for file in [".gitignore", "dirty.txt"] {
+    expect(screen.get_by_role(by::role(Role::Button).name(file))).to_be_visible();
+  }
+  assert!(screen
+    .query_by_role(
+      by::role(Role::Button).name(gpui_testing_library::TextMatch::regex("unchanged file"))
+    )
+    .is_none());
+  let mut top = |selector: &'static str| h.cx.debug_bounds(selector).expect(selector).origin.y;
+  assert!(
+    top("code-entry-.gitignore") < top("code-entry-dirty.txt"),
+    "changed files keep their place in the list"
+  );
+}
+
+#[gpui::test]
 fn code_tab_hides_unchanged_files_again_in_another_workspace(cx: &mut TestAppContext) {
   let mut host = code_host();
   host.overview.entries = vec![

@@ -2847,9 +2847,12 @@ impl CodeView {
       .overview
       .as_ref()
       .map_or(&[][..], |o| o.entries.as_slice());
-    // Untouched entries fold behind a toggle, but submodules and status-less entries stay on top.
-    let untouched =
-      |e: &WorkspaceEntry| e.submodule_pin.is_none() && e.status.as_deref() == Some("untouched");
+    let home = self.parent.workspace.is_none();
+    // A workspace's untouched entries fold behind a toggle, but submodules and status-less entries
+    // stay on top. Home lists everything in order.
+    let untouched = |e: &WorkspaceEntry| {
+      !home && e.submodule_pin.is_none() && e.status.as_deref() == Some("untouched")
+    };
     let (rest, mut entries): (Vec<&WorkspaceEntry>, Vec<&WorkspaceEntry>) =
       all.iter().partition(|e| untouched(e));
     let changed = entries.len();
@@ -2864,7 +2867,6 @@ impl CodeView {
       .map_or(super::settings_data::terminal_font_size(None), |s| {
         s.font_size
       });
-    let home = self.parent.workspace.is_none();
     let muted_fg = p.muted_foreground;
     let mut list = section(p).flex().flex_col();
     let loaded = self.overview.is_some();
