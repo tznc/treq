@@ -470,6 +470,7 @@ test("code: Go to file shrinks in a narrow window", async ({ page }) => {
     expectations: [
       "Go to file is narrower than 280px but its icon, label and shortcut are not clipped by the right panel",
       "Start an agent keeps its full label on the left",
+      "Go to file is neutral (no blue border, icon or text); only Start an agent is blue",
     ],
   });
   await page.setViewportSize({ width: 1400, height: 900 });
