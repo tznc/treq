@@ -99,3 +99,43 @@ test("terminal-divider: a click keeps the height, a drag resizes", async ({ page
   const dragged = await pane.boundingBox();
   expect(Math.abs((dragged?.y ?? 0) - (start - 120))).toBeLessThan(1);
 });
+
+test("resize-edges: thin at rest and on hover, highlighted while dragged", async ({ page }) => {
+  await openWorkspace(page, BRANCH);
+  await openTab(page, "Changes");
+  await row(page, BRANCH).hover();
+  await pickFromMenu(page, row(page, BRANCH), "Open shell");
+  await settle(page, 2500);
+  await row(page, BRANCH).hover();
+  await pickFromMenu(page, row(page, BRANCH), "Start agent");
+  await settle(page, 3000);
+
+  const pane = await page.getByRole("region", { name: "Terminal pane" }).boundingBox();
+  const agent = await page.getByRole("group", { name: /^Claude .* terminal$/ }).boundingBox();
+  if (!pane || !agent) throw new Error("no terminal pane");
+  const edges = [
+    { name: "pane", x: pane.x + 200, y: pane.y - 1, dx: 0, dy: -60 },
+    { name: "columns", x: agent.x - 1, y: agent.y + 150, dx: -60, dy: 0 },
+    { name: "sidebar", x: pane.x - 2, y: 300, dx: 40, dy: 0 },
+  ];
+  for (const { name, x, y, dx, dy } of edges) {
+    await page.mouse.move(x, y);
+    await settle(page, 600);
+    await capture(page, {
+      name: `33-resize-edges-${name}-hover`,
+      title: `Pointer over the ${name} edge`,
+      expectations: ["The edge under the pointer is a thin grey border, not blue"],
+    });
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 10 });
+    await settle(page, 600);
+    await capture(page, {
+      name: `33-resize-edges-${name}-drag`,
+      title: `Dragging the ${name} edge`,
+      expectations: ["The dragged edge is highlighted in blue, and no other edge is"],
+    });
+    await page.mouse.move(x, y, { steps: 10 });
+    await page.mouse.up();
+    await settle(page, 400);
+  }
+});

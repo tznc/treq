@@ -627,7 +627,7 @@ impl Palette {
     self.primary.opacity(0.85)
   }
 
-  /// Hover on a drag handle: dividers, resize edges and scrollbar thumbs.
+  /// Hover on a scrollbar thumb. Resize edges only highlight while dragged.
   pub fn handle_hover(&self) -> Hsla {
     self.primary.opacity(0.5)
   }

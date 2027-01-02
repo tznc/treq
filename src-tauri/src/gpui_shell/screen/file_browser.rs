@@ -1465,7 +1465,6 @@ impl FileBrowserView {
   fn tree(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
     let resizing = self.tree_resizing;
     let primary = p.primary;
-    let palette = *p;
     let handle = div()
       .selector("file-tree-resize-handle")
       .absolute()
@@ -1475,7 +1474,6 @@ impl FileBrowserView {
       .w(zpx(4.))
       .cursor_ew_resize()
       .when(resizing, |this| this.bg(primary))
-      .hover(move |style| style.bg(palette.handle_hover()))
       .on_drag(TreeResize, |drag, _, _, cx| cx.new(|_| *drag))
       .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
         cx.stop_propagation();

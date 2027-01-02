@@ -62,8 +62,8 @@ const HEIGHT_DEFAULT: f32 = 33.;
 const DIMMED_OPACITY: f32 = 0.55;
 const HEIGHT_MIN: f32 = 15.;
 const HEIGHT_MAX: f32 = 60.;
-/// `h-1`: the divider above the pane, outside its share of the view.
-const DIVIDER_HEIGHT: f32 = 4.;
+/// How far a dragged divider's highlight reaches beside its 1px border.
+const DRAG_HIGHLIGHT: f32 = 3.;
 /// `h-7`: a column's header.
 const HEADER_HEIGHT: f32 = 28.;
 /// An undragged column never gets narrower than this share of the row (or 300px).
@@ -5280,27 +5280,32 @@ impl Render for TerminalPane {
     for index in 0..self.columns.len() {
       if index > 0 {
         let left = index - 1;
+        let dragging = matches!(self.drag, Some(Drag::Divider { left: l, .. }) if l == left);
         row.push(
           div()
             .id(SharedString::from(format!("terminal-divider-{index}")))
             .relative()
-            .w_1()
+            .w(px(1.))
             .h_full()
             .flex_shrink_0()
-            .bg(
-              if matches!(self.drag, Some(Drag::Divider { left: l, .. }) if l == left) {
-                p.primary
-              } else {
-                p.border
-              },
-            )
-            .hover(|s| s.bg(p.handle_hover()))
+            .bg(if dragging { p.primary } else { p.border })
+            .when(dragging, |d| {
+              d.child(
+                div()
+                  .absolute()
+                  .top_0()
+                  .bottom_0()
+                  .right_0()
+                  .w(zpx(DRAG_HIGHLIGHT + 1.))
+                  .bg(p.primary),
+              )
+            })
             .child(
               div()
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(zpx(-4.))
+                .left(zpx(-6.))
                 .w_3()
                 .cursor_ew_resize()
                 .on_mouse_down(
@@ -5326,7 +5331,8 @@ impl Render for TerminalPane {
     let scrollbar = self.row_scrollbar(&p, cx);
     let controls = self.controls(&p, cx);
     let maximized = self.maximized;
-    // `height%` of the workspace view, as React sizes the pane, with the divider above it.
+    let resizing_height = matches!(self.drag, Some(Drag::Height { .. }));
+    // `height%` of the workspace view, as React sizes the pane.
     let view_height = self.container.get().map(|b| f32::from(b.size.height));
     div()
       .flex()
@@ -5334,9 +5340,7 @@ impl Render for TerminalPane {
       .flex_shrink_0()
       .when(maximized, |d| d.flex_1().min_h_0())
       .when(!maximized, |d| match view_height {
-        Some(view) => d.h(zpx(
-          view * self.height.min(HEIGHT_MAX) / 100. + DIVIDER_HEIGHT,
-        )),
+        Some(view) => d.h(zpx(view * self.height.min(HEIGHT_MAX) / 100.)),
         None => d.h(relative(self.height / 100.)),
       })
       // `activePtySessionId` clears on a click outside the pane.
@@ -5385,21 +5389,26 @@ impl Render for TerminalPane {
         d.child(
           div()
             .relative()
-            .h_1()
+            .h_0()
             .flex_shrink_0()
-            .bg(if matches!(self.drag, Some(Drag::Height { .. })) {
-              p.primary
-            } else {
-              p.border
+            .when(resizing_height, |d| {
+              d.child(
+                div()
+                  .absolute()
+                  .left_0()
+                  .right_0()
+                  .bottom_0()
+                  .h(zpx(DRAG_HIGHLIGHT))
+                  .bg(p.primary),
+              )
             })
-            .hover(|s| s.bg(p.handle_hover()))
             .child(
               div()
                 .selector("terminal-height-divider")
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(zpx(-4.))
+                .top(zpx(-8.))
                 .h_3()
                 .cursor_ns_resize()
                 .on_mouse_down(
@@ -5427,7 +5436,7 @@ impl Render for TerminalPane {
           .flex()
           .flex_col()
           .border_t_1()
-          .border_color(p.border)
+          .border_color(if resizing_height { p.primary } else { p.border })
           .bg(p.background)
           .child(
             div()

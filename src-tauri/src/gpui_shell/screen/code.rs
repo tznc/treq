@@ -614,7 +614,6 @@ impl CodeView {
       .w(zpx(4.))
       .cursor_ew_resize()
       .when(self.history_resizing, |this| this.bg(palette.primary))
-      .hover(move |style| style.bg(palette.handle_hover()))
       .on_drag(HistoryResize, |drag, _, _, cx| cx.new(|_| *drag))
       .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
         cx.stop_propagation();

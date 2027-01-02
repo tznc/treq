@@ -1564,7 +1564,6 @@ impl Sidebar {
       .w(zpx(4.))
       .cursor_ew_resize()
       .when(dragging, |this| this.bg(primary))
-      .hover(move |style| style.bg(palette.handle_hover()))
       .on_drag(ResizeDrag, |drag, _, _, cx| cx.new(|_| *drag))
       .on_click(move |event: &ClickEvent, _, cx| {
         cx.stop_propagation();

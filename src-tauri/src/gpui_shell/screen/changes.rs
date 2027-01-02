@@ -2196,7 +2196,6 @@ impl ChangesView {
     };
     let resizing = self.side_resizing;
     let primary = p.primary;
-    let palette = *p;
     let handle = div()
       .selector("changes-file-list-resize")
       .absolute()
@@ -2206,7 +2205,6 @@ impl ChangesView {
       .w(zpx(4.))
       .cursor_ew_resize()
       .when(resizing, |this| this.bg(primary))
-      .hover(move |style| style.bg(palette.handle_hover()))
       .on_drag(SideResize, |drag, _, _, cx| cx.new(|_| *drag))
       .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
         cx.stop_propagation();
