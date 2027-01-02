@@ -19,25 +19,29 @@ function repo(): string {
 }
 
 test("file images: previews and a broken image", async ({ page }) => {
-  const design = resolve(import.meta.dirname, "../../../design");
+  const root = resolve(import.meta.dirname, "../../..");
   const assets = join(repo(), "assets");
   mkdirSync(assets, { recursive: true });
-  copyFileSync(join(design, "readme/overview-dark.webp"), join(assets, "overview-dark.webp"));
-  copyFileSync(join(design, "brand/favicon.png"), join(assets, "favicon.png"));
+  const screenshot = join(root, "assets/screenshots/code.png");
+  execFileSync("convert", [screenshot, join(assets, "overview-dark.webp")]);
+  copyFileSync(join(root, "src-tauri/icons/128x128.png"), join(assets, "favicon.png"));
   writeFileSync(join(assets, "broken.webp"), "not an image");
   execFileSync("git", ["add", "assets"], { cwd: repo() });
 
   await home(page);
   await openTab(page, "Code");
+  // Any file opens the browser; the picker may not list the new files yet.
+  await page.keyboard.press(`${mod}+p`);
+  const search = page.getByRole("textbox", { name: "Go to file…" });
+  await expect(search).toBeVisible();
+  await search.fill("README");
+  await settle(page, 1000);
+  await page.keyboard.press("Enter");
   const open = async (name: string) => {
-    await page.keyboard.press(`${mod}+p`);
-    const search = page.getByRole("textbox", { name: "Go to file…" });
-    await expect(search).toBeVisible();
-    await search.fill(name);
-    await settle(page, 1000);
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name, exact: true }).click();
     await settle(page, 1500);
   };
+  await open("assets");
 
   await open("overview-dark.webp");
   await expect(page.getByRole("img", { name: "overview-dark.webp" })).toBeVisible();
