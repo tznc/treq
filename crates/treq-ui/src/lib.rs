@@ -272,9 +272,9 @@ pub enum Variant {
   /// A muted icon that tints red on hover: a destructive action that asks
   /// for confirmation next.
   DestructiveGhost,
-  /// A muted, search-field-like outline with its keyboard shortcut at the
-  /// end ([`Button::shortcut`]): an action reached by a key, such as Go to
-  /// file.
+  /// A blue, search-field-like outline with its keyboard shortcut at the
+  /// end ([`Button::shortcut`]): an agent action reached by a key, such as
+  /// Start an agent.
   Command,
 }
 

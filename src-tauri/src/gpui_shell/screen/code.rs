@@ -2762,11 +2762,16 @@ impl CodeView {
       "code.filePicker",
       p,
     );
-    div()
-      .flex_shrink(1.)
-      .min_w(zpx(160.))
-      .w(zpx(280.))
-      .child(button.w_full())
+    div().flex_shrink(1.).min_w(zpx(160.)).w(zpx(280.)).child(
+      // Neutral: blue is for the agent actions.
+      button
+        .variant(Variant::Outline)
+        .justify_start()
+        .gap_3()
+        .px_4()
+        .rounded(radius::LG)
+        .w_full(),
+    )
   }
 
   /// Opens the "Start a new agent session" modal.
