@@ -109,7 +109,7 @@ fn code_tab_hands_navigation_to_react(cx: &mut TestAppContext) {
   assert!(h.sent().contains(&press("code.filePicker")));
 }
 
-fn home_code_route() -> ScreenSnapshot {
+pub(super) fn home_code_route() -> ScreenSnapshot {
   let mut route = route_json(None, "main");
   route["code"] = true.into();
   serde_json::from_value(route).expect("home route")
